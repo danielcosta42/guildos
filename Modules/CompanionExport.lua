@@ -1269,6 +1269,13 @@ function Companion.StoreByGuild(db, text, payload, isSelf, now)
     local body = prefixLess(text)
     local key = type(payload) == "table" and payload.guildKey
     if not body or type(key) ~= "string" or key == "" then return false end
+    -- One entry a guild: the same guild under another key (WoW: Forever's realm in the key is not stable) goes.
+    local gname = type(payload.guildName) == "string" and payload.guildName:lower() or nil
+    if gname then
+        for k, e in pairs(map) do
+            if k ~= key and type(e.guildName) == "string" and e.guildName:lower() == gname then map[k] = nil end
+        end
+    end
     map[key] = { body = body, at = now, self = isSelf and true or false, guildName = payload.guildName }
     return true
 end
@@ -1290,6 +1297,14 @@ local function writeExport()
         -- Unless the previous string is a pack from before the switch went on, which is
         -- no good payload: it is what an officer's upload must never pick.
         GuildOSDB.__companion, GuildOSDB.__companionSelf = nil, nil
+        -- And this guild's pack in the map, for the same reason.
+        local map, guild = GuildOSDB.__companionByGuild, GetGuildInfo and GetGuildInfo("player")
+        if type(map) == "table" and type(guild) == "string" then
+            for k, e in pairs(map) do
+                if type(e) == "table" and e.self and type(e.guildName) == "string"
+                   and e.guildName:lower() == guild:lower() then map[k] = nil end
+            end
+        end
     end
 end
 
