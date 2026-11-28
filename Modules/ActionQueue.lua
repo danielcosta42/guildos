@@ -35,7 +35,7 @@ AQ.BINDING = "CLICK GuildOSQueueNext:LeftButton"  -- the binding's command (Bind
 AQ.MAX = 40                                       -- actions waiting at most; the oldest goes first
 AQ.TYPED_MAX = 10                                 -- /ginvite lines waiting at most (Forever)
 
-local S = { items = {}, typed = {}, armed = nil }
+local S = { items = {}, typed = {}, typedNote = {}, typedDone = {}, armed = nil }
 AQ._state = S
 
 local function Compat() return GuildOS.Compat end
@@ -84,7 +84,8 @@ local VERBS = {
 function AQ:Add(item, fromClick)
     if type(item) ~= "table" or type(item.run) ~= "function" or type(item.kind) ~= "string" then return false end
     item.key = item.key or (item.kind .. ":" .. tostring(item.name))
-    if fromClick or not Compat().NeedsHardware(item.kind) then
+    -- `force`: always behind a key press or a click, even where the game would take it at once (the family's jobs).
+    if fromClick or (not item.force and not Compat().NeedsHardware(item.kind)) then
         if item.valid and item.valid() == false then return false end
         return runItem(item) and "ran" or false
     end
@@ -248,14 +249,21 @@ function AQ.TypedLine(name)
     return "/ginvite " .. tostring(name)
 end
 
---- Offers `name`'s invite as a line to copy; the UI shows it (onTyped). Whether it was offered.
-function AQ:OfferTyped(name)
+--- Offers `name`'s invite as a line to copy; the UI shows it (onTyped). `note`, optional: what the window says of
+--- it in place of "whispered the keyword" (the family's job: the main is full); `onDone`, optional: run when the
+--- line was copied or sent (DoneTyped(true)), never when it was only dismissed. Whether it was offered.
+function AQ:OfferTyped(name, note, onDone)
     if type(name) ~= "string" or name == "" then return false end
     for _, n in ipairs(S.typed) do
         if n == name then return false end
     end
-    if #S.typed >= self.TYPED_MAX then table.remove(S.typed, 1) end
+    if #S.typed >= self.TYPED_MAX then
+        local old = table.remove(S.typed, 1)
+        S.typedNote[old], S.typedDone[old] = nil, nil
+    end
     S.typed[#S.typed + 1] = name
+    S.typedNote[name] = type(note) == "string" and note or nil
+    S.typedDone[name] = type(onDone) == "function" and onDone or nil
     if self.onTyped then pcall(self.onTyped) end
     return true
 end
@@ -265,9 +273,31 @@ function AQ:NextTyped()
     return S.typed[1], #S.typed
 end
 
---- The line was copied (or dismissed): the next one, if any.
-function AQ:DoneTyped()
-    table.remove(S.typed, 1)
+--- Takes `name`'s line off without running its onDone (somebody else took it). Whether it was there.
+function AQ:DropTyped(name)
+    for i, n in ipairs(S.typed) do
+        if n == name then
+            table.remove(S.typed, i)
+            S.typedNote[n], S.typedDone[n] = nil, nil
+            if self.onTyped then pcall(self.onTyped) end
+            return true
+        end
+    end
+    return false
+end
+
+--- What the window says of `name`'s line, when its offer gave a note.
+function AQ:TypedNote(name)
+    return name and S.typedNote[name] or nil
+end
+
+--- The line was copied (or dismissed): the next one, if any. `copied`: the player copied or sent it (Ctrl+C, Enter);
+--- only then does its onDone run (Escape and the close are no invite: the family's other officers keep the job).
+function AQ:DoneTyped(copied)
+    local done = table.remove(S.typed, 1)
+    local fn = done and copied and S.typedDone[done]
+    if done then S.typedNote[done], S.typedDone[done] = nil, nil end
+    if fn then pcall(fn) end
     return S.typed[1]
 end
 

@@ -793,7 +793,23 @@ function GuildOS:CreateRosterPanel(parent, host)
         return value, sub
     end
 
-    host.kpiMembers = MakeKpiCard("members", L["members"],            C.gold2)
+    host.kpiMembers, host.kpiMembersSub =
+                      MakeKpiCard("members", L["members"],            C.gold2, "")
+    -- The guild family (site spec 127): "· family" beside the count, its guilds in the tooltip.
+    do
+        local card = host.kpiCards.members
+        card:EnableMouse(true)
+        card:SetScript("OnEnter", function(self)
+            local Fam = GuildOS.Family
+            local lines = Fam and Fam:BadgeLines()
+            if not lines or not GameTooltip then return end
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:SetText(Fam:BadgeText(), C.gold2.r, C.gold2.g, C.gold2.b, 1, true)
+            for _, l in ipairs(lines) do GameTooltip:AddLine(l, C.text.r, C.text.g, C.text.b, true) end
+            GameTooltip:Show()
+        end)
+        card:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    end
     host.kpiPlayers, host.kpiPlayersSub =
                       MakeKpiCard("players", L["players"],            C.gold2, "—")
     host.kpiOnline  = MakeKpiCard("online",  L["online"],             C.online)
@@ -1885,6 +1901,9 @@ function GuildOS:CreateRosterPanel(parent, host)
         -- KPI cards. With Guild OS: the guild's members this client heard it from, the same scan as the marks.
         local count = self.scan and self.scan.count or { cur = 0, old = 0 }
         if self.kpiMembers then self.kpiMembers:SetText(numTotal) end
+        if self.kpiMembersSub then
+            self.kpiMembersSub:SetText((GuildOS.Family and GuildOS.Family:Active()) and L["· family"] or "")
+        end
         if self.kpiOnline then self.kpiOnline:SetText(numOnline) end
         if self.kpiIlvl then self.kpiIlvl:SetText(avgIlvl > 0 and avgIlvl or "—") end
         if self.kpiAtt then self.kpiAtt:SetText(avgAtt > 0 and (avgAtt .. "%") or "—") end

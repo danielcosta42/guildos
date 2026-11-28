@@ -443,7 +443,14 @@ PAGES.profile = function(F)
         { indent = NOTE_INDENT })
 
     -- WoW: Forever's guild feed on guildos.me (issue #205), and the live guild map (#449): the member's own choice.
-    if GuildOS.Journal or GuildOS.GuildMap then F:Section(L["Privacy"]) end
+    if GuildOS.Journal or GuildOS.GuildMap or GuildOS.Family then F:Section(L["Privacy"]) end
+    -- The guild family (site spec 127): naming this account's characters to the family is the player's to choose.
+    if GuildOS.Family then
+        F:Check(L["Tell the family which characters are mine"],
+            L["Off unless you turn it on. Once a session your client names your characters in the family's guilds on the family's channel, where every member of every guild of the family who runs Guild OS can read it, so your characters there show as one person. Characters you said no to in the alt question are never named."],
+            function() return GuildOS.Family:SharesChars() end,
+            function(checked) GuildOS.Family:SetSharesChars(checked) end)
+    end
     if GuildOS.Journal then
         F:Check(L["Don't name me in Discord posts"], L["The guild's Discord posts leave your name out."],
             function() return GuildOS.Journal:IsOptedOut() end,
@@ -694,6 +701,13 @@ PAGES.chat = function(F, isOfficer)
         { indent = SUB_INDENT, enabled = annotating })
     F:Check(L["Also in party and raid chat"], nil, function() return ct().group == true end, setCt("group"),
         { indent = SUB_INDENT, enabled = annotating })
+    -- The guild family's shared /g (site spec 127): the other guilds' lines in ours, on unless the player hides them.
+    local Fam = GuildOS.Family
+    if Fam then
+        F:Check(L["Show the family's guild chat"], L["The /g of the family's other guilds, in yours, with their guild's name in front."],
+            function() return GuildOS.Family:Bridge() end, function(checked) GuildOS.Family:SetBridge(checked) end,
+            { shown = function() return GuildOS.Family:Active() end })
+    end
 
     -- Mentions (issue #59): what /gos mentions sets. Personal, never synced.
     local mcfg = GuildOS.db.mentions
