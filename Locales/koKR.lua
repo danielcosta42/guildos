@@ -2910,7 +2910,7 @@ L["group of %s · points in its pool"] = "%s의 그룹 · 점수는 그쪽 풀�
 L["split into %d groups"] = "%d개 그룹으로 나뉨"
 L["The companion is working, but none of its guild links sends this guild's raids here. Link the guild at %s"] = "컴패니언은 작동 중이지만, 이 길드의 공격대를 여기로 보내는 길드 연결이 없습니다. %s에서 길드를 연결하세요"
 L["No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"] = "아직 컴패니언 소식이 없습니다. 실행 중이라면 몇 분 기다리고, 아니라면 %s에서 내려받으세요"
-L["Raids from the site go on the calendar from an officer's client. Your rank is above the guild's officer ranks, so here they only show in this tab."] = "사이트의 공격대는 장교의 클라이언트를 통해 달력에 들어갑니다. 당신의 등급은 길드 장교 등급보다 낮아서 여기서는 이 탭에만 표시됩니다."
+L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."] = "사이트의 공격대는 내 달력에 읽기 전용으로 표시됩니다. 내 등급은 길드의 장교 등급이 아니므로, 장교의 클라이언트만 모두를 위해 길드 달력에 올립니다."
 L["Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."] = "여기서 만든 일정은 게임 안에만 남습니다. Discord에서 신청을 받으려면 guildos.me 또는 /raid create로 공격대를 만드세요."
 L["Every year on %s"] = "매년 %s"
 
@@ -5262,3 +5262,6 @@ L["The merge failed: nothing was changed."] = "병합에 실패했습니다: 아
 -- /gos recruit welcome with an officer's own messages (Modules/RecruitmentSystem.lua)
 L["(your own messages, not shared)"] = "(내 메시지, 공유되지 않음)"
 L["The welcome message was not changed."] = "환영 메시지가 바뀌지 않았습니다."
+
+-- The site's raids on everyone's calendar, read-only (Modules/Calendar.lua, UI/CalendarPanel.lua)
+L["From guildos.me, read-only: sign up in Discord or on the website."] = "guildos.me에서 온 읽기 전용 일정: Discord나 웹사이트에서 신청하세요."

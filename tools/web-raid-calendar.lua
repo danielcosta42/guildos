@@ -303,4 +303,48 @@ GuildOSInbox = { wire(raid("r-member", {})) }
 Import:ConsumeInbox(); Import:CalendarFromInbox()
 check(events["web:r-member"] == nil, "only an officer's client puts a site raid on the guild calendar")
 
+-- ── 7. But the member sees it, read-only, from guildos.me (Discord, Brakk) ──
+local shown = Cal:SiteRaidsToShow()
+local mine
+for _, r in ipairs(shown) do if r.id == "web:r-member" then mine = r end end
+check(mine and mine.siteRaid and mine.kind == "RAID" and mine.when > 0 and events["web:r-member"] == nil,
+  "the raid the site sent shows on the member's calendar, marked as the site's, never stored")
+-- Held already by its id (an officer's client wrote it and the sync brought it): not twice.
+for _, r in ipairs(shown) do
+  check(events[r.id] == nil, "nothing held as an event is shown again: " .. tostring(r.id))
+end
+-- Held by the same start and title under another id (an officer wrote it by hand): not twice either.
+local member = Import._webRaids[1]
+events["manual-1"] = { id = "manual-1", title = member.title or member.instance, when = member.startsAt + 30, kind = "RAID" }
+local again = false
+for _, r in ipairs(Cal:SiteRaidsToShow()) do if r.id == "web:r-member" then again = true end end
+check(not again, "the same start and title held under another id: shown once")
+events["manual-1"].canceled = true
+again = false
+for _, r in ipairs(Cal:SiteRaidsToShow()) do if r.id == "web:r-member" then again = true end end
+check(again, "a cancelled one does not hide it")
+events["manual-1"] = nil
+-- Deleted here: stays gone.
+Cal:Tombstones()["web:r-member"] = NOW
+again = false
+for _, r in ipairs(Cal:SiteRaidsToShow()) do if r.id == "web:r-member" then again = true end end
+check(not again, "one deleted here is not shown")
+Cal:Tombstones()["web:r-member"] = nil
+-- The panel shows them in their own read-only list, with no edit or delete.
+local panel = io.open(ADDON .. "/UI/CalendarPanel.lua"):read("*a")
+local at = panel:find("for _, e in ipairs(siteRaids) do", 1, true)
+local seg = at and panel:sub(at, at + 700) or ""
+check(at and panel:find("CAL():SiteRaidsToShow()", 1, true) and seg:find("guildos.me", 1, true)
+  and not seg:find("Delete", 1, true) and not seg:find("openEditor", 1, true), "the panel lists them read-only")
+
+-- The Web tab's note to a member says what is true (Brakk): their rank is not an officer rank, and the raids show on
+-- their calendar; never "above the officer ranks", in any language.
+local web = io.open(ADDON .. "/UI/WebPanel.lua"):read("*a")
+check(web:find("Your rank isn't one of the guild's officer ranks", 1, true) and not web:find("is above the guild's officer ranks", 1, true),
+  "the Web tab's note: not an officer rank")
+for _, loc in ipairs({ "enUS", "deDE", "esES", "frFR", "itIT", "koKR", "ptBR", "ruRU", "zhCN", "zhTW" }) do
+  local src = io.open(ADDON .. "/Locales/" .. loc .. ".lua"):read("*a")
+  check(not src:find("Your rank is above the guild's officer ranks", 1, true), loc .. " has no old wording")
+end
+
 io.write(string.format("web-raid-calendar: %d checks passed\n", checks))

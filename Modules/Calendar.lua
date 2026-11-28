@@ -722,6 +722,43 @@ function Calendar:WebEventId(roster)
     return WEB_ID_PREFIX .. tostring(roster.raidId)
 end
 
+--- The site's raids for this guild (CompanionImport's inbox, this client's own companion) that the calendar does not
+--- hold as events: shown read-only on everyone's calendar, marked as from guildos.me, never stored, nothing to edit,
+--- delete or answer here (Discord, Brakk: a member saw them only in Settings › Web). Only an officer's client writes
+--- them into the calendar and the officers' sync (UpsertWebRaid), as before; one held already, by its id or by its
+--- start and title (an officer's client wrote it), or deleted or cancelled here, is not shown twice.
+function Calendar:SiteRaidsToShow()
+    local I = GuildOS.CompanionImport
+    local raids = I and rawget(I, "_webRaids")
+    if type(raids) ~= "table" then return {} end
+    local events = self:GetEvents() or {}
+    local out = {}
+    for _, r in ipairs(raids) do
+        local id = self:WebEventId(r)
+        local when = tonumber(r.startsAt) or 0
+        local title = strtrim(tostring(r.title or ""))
+        if title == "" then title = tostring(r.instance or L["Raid"]) end
+        local held = id ~= nil and (events[id] ~= nil or self:IsDeleted(id))
+        if not held then
+            for _, e in pairs(events) do
+                if not e.canceled and math.abs((tonumber(e.when) or 0) - when) <= 60
+                    and strtrim(tostring(e.title or "")):lower() == title:lower() then
+                    held = true
+                    break
+                end
+            end
+        end
+        if when > 0 and not held then
+            local size = tonumber(r.size) or 0
+            if size < 1 then size = GuildOS.Client.defaultRaidSize end
+            out[#out + 1] = { siteRaid = true, id = id, kind = "RAID", when = when, title = title, size = size,
+                              going = #(type(r.members) == "table" and r.members or {}), where = r.instance }
+        end
+    end
+    table.sort(out, function(a, b) return a.when < b.when end)
+    return out
+end
+
 --- Create or refresh the guild event for a roster that came from the site.
 --- Returns the event, or nil when there is nothing to publish.
 ---

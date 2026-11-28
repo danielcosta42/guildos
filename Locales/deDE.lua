@@ -3030,7 +3030,7 @@ L["group of %s · points in its pool"] = "Gruppe von %s · Punkte in dessen Pool
 L["split into %d groups"] = "in %d Gruppen geteilt"
 L["The companion is working, but none of its guild links sends this guild's raids here. Link the guild at %s"] = "Der Companion läuft, aber keine seiner Gildenverknüpfungen schickt die Raids dieser Gilde hierher. Verknüpfe die Gilde auf %s"
 L["No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"] = "Noch nichts vom Companion. Läuft er, warte ein paar Minuten; sonst lade ihn herunter auf %s"
-L["Raids from the site go on the calendar from an officer's client. Your rank is above the guild's officer ranks, so here they only show in this tab."] = "Raids von der Website kommen über den Client eines Offiziers in den Kalender. Dein Rang liegt über den Offiziersrängen der Gilde, daher erscheinen sie hier nur in diesem Tab."
+L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."] = "Raids von der Website erscheinen in deinem Kalender, nur zum Lesen. Dein Rang ist keiner der Offiziersränge der Gilde, daher trägt nur der Client eines Offiziers sie für alle in den Gildenkalender ein."
 L["Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."] = "Hier erstellte Termine bleiben im Spiel. Für Anmeldungen auf Discord erstelle den Raid auf guildos.me oder mit /raid create."
 L["Every year on %s"] = "Jedes Jahr am %s"
 
@@ -5382,3 +5382,6 @@ L["The merge failed: nothing was changed."] = "Das Zusammenführen ist fehlgesch
 -- /gos recruit welcome with an officer's own messages (Modules/RecruitmentSystem.lua)
 L["(your own messages, not shared)"] = "(deine eigenen Nachrichten, nicht geteilt)"
 L["The welcome message was not changed."] = "Die Willkommensnachricht wurde nicht geändert."
+
+-- The site's raids on everyone's calendar, read-only (Modules/Calendar.lua, UI/CalendarPanel.lua)
+L["From guildos.me, read-only: sign up in Discord or on the website."] = "Von guildos.me, nur zum Lesen: Anmeldung im Discord oder auf der Website."

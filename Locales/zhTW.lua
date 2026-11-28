@@ -2910,7 +2910,7 @@ L["group of %s · points in its pool"] = "%s 的小組 · 分數計入其積分�
 L["split into %d groups"] = "分為 %d 個小組"
 L["The companion is working, but none of its guild links sends this guild's raids here. Link the guild at %s"] = "夥伴程式正在運作，但它的公會連結都沒有把本公會的團隊送到這裡。請在 %s 連結公會"
 L["No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"] = "尚未收到夥伴程式的消息。如果它正在執行，請等幾分鐘；否則請在 %s 下載"
-L["Raids from the site go on the calendar from an officer's client. Your rank is above the guild's officer ranks, so here they only show in this tab."] = "網站上的團隊透過幹部的用戶端進入行事曆。你的階級不在公會幹部階級內，所以這裡只在此分頁顯示。"
+L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."] = "網站上的團隊會以唯讀方式顯示在你的行事曆上。你的階級不是公會的幹部階級，所以只有幹部的用戶端會把它們放進全公會的行事曆。"
 L["Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."] = "在這裡建立的活動只留在遊戲中。若要在 Discord 報名，請在 guildos.me 或用 /raid create 建立團隊。"
 L["Every year on %s"] = "每年 %s"
 
@@ -5262,3 +5262,6 @@ L["The merge failed: nothing was changed."] = "合併失敗：沒有任何改動
 -- /gos recruit welcome with an officer's own messages (Modules/RecruitmentSystem.lua)
 L["(your own messages, not shared)"] = "（你自己的訊息，不共享）"
 L["The welcome message was not changed."] = "歡迎訊息未變更。"
+
+-- The site's raids on everyone's calendar, read-only (Modules/Calendar.lua, UI/CalendarPanel.lua)
+L["From guildos.me, read-only: sign up in Discord or on the website."] = "來自 guildos.me，唯讀：請在 Discord 或網站上報名。"

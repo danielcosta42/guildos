@@ -629,6 +629,14 @@ function GuildOS:CreateCalendarSub(panel)
                 where = r.where, leader = r.leader, going = r.going, size = r.size }
         end
 
+        -- The site's raids this client's companion brought that the calendar does not hold (an officer's client writes
+        -- them in): read-only, from guildos.me (Calendar:SiteRaidsToShow).
+        for _, r in ipairs(CAL().SiteRaidsToShow and CAL():SiteRaidsToShow() or {}) do
+            local k = keyOfTs(r.when)
+            byDay[k] = byDay[k] or {}
+            byDay[k][#byDay[k] + 1] = r
+        end
+
         local dim = daysInMonth(f.viewYear, f.viewMonth)
         -- The month's birthdays and join anniversaries, worked out now (#428).
         if BD then
@@ -813,10 +821,11 @@ function GuildOS:CreateCalendarSub(panel)
         local listW = UI:LaidWidth(child)
         if not listW or listW < 60 then listW = 360 end
 
-        local evs, virtual, allied = {}, {}, {}
+        local evs, virtual, allied, siteRaids = {}, {}, {}, {}
         for _, e in ipairs((sel and byDay and byDay[sel]) or {}) do
             if e.virtual then virtual[#virtual + 1] = e
             elseif e.allied then allied[#allied + 1] = e
+            elseif e.siteRaid then siteRaids[#siteRaids + 1] = e
             else evs[#evs + 1] = e end
         end
         local yy = 0
@@ -827,6 +836,17 @@ function GuildOS:CreateCalendarSub(panel)
             yy = yy + 20
         end
         if #virtual > 0 then yy = yy + 8 end
+        -- The site's raids not held as events here: read-only, from guildos.me, signed up for there.
+        for _, e in ipairs(siteRaids) do
+            local fs = text(date("%H:%M ", e.when) .. tint("[guildos.me]", kindColor("RAID")) .. " " .. e.title .. "  "
+                .. tint(string.format("%d/%d", e.going or 0, e.size or 0), soft), 12)
+            across(fs, yy)
+            yy = yy + 18
+            local sub = text(L["From guildos.me, read-only: sign up in Discord or on the website."], 11, soft)
+            across(sub, yy)
+            yy = yy + math.max(16, (sub:GetStringHeight() or 12) + 4)
+        end
+        if #siteRaids > 0 then yy = yy + 8 end
         -- The alliance's open raids: read-only, as the site sent them.
         if #allied > 0 then
             table.sort(allied, function(a, b) return a.when < b.when end)
@@ -1110,7 +1130,7 @@ function GuildOS:CreateCalendarSub(panel)
             yy = yy + math.max(40, (errFS:GetStringHeight() or 20) + 10)
         end
 
-        if sel and #evs == 0 and #virtual == 0 and #allied == 0 then
+        if sel and #evs == 0 and #virtual == 0 and #allied == 0 and #siteRaids == 0 then
             local none = text(canCreate and L["No events. Use New Event to add one."] or L["No events this day."], 12, soft)
             across(none, 0)
             yy = 20

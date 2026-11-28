@@ -3095,7 +3095,7 @@ L["group of %s · points in its pool"] = "grupo de %s · pontos no pool dele"
 L["split into %d groups"] = "dividido em %d grupos"
 L["The companion is working, but none of its guild links sends this guild's raids here. Link the guild at %s"] = "O companion está funcionando, mas nenhum vínculo de guilda dele manda as raides desta guilda para cá. Vincule a guilda em %s"
 L["No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"] = "Nada do companion ainda. Se ele está aberto, espere alguns minutos; se não, baixe em %s"
-L["Raids from the site go on the calendar from an officer's client. Your rank is above the guild's officer ranks, so here they only show in this tab."] = "As raides do site entram no calendário pelo cliente de um oficial. Sua patente está acima das patentes de oficial da guilda, então aqui elas só aparecem nesta aba."
+L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."] = "As raides do site aparecem no seu calendário, só para leitura. Sua patente não é uma das patentes de oficial da guilda, então só o cliente de um oficial as coloca no calendário da guilda para todos."
 L["Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."] = "Eventos criados aqui ficam no jogo. Para inscrições no Discord, crie a raide em guildos.me ou com /raid create."
 L["Every year on %s"] = "Todo ano em %s"
 
@@ -5447,3 +5447,6 @@ L["The merge failed: nothing was changed."] = "A mesclagem falhou: nada foi alte
 -- /gos recruit welcome with an officer's own messages (Modules/RecruitmentSystem.lua)
 L["(your own messages, not shared)"] = "(suas próprias mensagens, não compartilhadas)"
 L["The welcome message was not changed."] = "A mensagem de boas-vindas não foi alterada."
+
+-- The site's raids on everyone's calendar, read-only (Modules/Calendar.lua, UI/CalendarPanel.lua)
+L["From guildos.me, read-only: sign up in Discord or on the website."] = "Do guildos.me, só para leitura: inscreva-se no Discord ou no site."

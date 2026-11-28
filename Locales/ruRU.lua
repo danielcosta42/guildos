@@ -2910,7 +2910,7 @@ L["group of %s · points in its pool"] = "группа состава %s · оч
 L["split into %d groups"] = "разделён на группы: %d"
 L["The companion is working, but none of its guild links sends this guild's raids here. Link the guild at %s"] = "Компаньон работает, но ни одна из его привязок гильдии не присылает сюда рейды этой гильдии. Привяжите гильдию на %s"
 L["No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"] = "От компаньона пока ничего. Если он запущен, подождите несколько минут; если нет, скачайте его на %s"
-L["Raids from the site go on the calendar from an officer's client. Your rank is above the guild's officer ranks, so here they only show in this tab."] = "Рейды с сайта попадают в календарь через клиент офицера. Ваше звание ниже офицерских званий гильдии, поэтому здесь они видны только на этой вкладке."
+L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."] = "Рейды с сайта видны в вашем календаре, только для чтения. Ваше звание не входит в офицерские звания гильдии, поэтому в календарь гильдии для всех их вносит только клиент офицера."
 L["Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."] = "События, созданные здесь, остаются в игре. Для записи в Discord создайте рейд на guildos.me или командой /raid create."
 L["Every year on %s"] = "Каждый год %s"
 
@@ -5262,3 +5262,6 @@ L["The merge failed: nothing was changed."] = "Объединение не уд�
 -- /gos recruit welcome with an officer's own messages (Modules/RecruitmentSystem.lua)
 L["(your own messages, not shared)"] = "(ваши собственные сообщения, не общие)"
 L["The welcome message was not changed."] = "Приветствие не изменено."
+
+-- The site's raids on everyone's calendar, read-only (Modules/Calendar.lua, UI/CalendarPanel.lua)
+L["From guildos.me, read-only: sign up in Discord or on the website."] = "С guildos.me, только для чтения: записывайтесь в Discord или на сайте."

@@ -1020,7 +1020,7 @@ L["Pick a dungeon"] = "Pick a dungeon"
 L["Other (type a name)"] = "Other (type a name)"
 L["The companion is working, but none of its guild links sends this guild's raids here. Link the guild at %s"] = "The companion is working, but none of its guild links sends this guild's raids here. Link the guild at %s"
 L["No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"] = "No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"
-L["Raids from the site go on the calendar from an officer's client. Your rank is above the guild's officer ranks, so here they only show in this tab."] = "Raids from the site go on the calendar from an officer's client. Your rank is above the guild's officer ranks, so here they only show in this tab."
+L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."] = "Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."
 L["Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."] = "Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."
 L["Every year on %s"] = "Every year on %s"
 
@@ -3189,3 +3189,6 @@ L["The merge failed: nothing was changed."] = "The merge failed: nothing was cha
 -- /gos recruit welcome with an officer's own messages (Modules/RecruitmentSystem.lua)
 L["(your own messages, not shared)"] = "(your own messages, not shared)"
 L["The welcome message was not changed."] = "The welcome message was not changed."
+
+-- The site's raids on everyone's calendar, read-only (Modules/Calendar.lua, UI/CalendarPanel.lua)
+L["From guildos.me, read-only: sign up in Discord or on the website."] = "From guildos.me, read-only: sign up in Discord or on the website."
