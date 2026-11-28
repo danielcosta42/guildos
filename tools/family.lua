@@ -661,6 +661,29 @@ check(not F:Active() and env.joined[CH2] == nil and F.GoneOf(GuildOS.db).version
 check(env.published[#env.published].data.gone.version == 4 and env.published[#env.published].data.gone.key == KEY2,
   "and the officer tells the guild")
 
+-- An officer answers a member's ask after a random moment, unless another officer's relay came first; a second ask
+-- does not re-arm the answer the first one no longer needed.
+do
+  load("tbc", BRANCH, 0)
+  local Fa = GuildOS.Family
+  env.block = { guild = BRANCH, at = 1790999000, family = contract() }
+  Fa:SyncSite()
+  local function sites()
+    local n = 0
+    for _, p in ipairs(env.published) do if p.dom == "family" and p.act == "site" then n = n + 1 end end
+    return n
+  end
+  local base = sites()
+  env.sync.family({ act = "ask", data = { version = 1, at = 0 } }, "Ana")
+  env.clock = env.clock + 0.001
+  env.sync.family({ act = "site", data = { f = contract(), at = 1790999000 } }, "Ofi")   -- another officer answered
+  env.clock = env.clock + 0.001
+  env.sync.family({ act = "ask", data = { version = 1, at = 0 } }, "Bia")
+  runTimers(env.clock + 10)
+  check(sites() - base == 1, "the first ask's answer stays unneeded; only the second ask is answered (" .. (sites() - base) .. ")")
+  env.block = nil
+end
+
 -- ════════════════════════════════════════════════════════════════════════
 -- 3. The relay, on a member without the companion
 -- ════════════════════════════════════════════════════════════════════════
