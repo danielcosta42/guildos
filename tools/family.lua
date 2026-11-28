@@ -701,6 +701,98 @@ relay({ act = "site", data = { f = contract({ version = 6 }), at = 1790999999 } 
 check(GuildOS.db.familySite.version == 5 and not GuildOS.db.familySite.relayed, "never over this client's own block")
 
 -- ════════════════════════════════════════════════════════════════════════
+-- 3b. Members pass it on (#460): only into an empty place, never an end or a replacement, the officers win
+-- ════════════════════════════════════════════════════════════════════════
+load("tbc", BRANCH, 5)
+F = GuildOS.Family
+env.officer = false
+env.roster = { { "Ana", 5 }, { "Bia", 5 }, { "Ofi", 0 } }
+relay = env.sync.family
+-- A member who holds none takes a member's relay that reads fully and names our guild.
+relay({ act = "have", data = { f = contract({ main = "Outra Guilda", guilds = {
+  { name = "Outra Guilda", main = true }, { name = "Mais Uma", self = true } } }) } }, "Bia")
+check(not F:Active(), "a forged family naming other guilds than ours is refused")
+relay({ act = "have", data = { f = contract({ key = "x" }) } }, "Bia")
+check(not F:Active(), "one that is not the contract is refused")
+relay({ act = "have", data = { f = contract(), at = 1790999000 } }, "Bia")
+check(F:Active() and GuildOS.db.familySite.source == "member" and GuildOS.db.familySite.relayed,
+  "a member's relay is taken when none is held, marked as a member's")
+-- It grants nothing: no officer by its ranks, no redirect by its "full", no invite job on its word.
+check(not F:Trusted() and not F:IsOfficer(MAIN, 0) and F:MainRankOf(BRANCH, 1) == nil and F:Redirect() == nil
+  and not F:MainFull(), "a member's relay makes nobody an officer and redirects nothing")
+local jobs = 0
+local keepFI = GuildOS.Recruitment.FamilyInvite
+GuildOS.Recruitment.FamilyInvite = function() jobs = jobs + 1 end
+F:_OnInvite("Chefe-Realm", MAIN, 0, { "Novato" })
+check(jobs == 0, "no invite job is taken on a member's relay")
+GuildOS.Recruitment.FamilyInvite = keepFI
+check(not GuildOS.IsOfficerByName or not GuildOS:IsOfficerByName("Bia"), "nor does the guild's own officer check change")
+-- Held: a member's relay is never taken over it, nor an end, nor a new version or key from a member.
+relay({ act = "have", data = { f = contract({ version = 4, full = false }), at = 1790999500 } }, "Bia")
+check(GuildOS.db.familySite.version == 3 and GuildOS.db.familySite.full == true, "held: another member's relay is ignored")
+relay({ act = "have", data = { f = contract({ key = KEY2, version = 1 }), at = 1791000000 } }, "Bia")
+check(GuildOS.db.familySite.key == KEY, "nor another key from a member")
+relay({ act = "have", data = { gone = { version = 3, key = KEY } } }, "Bia")
+relay({ act = "site", data = { gone = { version = 3, key = KEY } } }, "Bia")
+check(F:Active(), "a member can never end it")
+-- The first officer relay replaces it on any difference, and the officer wins from then on.
+relay({ act = "site", data = { f = contract({ full = false }), at = 1790998000 } }, "Ofi")
+check(GuildOS.db.familySite.full == nil and GuildOS.db.familySite.source == nil and F:Trusted(),
+  "an officer's relay replaces a member's on any difference, even from an older block")
+relay({ act = "have", data = { f = contract(), at = 1790999999 } }, "Bia")
+check(GuildOS.db.familySite.full == nil, "and a member's relay never comes back over it")
+-- The same family from an officer: it becomes the officer's.
+GuildOS.db.familySite = nil
+relay({ act = "have", data = { f = contract(), at = 1790999000 } }, "Bia")
+relay({ act = "site", data = { f = contract(), at = 1790999000 } }, "Ofi")
+check(GuildOS.db.familySite.source == nil and F:Trusted(), "the same one from an officer becomes the officer's")
+-- An ended key is never taken from a member, whatever its version.
+relay({ act = "site", data = { gone = { version = 3, key = KEY } } }, "Ofi")
+check(not F:Active(), "the officer ends it")
+relay({ act = "have", data = { f = contract({ version = 7 }), at = 1791000500 } }, "Bia")
+check(not F:Active(), "a member's relay of an ended key, even a newer version, is refused")
+relay({ act = "have", data = { f = contract({ key = KEY2, version = 1 }), at = 1791000500 } }, "Bia")
+check(F:Active() and GuildOS.db.familySite.key == KEY2 and GuildOS.db.familySite.source == "member",
+  "a family of another key, into an empty place, is taken")
+-- Own block: a member's relay never goes over it.
+env.block = { guild = BRANCH, at = 1790999000, family = contract({ version = 5 }) }
+F:SyncSite()
+check(GuildOS.db.familySite.source == nil and GuildOS.db.familySite.key == KEY, "the own block replaces it")
+env.block = nil
+-- The answer: only to an ask from somebody holding none, after the officers' window, once among many.
+GuildOS.db.familySite = nil
+F._readOf = nil
+relay({ act = "site", data = { f = contract(), at = 1790999000 } }, "Ofi")
+local before = #env.published
+relay({ act = "ask", data = { version = 3, at = 1790999000, key = KEY } }, "Ana")
+runTimers(env.clock + 20)
+check(#env.published == before, "an ask from somebody who holds one draws no member answer")
+relay({ act = "ask", data = { version = 0, at = 0 } }, "Ana")
+local t0 = env.clock
+runTimers(t0 + F.MEMBER_ANSWER_WAIT - 0.01)
+check(#env.published == before, "nothing within the officers' window")
+runTimers(t0 + F.MEMBER_ANSWER_WAIT + F.ANSWER_MAX + 1)
+local last = env.published[#env.published]
+check(#env.published == before + 1 and last.act == "have" and last.data.f.key == KEY and last.data.f.source == nil
+  and last.data.f.relayed == nil, "then one answer, the family as it travels")
+-- Somebody answered first (an officer or another member): this client stays quiet.
+before = #env.published
+relay({ act = "ask", data = { version = 0, at = 0 } }, "Ana")
+relay({ act = "have", data = { f = contract(), at = 1790999000 } }, "Bia")
+runTimers(env.clock + 20)
+check(#env.published == before, "another member answered first: no second answer")
+-- A member's relay is never passed on.
+GuildOS.db.familySite = nil
+relay({ act = "have", data = { f = contract(), at = 1790999000 } }, "Bia")
+before = #env.published
+relay({ act = "ask", data = { version = 0, at = 0 } }, "Ana")
+runTimers(env.clock + 20)
+check(#env.published == before, "a family a member relayed is not passed on")
+local ssSrc = io.open(ADDON .. "/Modules/SyncService.lua"):read("*a")
+check(ssSrc:find("family = { ask = true, have = true }", 1, true) and not ssSrc:find("family = { ask = true, have = true, site", 1, true),
+  "on the wire a member may ask and pass it on, never send an officer's relay")
+
+-- ════════════════════════════════════════════════════════════════════════
 -- 4. The full main's officer: the keyword whisper goes to the branch
 -- ════════════════════════════════════════════════════════════════════════
 load("tbc", MAIN, 0)
