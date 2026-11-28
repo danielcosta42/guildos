@@ -1,6 +1,4 @@
-## [2.1.0] - 2026-11-27
+## [2.2.2] - 2026-11-28
 
-### Added
-- Dark mode in Settings › Interface: ebony wood and darker parchment cards with light ink, the same gold (applies after a reload).
-- The button that opens the game's own guild window is back, in the title bar.
-- You can now turn off seeing guildmates on your map (Settings › Privacy), as you could already stop sharing your own position.
+### Fixed
+- Fixed a stutter every time you entered or left combat after opening the Web tab with publishing on: the website export was rebuilt at every combat edge (up to two seconds in a big guild); it now only is when the tab opens or the switch changes.

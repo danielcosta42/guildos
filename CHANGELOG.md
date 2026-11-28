@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.2.2] - 2026-11-28
+
+### Fixed
+- Fixed a stutter every time you entered or left combat after opening the Web tab with publishing on: the website export was rebuilt at every combat edge (up to two seconds in a big guild); it now only is when the tab opens or the switch changes.
+
+
+## [2.2.1] - 2026-11-28
+
+### Fixed
+- Fixed lag spikes for guilds whose officers publish to guildos.me: the alliance directory the Companion brings is read a few milliseconds at a time after login and never in combat, and the roster is no longer re-read on every addon message (opening the Hall went from about 470 ms to 20 ms).
+
+
+## [2.2.0] - 2026-11-27
+
+### Added
+- The first cards of the welcome and What's new now ask light or dark, with the dark mode switch right there.
+- Guildmates no longer show on the minimap unless you turn it on (Settings › Interface); they stay on the world map.
+
+
 ## [2.1.0] - 2026-11-27
 
 ### Added
