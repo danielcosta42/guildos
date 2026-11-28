@@ -1602,6 +1602,10 @@ function Recruitment:CreatePopupFrame()
     channelLine:SetPoint("TOPLEFT", PAD, -top)
     channelLine:SetWidth(cw)
     channelLine:SetJustifyH("LEFT")
+    -- A long list of channels (WoW: Forever's realm channels) wraps, and the ad below moves down with it rather
+    -- than being drawn over (Discord, thanks Ley).
+    channelLine:SetWordWrap(true)
+    if channelLine.SetNonSpaceWrap then channelLine:SetNonSpaceWrap(true) end
     channelLine:SetTextColor(C.textSoft.r, C.textSoft.g, C.textSoft.b)
     f.channelLine = channelLine
 
@@ -1609,7 +1613,7 @@ function Recruitment:CreatePopupFrame()
     -- (the mockup's `.fw .msg`).
     local msgText = f:CreateFontString(nil, "OVERLAY")
     GuildOS:ApplyFont(msgText, 12, "reading")
-    msgText:SetPoint("TOPLEFT", PAD + 8, -(top + 26))
+    msgText:SetPoint("TOPLEFT", channelLine, "BOTTOMLEFT", 8, -12)
     msgText:SetWidth(cw - 16)
     msgText:SetJustifyH("LEFT")
     msgText:SetTextColor(C.text.r, C.text.g, C.text.b)
@@ -1782,7 +1786,9 @@ function Recruitment:ShowSendPopup()
 
     -- Layout: size the frame to the wrapped message, then the button row (or the
     -- join-channel hint if nothing is joined).
-    local y = (f.top or 38) + 26 + math.max(f.msgText:GetStringHeight() or 14, 14) + 16
+    -- The channel line wraps to as many lines as it needs, and the ad starts under its last one.
+    local chH = math.max(f.channelLine:GetStringHeight() or 14, 14)
+    local y = (f.top or 38) + chH + 12 + math.max(f.msgText:GetStringHeight() or 14, 14) + 16
     if joined == 0 then
         f.hint:ClearAllPoints()
         f.hint:SetPoint("TOPLEFT", PAD, -y)
