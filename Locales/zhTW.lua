@@ -5200,3 +5200,7 @@ L["An older copy of this guild is also on this account: %s (%s). To keep both, u
 L["Show What's new after updates"] = "更新後顯示新內容"
 L["Opens What's new at login after a new version (never for a small fix). Off: read it any time in Settings › Help."] = "新版本後登入時開啟新內容（小修正不會開啟）。關閉：可隨時在 設定 › 說明 中查看。"
 L["what's new, release notes, patch notes, changelog, update, popup, news"] = "新內容, 更新說明, 修補說明, 更新日誌, 更新, 彈窗, 新聞, what's new"
+
+-- Editing the public note from the roster (UI/RosterFrame.lua, Modules/NoteCommand.lua)
+L["Edit public note"] = "編輯公開備註"
+L["This client lets only the game's own guild roster change notes: it opens now, edit %s's note there."] = "此用戶端只允許在遊戲內建的公會名單中修改備註：現在將其開啟，請在那裡編輯 %s 的備註。"

@@ -297,6 +297,22 @@ check(NoteCommand.NOTE_MAX == 31, "the cap the box is sized to is the module's")
 
 client({ roster = ANA, setNote = true })
 check(NoteCommand:Current("Ana", "Firemaw") == "old", "the box opens with the note as it reads now")
+-- How the roster's "Edit public note" edits it (thanks chioku_k): written here where the game lets an addon, the
+-- game's own roster where only the rank may, nothing where neither.
+do
+  local C = GuildOS.Compat
+  local keepCan, keepRank = C.CanEditPublicNote, C.RankEditsNote
+  C.CanEditPublicNote, C.RankEditsNote = function() return true end, function() return true end
+  check(NoteCommand:EditMode() == "write", "Anniversary with the permission: written by Guild OS")
+  C.CanEditPublicNote = function() return false end
+  check(NoteCommand:EditMode() == "game", "Forever or retail, the rank may: the game's roster")
+  C.RankEditsNote = function() return false end
+  check(NoteCommand:EditMode() == nil, "the rank may not: no entry")
+  C.CanEditPublicNote, C.RankEditsNote = keepCan, keepRank
+  local roster = io.open(ADDON .. "/UI/RosterFrame.lua"):read("*a")
+  check(roster:find('L["Edit public note"]', 1, true) and roster:find("GuildOS.NoteCommand:EditMode()", 1, true)
+    and roster:find("GuildOS:OpenBlizzardGuildUI()", 1, true), "the roster menu offers it by that mode")
+end
 client({ roster = TWO_BOBS, setNote = true })
 check(NoteCommand:Current("Bob") == "", "a name the roster cannot pin down opens an empty box")
 

@@ -3127,3 +3127,7 @@ L["An older copy of this guild is also on this account: %s (%s). To keep both, u
 L["Show What's new after updates"] = "Show What's new after updates"
 L["Opens What's new at login after a new version (never for a small fix). Off: read it any time in Settings › Help."] = "Opens What's new at login after a new version (never for a small fix). Off: read it any time in Settings › Help."
 L["what's new, release notes, patch notes, changelog, update, popup, news"] = "what's new, release notes, patch notes, changelog, update, popup, news"
+
+-- Editing the public note from the roster (UI/RosterFrame.lua, Modules/NoteCommand.lua)
+L["Edit public note"] = "Edit public note"
+L["This client lets only the game's own guild roster change notes: it opens now, edit %s's note there."] = "This client lets only the game's own guild roster change notes: it opens now, edit %s's note there."

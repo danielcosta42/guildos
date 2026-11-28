@@ -25,6 +25,17 @@ function NoteCommand:Initialize()
     self:_RegisterTests()
 end
 
+-- How this client edits a member's public note from Guild OS (the roster's right-click, Discord, thanks chioku_k):
+-- "write" where the game lets an addon write it (TBC Anniversary, with the rank's permission), "game" where the
+-- rank may edit notes but the client forbids an addon to (WoW: Forever, retail: the game's own roster does it), nil
+-- when this rank may not edit public notes at all.
+function NoteCommand:EditMode()
+    local Compat = GuildOS.Compat
+    if Compat.CanEditPublicNote() then return "write" end
+    if Compat.RankEditsNote("public") then return "game" end
+    return nil
+end
+
 -- Pure: returns the note text (<=31 bytes, "" to clear) or nil if not a !note
 -- command. The text is member-authored and every OTHER client renders it, so it
 -- goes through the shared sanitizer: UI escapes stripped (a bare "|T...|t" would

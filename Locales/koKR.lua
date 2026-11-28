@@ -5200,3 +5200,7 @@ L["An older copy of this guild is also on this account: %s (%s). To keep both, u
 L["Show What's new after updates"] = "업데이트 후 새 기능 보기"
 L["Opens What's new at login after a new version (never for a small fix). Off: read it any time in Settings › Help."] = "새 버전 이후 접속할 때 새 기능을 엽니다(작은 수정에는 열지 않음). 끄면: 설정 › 도움말에서 언제든 볼 수 있습니다."
 L["what's new, release notes, patch notes, changelog, update, popup, news"] = "새 기능, 릴리스 노트, 패치 노트, 변경 기록, 업데이트, 팝업, 소식, what's new"
+
+-- Editing the public note from the roster (UI/RosterFrame.lua, Modules/NoteCommand.lua)
+L["Edit public note"] = "공개 쪽지 편집"
+L["This client lets only the game's own guild roster change notes: it opens now, edit %s's note there."] = "이 클라이언트는 게임의 길드 목록에서만 쪽지를 바꿀 수 있습니다: 지금 열리니 거기서 %s의 쪽지를 편집하세요."

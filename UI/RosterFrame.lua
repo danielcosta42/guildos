@@ -2569,11 +2569,21 @@ local function MemberDropdown_Initialize(self, level)
 
     -- The public note everybody sees (issue #162): for whoever the rank lets edit it, officer or
     -- not, their own included.
-    if GuildOS.NoteCommand and GuildOS.Compat.CanEditPublicNote() then
+    -- Where the client forbids an addon to write it (WoW: Forever, retail) but the rank may, the game's own roster
+    -- opens on it instead (Discord, thanks chioku_k).
+    local noteMode = GuildOS.NoteCommand and GuildOS.NoteCommand:EditMode()
+    if noteMode then
         info = UIDropDownMenu_CreateInfo()
         info.notCheckable = true
-        info.text = L["Add note"]
-        info.func = function() ShowPublicNote(data) end
+        info.text = L["Edit public note"]
+        info.func = function()
+            if noteMode == "write" then
+                ShowPublicNote(data)
+            else
+                GuildOS:Print(string.format(L["This client lets only the game's own guild roster change notes: it opens now, edit %s's note there."], data.name or "?"))
+                GuildOS:OpenBlizzardGuildUI()
+            end
+        end
         UIDropDownMenu_AddButton(info, level)
     end
 

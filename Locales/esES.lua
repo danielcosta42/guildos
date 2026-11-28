@@ -5321,3 +5321,7 @@ L["An older copy of this guild is also on this account: %s (%s). To keep both, u
 L["Show What's new after updates"] = "Mostrar Novedades tras las actualizaciones"
 L["Opens What's new at login after a new version (never for a small fix). Off: read it any time in Settings › Help."] = "Abre Novedades al conectar tras una versión nueva (nunca por un arreglo pequeño). Desactivado: léelo cuando quieras en Ajustes › Ayuda."
 L["what's new, release notes, patch notes, changelog, update, popup, news"] = "novedades, notas de versión, notas del parche, changelog, actualización, ventana, noticias, what's new"
+
+-- Editing the public note from the roster (UI/RosterFrame.lua, Modules/NoteCommand.lua)
+L["Edit public note"] = "Editar nota pública"
+L["This client lets only the game's own guild roster change notes: it opens now, edit %s's note there."] = "Este cliente solo deja cambiar las notas en la lista de hermandad del propio juego: se abre ahora, edita allí la nota de %s."
