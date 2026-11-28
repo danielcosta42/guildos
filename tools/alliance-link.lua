@@ -347,6 +347,21 @@ local ev = replayed[1][1]
 check(ev.event == "CHAT_MSG_GUILD", "as a line of /g")
 check(ev.args[1]:find("[Guilda B]", 1, true) and ev.args[1]:find("bora", 1, true), "tagged with the guild")
 check(ev.args[2] == "Bob-Realm" and ev.args[12] == "Player-1-B" and ev.args[11] == 77, "the sender, line and GUID of the channel line")
+-- Where the game's handler will not take the replay, the plain line goes in the guild chat's colour, never white.
+do
+  local keep, got = ChatFrame_MessageEventHandler, nil
+  ChatFrame_MessageEventHandler = function() error("refused") end
+  ChatTypeInfo = { GUILD = { r = 0.1, g = 0.9, b = 0.2 } }
+  ChatFrame1.AddMessage = function(_, text, r, g, b) got = { text = text, r = r, g = g, b = b } end
+  hear("G" .. Link.Code("Guilda B") .. " cor", "Bob-Realm", nil, "Player-1-B")
+  check(got and got.text:find("cor", 1, true) and got.r == 0.1 and got.g == 0.9 and got.b == 0.2,
+    "a line the handler refused prints in the guild chat's colour")
+  ChatTypeInfo = nil
+  got = nil
+  hear("G" .. Link.Code("Guilda B") .. " cor2", "Bob-Realm", nil, "Player-1-B")
+  check(got and got.r and got.g == 1.0, "and in the game's guild green without chat settings")
+  ChatFrame_MessageEventHandler, ChatFrame1.AddMessage = keep, nil
+end
 local entries = GC:Entries(nil)
 check(entries[#entries].g == "Guilda B" and entries[#entries].c == "MAGE", "the Guild tab has it, with its guild and class")
 

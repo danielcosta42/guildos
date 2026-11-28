@@ -1116,7 +1116,10 @@ function Link:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName
         if f and GuildOS.Compat.ChatFrameShows(f, "GUILD") then
             if not GuildOS.Compat.ReplayChatEvent(f, "CHAT_MSG_GUILD", tagged, author, lang, "", target, flags,
                                                   0, 0, "", 0, lineID, guid) and f.AddMessage then
-                f:AddMessage(Link.FormatPlain(guild, author, text))
+                -- In the guild chat's own colour: AddMessage without one prints white (#449, the allied lines
+                -- showed white under green guild lines where the game's handler would not take the replay).
+                local r, g, b = Link.GuildChatColor()
+                f:AddMessage(Link.FormatPlain(guild, author, text), r, g, b)
             end
         end
     end
@@ -1147,6 +1150,15 @@ function Link:_OnPresence(event, author, chanBaseName)
 end
 
 -- Where a frame has no handler to replay through: the line as /g reads.
+--- The colour the player's chat settings give guild lines (ChatTypeInfo.GUILD), the game's default green without them.
+function Link.GuildChatColor()
+    local info = type(ChatTypeInfo) == "table" and ChatTypeInfo.GUILD
+    if type(info) == "table" and tonumber(info.r) and tonumber(info.g) and tonumber(info.b) then
+        return info.r, info.g, info.b
+    end
+    return 0.25, 1.0, 0.25
+end
+
 function Link.FormatPlain(guild, author, text)
     local tag = "|cff" .. GuildOS.Alliance.GuildColorHex(guild) .. "[" .. guild .. "]|r"
     local who = tag .. " |Hplayer:" .. author .. "|h[" .. Link.Speaker(author) .. "]|h"
