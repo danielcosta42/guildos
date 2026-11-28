@@ -617,8 +617,9 @@ function Family:_Answer(version, at, key)
                          and Family.Ended(goneOf(GuildOS.db), { key = key, version = version })) then
         return
     end
+    -- Compared with the moment of this ask, never reset: a second ask must not re-arm the timers of officers whose
+    -- answer to the first was already made unnecessary by somebody else's.
     local asked = clock()
-    self._siteHeard = nil
     GuildOS.Compat.After(math.random() * Family.ANSWER_MAX, function()
         if (self._siteHeard or -1) >= asked then return end
         self:PublishSite()

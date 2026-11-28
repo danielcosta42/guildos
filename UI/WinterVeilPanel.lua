@@ -56,7 +56,7 @@ local function nameOf(key)
     return cc and colored(short, cc) or short
 end
 
-local function dayOf(t) return date("%d/%m", t) end
+local function dayOf(t) return GuildOS:DateText(t) end   -- the account's order of day and month
 
 local function fromOf(o)
     return o.host and L["Frimm, the host"] or (o.from and nameOf(o.from) or "?")
@@ -1057,7 +1057,7 @@ function GuildOS:CreateWinterVeilPanel(container)
             wdFace:SetFace("happy")
             wdSay:Say(nil, L["Double ribbon. No shaking it before the time."])
         end
-        wdUntil:SetText(string.format(L["UNTIL THE OPENING · %s"], date("%d/%m %H:%M", e.openAt)))
+        wdUntil:SetText(string.format(L["UNTIL THE OPENING · %s"], GuildOS:DateText(e.openAt, " %H:%M")))
         local open_ = phase == "wrapping"
         rewrapBtn:SetShown(open_)
         rewrapBtn:SetEnabled(WV:HasCompanion())

@@ -478,6 +478,29 @@ check(f.band ~= "bar" and f.activeRoom == "raids", "a room picked while folded u
 f:ToggleCollapsed()
 groupsItem.func()
 check(f.band ~= "bar" and f.activeRoom == "raids" and f.activeEntry.id == "groups", "and Groups too")
+-- The compact bar moves on its own (thanks Max): dragged somewhere else, it folds back there next time, and the
+-- window unfolds where it was open.
+do
+  local g = GuildOS:GetSetting("window")
+  g.barLeft, g.barTop, g.openLeft, g.openTop = nil, nil, nil, nil
+  f:ClearAllPoints(); f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", 100, 700)
+  f:ToggleCollapsed()
+  check(f.band == "bar" and f:GetLeft() == 100 and f:GetTop() == 700, "the first fold: the bar where the window was")
+  f:ClearAllPoints(); f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", 900, 60)   -- the bar dragged to the bottom
+  UI:SaveWindowGeometry(f)
+  f:ToggleCollapsed()
+  check(f.band ~= "bar" and f:GetLeft() == 100 and f:GetTop() == 700 and g.barLeft == 900 and g.barTop == 60,
+    "unfolded: the window back where it was open, the bar's place kept")
+  f:ToggleCollapsed()
+  check(f.band == "bar" and f:GetLeft() == 900 and f:GetTop() == 60, "folded again: the bar where it was left")
+  f:ToggleCollapsed()
+  check(f:GetLeft() == 100 and f:GetTop() == 700, "and open again where it was")
+  -- A size bigger than the screen comes back clamped, not only its corner.
+  f:ToggleCollapsed()
+  g.restoreW, g.restoreH = 5000, 3000
+  f:ToggleCollapsed()
+  check(f.w <= SCREEN_W / (f.scale or 1) and f.h <= SCREEN_H / (f.scale or 1), "unfolded too big: clamped to the screen, size and all")
+end
 -- A click elsewhere closes the menu without a full-screen catcher (#449): GLOBAL_MOUSE_DOWN where it exists.
 fire(mm, "OnClick", "RightButton")
 local menu = GuildOSMinimapMenu
@@ -688,6 +711,14 @@ PixelUtil = nil
 GuildOS.db.settings.uiScale = 1.1
 UI:ApplyScale()
 check(f.scale == 1.1, "changing the UI scale rescales the window")
+-- At 150% a window near the right edge is brought back onto the (smaller, in its units) screen, size and all.
+f:SetSize(1400, 800)
+f:ClearAllPoints(); f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", 500, 880)
+GuildOS.db.settings.uiScale = 1.5
+UI:ApplyScale()
+local sw, sh = SCREEN_W / 1.5, SCREEN_H / 1.5
+check(f.scale == 1.5 and f:GetLeft() >= 0 and f:GetLeft() + f.w <= sw and f:GetTop() <= sh and f:GetTop() - f.h >= 0
+  and f.w <= sw and f.h <= sh, "150%: the window is clamped back inside the screen (" .. f:GetLeft() .. "," .. f:GetTop() .. ")")
 GuildOS.db.settings.uiScale = nil
 GuildOS.db.settings.window = nil
 GuildOS.RosterFrame = nil

@@ -93,6 +93,16 @@ local function newCard(parent, title, dark)
 end
 
 -- A core's origin, as the list and the header say it.
+-- The guests and reserves of a core, as one short text ("2 guests · 3 in reserve"), or nil when it has neither.
+local function guestsAndBench(CM, name, comp)
+    local parts, guests = {}, 0
+    for _ in pairs(CM.GetGuests and CM:GetGuests(name) or {}) do guests = guests + 1 end
+    if guests == 1 then parts[#parts + 1] = L["1 guest"]
+    elseif guests > 1 then parts[#parts + 1] = string.format(L["%d guests"], guests) end
+    if (comp.bench or 0) > 0 then parts[#parts + 1] = string.format(L["%d in reserve"], comp.bench) end
+    return #parts > 0 and table.concat(parts, " \194\183 ") or nil
+end
+
 local function originOf(CM, name)
     if CM:IsFromDiscord(name) then return L["from Discord"] end
     return L["only in this game"]
@@ -401,7 +411,8 @@ function GuildOS:CreateCoresPanel(panel)
         local core = GuildOS.db.cores[coreName]
         if type(core.schedule) == "string" and core.schedule ~= "" then parts[#parts + 1] = core.schedule end
         parts[#parts + 1] = string.format(L["%d of %d members"], comp.total, size)
-        if (comp.bench or 0) > 0 then parts[#parts + 1] = string.format(L["%d in reserve"], comp.bench) end
+        local extra = guestsAndBench(CM, coreName, comp)
+        if extra then parts[#parts + 1] = extra end
         local meta = MakeLabel(header, table.concat(parts, "  \194\183  "), SP.BODY)
         meta:SetPoint("TOPLEFT", SP.PAD, -(SP.PAD + 24 + 6))
         return SP.PAD + 24 + 6 + 18 + SP.FIELD_GAP
@@ -1252,6 +1263,10 @@ function GuildOS:CreateCoresPanel(panel)
             elseif nGroups > 0 then
                 subText = subText .. " \194\183 " .. string.format(L["split into %d groups"], nGroups)
             end
+            -- "0 of 20" counts the titulars only: a Discord core's guests and the reserves are said beside it, so a
+            -- core whose people are all guests or reserves does not read as empty (Discord, thanks Yazrakh).
+            local extra = guestsAndBench(CM, name, comp)
+            if extra then subText = subText .. " \194\183 " .. extra end
             row.sub:SetText(subText)
             row.coreName = name
             row:Show()

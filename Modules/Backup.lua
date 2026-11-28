@@ -132,6 +132,9 @@ function Backup:KeepBeforeUpgrade(db, key, now)
     now = now or time()
     self:PrunePrevious(now)
     if type(GuildOSDB) ~= "table" or type(key) ~= "string" then return false end
+    -- A slot still within its days is never overwritten (#460): what it keeps is the oldest shape, the one a
+    -- restore wants; a later conversion over the same guild has nothing older to add.
+    if type(GuildOSDB._prevVersion) == "table" and GuildOSDB._prevVersion[key] ~= nil then return false end
     local replaced = Backup.Replaced(db)
     if not replaced then return false end
     local schema = {}

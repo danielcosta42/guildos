@@ -671,10 +671,11 @@ function GuildOS:CreateWebPanel(parent, _win)
                 ackText:SetTextColor(dim.r, dim.g, dim.b)
             end
 
-            -- Only an officer's client puts the site's raids on the guild calendar (UpsertWebRaid).
+            -- Only an officer's client puts the site's raids on the guild calendar (UpsertWebRaid); everyone else sees them on
+            -- their own calendar, read-only (Calendar:SiteRaidsToShow).
             local note = L["Writes and reloads the interface. The companion sends it on from your PC."]
             if not GuildOS:IsOfficer() then
-                note = note .. "\n" .. L["Raids from the site go on the calendar from an officer's client. Your rank is above the guild's officer ranks, so here they only show in this tab."]
+                note = note .. "\n" .. L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."]
             end
             publishNote:SetText(note)
         else

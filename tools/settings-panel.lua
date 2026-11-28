@@ -410,6 +410,53 @@ for _, p in ipairs(PAGES) do
   content:SetSize(900, 1)
   GuildOS:RefreshSettingsPanel(content, p)
 end
+-- Day before month (thanks S4ro) and text past 120% (thanks Einstorm), on Interface.
+do
+  parent.SelectSub("interface")
+  local box = find(parent.subPanels.interface.content, "check", "Day before month in dates (dd/mm/yyyy)")
+  check(box ~= nil, "Interface has the date order")
+  local keepLocale = GetLocale
+  GetLocale = function() return "enUS" end
+  GuildOSDB.dateOrder = nil
+  local t = os.time({ year = 2026, month = 11, day = 28, hour = 12 })
+  check(not GuildOS:DayFirst() and GuildOS:DateText(t, "/%Y") == "11/28/2026", "English: month first by default")
+  GuildOS:SetDayFirst(true)
+  check(GuildOSDB.dateOrder == "dmy" and GuildOS:DateText(t, "/%Y") == "28/11/2026", "ticked: dd/mm/yyyy, for the account")
+  GetLocale = function() return "deDE" end
+  GuildOS:SetDayFirst(false)
+  check(GuildOS:DateText(t, "/%Y") == "11/28/2026", "unticked: month first, whatever the language")
+  GuildOSDB.dateOrder = nil
+  check(GuildOS:DateText(t, "/%Y") == "28/11/2026", "unset: the language's order")
+  GetLocale = keepLocale
+  -- Every day-and-month date goes through the helper: none hard-coded day first or month first.
+  for _, f in ipairs({ "UI/WinterVeilPanel.lua", "UI/RaidToolsPanel.lua", "UI/AlliancePanel.lua", "UI/VeilChimney.lua" }) do
+    local src = io.open(ADDON .. "/" .. f):read("*a")
+    check(not src:find("%d/%m", 1, true) and not src:find("%m/%d", 1, true) and src:find("GuildOS:DateText(", 1, true),
+      f .. " writes its dates in the account's order")
+  end
+  check(UI.SCALE_MIN == 0.8 and UI.SCALE_MAX == 1.5, "the scale goes past 120%, up to 150%")
+  local src = io.open(ADDON .. "/UI/SettingsPanel.lua"):read("*a")
+  check(src:find("scale:SetMinMaxValues(UI.SCALE_MIN, UI.SCALE_MAX)", 1, true), "and the slider uses it")
+end
+
+-- "Show What's new after updates" (thanks Xinta): on Interface, the account's choice through the onboarding module.
+do
+  parent.SelectSub("interface")
+  local box = find(parent.subPanels.interface.content, "check", "Show What's new after updates")
+  check(box ~= nil, "Interface has Show What's new after updates")
+  GuildOSDB._onboard = nil
+  check(GuildOS.Onboarding:AutoWhatsNew(), "on by default")
+  GuildOS.Onboarding:SetAutoWhatsNew(false)
+  check(GuildOSDB._onboard.autoWhatsNew == false, "turned off: saved for the account")
+  GuildOS.Onboarding:SetAutoWhatsNew(true)
+  dofile(ADDON .. "/Modules/Search.lua")
+  local hit
+  for _, sct in ipairs(GuildOS.Search.SETTINGS_SECTIONS) do
+    if sct.label == "Show What's new after updates" then hit = sct end
+  end
+  check(hit and hit.sub == "interface" and hit.words:find("release notes", 1, true) and hit.words:find("patch notes", 1, true),
+    "the search finds it by what's new, release notes, patch notes")
+end
 for _, label in ipairs({ "Show minimap button", "Guild button opens Guild OS", "Guild info on item tooltips",
   "Only while holding Shift", "Show login digest",
   "Annotate guild chat (class icon, level, alt tag)", "Class icon", "Level", "Alt tag",
@@ -465,6 +512,36 @@ for _, gone in ipairs({ "Loot & DKP", "My Wishlist", "Loot Council", "Loot Equit
 end
 local danger = find(everything, "button", "Erase guild data")
 check(danger.variant == "danger", "erasing is the danger button")
+
+-- ── #460: an older copy of this guild is labelled as such, with Merge, never Delete; merged, it may go ──
+do
+  local keepKey, keepDb, keepAll = GuildOS.guildKey, GuildOS.db, GuildOSDB
+  local keepAnni, keepRetail = GuildOS.Client.isAnniversary, GuildOS.Client.isRetail
+  GuildOS.Client.isAnniversary, GuildOS.Client.isRetail = false, false   -- WoW: Forever, where the copies are
+  GuildOSDB = { ["Guild-Realm"] = keepDb, ["Guild-"] = { members = { A = { name = "A" } }, _opened = 1 },
+                ["Other-Realm"] = { members = {}, _opened = 1 } }
+  GuildOS.guildKey = "Guild-Realm"
+  local function page()
+    local data = newFrame("Frame", UIParent)
+    data:SetSize(900, 1)
+    GuildOS:RefreshSettingsPanel(data, "data")
+    return data
+  end
+  local data = page()
+  check(shows(data, "Older copy of this guild") and shows(data, "In use") and find(data, "button", "Merge"),
+    "the copy says it is an older copy of this guild, with Merge")
+  local deletes = 0
+  walk(data, function(f) if f.kind == "Button" and f:IsVisible() and f.label and f.label.text == "Delete" then deletes = deletes + 1 end end)
+  check(deletes == 1, "only another guild's has Delete (" .. deletes .. ")")
+  GuildOSDB["Guild-"]._mergedInto = "Guild-Realm"
+  data = page()
+  check(shows(data, "Merged, safe to delete") and not find(data, "button", "Merge"), "merged: it says so, and Merge goes")
+  deletes = 0
+  walk(data, function(f) if f.kind == "Button" and f:IsVisible() and f.label and f.label.text == "Delete" then deletes = deletes + 1 end end)
+  check(deletes == 2, "and it may be deleted")
+  GuildOS.guildKey, GuildOS.db, GuildOSDB = keepKey, keepDb, keepAll
+  GuildOS.Client.isAnniversary, GuildOS.Client.isRetail = keepAnni, keepRetail
+end
 
 -- ── The help page stays light (#449): its guide tiles are paintings, two regions each ─────────
 do

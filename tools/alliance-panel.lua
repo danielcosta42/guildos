@@ -88,6 +88,7 @@ function GuildOS:SanitizeUserText(t) return tostring(t or "") end
 function GuildOS:SetTitleText(fs, t) fs:SetText(t) end   -- Core/Data.lua's, the face aside
 function GuildOS:GetPlayerKey(n, r) return n .. "-" .. r end
 function GuildOS:LocalDate(fmt, ts) return os.date(fmt, ts) end
+function GuildOS:DateText(ts, rest) return os.date("%d/%m" .. (rest or ""), ts) end   -- Core/Utils.lua's, day first
 function GuildOS:GetClassColor() return 1, 1, 1 end
 function GuildOS:Print() end
 function GuildOS.FoldCase(x) return tostring(x or ""):lower() end

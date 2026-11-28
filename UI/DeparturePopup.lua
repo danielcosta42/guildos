@@ -391,7 +391,13 @@ function UI:WelcomeBackList(card, relayout)
         remove:SetWidth(math.ceil(remove.label:GetStringWidth() or 30) + 6)
         remove:SetScript("OnClick", function()
             for _, row in ipairs(rows) do row.box:ClearFocus() end
-            if i <= #R.WelcomeBackList(GuildOS.db.recruitment) then R:RemoveWelcomeBack(i) end
+            if i <= #R.WelcomeBackList(GuildOS.db.recruitment) then
+                local ok, why = R:RemoveWelcomeBack(i)
+                if not ok then
+                    if why then GuildOS:Print(why) end
+                    return
+                end
+            end
             for j = i, MAX - 1 do rows[j].box:SetText(rows[j + 1].box:GetText() or "") end
             rows[MAX].box:SetText("")
             shown = math.max(1, shown - 1)

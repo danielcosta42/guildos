@@ -1020,7 +1020,7 @@ L["Pick a dungeon"] = "Pick a dungeon"
 L["Other (type a name)"] = "Other (type a name)"
 L["The companion is working, but none of its guild links sends this guild's raids here. Link the guild at %s"] = "The companion is working, but none of its guild links sends this guild's raids here. Link the guild at %s"
 L["No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"] = "No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"
-L["Raids from the site go on the calendar from an officer's client. Your rank is above the guild's officer ranks, so here they only show in this tab."] = "Raids from the site go on the calendar from an officer's client. Your rank is above the guild's officer ranks, so here they only show in this tab."
+L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."] = "Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."
 L["Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."] = "Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."
 L["Every year on %s"] = "Every year on %s"
 
@@ -3114,6 +3114,32 @@ L["skin, theme, gizmo, goblin, hall, flat, wood, parchment, graphite, copper"] =
 L["Reload the interface to use the new look?"] = "Reload the interface to use the new look?"
 L["Look: %s."] = "Look: %s."
 
+-- Merging an older copy of this guild (Core/Utils.lua, Core/Commands.lua, Settings > Data and support, #460)
+L["Merge"] = "Merge"
+L["Older copy of this guild"] = "Older copy of this guild"
+L["Merged, safe to delete"] = "Merged, safe to delete"
+L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."] = "Merged %s into the data in use. It can now be deleted in Settings › Data and support."
+L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."] = "Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."
+L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."] = "An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."
+
+-- What's new after updates (Settings > Interface, Modules/Onboarding.lua)
+L["Show What's new after updates"] = "Show What's new after updates"
+L["Opens What's new at login after a new version (never for a small fix). Off: read it any time in Settings › Help."] = "Opens What's new at login after a new version (never for a small fix). Off: read it any time in Settings › Help."
+L["what's new, release notes, patch notes, changelog, update, popup, news"] = "what's new, release notes, patch notes, changelog, update, popup, news"
+
+-- Editing the public note from the roster (UI/RosterFrame.lua, Modules/NoteCommand.lua)
+L["Edit public note"] = "Edit public note"
+L["This client lets only the game's own guild roster change notes: it opens now, edit %s's note there."] = "This client lets only the game's own guild roster change notes: it opens now, edit %s's note there."
+
+-- Which ranks count as raiders (Modules/RaiderRoster.lua, UI/RaiderPanel.lua); a core's guests (UI/CorePanel.lua)
+L["Ranks: all"] = "Ranks: all"
+L["Ranks: %d of %d"] = "Ranks: %d of %d"
+L["Ranks that count as raiders"] = "Ranks that count as raiders"
+L["%d guests"] = "%d guests"
+
+-- A core's one guest (UI/CorePanel.lua)
+L["1 guest"] = "1 guest"
+
 -- Modules/Family.lua, the guild family (site spec 127)
 L["%s is full. You will be invited to %s, the family's other guild."] = "%s is full. You will be invited to %s, the family's other guild."
 L["%s is full: %s goes to %s. Ask %s to invite them."] = "%s is full: %s goes to %s. Ask %s to invite them."
@@ -3141,3 +3167,28 @@ L["%s asks you to invite %s: %s is full and they come to %s. The game lets no ad
 L["%s is full and guildos.me names no branch for newcomers: %s was not invited."] = "%s is full and guildos.me names no branch for newcomers: %s was not invited."
 L["Tell the family which characters are mine"] = "Tell the family which characters are mine"
 L["Off unless you turn it on. Once a session your client names your characters in the family's guilds on the family's channel, where every member of every guild of the family who runs Guild OS can read it, so your characters there show as one person. Characters you said no to in the alt question are never named."] = "Off unless you turn it on. Once a session your client names your characters in the family's guilds on the family's channel, where every member of every guild of the family who runs Guild OS can read it, so your characters there show as one person. Characters you said no to in the alt question are never named."
+
+-- An officer's own welcome messages (Modules/RecruitmentSystem.lua, the welcome card)
+L["Use my own messages"] = "Use my own messages"
+L["Back to the guild list"] = "Back to the guild list"
+L["Go back to the guild's welcome messages? Your own messages are discarded."] = "Go back to the guild's welcome messages? Your own messages are discarded."
+L["Using your own messages: only you change them, they are not shared, and you welcome with them."] = "Using your own messages: only you change them, they are not shared, and you welcome with them."
+L["Using the guild's messages, shared by the officers."] = "Using the guild's messages, shared by the officers."
+L["Using the guild's messages, shared by the officers. Only the Guild Master, or who may configure recruitment, changes them."] = "Using the guild's messages, shared by the officers. Only the Guild Master, or who may configure recruitment, changes them."
+L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] = "Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."
+
+-- The date order (Core/Utils.lua, Settings > Interface)
+L["Day before month in dates (dd/mm/yyyy)"] = "Day before month in dates (dd/mm/yyyy)"
+L["Off: month first (mm/dd/yyyy)."] = "Off: month first (mm/dd/yyyy)."
+L["date, date format, day, month, dd/mm, mm/dd"] = "date, date format, day, month, dd/mm, mm/dd"
+
+-- The narrow merge (Core/Utils.lua, #460)
+L["Merge the older copy %s into the data in use (%s)? Only the members, their history, first sightings, recipes, trials and raid nights that this copy has and the data in use lacks are added. Nothing is removed, and nothing the data in use already has is changed. The interface reloads."] = "Merge the older copy %s into the data in use (%s)? Only the members, their history, first sightings, recipes, trials and raid nights that this copy has and the data in use lacks are added. Nothing is removed, and nothing the data in use already has is changed. The interface reloads."
+L["The merge failed: nothing was changed."] = "The merge failed: nothing was changed."
+
+-- /gos recruit welcome with an officer's own messages (Modules/RecruitmentSystem.lua)
+L["(your own messages, not shared)"] = "(your own messages, not shared)"
+L["The welcome message was not changed."] = "The welcome message was not changed."
+
+-- The site's raids on everyone's calendar, read-only (Modules/Calendar.lua, UI/CalendarPanel.lua)
+L["From guildos.me, read-only: sign up in Discord or on the website."] = "From guildos.me, read-only: sign up in Discord or on the website."

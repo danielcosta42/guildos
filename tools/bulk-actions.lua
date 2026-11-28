@@ -399,4 +399,56 @@ check(not BA.Meets({ daysOffline = 45, playerDays = 3 }, byDays) and BA.Meets({ 
   and BA.Meets({ daysOffline = 45 }, byDays) and BA.Meets({ daysOffline = 45, playerDays = 3 }, BA.Rules({ days = 30 })),
   "counting the alts, a character whose alt was seen within the days is kept; without, it is not")
 
+-- ── The Next button docks whenever the tab refreshes (Discord, thanks Wasabi) ──
+-- Built in combat (or after a load in combat), the panel docked it only at a later combat edge; if none came, Next
+-- was missing. UI/BulkPanel.lua's file level, under its own stubs: the button made lazily out of combat, docked by
+-- Dock (what the panel's refresh and OnShow call), never in combat.
+do
+  local keepCF, keepUI = CreateFrame, GuildOS.UI
+  local events = {}
+  local function obj()
+    local o = { shown = true, points = {} }
+    function o:RegisterEvent(e) events[e] = self end
+    function o:SetScript(k, fn) self[k] = fn end
+    function o:Hide() self.shown = false end
+    function o:Show() self.shown = true end
+    function o:SetParent(p) self.parent = p end
+    function o:ClearAllPoints() self.points = {} end
+    function o:SetPoint(...) self.points[#self.points + 1] = { ... } end
+    function o:SetAttribute() end
+    function o:RegisterForClicks() end
+    return o
+  end
+  CreateFrame = function() return obj() end
+  UIParent = UIParent or obj()
+  local made = 0
+  GuildOS.UI = { CreateButton = function() made = made + 1; local b = obj(); b.label = { SetText = function() end }; return b end,
+    SetButtonVariant = function() end }
+  GuildOS.Dialogs = GuildOS.Dialogs or {}
+  combat = true
+  dofile(ADDON .. "/UI/BulkPanel.lua")
+  local BN = GuildOS.BulkNext
+  check(BN and BN.Button() == nil and made == 0, "loaded in combat: no secure button yet")
+  local slot = obj()
+  BN.SetSlot(slot)
+  BN.Dock()
+  check(BN.Button() == nil, "and none made or docked while the fight lasts")
+  combat = false
+  BN.Dock()   -- the tab's next refresh or OnShow, with no combat edge in between
+  local b = BN.Button()
+  check(b and made == 1 and b.parent == slot and b.shown and b.points[1] and b.points[1][2] == slot,
+    "out of combat, the tab's refresh makes it and docks it in its slot")
+  BN.Dock()
+  check(made == 1, "made once")
+  events.PLAYER_REGEN_DISABLED.OnEvent(nil, "PLAYER_REGEN_DISABLED")
+  check(not b.shown and b.parent ~= slot, "combat starts: it leaves the window")
+  events.PLAYER_REGEN_ENABLED.OnEvent(nil, "PLAYER_REGEN_ENABLED")
+  check(b.shown and b.parent == slot, "combat ends: back in its slot")
+  local panelSrc = io.open(ADDON .. "/UI/BulkPanel.lua"):read("*a")
+  check(panelSrc:find("refresh = function()\n        -- Docked at every refresh", 1, true)
+    and panelSrc:find('panel:HookScript("OnShow", function() dock() end)', 1, true),
+    "the panel docks it at every refresh and whenever it is shown")
+  CreateFrame, GuildOS.UI = keepCF, keepUI
+end
+
 print("bulk-actions: " .. checks .. " checks passed")

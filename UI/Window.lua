@@ -1378,18 +1378,37 @@ local function createWindow()
     -- bar band) it restores the size the window had, otherwise it folds to the
     -- bar. The saved fold decides, since the band is unknown until the first
     -- layout after /reload.
+    -- The compact bar keeps a place of its own (Discord, thanks Max): folding puts the bar where it was last left
+    -- (settings.window barLeft, barTop), unfolding puts the window back where it was open (openLeft, openTop).
+    -- Neither saved yet: it folds and unfolds in place, as before.
+    local function moveTo(self, left, top)
+        if not (left and top) then return end
+        local scale = self:GetScale()
+        if not scale or scale <= 0 then scale = 1 end
+        local w, h
+        left, top, w, h = UI:ClampWindowRect(left, top, self:GetWidth(), self:GetHeight(),
+            UIParent:GetWidth() / scale, UIParent:GetHeight() / scale)
+        self:SetSize(w, h)
+        self:ClearAllPoints()
+        self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+    end
     function f:ToggleCollapsed()
         local g = store()
         pinTopLeft(self)
+        local left, top = self:GetLeft(), self:GetTop()
         if g.collapsed or self.band == "bar" then
             g.collapsed = nil
+            if left and top then g.barLeft, g.barTop = round(left), round(top) end
             -- Wide enough that the content area clears the bar band.
             self:SetSize(math.max(g.restoreW or DEFAULT_W,
                 bandMin("watch") + UI.LADDER_HYSTERESIS + 2 * PAD_NARROW), g.restoreH or DEFAULT_H)
+            moveTo(self, g.openLeft, g.openTop)
         else
             g.collapsed = true
             g.restoreW, g.restoreH = round(self:GetWidth()), round(self:GetHeight())
+            if left and top then g.openLeft, g.openTop = round(left), round(top) end
             self:SetSize(MIN_W, BAR_H)
+            moveTo(self, g.barLeft, g.barTop)
         end
         UI:SaveWindowGeometry(self)
         -- Laid out now: a hidden frame is not sure to get OnSizeChanged.
@@ -1667,7 +1686,21 @@ end
 
 function UI:ApplyScale()
     local f = GuildOS.RosterFrame
-    if f then f:SetScale(GuildOS:GetSetting("uiScale") or 1) end
+    if f then
+        f:SetScale(GuildOS:GetSetting("uiScale") or 1)
+        -- A bigger scale (up to 150%) can push the window off the screen: back inside it, and kept there.
+        local left, top = f:GetLeft(), f:GetTop()
+        if left and top then
+            local scale = f:GetScale()
+            if not scale or scale <= 0 then scale = 1 end
+            local l, t, w, h = self:ClampWindowRect(left, top, f:GetWidth(), f:GetHeight(),
+                UIParent:GetWidth() / scale, UIParent:GetHeight() / scale)
+            f:SetSize(w, h)
+            f:ClearAllPoints()
+            f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t)
+            self:SaveWindowGeometry(f)
+        end
+    end
     self:RefreshHairlines()
 end
 

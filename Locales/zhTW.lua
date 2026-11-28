@@ -2910,7 +2910,7 @@ L["group of %s · points in its pool"] = "%s 的小組 · 分數計入其積分�
 L["split into %d groups"] = "分為 %d 個小組"
 L["The companion is working, but none of its guild links sends this guild's raids here. Link the guild at %s"] = "夥伴程式正在運作，但它的公會連結都沒有把本公會的團隊送到這裡。請在 %s 連結公會"
 L["No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"] = "尚未收到夥伴程式的消息。如果它正在執行，請等幾分鐘；否則請在 %s 下載"
-L["Raids from the site go on the calendar from an officer's client. Your rank is above the guild's officer ranks, so here they only show in this tab."] = "網站上的團隊透過幹部的用戶端進入行事曆。你的階級不在公會幹部階級內，所以這裡只在此分頁顯示。"
+L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."] = "網站上的團隊會以唯讀方式顯示在你的行事曆上。你的階級不是公會的幹部階級，所以只有幹部的用戶端會把它們放進全公會的行事曆。"
 L["Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."] = "在這裡建立的活動只留在遊戲中。若要在 Discord 報名，請在 guildos.me 或用 /raid create 建立團隊。"
 L["Every year on %s"] = "每年 %s"
 
@@ -5187,6 +5187,32 @@ L["skin, theme, gizmo, goblin, hall, flat, wood, parchment, graphite, copper"] =
 L["Reload the interface to use the new look?"] = "重新載入介面以使用新外觀？"
 L["Look: %s."] = "外觀：%s。"
 
+-- Merging an older copy of this guild (Core/Utils.lua, Core/Commands.lua, Settings > Data and support, #460)
+L["Merge"] = "合併"
+L["Older copy of this guild"] = "本公會的舊副本"
+L["Merged, safe to delete"] = "已合併，可安全刪除"
+L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."] = "已將 %s 合併到正在使用的資料。現在可以在 設定 › 資料與支援 中刪除它。"
+L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."] = "清除 %s，即正在使用的 Guild OS 資料（%s），並重新載入介面？此操作無法復原。"
+L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."] = "此帳號上還有本公會的舊副本：%s（%s）。要保留兩者，請改用 設定 › 資料與支援 中的合併。"
+
+-- What's new after updates (Settings > Interface, Modules/Onboarding.lua)
+L["Show What's new after updates"] = "更新後顯示新內容"
+L["Opens What's new at login after a new version (never for a small fix). Off: read it any time in Settings › Help."] = "新版本後登入時開啟新內容（小修正不會開啟）。關閉：可隨時在 設定 › 說明 中查看。"
+L["what's new, release notes, patch notes, changelog, update, popup, news"] = "新內容, 更新說明, 修補說明, 更新日誌, 更新, 彈窗, 新聞, what's new"
+
+-- Editing the public note from the roster (UI/RosterFrame.lua, Modules/NoteCommand.lua)
+L["Edit public note"] = "編輯公開備註"
+L["This client lets only the game's own guild roster change notes: it opens now, edit %s's note there."] = "此用戶端只允許在遊戲內建的公會名單中修改備註：現在將其開啟，請在那裡編輯 %s 的備註。"
+
+-- Which ranks count as raiders (Modules/RaiderRoster.lua, UI/RaiderPanel.lua); a core's guests (UI/CorePanel.lua)
+L["Ranks: all"] = "階級：全部"
+L["Ranks: %d of %d"] = "階級：%d/%d"
+L["Ranks that count as raiders"] = "算作團隊成員的階級"
+L["%d guests"] = "%d 名訪客"
+
+-- A core's one guest (UI/CorePanel.lua)
+L["1 guest"] = "1 名訪客"
+
 -- Modules/Family.lua, the guild family (site spec 127)
 L["%s is full. You will be invited to %s, the family's other guild."] = "%s已滿。你將被邀請加入家族的另一個公會%s。"
 L["%s is full: %s goes to %s. Ask %s to invite them."] = "%s已滿：%s前往%s。請%s邀請他們。"
@@ -5214,3 +5240,28 @@ L["%s asks you to invite %s: %s is full and they come to %s. The game lets no ad
 L["%s is full and guildos.me names no branch for newcomers: %s was not invited."] = "%s已滿，且guildos.me沒有指定接收新人的公會：%s未被邀請。"
 L["Tell the family which characters are mine"] = "告訴家族哪些角色是我的"
 L["Off unless you turn it on. Once a session your client names your characters in the family's guilds on the family's channel, where every member of every guild of the family who runs Guild OS can read it, so your characters there show as one person. Characters you said no to in the alt question are never named."] = "預設關閉，除非你開啟。每次登入，你的客戶端會在家族頻道中說出你在家族各公會中的角色，家族所有公會中使用Guild OS的每個成員都能看到，這樣你在那裡的角色會被視為同一個人。在分身詢問中你選擇「否」的角色永遠不會被說出。"
+
+-- An officer's own welcome messages (Modules/RecruitmentSystem.lua, the welcome card)
+L["Use my own messages"] = "使用我自己的訊息"
+L["Back to the guild list"] = "回到公會列表"
+L["Go back to the guild's welcome messages? Your own messages are discarded."] = "回到公會的歡迎訊息？你自己的訊息將被捨棄。"
+L["Using your own messages: only you change them, they are not shared, and you welcome with them."] = "正在使用你自己的訊息：只有你能修改，不會共享，你發送歡迎時使用它們。"
+L["Using the guild's messages, shared by the officers."] = "正在使用公會的訊息，由幹部共享。"
+L["Using the guild's messages, shared by the officers. Only the Guild Master, or who may configure recruitment, changes them."] = "正在使用公會的訊息，由幹部共享。只有會長或可以設定招募的人能修改。"
+L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] = "只有會長或可以設定招募的人能修改公會的歡迎訊息。勾選\"使用我自己的訊息\"來寫你自己的。"
+
+-- The date order (Core/Utils.lua, Settings > Interface)
+L["Day before month in dates (dd/mm/yyyy)"] = "日期中日在月之前（dd/mm/yyyy）"
+L["Off: month first (mm/dd/yyyy)."] = "關閉：月在前（mm/dd/yyyy）。"
+L["date, date format, day, month, dd/mm, mm/dd"] = "日期, 日期格式, 日, 月, dd/mm, mm/dd, date"
+
+-- The narrow merge (Core/Utils.lua, #460)
+L["Merge the older copy %s into the data in use (%s)? Only the members, their history, first sightings, recipes, trials and raid nights that this copy has and the data in use lacks are added. Nothing is removed, and nothing the data in use already has is changed. The interface reloads."] = "將舊副本 %s 合併到正在使用的資料（%s）中？只新增此副本有而正在使用的資料沒有的成員、其歷史、首次見到時間、配方、試用期和團隊之夜。不會刪除任何東西，也不會改動正在使用的資料已有的內容。介面將重新載入。"
+L["The merge failed: nothing was changed."] = "合併失敗：沒有任何改動。"
+
+-- /gos recruit welcome with an officer's own messages (Modules/RecruitmentSystem.lua)
+L["(your own messages, not shared)"] = "（你自己的訊息，不共享）"
+L["The welcome message was not changed."] = "歡迎訊息未變更。"
+
+-- The site's raids on everyone's calendar, read-only (Modules/Calendar.lua, UI/CalendarPanel.lua)
+L["From guildos.me, read-only: sign up in Discord or on the website."] = "來自 guildos.me，唯讀：請在 Discord 或網站上報名。"

@@ -1117,9 +1117,23 @@ end
 
 -- A date with day and month in the order the client's language writes them, then `rest`
 -- (" %H:%M", "/%Y"): the addon read month first in every language (issue #170).
+-- Settings › Interface lets the player choose (Discord, thanks S4ro): GuildOSDB.dateOrder "dmy" (dd/mm/yyyy) or
+-- "mdy", the account's; unset, the language's order.
 local MONTH_FIRST = { enUS = true, koKR = true, zhCN = true, zhTW = true }
+function GuildOS:DayFirst()
+    local o = type(GuildOSDB) == "table" and GuildOSDB.dateOrder
+    if o == "dmy" then return true end
+    if o == "mdy" then return false end
+    return not MONTH_FIRST[(GetLocale and GetLocale()) or "enUS"]
+end
+
+function GuildOS:SetDayFirst(on)
+    if type(GuildOSDB) ~= "table" then return end
+    GuildOSDB.dateOrder = on and "dmy" or "mdy"
+end
+
 function GuildOS:DateText(timestamp, rest)
-    return date((MONTH_FIRST[GetLocale()] and "%m/%d" or "%d/%m") .. (rest or ""), timestamp)
+    return date((self:DayFirst() and "%d/%m" or "%m/%d") .. (rest or ""), timestamp)
 end
 
 function GuildOS:TimeAgo(timestamp)
@@ -1802,7 +1816,11 @@ function GuildOS:StampGuildDBs(now)
             v._opened, v._openedEst = now, true
         end
     end
-    if self.db then self.db._opened, self.db._openedEst = now, nil end
+    if self.db then
+        self.db._opened, self.db._openedEst = now, nil
+        -- Opened as the one in use again, it may gather data of its own: no longer "merged, safe to delete".
+        self.db._mergedInto, self.db._mergedAt = nil, nil
+    end
 end
 
 -- The guild's name and realm in a database key ("Guild-Azjol-Nerub": "Guild", "Azjol-Nerub"; "Guild-": the realm
@@ -1823,6 +1841,9 @@ function GuildOS:IsProtectedGuildDB(key)
     local name, realm = splitDBKey(key)
     if not name then return true end
     local curName, curRealm = splitDBKey(self.guildKey)
+    -- An older copy already merged into the one in use (MergeGuildDB) holds nothing the one in use lacks: it may go.
+    local v = type(GuildOSDB) == "table" and GuildOSDB[key] or nil
+    if type(v) == "table" and v._mergedInto == self.guildKey and self:IsMergeableCopy(key) then return false end
     if name ~= "_noguild" and name == curName then return true end
     local guild = IsInGuild and IsInGuild() and GetGuildInfo and GetGuildInfo("player") or nil
     if guild and guild == name then return true end
@@ -1847,9 +1868,14 @@ function GuildOS:GuildDatabases()
         if GuildOS.IsGuildDBKey(k, v) then
             local name, realm = splitDBKey(k)
             local current = k == self.guildKey
+            local protected = (not current and self:IsProtectedGuildDB(k)) or nil
             out[#out + 1] = { key = k, name = (name ~= "_noguild") and name or nil, realm = realm,
                 noGuild = name == "_noguild", opened = tonumber(v._opened), est = v._openedEst and true or nil,
-                current = current, protected = (not current and self:IsProtectedGuildDB(k)) or nil,
+                current = current, protected = protected,
+                -- This guild's data under another key (#394): an older copy, merged into the one in use on request.
+                copy = (protected and self:IsMergeableCopy(k)) or nil,
+                merged = (not current and v._mergedInto == self.guildKey and self.guildKey ~= nil
+                    and self:IsMergeableCopy(k)) or nil,
                 bytes = measured(k, v, current) }
         end
     end
@@ -1912,6 +1938,205 @@ function GuildOS:AskDeleteGuildDB(key, after)
     local name, realm = splitDBKey(key)
     local label = self:GuildDBLabel({ key = key, name = name, realm = realm, noGuild = name == "_noguild" })
     GuildOS:ShowDialog("GUILDOS_DELETE_GUILD_DB", label, nil, { key = key, label = label, after = after })
+    return true
+end
+
+----------------------------------------------------------------------
+-- Merging an older copy of this guild into the one in use (#460). WoW: Forever's client gave no realm for a day
+-- (#394), and the guild's data then went to "Guild-": two databases of the same guild, the copy listed as "this
+-- guild" and the live one as "in use", with "Erase guild data" right below. Merge takes from the copy what the
+-- live one lacks, never the other way round, and only then may the copy be deleted.
+----------------------------------------------------------------------
+-- WoW: Forever only: there one guild's data could end up under two keys. On TBC and retail a key of the same name on
+-- another realm is another guild, never a copy. A copy is a key of this guild's name whose realm part is "", "Unknown"
+-- or another spelling of this realm (the #394 shapes).
+function GuildOS:IsMergeableCopy(key)
+    if type(key) ~= "string" or not (self.guildKey and self.db) or key == self.guildKey then return false end
+    if self.Client and (self.Client.isAnniversary or self.Client.isRetail) then return false end
+    local v = type(GuildOSDB) == "table" and GuildOSDB[key] or nil
+    if not GuildOS.IsGuildDBKey(key, v) then return false end
+    local name, realm = splitDBKey(key)
+    local curName, curRealm = splitDBKey(self.guildKey)
+    if not name or name ~= curName then return false end
+    local aliases = { [""] = true, Unknown = true, [curRealm or ""] = true }
+    local raw = GetRealmName and GetRealmName()
+    if raw then aliases[raw] = true end
+    local remembered = self.RealmName and self:RealmName()
+    if remembered then aliases[remembered] = true end
+    return aliases[realm or ""] == true
+end
+
+-- A rescue, not a sync: only the stores where a key live lacks cannot be one live deleted or renamed, or where a
+-- ghost cleans itself up, come over, and only their keys live lacks; every other store stays exactly as live has it
+-- (cores, the LFG board, alt links, the guild's wishlists, the officers' notes, the bans, the points, the logs, the
+-- settings: in each a missing key may be a deletion or a rename). Never schema, never an old shape, never what a
+-- client keeps for itself.
+--   members, firstSeen, recipeIds: keyed by member, and a member no longer on the roster is dropped from them at the
+--     next roster pass (GuildOS:DropDeparted);
+--   trials: keyed by member, those live tombstoned (trialTombs) left out;
+--   raidTracker.sessions: the nights live lacks, those it deleted (deletedSessions) or folded (mergedSessions) left out;
+--   memberHistory: the members live lacks; one still "in the guild" in the copy and not on the roster live last saw
+--     has that passage closed where the copy last saw it, so nobody reads as a member who is not.
+GuildOS.MERGE_KEYED = { members = true, firstSeen = true, recipeIds = true, trials = true }
+-- A field of an old shape inside a record: never copied (row.gear became row.gc).
+local MERGE_OLD_FIELD = { gear = true }
+
+-- A copy of a value coming over: the old shapes' fields left behind.
+local function bring(v)
+    if type(v) ~= "table" then return v end
+    local out = {}
+    for k, x in pairs(v) do
+        if not MERGE_OLD_FIELD[k] then out[k] = bring(x) end
+    end
+    return out
+end
+
+-- When the copy was last in use: its stamp, else the roster it last saw.
+local function copySeenAt(src)
+    local t = tonumber(src._opened)
+    local base = type(src.memberHistoryBase) == "table" and tonumber(src.memberHistoryBase.at) or nil
+    if base and (not t or base > t) then t = base end
+    return t or (time and time()) or 0
+end
+
+-- A store of the copy keyed by member, rekeyed as this client keys them (LocalMemberKey): the copy was written the
+-- day the realm was empty, so its "Ana" is live's "Ana-Realm". Two of the copy's keys that are one member: the first
+-- kept. Every lacks and tombstone test runs on these keys, so a member live has is never added again.
+local function localKeys(t)
+    local out = {}
+    if type(t) ~= "table" then return out end
+    for k, v in pairs(t) do
+        local lk = k
+        if type(k) == "string" and k ~= "" then
+            local name = k:match("^([^-]+)%-?$")
+            -- A bare name (or "Name-", the empty realm) is a member of this realm; anything else as this client keys it.
+            lk = name and (GuildOS:GetPlayerKey(name) or k) or GuildOS:LocalMemberKey(k)
+        end
+        if out[lk] == nil then out[lk] = v end
+    end
+    return out
+end
+
+-- What merging database `src` into `dst` gives, built apart (pure; tools/memory-compact.lua): a table of the
+-- top-level keys that change, each a new table, and the counts. `dst` and `src` are not touched; the caller swaps the
+-- changes in. Only adds: nothing live has is removed or rewritten.
+function GuildOS.MergeGuildDBPlan(dst, src)
+    local stats = { keys = 0, entries = 0 }
+    local changes = {}
+    if type(dst) ~= "table" or type(src) ~= "table" or dst == src then return changes, stats end
+    local function store(k)
+        if changes[k] then return changes[k] end
+        changes[k] = type(dst[k]) == "table" and GuildOS:DeepCopy(dst[k]) or {}
+        return changes[k]
+    end
+    local tombs = type(dst.trialTombs) == "table" and dst.trialTombs or {}
+    for k in pairs(GuildOS.MERGE_KEYED) do
+        local from = type(src[k]) == "table" and localKeys(src[k]) or nil
+        if from then
+            local have = type(dst[k]) == "table" and dst[k] or {}
+            for key, v in pairs(from) do
+                if have[key] == nil and type(v) == (k == "firstSeen" and "number" or "table")
+                    and not (k == "trials" and tombs[key] ~= nil) then
+                    store(k)[key] = bring(v)
+                    stats.keys = stats.keys + 1
+                end
+            end
+        end
+    end
+    -- The raid nights.
+    local rtFrom = type(src.raidTracker) == "table" and type(src.raidTracker.sessions) == "table" and src.raidTracker.sessions
+    if rtFrom then
+        local rt = type(dst.raidTracker) == "table" and dst.raidTracker or {}
+        local have = type(rt.sessions) == "table" and rt.sessions or {}
+        local dead = type(rt.deletedSessions) == "table" and rt.deletedSessions or {}
+        local folded = type(rt.mergedSessions) == "table" and rt.mergedSessions or {}
+        for id, sess in pairs(rtFrom) do
+            if have[id] == nil and dead[id] == nil and folded[id] == nil and type(sess) == "table" then
+                local into = store("raidTracker")
+                into.sessions = type(into.sessions) == "table" and into.sessions or {}
+                into.sessions[id] = bring(sess)
+                stats.entries = stats.entries + 1
+            end
+        end
+    end
+    -- The member history: the members live lacks, none left "in the guild" who is not on live's roster.
+    local hFrom = type(src.memberHistory) == "table" and localKeys(src.memberHistory)
+    if hFrom then
+        local have = type(dst.memberHistory) == "table" and dst.memberHistory or {}
+        local onRoster = type(dst.memberHistoryBase) == "table" and type(dst.memberHistoryBase.m) == "table"
+            and dst.memberHistoryBase.m or {}
+        local at = copySeenAt(src)
+        for key, rec in pairs(hFrom) do
+            if have[key] == nil and type(rec) == "table" then
+                local r = bring(rec)
+                local stints = type(r.stints) == "table" and r.stints or nil
+                local last = stints and stints[#stints]
+                if type(last) == "table" and last.leftAt == nil and onRoster[key] == nil then
+                    last.leftAt, last.leftEst, last.how = math.max(at, tonumber(last.joinAt) or 0), true, "gone"
+                end
+                store("memberHistory")[key] = r
+                stats.keys = stats.keys + 1
+            end
+        end
+    end
+    return changes, stats
+end
+
+-- The same, applied to `dst` at once (the changes swapped in only once all of them are built). Returns the counts.
+function GuildOS.MergeGuildDBTables(dst, src)
+    local changes, stats = GuildOS.MergeGuildDBPlan(dst, src)
+    for k, v in pairs(changes) do dst[k] = v end
+    return stats
+end
+
+-- The older copy of this guild at `key` into the one in use, the copy stamped as merged (and so deletable). Under
+-- SafeCall: an error changes nothing and is said. Nil when it is not such a copy, or when it failed.
+function GuildOS:MergeGuildDB(key, now)
+    if type(GuildOSDB) ~= "table" or not self:IsMergeableCopy(key) then return nil end
+    local src = GuildOSDB[key]
+    local ok, changes, stats = pcall(GuildOS.MergeGuildDBPlan, self.db, src)
+    if not ok then
+        if self.Print then self:Print(L["The merge failed: nothing was changed."]) end
+        if self.RecordError then pcall(self.RecordError, self, "MergeGuildDB: " .. tostring(changes)) end
+        return nil
+    end
+    for k, v in pairs(changes) do self.db[k] = v end
+    -- The history's ceiling, as at its own load.
+    local MH = self.MemberHistory
+    if MH and MH.Cap and type(self.db.memberHistory) == "table" then pcall(MH.Cap, self.db.memberHistory, MH.MAX_KEYS) end
+    src._mergedInto, src._mergedAt = self.guildKey, now or time()
+    sizeOf[self.guildKey], sizeOf[key] = nil, nil
+    return stats
+end
+
+local function sizeLabel(bytes)
+    if bytes >= 1024 * 1024 then return string.format(L["%.1f MB"], bytes / (1024 * 1024)) end
+    return string.format(L["%d KB"], math.max(1, math.floor(bytes / 1024 + 0.5)))
+end
+GuildOS.GuildDBSizeText = sizeLabel
+
+-- Settings' Merge beside an older copy: asked first, then merged and the interface reloaded (every module reads
+-- the merged data afresh, and the conversions run over it).
+function GuildOS:AskMergeGuildDB(key)
+    local src = type(GuildOSDB) == "table" and GuildOSDB[key] or nil
+    if not (src and self:IsMergeableCopy(key)) then return false end
+    GuildOS.Dialogs["GUILDOS_MERGE_GUILD_DB"] = GuildOS.Dialogs["GUILDOS_MERGE_GUILD_DB"] or {
+        text = L["Merge the older copy %s into the data in use (%s)? Only the members, their history, first sightings, recipes, trials and raid nights that this copy has and the data in use lacks are added. Nothing is removed, and nothing the data in use already has is changed. The interface reloads."],
+        button1 = L["Merge"], button2 = L["Cancel"],
+        OnAccept = function(dialog)
+            local d = dialog and dialog.data
+            if d and GuildOS:MergeGuildDB(d.key) then
+                GuildOS:Print(string.format(L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."], d.label))
+                ReloadUI()
+            end
+        end,
+        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+    local name, realm = splitDBKey(key)
+    local label = self:GuildDBLabel({ key = key, name = name, realm = realm, noGuild = name == "_noguild" })
+    local cname, crealm = splitDBKey(self.guildKey)
+    local current = self:GuildDBLabel({ name = cname, realm = crealm, noGuild = cname == "_noguild" })
+    GuildOS:ShowDialog("GUILDOS_MERGE_GUILD_DB", label, current, { key = key, label = label })
     return true
 end
 

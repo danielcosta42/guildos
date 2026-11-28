@@ -275,15 +275,35 @@ function GuildOS:EraseGuildData()
     ReloadUI()
 end
 
+-- What the Erase dialog says: the exact database it erases (the one in use, by name and size), and, when an older
+-- copy of this guild is also on the account (#460), that Merge in Settings is what joins the two, not this.
+function GuildOS:EraseGuildDataText()
+    local text = L["Erase all Guild OS data for this guild and reload the interface? This cannot be undone."]
+    if not (self.guildKey and self.GuildDatabases) then return text end
+    local current, copy
+    for _, e in ipairs(self:GuildDatabases()) do
+        if e.current then current = e elseif e.copy and not e.merged and not copy then copy = e end
+    end
+    if current then
+        text = string.format(L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."],
+            self:GuildDBLabel(current), self.GuildDBSizeText(current.bytes))
+    end
+    if copy then
+        text = text .. "\n\n" .. string.format(L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."],
+            self:GuildDBLabel(copy), self.GuildDBSizeText(copy.bytes))
+    end
+    return text
+end
+
 -- /gos reset and Settings' Erase guild data: asked first, since it cannot be undone (audit C15).
 function GuildOS:AskEraseGuildData()
     GuildOS.Dialogs["GUILDOS_ERASE_GUILD"] = GuildOS.Dialogs["GUILDOS_ERASE_GUILD"] or {
-        text = L["Erase all Guild OS data for this guild and reload the interface? This cannot be undone."],
+        text = "%s",
         button1 = L["Erase guild data"], button2 = L["Cancel"],
         OnAccept = function() GuildOS:EraseGuildData() end,
         timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
     }
-    GuildOS:ShowDialog("GUILDOS_ERASE_GUILD")
+    GuildOS:ShowDialog("GUILDOS_ERASE_GUILD", GuildOS:EraseGuildDataText())
 end
 
 -- /gos campfire (WoW: Forever, ChehulNet v17's campfire beacon, Modules/ChehulNetWire.lua): what Settings › Profile ›

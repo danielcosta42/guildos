@@ -2910,7 +2910,7 @@ L["group of %s · points in its pool"] = "группа состава %s · оч
 L["split into %d groups"] = "разделён на группы: %d"
 L["The companion is working, but none of its guild links sends this guild's raids here. Link the guild at %s"] = "Компаньон работает, но ни одна из его привязок гильдии не присылает сюда рейды этой гильдии. Привяжите гильдию на %s"
 L["No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"] = "От компаньона пока ничего. Если он запущен, подождите несколько минут; если нет, скачайте его на %s"
-L["Raids from the site go on the calendar from an officer's client. Your rank is above the guild's officer ranks, so here they only show in this tab."] = "Рейды с сайта попадают в календарь через клиент офицера. Ваше звание ниже офицерских званий гильдии, поэтому здесь они видны только на этой вкладке."
+L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."] = "Рейды с сайта видны в вашем календаре, только для чтения. Ваше звание не входит в офицерские звания гильдии, поэтому в календарь гильдии для всех их вносит только клиент офицера."
 L["Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."] = "События, созданные здесь, остаются в игре. Для записи в Discord создайте рейд на guildos.me или командой /raid create."
 L["Every year on %s"] = "Каждый год %s"
 
@@ -5187,6 +5187,32 @@ L["skin, theme, gizmo, goblin, hall, flat, wood, parchment, graphite, copper"] =
 L["Reload the interface to use the new look?"] = "Перезагрузить интерфейс, чтобы применить новое оформление?"
 L["Look: %s."] = "Оформление: %s."
 
+-- Merging an older copy of this guild (Core/Utils.lua, Core/Commands.lua, Settings > Data and support, #460)
+L["Merge"] = "Объединить"
+L["Older copy of this guild"] = "Старая копия этой гильдии"
+L["Merged, safe to delete"] = "Объединено, можно удалить"
+L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."] = "%s объединена с используемыми данными. Теперь её можно удалить в Настройки › Данные и поддержка."
+L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."] = "Стереть %s — используемые данные Guild OS (%s) — и перезагрузить интерфейс? Это нельзя отменить."
+L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."] = "На этой учётной записи есть и старая копия этой гильдии: %s (%s). Чтобы сохранить обе, используйте «Объединить» в Настройки › Данные и поддержка."
+
+-- What's new after updates (Settings > Interface, Modules/Onboarding.lua)
+L["Show What's new after updates"] = "Показывать «Что нового» после обновлений"
+L["Opens What's new at login after a new version (never for a small fix). Off: read it any time in Settings › Help."] = "Открывает «Что нового» при входе после новой версии (никогда ради мелкого исправления). Выключено: читайте в любое время в Настройки › Помощь."
+L["what's new, release notes, patch notes, changelog, update, popup, news"] = "что нового, примечания к выпуску, патчноуты, список изменений, обновление, окно, новости, what's new"
+
+-- Editing the public note from the roster (UI/RosterFrame.lua, Modules/NoteCommand.lua)
+L["Edit public note"] = "Изменить публичную заметку"
+L["This client lets only the game's own guild roster change notes: it opens now, edit %s's note there."] = "Этот клиент позволяет менять заметки только в списке гильдии самой игры: он открывается сейчас, измените там заметку %s."
+
+-- Which ranks count as raiders (Modules/RaiderRoster.lua, UI/RaiderPanel.lua); a core's guests (UI/CorePanel.lua)
+L["Ranks: all"] = "Звания: все"
+L["Ranks: %d of %d"] = "Звания: %d из %d"
+L["Ranks that count as raiders"] = "Звания, считающиеся рейдерами"
+L["%d guests"] = "гостей: %d"
+
+-- A core's one guest (UI/CorePanel.lua)
+L["1 guest"] = "1 гость"
+
 -- Modules/Family.lua, the guild family (site spec 127)
 L["%s is full. You will be invited to %s, the family's other guild."] = "%s заполнена. Вас пригласят в %s, другую гильдию семьи."
 L["%s is full: %s goes to %s. Ask %s to invite them."] = "%s заполнена: %s идёт в %s. Попросите %s пригласить."
@@ -5214,3 +5240,28 @@ L["%s asks you to invite %s: %s is full and they come to %s. The game lets no ad
 L["%s is full and guildos.me names no branch for newcomers: %s was not invited."] = "%s заполнена, а guildos.me не указывает гильдию для новичков: %s не приглашён."
 L["Tell the family which characters are mine"] = "Сообщать семье, какие персонажи мои"
 L["Off unless you turn it on. Once a session your client names your characters in the family's guilds on the family's channel, where every member of every guild of the family who runs Guild OS can read it, so your characters there show as one person. Characters you said no to in the alt question are never named."] = "Выключено, пока вы не включите. Раз за сеанс ваш клиент называет ваших персонажей в гильдиях семьи в канале семьи, где это может прочесть любой участник любой гильдии семьи с Guild OS, чтобы ваши персонажи там считались одним человеком. Персонажи, о которых вы сказали «нет» в вопросе об альтах, никогда не называются."
+
+-- An officer's own welcome messages (Modules/RecruitmentSystem.lua, the welcome card)
+L["Use my own messages"] = "Использовать свои сообщения"
+L["Back to the guild list"] = "Вернуться к списку гильдии"
+L["Go back to the guild's welcome messages? Your own messages are discarded."] = "Вернуться к приветствиям гильдии? Ваши собственные сообщения будут удалены."
+L["Using your own messages: only you change them, they are not shared, and you welcome with them."] = "Используются ваши сообщения: меняете их только вы, они не передаются другим, и вы приветствуете ими."
+L["Using the guild's messages, shared by the officers."] = "Используются сообщения гильдии, общие для офицеров."
+L["Using the guild's messages, shared by the officers. Only the Guild Master, or who may configure recruitment, changes them."] = "Используются сообщения гильдии, общие для офицеров. Менять их может только глава гильдии или тот, кто настраивает набор."
+L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] = "Приветствия гильдии меняет только глава гильдии или тот, кто настраивает набор. Отметьте \"Использовать свои сообщения\", чтобы написать свои."
+
+-- The date order (Core/Utils.lua, Settings > Interface)
+L["Day before month in dates (dd/mm/yyyy)"] = "День перед месяцем в датах (дд/мм/гггг)"
+L["Off: month first (mm/dd/yyyy)."] = "Выключено: сначала месяц (мм/дд/гггг)."
+L["date, date format, day, month, dd/mm, mm/dd"] = "дата, формат даты, день, месяц, дд/мм, мм/дд, date"
+
+-- The narrow merge (Core/Utils.lua, #460)
+L["Merge the older copy %s into the data in use (%s)? Only the members, their history, first sightings, recipes, trials and raid nights that this copy has and the data in use lacks are added. Nothing is removed, and nothing the data in use already has is changed. The interface reloads."] = "Объединить старую копию %s с используемыми данными (%s)? Добавятся только участники, их история, первые появления, рецепты, испытательные сроки и рейдовые вечера, которые есть в этой копии и которых нет в используемых данных. Ничего не удаляется, и ничего из уже имеющегося не меняется. Интерфейс перезагрузится."
+L["The merge failed: nothing was changed."] = "Объединение не удалось: ничего не изменено."
+
+-- /gos recruit welcome with an officer's own messages (Modules/RecruitmentSystem.lua)
+L["(your own messages, not shared)"] = "(ваши собственные сообщения, не общие)"
+L["The welcome message was not changed."] = "Приветствие не изменено."
+
+-- The site's raids on everyone's calendar, read-only (Modules/Calendar.lua, UI/CalendarPanel.lua)
+L["From guildos.me, read-only: sign up in Discord or on the website."] = "С guildos.me, только для чтения: записывайтесь в Discord или на сайте."

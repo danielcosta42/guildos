@@ -3054,7 +3054,7 @@ L["group of %s · points in its pool"] = "gruppo di %s · punti nel suo pool"
 L["split into %d groups"] = "diviso in %d gruppi"
 L["The companion is working, but none of its guild links sends this guild's raids here. Link the guild at %s"] = "Il companion funziona, ma nessuno dei suoi collegamenti di gilda invia qui le incursioni di questa gilda. Collega la gilda su %s"
 L["No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"] = "Ancora nulla dal companion. Se è aperto, attendi qualche minuto; altrimenti scaricalo da %s"
-L["Raids from the site go on the calendar from an officer's client. Your rank is above the guild's officer ranks, so here they only show in this tab."] = "Le incursioni del sito entrano nel calendario dal client di un ufficiale. Il tuo grado è sopra i gradi da ufficiale della gilda, quindi qui compaiono solo in questa scheda."
+L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."] = "Le incursioni del sito compaiono nel tuo calendario, in sola lettura. Il tuo grado non è uno dei gradi da ufficiale della gilda, quindi solo il client di un ufficiale le mette nel calendario della gilda per tutti."
 L["Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."] = "Gli eventi creati qui restano nel gioco. Per le iscrizioni su Discord, crea l'incursione su guildos.me o con /raid create."
 L["Every year on %s"] = "Ogni anno il %s"
 
@@ -5331,6 +5331,32 @@ L["skin, theme, gizmo, goblin, hall, flat, wood, parchment, graphite, copper"] =
 L["Reload the interface to use the new look?"] = "Ricaricare l'interfaccia per usare il nuovo aspetto?"
 L["Look: %s."] = "Aspetto: %s."
 
+-- Merging an older copy of this guild (Core/Utils.lua, Core/Commands.lua, Settings > Data and support, #460)
+L["Merge"] = "Unisci"
+L["Older copy of this guild"] = "Copia precedente di questa gilda"
+L["Merged, safe to delete"] = "Unita, si può eliminare"
+L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."] = "%s è stata unita ai dati in uso. Ora si può eliminare in Impostazioni › Dati e supporto."
+L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."] = "Cancellare %s, i dati di Guild OS in uso (%s), e ricaricare l'interfaccia? Non si può annullare."
+L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."] = "Su questo account c'è anche una copia precedente di questa gilda: %s (%s). Per tenerle entrambe, usa invece Unisci in Impostazioni › Dati e supporto."
+
+-- What's new after updates (Settings > Interface, Modules/Onboarding.lua)
+L["Show What's new after updates"] = "Mostra Novità dopo gli aggiornamenti"
+L["Opens What's new at login after a new version (never for a small fix). Off: read it any time in Settings › Help."] = "Apre Novità all'accesso dopo una nuova versione (mai per una piccola correzione). Disattivato: leggile quando vuoi in Impostazioni › Aiuto."
+L["what's new, release notes, patch notes, changelog, update, popup, news"] = "novità, note di rilascio, note della patch, changelog, aggiornamento, popup, notizie, what's new"
+
+-- Editing the public note from the roster (UI/RosterFrame.lua, Modules/NoteCommand.lua)
+L["Edit public note"] = "Modifica nota pubblica"
+L["This client lets only the game's own guild roster change notes: it opens now, edit %s's note there."] = "Questo client permette di cambiare le note solo nell'elenco di gilda del gioco: si apre ora, modifica lì la nota di %s."
+
+-- Which ranks count as raiders (Modules/RaiderRoster.lua, UI/RaiderPanel.lua); a core's guests (UI/CorePanel.lua)
+L["Ranks: all"] = "Gradi: tutti"
+L["Ranks: %d of %d"] = "Gradi: %d di %d"
+L["Ranks that count as raiders"] = "Gradi che contano come raider"
+L["%d guests"] = "%d ospiti"
+
+-- A core's one guest (UI/CorePanel.lua)
+L["1 guest"] = "1 ospite"
+
 -- Modules/Family.lua, the guild family (site spec 127)
 L["%s is full. You will be invited to %s, the family's other guild."] = "%s è piena. Sarai invitato in %s, l'altra gilda della famiglia."
 L["%s is full: %s goes to %s. Ask %s to invite them."] = "%s è piena: %s va in %s. Chiedi a %s di invitarlo."
@@ -5358,3 +5384,28 @@ L["%s asks you to invite %s: %s is full and they come to %s. The game lets no ad
 L["%s is full and guildos.me names no branch for newcomers: %s was not invited."] = "%s è piena e guildos.me non indica una gilda per i nuovi: %s non è stato invitato."
 L["Tell the family which characters are mine"] = "Dire alla famiglia quali personaggi sono miei"
 L["Off unless you turn it on. Once a session your client names your characters in the family's guilds on the family's channel, where every member of every guild of the family who runs Guild OS can read it, so your characters there show as one person. Characters you said no to in the alt question are never named."] = "Spento finché non lo accendi. Una volta per sessione il tuo client nomina i tuoi personaggi nelle gilde della famiglia sul canale della famiglia, dove ogni membro di ogni gilda della famiglia che usa Guild OS può leggerlo, così i tuoi personaggi lì contano come una persona sola. I personaggi a cui hai detto no nella domanda sugli alt non vengono mai nominati."
+
+-- An officer's own welcome messages (Modules/RecruitmentSystem.lua, the welcome card)
+L["Use my own messages"] = "Usa i miei messaggi"
+L["Back to the guild list"] = "Torna all'elenco della gilda"
+L["Go back to the guild's welcome messages? Your own messages are discarded."] = "Tornare ai messaggi di benvenuto della gilda? I tuoi messaggi vengono scartati."
+L["Using your own messages: only you change them, they are not shared, and you welcome with them."] = "Usi i tuoi messaggi: solo tu li cambi, non sono condivisi e dai il benvenuto con quelli."
+L["Using the guild's messages, shared by the officers."] = "Usi i messaggi della gilda, condivisi dagli ufficiali."
+L["Using the guild's messages, shared by the officers. Only the Guild Master, or who may configure recruitment, changes them."] = "Usi i messaggi della gilda, condivisi dagli ufficiali. Solo il capogilda, o chi può configurare il reclutamento, li cambia."
+L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] = "Solo il capogilda, o chi può configurare il reclutamento, cambia i messaggi di benvenuto della gilda. Spunta \"Usa i miei messaggi\" per scrivere i tuoi."
+
+-- The date order (Core/Utils.lua, Settings > Interface)
+L["Day before month in dates (dd/mm/yyyy)"] = "Giorno prima del mese nelle date (gg/mm/aaaa)"
+L["Off: month first (mm/dd/yyyy)."] = "Disattivato: prima il mese (mm/gg/aaaa)."
+L["date, date format, day, month, dd/mm, mm/dd"] = "data, formato data, giorno, mese, gg/mm, mm/gg, date"
+
+-- The narrow merge (Core/Utils.lua, #460)
+L["Merge the older copy %s into the data in use (%s)? Only the members, their history, first sightings, recipes, trials and raid nights that this copy has and the data in use lacks are added. Nothing is removed, and nothing the data in use already has is changed. The interface reloads."] = "Unire la copia precedente %s ai dati in uso (%s)? Si aggiungono solo membri, la loro cronologia, prime osservazioni, ricette, periodi di prova e serate di incursione che questa copia ha e ai dati in uso mancano. Non si toglie nulla, e nulla di ciò che i dati in uso hanno già viene cambiato. L'interfaccia si ricarica."
+L["The merge failed: nothing was changed."] = "L'unione non è riuscita: non è cambiato nulla."
+
+-- /gos recruit welcome with an officer's own messages (Modules/RecruitmentSystem.lua)
+L["(your own messages, not shared)"] = "(i tuoi messaggi, non condivisi)"
+L["The welcome message was not changed."] = "Il messaggio di benvenuto non è stato cambiato."
+
+-- The site's raids on everyone's calendar, read-only (Modules/Calendar.lua, UI/CalendarPanel.lua)
+L["From guildos.me, read-only: sign up in Discord or on the website."] = "Da guildos.me, in sola lettura: iscriviti su Discord o sul sito."

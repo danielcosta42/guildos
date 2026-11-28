@@ -512,6 +512,8 @@ PAGES.profile = function(F)
     if UI.RegisterTourAnchor then UI:RegisterTourAnchor("settings.roles", picker) end
 end
 
+UI.SCALE_MIN, UI.SCALE_MAX = 0.8, 1.5
+
 PAGES.interface = function(F)
     F:Section(L["Appearance"])
     local scaleRow = CreateFrame("Frame", nil, F.content)
@@ -519,7 +521,8 @@ PAGES.interface = function(F)
     local scaleLabel = UI:CreateText(scaleRow, L["UI scale"], 12, C.text.r, C.text.g, C.text.b)
     scaleLabel:SetPoint("LEFT", 0, 2)
     local scale = CreateFrame("Slider", "GuildOSScaleSlider", scaleRow, "OptionsSliderTemplate")
-    scale:SetMinMaxValues(0.8, 1.2)
+    -- Up to 150% (Discord, thanks Einstorm): the window is clamped to the screen at any scale.
+    scale:SetMinMaxValues(UI.SCALE_MIN, UI.SCALE_MAX)
     scale:SetValueStep(0.05)
     scale:SetObeyStepOnDrag(true)
     -- The template's three texts, by the names it gives them.
@@ -528,7 +531,7 @@ PAGES.interface = function(F)
         if fs then fs:SetText(text) end
     end
     say("Low", "80%")
-    say("High", "120%")
+    say("High", string.format("%d%%", UI.SCALE_MAX * 100))
     scale:SetScript("OnValueChanged", function(_, value)
         value = math.floor(value * 20 + 0.5) / 20   -- snap to the 0.05 step
         GuildOS:SetSetting("uiScale", value)
@@ -604,6 +607,19 @@ PAGES.interface = function(F)
             GuildOS.Style:SetDarkMode(checked)
             markReload("dark", (checked and true or false) ~= boot.dark)
         end)
+
+    -- The order of day and month in every date Guild OS writes (Discord, thanks S4ro): the account's choice,
+    -- ticked as the language writes it until changed.
+    F:Check(L["Day before month in dates (dd/mm/yyyy)"], L["Off: month first (mm/dd/yyyy)."],
+        function() return GuildOS:DayFirst() end,
+        function(checked) GuildOS:SetDayFirst(checked) end)
+
+    -- What's new at login after an update (Discord, thanks Xinta): the account's choice, on by default. Patches
+    -- never open it; off, a new version does not either. Settings › Help keeps What's new and "Show tips again".
+    F:Check(L["Show What's new after updates"],
+        L["Opens What's new at login after a new version (never for a small fix). Off: read it any time in Settings › Help."],
+        function() return not GuildOS.Onboarding or GuildOS.Onboarding:AutoWhatsNew() end,
+        function(checked) if GuildOS.Onboarding then GuildOS.Onboarding:SetAutoWhatsNew(checked) end end)
 
     F:Section(L["In the game"])
     local minimapCheck = F:Check(L["Show minimap button"], nil,
@@ -1135,10 +1151,7 @@ PAGES.data = function(F, isOfficer)
     F:Note(L["Each guild a character of this account was in keeps its own Guild OS data, and all of it loads at every login."], { gap = 2 })
     local dbList = {}
     F:Sync(function() dbList = GuildOS.GuildDatabases and GuildOS:GuildDatabases() or {} end)
-    local function sizeText(bytes)
-        if bytes >= 1024 * 1024 then return string.format(L["%.1f MB"], bytes / (1024 * 1024)) end
-        return string.format(L["%d KB"], math.max(1, math.floor(bytes / 1024 + 0.5)))
-    end
+    local function sizeText(bytes) return GuildOS.GuildDBSizeText(bytes) end
     for i = 1, GUILD_DB_ROWS do
         local holder = CreateFrame("Frame", nil, F.content)
         holder:SetSize(1, 26)
@@ -1149,14 +1162,21 @@ PAGES.data = function(F, isOfficer)
         local del = UI:CreateButton(holder, L["Delete"], 90, 24)
         UI:SetButtonVariant(del, "danger")
         del:SetPoint("RIGHT", holder, "RIGHT", 0, 0)
+        -- An older copy of this guild (#394, #460): merged into the one in use, never deleted before that.
+        local merge = UI:CreateButton(holder, L["Merge"], 90, 24)
+        merge:SetPoint("RIGHT", holder, "RIGHT", 0, 0)
         local inUse = UI:CreateText(holder, L["In use"], 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
-        inUse:SetPoint("RIGHT", holder, "RIGHT", 0, 0)
+        inUse:SetJustifyH("RIGHT")
         label:SetPoint("RIGHT", del, "LEFT", -8, 0)
         del:SetScript("OnClick", function()
             local e = dbList[i]
             if e and not e.current and not e.protected then
                 GuildOS:AskDeleteGuildDB(e.key, function() F:Refresh() end)
             end
+        end)
+        merge:SetScript("OnClick", function()
+            local e = dbList[i]
+            if e and e.copy and not e.merged then GuildOS:AskMergeGuildDB(e.key) end
         end)
         F:Sync(function()
             local e = dbList[i]
@@ -1166,11 +1186,26 @@ PAGES.data = function(F, isOfficer)
             elseif e.est then when = string.format(L["before %s"], GuildOS:DateText(e.opened, "/%Y"))
             else when = GuildOS:DateText(e.opened, "/%Y") end
             label:SetText(string.format(L["%s · %s · last opened %s"], GuildOS:GuildDBLabel(e), sizeText(e.bytes), when))
-            -- The one in use, and this guild's under another realm's key (#394), are never offered for deletion.
+            -- The one in use, and this guild's under another realm's key (#394), are never offered for deletion:
+            -- the latter is an older copy, with Merge; once merged it says so, and only then is it deletable.
             local kept = e.current or e.protected
+            local canMerge = (e.copy and not e.merged) and true or false
             del:SetShown(not kept)
-            inUse:SetText(e.current and L["In use"] or L["This guild"])
-            inUse:SetShown(kept and true or false)
+            merge:SetShown(canMerge)
+            inUse:ClearAllPoints()
+            if canMerge then
+                inUse:SetPoint("RIGHT", merge, "LEFT", -8, 0)
+            elseif not kept then
+                inUse:SetPoint("RIGHT", del, "LEFT", -8, 0)
+            else
+                inUse:SetPoint("RIGHT", holder, "RIGHT", 0, 0)
+            end
+            inUse:SetText(e.current and L["In use"] or e.merged and L["Merged, safe to delete"]
+                or e.copy and L["Older copy of this guild"] or L["This guild"])
+            inUse:SetShown((kept or e.merged) and true or false)
+            label:ClearAllPoints()
+            label:SetPoint("LEFT", 0, 0)
+            label:SetPoint("RIGHT", (kept or e.merged) and inUse or del, "LEFT", -8, 0)
         end)
         F:Row(holder, { h = 26, wide = true, gap = 4, shown = function() return dbList[i] ~= nil end })
     end

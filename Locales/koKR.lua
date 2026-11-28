@@ -2910,7 +2910,7 @@ L["group of %s · points in its pool"] = "%s의 그룹 · 점수는 그쪽 풀�
 L["split into %d groups"] = "%d개 그룹으로 나뉨"
 L["The companion is working, but none of its guild links sends this guild's raids here. Link the guild at %s"] = "컴패니언은 작동 중이지만, 이 길드의 공격대를 여기로 보내는 길드 연결이 없습니다. %s에서 길드를 연결하세요"
 L["No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"] = "아직 컴패니언 소식이 없습니다. 실행 중이라면 몇 분 기다리고, 아니라면 %s에서 내려받으세요"
-L["Raids from the site go on the calendar from an officer's client. Your rank is above the guild's officer ranks, so here they only show in this tab."] = "사이트의 공격대는 장교의 클라이언트를 통해 달력에 들어갑니다. 당신의 등급은 길드 장교 등급보다 낮아서 여기서는 이 탭에만 표시됩니다."
+L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."] = "사이트의 공격대는 내 달력에 읽기 전용으로 표시됩니다. 내 등급은 길드의 장교 등급이 아니므로, 장교의 클라이언트만 모두를 위해 길드 달력에 올립니다."
 L["Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."] = "여기서 만든 일정은 게임 안에만 남습니다. Discord에서 신청을 받으려면 guildos.me 또는 /raid create로 공격대를 만드세요."
 L["Every year on %s"] = "매년 %s"
 
@@ -5187,6 +5187,32 @@ L["skin, theme, gizmo, goblin, hall, flat, wood, parchment, graphite, copper"] =
 L["Reload the interface to use the new look?"] = "새 외형을 쓰려면 인터페이스를 다시 불러올까요?"
 L["Look: %s."] = "외형: %s."
 
+-- Merging an older copy of this guild (Core/Utils.lua, Core/Commands.lua, Settings > Data and support, #460)
+L["Merge"] = "병합"
+L["Older copy of this guild"] = "이 길드의 이전 사본"
+L["Merged, safe to delete"] = "병합됨, 삭제해도 안전함"
+L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."] = "%s을(를) 사용 중인 데이터에 병합했습니다. 이제 설정 › 데이터 및 지원에서 삭제할 수 있습니다."
+L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."] = "사용 중인 Guild OS 데이터 %s(%s)을(를) 지우고 인터페이스를 다시 불러올까요? 되돌릴 수 없습니다."
+L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."] = "이 계정에는 이 길드의 이전 사본도 있습니다: %s (%s). 둘 다 유지하려면 대신 설정 › 데이터 및 지원에서 병합을 사용하세요."
+
+-- What's new after updates (Settings > Interface, Modules/Onboarding.lua)
+L["Show What's new after updates"] = "업데이트 후 새 기능 보기"
+L["Opens What's new at login after a new version (never for a small fix). Off: read it any time in Settings › Help."] = "새 버전 이후 접속할 때 새 기능을 엽니다(작은 수정에는 열지 않음). 끄면: 설정 › 도움말에서 언제든 볼 수 있습니다."
+L["what's new, release notes, patch notes, changelog, update, popup, news"] = "새 기능, 릴리스 노트, 패치 노트, 변경 기록, 업데이트, 팝업, 소식, what's new"
+
+-- Editing the public note from the roster (UI/RosterFrame.lua, Modules/NoteCommand.lua)
+L["Edit public note"] = "공개 쪽지 편집"
+L["This client lets only the game's own guild roster change notes: it opens now, edit %s's note there."] = "이 클라이언트는 게임의 길드 목록에서만 쪽지를 바꿀 수 있습니다: 지금 열리니 거기서 %s의 쪽지를 편집하세요."
+
+-- Which ranks count as raiders (Modules/RaiderRoster.lua, UI/RaiderPanel.lua); a core's guests (UI/CorePanel.lua)
+L["Ranks: all"] = "등급: 전체"
+L["Ranks: %d of %d"] = "등급: %d/%d"
+L["Ranks that count as raiders"] = "공격대원으로 셀 등급"
+L["%d guests"] = "손님 %d명"
+
+-- A core's one guest (UI/CorePanel.lua)
+L["1 guest"] = "손님 1명"
+
 -- Modules/Family.lua, the guild family (site spec 127)
 L["%s is full. You will be invited to %s, the family's other guild."] = "%s: 정원이 찼습니다. 가문의 다른 길드에 초대됩니다: %s."
 L["%s is full: %s goes to %s. Ask %s to invite them."] = "%s: 정원이 찼습니다. %s님이 가는 곳: %s. 초대를 부탁할 사람: %s."
@@ -5214,3 +5240,28 @@ L["%s asks you to invite %s: %s is full and they come to %s. The game lets no ad
 L["%s is full and guildos.me names no branch for newcomers: %s was not invited."] = "%s: 정원이 찼고 guildos.me가 신규 회원용 길드를 지정하지 않았습니다: %s님은 초대되지 않았습니다."
 L["Tell the family which characters are mine"] = "내 캐릭터를 가문에 알리기"
 L["Off unless you turn it on. Once a session your client names your characters in the family's guilds on the family's channel, where every member of every guild of the family who runs Guild OS can read it, so your characters there show as one person. Characters you said no to in the alt question are never named."] = "켜기 전까지는 꺼져 있습니다. 세션마다 한 번, 클라이언트가 가문 채널에서 가문 길드에 있는 내 캐릭터들을 알려 줍니다. Guild OS를 쓰는 가문 모든 길드의 모든 회원이 읽을 수 있으며, 그곳의 내 캐릭터들이 한 사람으로 표시됩니다. 부캐 질문에서 아니요라고 답한 캐릭터는 절대 알리지 않습니다."
+
+-- An officer's own welcome messages (Modules/RecruitmentSystem.lua, the welcome card)
+L["Use my own messages"] = "내 메시지 사용"
+L["Back to the guild list"] = "길드 목록으로 돌아가기"
+L["Go back to the guild's welcome messages? Your own messages are discarded."] = "길드의 환영 메시지로 돌아갈까요? 내 메시지는 삭제됩니다."
+L["Using your own messages: only you change them, they are not shared, and you welcome with them."] = "내 메시지 사용 중: 나만 바꿀 수 있고, 공유되지 않으며, 내가 환영할 때 사용됩니다."
+L["Using the guild's messages, shared by the officers."] = "길드의 메시지 사용 중, 관리자들이 함께 씁니다."
+L["Using the guild's messages, shared by the officers. Only the Guild Master, or who may configure recruitment, changes them."] = "길드의 메시지 사용 중, 관리자들이 함께 씁니다. 길드장 또는 모집을 설정할 수 있는 사람만 바꿉니다."
+L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] = "길드장 또는 모집을 설정할 수 있는 사람만 길드의 환영 메시지를 바꿉니다. 직접 쓰려면 \"내 메시지 사용\"을 선택하세요."
+
+-- The date order (Core/Utils.lua, Settings > Interface)
+L["Day before month in dates (dd/mm/yyyy)"] = "날짜에서 일을 월보다 먼저 (dd/mm/yyyy)"
+L["Off: month first (mm/dd/yyyy)."] = "끄면: 월이 먼저 (mm/dd/yyyy)."
+L["date, date format, day, month, dd/mm, mm/dd"] = "날짜, 날짜 형식, 일, 월, dd/mm, mm/dd, date"
+
+-- The narrow merge (Core/Utils.lua, #460)
+L["Merge the older copy %s into the data in use (%s)? Only the members, their history, first sightings, recipes, trials and raid nights that this copy has and the data in use lacks are added. Nothing is removed, and nothing the data in use already has is changed. The interface reloads."] = "이전 사본 %s을(를) 사용 중인 데이터(%s)에 병합할까요? 이 사본에 있고 사용 중인 데이터에 없는 구성원, 그 기록, 첫 확인, 제조법, 수습 기간, 공격대 일정만 추가됩니다. 아무것도 지워지지 않으며, 사용 중인 데이터에 이미 있는 것은 바뀌지 않습니다. 인터페이스를 다시 불러옵니다."
+L["The merge failed: nothing was changed."] = "병합에 실패했습니다: 아무것도 바뀌지 않았습니다."
+
+-- /gos recruit welcome with an officer's own messages (Modules/RecruitmentSystem.lua)
+L["(your own messages, not shared)"] = "(내 메시지, 공유되지 않음)"
+L["The welcome message was not changed."] = "환영 메시지가 바뀌지 않았습니다."
+
+-- The site's raids on everyone's calendar, read-only (Modules/Calendar.lua, UI/CalendarPanel.lua)
+L["From guildos.me, read-only: sign up in Discord or on the website."] = "guildos.me에서 온 읽기 전용 일정: Discord나 웹사이트에서 신청하세요."
