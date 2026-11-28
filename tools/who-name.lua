@@ -82,4 +82,44 @@ src = f:read("*a")
 f:close()
 check(src:find("SendWho%(GuildOS.Compat.WhoExact%(sender%)%)") ~= nil, "and so does the auto-invite's /who")
 
+-- WoW: Forever's LFG window and the Social frame's Who list opened over the screen at every /who Guild OS sent
+-- (thanks Justice): while ours is out, the closed ones stop listening for the answer, and one that opened anyway
+-- is closed again; one the player had open is left alone.
+do
+  C, calls = load("forever")
+  local function frame(shown, registered)
+    local f = { shown = shown, ev = { WHO_LIST_UPDATE = registered } }
+    function f:IsShown() return self.shown end
+    function f:IsVisible() return self.shown end
+    function f:Hide() self.shown = false end
+    function f:IsEventRegistered(e) return self.ev[e] == true end
+    function f:UnregisterEvent(e) self.ev[e] = nil end
+    function f:RegisterEvent(e) self.ev[e] = true end
+    return f
+  end
+  FriendsFrame, LFGParentFrame, LFGWhoListFrame = frame(false, true), frame(false, true), frame(false, true)
+  local hidden = {}
+  HideUIPanel = function(f) hidden[#hidden + 1] = f; f.shown = false end
+  InCombatLockdown = function() return false end
+  C.SetWhoToUI(true)
+  check(C._QuietWhoActive() and not FriendsFrame:IsEventRegistered("WHO_LIST_UPDATE")
+    and not LFGParentFrame:IsEventRegistered("WHO_LIST_UPDATE") and not LFGWhoListFrame:IsEventRegistered("WHO_LIST_UPDATE"),
+    "our /who out: the game's closed Who frames do not hear its answer")
+  LFGParentFrame.shown = true   -- opened anyway, by something else in the client
+  C.SetWhoToUI(false)
+  check(not C._QuietWhoActive() and FriendsFrame:IsEventRegistered("WHO_LIST_UPDATE")
+    and LFGParentFrame:IsEventRegistered("WHO_LIST_UPDATE") and LFGWhoListFrame:IsEventRegistered("WHO_LIST_UPDATE"),
+    "the answer in: they listen again")
+  check(not LFGParentFrame.shown and hidden[1] == LFGParentFrame, "and the LFG window our /who opened is closed again")
+  -- The player had the Who list open: it keeps listening, stays open, and the flag stays on for it.
+  FriendsFrame, LFGParentFrame, LFGWhoListFrame = frame(true, true), nil, nil
+  WhoFrame = frame(true, true)
+  C.SetWhoToUI(true)
+  check(FriendsFrame:IsEventRegistered("WHO_LIST_UPDATE") and WhoFrame:IsEventRegistered("WHO_LIST_UPDATE"),
+    "a Who list the player has open keeps listening")
+  C.SetWhoToUI(false)
+  check(FriendsFrame.shown and WhoFrame.shown, "and stays open")
+  FriendsFrame, WhoFrame, HideUIPanel, InCombatLockdown = nil, nil, nil, nil
+end
+
 print(("who-name: %d checks passed"):format(checks))

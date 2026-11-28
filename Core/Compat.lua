@@ -389,7 +389,48 @@ end
 -- either client, so a /who started here never reached WHO_LIST_UPDATE (issue #71). The other
 -- two stay as a fallback. Blizzard's own Who list turns the flag on while it is open; giving it
 -- back (false) while that list is up would stop the list refreshing, so then it stays on.
+-- The game's frames that answer a /who themselves: the Social frame's Who list, and WoW: Forever's LFG window with
+-- its own Who list, which opened over the screen at every /who Guild OS sent (the Groups search, the recruitment's
+-- checks; Discord, thanks Justice). While an addon's /who is out, the ones not already open stop listening for its
+-- answer (as LibWho does), and one that opened anyway is closed again when the answer is in.
+Compat.WHO_FRAMES = { "FriendsFrame", "WhoFrame", "LFGParentFrame", "LFGWhoListFrame", "LFGBrowseFrame", "LFGListingFrame" }
+local quietWho   -- { [name] = { unregistered, wasShown } } while an addon's /who is out
+
+local function quietWhoBegin()
+    if quietWho then return end
+    quietWho = {}
+    for _, name in ipairs(Compat.WHO_FRAMES) do
+        local f = _G[name]
+        if type(f) == "table" and f.IsShown then
+            local rec = { wasShown = f:IsShown() and true or false }
+            if not rec.wasShown and f.IsEventRegistered and f:IsEventRegistered("WHO_LIST_UPDATE") then
+                f:UnregisterEvent("WHO_LIST_UPDATE")
+                rec.unregistered = true
+            end
+            quietWho[name] = rec
+        end
+    end
+end
+
+local function quietWhoEnd()
+    if not quietWho then return end
+    local was = quietWho
+    quietWho = nil
+    for name, rec in pairs(was) do
+        local f = _G[name]
+        if type(f) == "table" then
+            if rec.unregistered and f.RegisterEvent then f:RegisterEvent("WHO_LIST_UPDATE") end
+            -- Opened by our /who after all: closed again, never in combat (a panel the game protects then).
+            if not rec.wasShown and f.IsShown and f:IsShown() and not (InCombatLockdown and InCombatLockdown()) then
+                if HideUIPanel and (name == "FriendsFrame" or name == "LFGParentFrame") then HideUIPanel(f) else f:Hide() end
+            end
+        end
+    end
+end
+Compat._QuietWhoActive = function() return quietWho ~= nil end
+
 function Compat.SetWhoToUI(toApi)
+    if toApi then quietWhoBegin() else quietWhoEnd() end
     if not toApi and ((WhoFrame and WhoFrame:IsVisible()) or (LFGWhoListFrame and LFGWhoListFrame:IsVisible())) then
         toApi = true
     end
