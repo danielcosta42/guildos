@@ -449,6 +449,14 @@ function Recruitment:_HandleKeywordWhisper(sender, author)
     if GuildOS.BanList and GuildOS.BanList:AllianceBansFor(author or sender) then return end
     -- Cooldown
     if self:_OnInviteCooldown(sender, GetServerTime()) then return end
+    -- The guild family's main is full (site spec 127): the newcomer is told so and goes to the branch, whose
+    -- officers invite them (Modules/Family.lua). Nothing is invited here.
+    local F = GuildOS.Family
+    if F and F:Redirect() then
+        self:_MarkInvited(sender, GetServerTime(), cfg.cooldownSec)
+        F:HandOff(sender, author)
+        return
+    end
     -- Filters need a /who (#449). C_FriendList.SendWho wants a hardware event (wiki; /gos probe invite measures
     -- it): there the /who waits in the officer action queue, its key press runs it, and the invite follows (at
     -- once, or on the next key press). Where the officer copies the invite (Forever), the copy is the check.

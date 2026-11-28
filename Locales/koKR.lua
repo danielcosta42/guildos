@@ -5186,3 +5186,13 @@ L["Guild OS comes in two looks: the Hall, in wood and parchment, and the Gizmo, 
 L["skin, theme, gizmo, goblin, hall, flat, wood, parchment, graphite, copper"] = "스킨, 테마, 외형, 기계장치, 고블린, 회관, 평면, 나무, 양피지, 흑연, 구리"
 L["Reload the interface to use the new look?"] = "새 외형을 쓰려면 인터페이스를 다시 불러올까요?"
 L["Look: %s."] = "외형: %s."
+
+-- Modules/Family.lua, the guild family (site spec 127)
+L["%s is full. You will be invited to %s, the family's other guild."] = "%s: 정원이 찼습니다. 가문의 다른 길드에 초대됩니다: %s."
+L["%s is full: %s goes to %s. Ask an officer of %s to invite them."] = "%s: 정원이 찼습니다. %s님이 가는 곳: %s. 초대를 부탁할 길드 관리자: %s."
+L["%s is full: newcomers go to %s."] = "%s: 정원이 찼습니다. 신규 회원이 가는 곳: %s."
+L["Family: %s"] = "가문: %s"
+L["In the family: %s"] = "가문 내: %s"
+L["takes newcomers"] = "신규 회원 받음"
+L["us"] = "우리"
+L["· family"] = "· 가문"

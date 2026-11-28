@@ -5186,3 +5186,13 @@ L["Guild OS comes in two looks: the Hall, in wood and parchment, and the Gizmo, 
 L["skin, theme, gizmo, goblin, hall, flat, wood, parchment, graphite, copper"] = "皮膚, 主題, 外觀, 機巧, 哥布林, 大廳, 扁平, 木材, 羊皮紙, 石墨, 銅"
 L["Reload the interface to use the new look?"] = "重新載入介面以使用新外觀？"
 L["Look: %s."] = "外觀：%s。"
+
+-- Modules/Family.lua, the guild family (site spec 127)
+L["%s is full. You will be invited to %s, the family's other guild."] = "%s已滿。你將被邀請加入家族的另一個公會%s。"
+L["%s is full: %s goes to %s. Ask an officer of %s to invite them."] = "%s已滿：%s前往%s。請%s的幹部邀請他們。"
+L["%s is full: newcomers go to %s."] = "%s已滿：新人前往%s。"
+L["Family: %s"] = "家族：%s"
+L["In the family: %s"] = "家族中：%s"
+L["takes newcomers"] = "接收新人"
+L["us"] = "我們"
+L["· family"] = "· 家族"

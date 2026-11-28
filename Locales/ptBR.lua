@@ -5371,3 +5371,13 @@ L["Guild OS comes in two looks: the Hall, in wood and parchment, and the Gizmo, 
 L["skin, theme, gizmo, goblin, hall, flat, wood, parchment, graphite, copper"] = "skin, tema, visual, engenhoca, goblin, salão, plano, flat, madeira, pergaminho, grafite, cobre"
 L["Reload the interface to use the new look?"] = "Recarregar a interface para usar o novo visual?"
 L["Look: %s."] = "Visual: %s."
+
+-- Modules/Family.lua, the guild family (site spec 127)
+L["%s is full. You will be invited to %s, the family's other guild."] = "%s está cheia. Você será convidado para %s, a outra guilda da família."
+L["%s is full: %s goes to %s. Ask an officer of %s to invite them."] = "%s está cheia: %s vai para %s. Peça a um oficial de %s para convidar."
+L["%s is full: newcomers go to %s."] = "%s está cheia: os novatos vão para %s."
+L["Family: %s"] = "Família: %s"
+L["In the family: %s"] = "Na família: %s"
+L["takes newcomers"] = "recebe novatos"
+L["us"] = "nós"
+L["· family"] = "· família"
