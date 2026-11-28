@@ -213,6 +213,7 @@ function AM:HandleLine(sender, text)
     if type(sender) ~= "string" or sender == "" or not L or L.IsMe(sender) then return false end
     local p = AM.Decode(text)
     if not p then self.stats.dropped = self.stats.dropped + 1; return false end
+    -- Before the guild is named: a guild that does not receive the map records no presence from its lines.
     if not self:Receiving() then return false end
     local guild = L:GuildOfLine(p.code, sender, "M", nil)
     if not guild then self.stats.dropped = self.stats.dropped + 1; return false end

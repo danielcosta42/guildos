@@ -548,8 +548,10 @@ do
   box:ParseText(1)
   check(#sent == 1 and sent[1].chatType == "CHANNEL", "chat.send on: the /g goes")
   reset()
+  GuildOS.Alliance._heard = {}
   hear("G" .. Link.Code("Guilda B") .. " nao chega", "Bob-Realm")
   check(#replayed[1] == 0, "chat.recv off: an ally's /g is not shown")
+  check(next(GuildOS.Alliance._heard) == nil, "and its speaker is not \"on now\" from a line this guild does not receive")
   -- room.send off: the room's Send fails, nothing goes, nothing in our feed.
   set({ chat = { send = true, recv = true }, room = { send = false, recv = true } })
   sent = {}
@@ -559,8 +561,12 @@ do
   check(#Chat:Log() == n0 + 1, "room.recv on: an ally's room line reaches the feed")
   set({ chat = { send = true, recv = true }, room = { send = true, recv = false } })
   n0 = #Chat:Log()
+  GuildOS.Alliance._heard = {}
   hear("A" .. Link.Code("Guilda C") .. " nao ouvido", "Cy-Realm")
   check(#Chat:Log() == n0, "room.recv off: an ally's room line is not shown")
+  check(next(GuildOS.Alliance._heard) == nil, "nor makes its speaker \"on now\"")
+  hear("G" .. Link.Code("Guilda B") .. " chega sim", "Bob-Realm")
+  check(GuildOS.Alliance._heard["bob"] ~= nil, "a /g line this guild receives still does")
   check(Chat:Send("vai") and #Chat:Log() == n0 + 1, "room.send on: ours goes")
   -- The player's own hide stays on top of the switches.
   set({ chat = { send = true, recv = true }, room = { send = true, recv = true } })

@@ -326,8 +326,13 @@ check(#AM:GetAllies(clock) == 0, "in an instance: no ally drawn")
 inInstance = false
 reset()
 share.recv = false
+local named = 0
+local realGOL = GuildOS.AllianceLink.GuildOfLine
+GuildOS.AllianceLink.GuildOfLine = function(...) named = named + 1; return realGOL(...) end
 hear("Bia-Realm", "1,bbb,1955,2500,2500")
 check(next(AM.allies) == nil, "map.recv off: nothing kept")
+check(named == 0, "and the guild never named, so no presence is recorded from the line")
+GuildOS.AllianceLink.GuildOfLine = realGOL
 share.recv = true
 hear("Bia-Realm", "1,bbb,1955,2500,2500")
 share.recv = false

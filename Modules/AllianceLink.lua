@@ -1013,8 +1013,9 @@ end
 -- synced roster can be days old (somebody changed guild, a namesake on another
 -- realm, the index is by short name) and a stale one used to drop real lines in
 -- silence (issue #431). Our own guild's code counts only in the room: its /g we
--- already hear from the game itself.
-function Link:GuildOfLine(code, author, kind, said)
+-- already hear from the game itself. `quiet`: name the guild but record nothing of it (Heard): a line of a kind
+-- this guild does not receive is not shown, so it does not make its speaker "on now" either (review #449).
+function Link:GuildOfLine(code, author, kind, said, quiet)
     local pact = self:Pact()
     if not pact then
         return nil
@@ -1063,7 +1064,7 @@ function Link:GuildOfLine(code, author, kind, said)
     if guild == mine and kind ~= "A" then
         return nil
     end
-    if guild ~= L["Allied guild"] then
+    if guild ~= L["Allied guild"] and not quiet then
         self:Heard(guild)   -- the line came through the key: it holds it
         A:Heard(Link.Speaker(author), guild)   -- and its speaker is on now
     end
@@ -1094,7 +1095,10 @@ function Link:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName
     end
     self.stats.heard = self.stats.heard + 1
     local kind, code, text, said, proto = Link.Decode(msg)
-    local guild = kind and self:GuildOfLine(code, author, kind, said)
+    -- The leader's switches (site spec 123), read first: a kind this guild does not receive names its guild for the
+    -- counts below and nothing more (no presence from it).
+    local recv = kind ~= nil and self:Shares(kind == "A" and "room" or "chat", "recv")
+    local guild = kind and self:GuildOfLine(code, author, kind, said, not recv)
     if not guild then
         self.stats.dropped = self.stats.dropped + 1
         return
@@ -1104,9 +1108,8 @@ function Link:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName
     if GuildOS.Compat.IsIgnored(author) then
         return
     end
-    -- The leader's switches (site spec 123): what this guild does not receive is not shown, before the player's
-    -- own hide and block (which stay).
-    if not self:Shares(kind == "A" and "room" or "chat", "recv") then
+    -- What this guild does not receive is not shown, before the player's own hide and block (which stay).
+    if not recv then
         self.stats.withheld = (self.stats.withheld or 0) + 1
         return
     end
