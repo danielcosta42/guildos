@@ -192,7 +192,9 @@ MH.ApplyJoin(e, "Mem", 4000, false)
 check(not MH.ApplyEarliestJoin(e, "Mem", 1000) and e.Mem.stints[1].joinAt == 4000 and not e.Mem.stints[1].joinEst,
   "an exact join (the game's line, the event log) is kept")
 MH.ApplyJoin(e, "Back", 1000, false); MH.ApplyLeave(e, "Back", 3000, "leave", nil, false); MH.ApplyJoin(e, "Back", 8000, true)
-check(MH.ApplyEarliestJoin(e, "Back", 500) and e.Back.stints[2].joinAt == 3000, "never before the passage before ended")
+check(not MH.ApplyEarliestJoin(e, "Back", 500) and e.Back.stints[2].joinAt == 8000,
+  "evidence from before the passage before ended changes nothing")
+check(MH.ApplyEarliestJoin(e, "Back", 5000) and e.Back.stints[2].joinAt == 5000, "evidence after it does")
 check(not MH.ApplyEarliestJoin(e, "Nobody", 100) and e.Nobody == nil, "no passage, nothing made")
 check(MH.ApplyNoteJoin(e, "GM", 1800) and MH.ApplyEarliestJoin(e, "GM", 1500) and e.GM.stints[1].joinSrc == nil,
   "it also beats a later day read from a note")

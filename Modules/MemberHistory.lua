@@ -262,7 +262,7 @@ end
 
 -- The earliest evidence of when a present member joined (`t`: first sighting, their own claim, the founding day):
 -- it fills the open passage's start when there is none, or replaces a later one GuildOS only saw or read from a
--- note, never before the passage before it ended. An exact time (the game's line, the event log) is not replaced:
+-- note; evidence from before the passage before it ended is about that one and changes nothing. An exact time (the game's line, the event log) is not replaced:
 -- it is the start of this passage. Stays "seen" (est). True when the history changed.
 function MemberHistory.ApplyEarliestJoin(h, key, t)
     if type(key) ~= "string" or key == "" or type(t) ~= "number" or t <= 0 then return false end
@@ -271,7 +271,8 @@ function MemberHistory.ApplyEarliestJoin(h, key, t)
     local last = s and s[#s]
     if not last or last.leftAt ~= nil then return false end
     local prev = s[#s - 1]
-    if prev and prev.leftAt and t < prev.leftAt then t = prev.leftAt end
+    -- Evidence from before the previous departure is about that passage, not this one (as ApplyNoteJoin).
+    if prev and prev.leftAt and t < prev.leftAt then return false end
     if last.joinAt == nil or (last.joinEst and t < last.joinAt) then
         last.joinAt, last.joinEst, last.joinSrc = t, true, nil
         return true
