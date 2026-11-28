@@ -5311,7 +5311,6 @@ L["Look: %s."] = "Apparence : %s."
 L["Merge"] = "Fusionner"
 L["Older copy of this guild"] = "Ancienne copie de cette guilde"
 L["Merged, safe to delete"] = "Fusionnée, peut être supprimée"
-L["Merge the older copy %s into the data in use (%s)? Only what the data in use lacks is added; nothing is removed. The interface reloads."] = "Fusionner l'ancienne copie %s dans les données utilisées (%s) ? Seul ce qui manque aux données utilisées est ajouté ; rien n'est retiré. L'interface se recharge."
 L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."] = "%s a été fusionnée dans les données utilisées. Elle peut maintenant être supprimée dans Paramètres › Données et aide."
 L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."] = "Effacer %s, les données Guild OS utilisées (%s), et recharger l'interface ? C'est irréversible."
 L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."] = "Une ancienne copie de cette guilde est aussi sur ce compte : %s (%s). Pour garder les deux, utilisez plutôt Fusionner dans Paramètres › Données et aide."
@@ -5375,3 +5374,7 @@ L["Only the Guild Master, or who may configure recruitment, changes the guild's 
 L["Day before month in dates (dd/mm/yyyy)"] = "Jour avant le mois dans les dates (jj/mm/aaaa)"
 L["Off: month first (mm/dd/yyyy)."] = "Désactivé : le mois d'abord (mm/jj/aaaa)."
 L["date, date format, day, month, dd/mm, mm/dd"] = "date, format de date, jour, mois, jj/mm, mm/jj"
+
+-- The narrow merge (Core/Utils.lua, #460)
+L["Merge the older copy %s into the data in use (%s)? Only what this copy has and the data in use lacks is added: members, records and log entries it does not have. Nothing is removed, and nothing the data in use already has is changed. The interface reloads."] = "Fusionner l'ancienne copie %s dans les données utilisées (%s) ? Seul ce que cette copie contient et qui manque aux données utilisées est ajouté : membres, fiches et lignes de journal absents. Rien n'est retiré, et rien de ce que les données utilisées ont déjà n'est modifié. L'interface se recharge."
+L["The merge failed: nothing was changed."] = "La fusion a échoué : rien n'a été modifié."

@@ -5191,7 +5191,6 @@ L["Look: %s."] = "外观：%s。"
 L["Merge"] = "合并"
 L["Older copy of this guild"] = "本公会的旧副本"
 L["Merged, safe to delete"] = "已合并，可安全删除"
-L["Merge the older copy %s into the data in use (%s)? Only what the data in use lacks is added; nothing is removed. The interface reloads."] = "将旧副本 %s 合并到正在使用的数据（%s）中？只添加正在使用的数据缺少的内容，不会删除任何东西。界面将重新载入。"
 L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."] = "已将 %s 合并到正在使用的数据。现在可以在 设置 › 数据与支持 中删除它。"
 L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."] = "清除 %s，即正在使用的 Guild OS 数据（%s），并重新载入界面？此操作无法撤销。"
 L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."] = "此账号上还有本公会的旧副本：%s（%s）。要保留两者，请改用 设置 › 数据与支持 中的合并。"
@@ -5255,3 +5254,7 @@ L["Only the Guild Master, or who may configure recruitment, changes the guild's 
 L["Day before month in dates (dd/mm/yyyy)"] = "日期中日在月之前（dd/mm/yyyy）"
 L["Off: month first (mm/dd/yyyy)."] = "关闭：月在前（mm/dd/yyyy）。"
 L["date, date format, day, month, dd/mm, mm/dd"] = "日期, 日期格式, 日, 月, dd/mm, mm/dd, date"
+
+-- The narrow merge (Core/Utils.lua, #460)
+L["Merge the older copy %s into the data in use (%s)? Only what this copy has and the data in use lacks is added: members, records and log entries it does not have. Nothing is removed, and nothing the data in use already has is changed. The interface reloads."] = "将旧副本 %s 合并到正在使用的数据（%s）中？只添加此副本有而正在使用的数据没有的内容：缺少的成员、记录和日志条目。不会删除任何东西，也不会改动正在使用的数据已有的内容。界面将重新载入。"
+L["The merge failed: nothing was changed."] = "合并失败：没有任何改动。"

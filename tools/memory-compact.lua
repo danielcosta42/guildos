@@ -446,75 +446,93 @@ check(GuildOS:IsProtectedGuildDB("_noguild-") and not GuildOS:IsProtectedGuildDB
 IsInGuild = keepIn
 GuildOS.guildKey, GuildOS.db = keepKey, keepDb
 
--- #460: the older copy of this guild ("Guild-", the empty-realm day) is merged into the one in use, never the other
--- way round, and only then offered for deletion. The pure merge first.
+-- #460: the older copy of this guild ("Guild-", WoW: Forever's empty-realm day) is merged into the one in use, never
+-- the other way round, and only then offered for deletion. Narrow: only what the live one lacks comes over. The pure
+-- merge first.
 local live = {
-  members = { Ann = { name = "Ann", lastSeen = 500, note = "live note", rank = 2 },
-              Bob = { name = "Bob", lastSeen = 100, note = "old", level = 60 } },
+  members = { Ann = { name = "Ann", lastSeen = 500, rank = 2 }, Bob = { name = "Bob", lastSeen = 100, gc = "packed" } },
   log = { { t = 10, msg = "a" }, { t = 30, msg = "c" } },
   events = { { id = "e1", title = "Raid", at = 5 } },
-  settings = { welcome = "live", channels = { "General" } },
+  settings = { welcome = "live", channels = { "General" }, emptyList = {} },
   recipeIds = { Ann = { Tailoring = "packed" } },
+  memberHistory = { Ann = { stints = { { joinAt = 100, leftAt = 300, how = "leave" } }, ranks = {} } },
+  memberHistoryBase = { at = 900, m = { Ann = { r = 1 } } }, memberHistoryOut = { { k = "Ann", a = "j", t = 800 } },
+  raidTracker = { sessions = { s1 = { start = 1 } }, deletedSessions = { s9 = true }, currentGroupTag = "" },
+  banList = {},
   schema = { gear = 1, recipes = 2, history = 1 }, version = "2.5.0", _opened = 900,
 }
 local older = {
-  members = { Ann = { name = "Ann", lastSeen = 200, note = "older note", race = "Orc" },
-              Bob = { name = "Bob", lastSeen = 300, note = "newer", gear = { [1] = "item:1" } },
-              Cid = { name = "Cid", lastSeen = 50 } },
+  members = { Ann = { name = "Ann", lastSeen = 900, note = "older note" },
+              Bob = { name = "Bob", lastSeen = 300, gear = { [1] = "item:1" } },
+              Cid = { name = "Cid", lastSeen = 50, gear = { [1] = "item:2" } } },
   log = { { t = 20, msg = "b" }, { t = 10, msg = "a" } },
   events = { { id = "e1", title = "Raid", at = 5, extra = true }, { id = "e2", title = "New", at = 7 } },
-  settings = { welcome = "copy", channels = { "Trade", "LFG" }, onlyInCopy = true },
-  recipes = { Ann = { Tailoring = { "x" }, Cooking = { "y" } } },
-  schema = { gear = 1 }, version = "1.30.0", _opened = 100, _openedEst = true,
+  settings = { welcome = "copy", channels = { "Trade", "LFG" }, emptyList = { "X" }, onlyInCopy = true },
+  recipes = { Ann = { Cooking = { "y" } } },
+  memberHistory = { Ann = { stints = { { joinAt = 100, joinEst = true } }, ranks = {} },
+                    Dan = { stints = { { joinAt = 40 } }, ranks = {} } },
+  memberHistoryBase = { at = 100, m = { Ghost = { r = 5 } } }, memberHistoryOut = { { k = "Ghost", a = "j", t = 50 } },
+  modSeen = { x = 1 }, discordTold = { y = true }, birthdayTold = { z = true }, sync = { rev = { a = 9 } },
+  raidTracker = { sessions = { s2 = { start = 2 }, s9 = { start = 9 } } },
+  banList = { Evil = { reason = "old ban" } },
+  schema = { gear = 0 }, version = "1.30.0", _opened = 100, _openedEst = true,
   bank = { gold = 12 },
 }
-local olderDump = dump(older)
+local liveDump, olderDump = dump(live), dump(older)
+local changes = GuildOS.MergeGuildDBPlan(live, older)
+check(dump(live) == liveDump and dump(older) == olderDump, "merge: the plan is built apart, neither side touched")
 local stats = GuildOS.MergeGuildDBTables(live, older)
-check(live.bank and live.bank.gold == 12 and live.members.Cid and live.members.Cid.lastSeen == 50,
-  "merge: what the live one lacks is copied")
-check(live.bank ~= older.bank and live.members.Cid ~= older.members.Cid, "merge: copied, not shared with the copy")
-check(live.members.Ann.note == "live note" and live.members.Ann.lastSeen == 500 and live.members.Ann.rank == 2
-  and live.members.Ann.race == "Orc", "merge: a live record newer than the copy's keeps its fields, gains the missing")
-check(live.members.Bob.note == "newer" and live.members.Bob.lastSeen == 300 and live.members.Bob.level == 60,
-  "merge: the copy's record written later wins field by field, live's other fields stay")
+check(live.bank and live.bank.gold == 12 and live.bank ~= older.bank, "merge: a store the live one lacks is copied")
+check(live.members.Cid and live.members.Cid.lastSeen == 50 and live.members.Cid.gear == nil,
+  "merge: a member the live one lacks comes over, without the old-shape gear")
+check(live.members.Ann.note == nil and live.members.Ann.lastSeen == 500 and live.members.Bob.gc == "packed"
+  and live.members.Bob.gear == nil and live.members.Bob.lastSeen == 100,
+  "merge: a record live has is never rewritten, nor gains a field (no resurrection), whatever the copy's date")
 check(#live.log == 3 and live.log[1].msg == "a" and live.log[2].msg == "b" and live.log[3].msg == "c",
-  "merge: a list gains the entries it lacks, the same one not twice, in date order")
-check(#live.events == 2 and live.events[1].extra and live.events[2].id == "e2",
-  "merge: entries with an id are matched by it and merged")
-check(live.settings.welcome == "live" and #live.settings.channels == 1 and live.settings.channels[1] == "General"
-  and live.settings.onlyInCopy == true, "merge: plain values and lists of plain values keep live's")
-check(live.version == "2.5.0" and live._opened == 900 and live._openedEst == nil, "merge: version and bookkeeping skipped")
-check(live.recipes and live.recipes.Ann.Cooking and live.recipes.Ann.Tailoring == nil,
-  "merge: old-shape recipes only for a list the live one has no compact one of")
-check(live.schema.gear == 1 and live.schema.recipes == nil and live.schema.history == nil,
-  "merge: a marker the copy is behind on is lowered, so the conversions run again over what came in")
+  "merge: a list of records gains the entries it lacks, the same one not twice, in date order")
+check(#live.events == 2 and live.events[1].extra == nil and live.events[2].id == "e2",
+  "merge: entries with an id are matched by it; live's is kept as it is")
+check(live.settings.welcome == "live" and #live.settings.channels == 1 and #live.settings.emptyList == 0
+  and live.settings.onlyInCopy == true, "merge: plain values and lists of plain values (even empty) keep live's")
+check(#live.memberHistory.Ann.stints == 1 and live.memberHistory.Ann.stints[1].leftAt == 300 and live.memberHistory.Dan
+  and live.memberHistory.Dan.stints[1].joinAt == 40, "merge: the history takes only the members it lacks, never mixes stints")
+check(live.memberHistoryBase.m.Ghost == nil and #live.memberHistoryOut == 1 and live.modSeen == nil and live.discordTold == nil
+  and live.birthdayTold == nil and live.sync == nil, "merge: what each client keeps for itself stays out")
+check(live.raidTracker.sessions.s2 and live.raidTracker.sessions.s9 == nil and live.raidTracker.sessions.s1,
+  "merge: a raid night the live one deleted stays deleted")
+check(next(live.banList) == nil, "merge: no ban comes back")
+check(live.recipes == nil and live.schema.gear == 1 and live.schema.recipes == 2 and live.schema.history == 1
+  and live.version == "2.5.0" and live._opened == 900 and live._openedEst == nil,
+  "merge: no old-shape recipes, schema never lowered, bookkeeping skipped")
+check(GuildOS.Backup == nil or GuildOS.Backup.Replaced == nil or GuildOS.Backup.Replaced(live) == nil,
+  "merge: the live one is not in an old shape afterwards (its backup slot is not taken again)")
 check(dump(older) == olderDump, "merge: the copy itself is left as it was")
-check(stats.keys > 0 and stats.entries == 2 and stats.records >= 1, "merge: counted")
+check(stats.keys > 0 and stats.entries == 2, "merge: counted")
 local again = dump(live)
 GuildOS.MergeGuildDBTables(live, older)
-live.schema = { gear = 1 }
-check(dump(live):gsub("%[\"schema\"%]=%b{}", "") == again:gsub("%[\"schema\"%]=%b{}", ""), "merge: a second run adds nothing")
--- Newest-first lists stay newest first.
+check(dump(live) == again, "merge: a second run adds nothing")
 local nf = { feed = { { at = 30 }, { at = 10 } } }
 GuildOS.MergeGuildDBTables(nf, { feed = { { at = 20 } } })
 check(nf.feed[1].at == 30 and nf.feed[2].at == 20 and nf.feed[3].at == 10, "merge: a newest-first list stays newest first")
--- Undated entries are appended.
-local ud = { l = { { name = "x" } } }
-GuildOS.MergeGuildDBTables(ud, { l = { { name = "y" }, { name = "x" } } })
-check(#ud.l == 2 and ud.l[2].name == "y", "merge: undated entries the live one lacks are appended")
--- The members' old-shape gear never overwrites the compact one.
-local gl = { members = { A = { gc = "packed", lastSeen = 1 } } }
-GuildOS.MergeGuildDBTables(gl, { members = { A = { gear = { "item:9" }, lastSeen = 9 } } })
-check(gl.members.A.gc == "packed" and gl.members.A.gear == nil, "merge: old-shape gear never comes over compact gear")
+local plain = {}
+GuildOS.MergeGuildDBTables(plain, { names = { "a", "b" } })
+check(plain.names == nil, "merge: a list of plain values never comes over, even where live has none")
 
--- On the account: the copy is listed as an older copy with Merge, the Erase dialog names what it erases and points
--- to Merge; merged, the copy says so and may be deleted; opened again as the one in use, it is not "merged" anymore.
+-- On the account (as WoW: Forever, where the copies are): the copy is an older copy with Merge, the Erase dialog
+-- names what it erases and points to Merge; merged, the copy says so and may be deleted; opened again as the one in
+-- use, it is not "merged" anymore.
+local keepAnni = GuildOS.Client.isAnniversary
+GuildOS.Client.isAnniversary = false
 local scratch = { members = { Me = { name = "Me", lastSeen = 10 } }, schema = { gear = 1 }, _opened = NOW }
 GuildOSDB["Guild-Realm"], GuildOS.db = scratch, scratch
 GuildOSDB["Guild-"] = { members = { B = { name = "B", lastSeen = 5 } }, _opened = NOW - 200 * 86400 }
+GuildOSDB["Guild-FarRealm"] = { members = { X = { name = "X" } }, _opened = NOW - 2 * 86400 }
 byKey = {}
 for _, e in ipairs(GuildOS:GuildDatabases()) do byKey[e.key] = e end
-check(byKey["Guild-"].copy and not byKey["Guild-"].merged and not byKey["Guild-Realm"].copy, "the copy is an older copy")
+check(byKey["Guild-"].copy and not byKey["Guild-"].merged and not byKey["Guild-Realm"].copy and byKey["Guild-Unknown"].copy,
+  "the empty-realm and Unknown keys are older copies")
+check(not byKey["Guild-FarRealm"].copy and byKey["Guild-FarRealm"].protected and GuildOS:MergeGuildDB("Guild-FarRealm") == nil,
+  "another realm's key of the same name: never a copy, never merged, still protected")
 local eraseText = GuildOS:EraseGuildDataText()
 check(eraseText:find("Guild (Realm), the Guild OS data in use", 1, true) and eraseText:find("Guild (?)", 1, true)
   and eraseText:find("Merge", 1, true), "Erase names the database in use and its size, and points to Merge: " .. eraseText)
@@ -530,21 +548,42 @@ local keepReload = ReloadUI
 ReloadUI = function() reloads = reloads + 1 end
 check(GuildOS:AskMergeGuildDB("Guild-") and shown and shown.which == "GUILDOS_MERGE_GUILD_DB"
   and shown.text == "Guild (?)" and scratch.members.B == nil, "Merge asks first; nothing merged yet")
+check(GuildOS.Dialogs.GUILDOS_MERGE_GUILD_DB.text:find("Nothing is removed", 1, true)
+  and GuildOS.Dialogs.GUILDOS_MERGE_GUILD_DB.text:find("this copy has and the data in use lacks", 1, true),
+  "the dialog says only what the copy has and live lacks is added, and nothing is removed")
 GuildOS.Dialogs.GUILDOS_MERGE_GUILD_DB.OnAccept({ data = shown.data })
 check(scratch.members.B and scratch.members.Me and reloads == 1, "confirmed, merged into the one in use, and reloaded")
 check(GuildOSDB["Guild-"]._mergedInto == "Guild-Realm" and GuildOSDB["Guild-"]._mergedAt and GuildOSDB["Guild-Realm"] == scratch,
   "the copy is stamped as merged; the one in use stays")
+-- An error while merging changes nothing and is said.
+local keepPlan = GuildOS.MergeGuildDBPlan
+GuildOS.MergeGuildDBPlan = function() error("boom") end
+local beforeFail = dump(scratch)
+printed = {}
+check(GuildOS:MergeGuildDB("Guild-Unknown") == nil and dump(scratch) == beforeFail and GuildOSDB["Guild-Unknown"]._mergedInto == nil
+  and table.concat(printed, "\n"):find("nothing was changed", 1, true), "a merge that fails changes nothing, and says so")
+GuildOS.MergeGuildDBPlan = keepPlan
+GuildOSDB["Guild-Unknown"] = { members = {}, _opened = NOW - 200 * 86400 }
 ReloadUI = keepReload
 byKey = {}
 for _, e in ipairs(GuildOS:GuildDatabases()) do byKey[e.key] = e end
 check(byKey["Guild-"].merged and not byKey["Guild-"].protected and not byKey["Guild-"].copy
   and byKey["Guild-Unknown"].protected, "merged: safe to delete; another unmerged copy still kept")
 check(not GuildOS:EraseGuildDataText():find("Guild (?)", 1, true), "Erase no longer points to a merged copy")
+GuildOSDB["Guild-FarRealm"]._mergedInto = "Guild-Realm"   -- stamped by an earlier version
+check(GuildOS:IsProtectedGuildDB("Guild-FarRealm"), "a stamp on another realm's key never unprotects it")
 check(GuildOS:DeleteGuildDB("Guild-") and GuildOSDB["Guild-"] == nil and GuildOSDB["Guild-Realm"] == scratch,
   "the merged copy can be deleted; the one in use stays")
 scratch._mergedInto, scratch._mergedAt = "Other-Realm", 1
 GuildOS:StampGuildDBs(NOW)
 check(scratch._mergedInto == nil and scratch._mergedAt == nil, "opened as the one in use, it is no longer marked merged")
+-- TBC Anniversary and retail: the same name on another key is another guild, never a copy.
+GuildOS.Client.isAnniversary = true
+GuildOSDB["Guild-"] = { members = {}, _opened = NOW }
+check(not GuildOS:IsMergeableCopy("Guild-") and not GuildOS:AskMergeGuildDB("Guild-") and GuildOS:IsProtectedGuildDB("Guild-"),
+  "Anniversary: no copy, no Merge, still protected")
+GuildOS.Client.isAnniversary = keepAnni
+GuildOSDB["Guild-FarRealm"] = nil
 GuildOSDB["Guild-Realm"], GuildOS.db = keepDb, keepDb
 for _, k in ipairs({ "Guild-", "Guild-Unknown", "Gone-Realm", "_noguild-", "_noguild-Far" }) do GuildOSDB[k] = nil end
 GuildOSDB._staleDbTold = nil
@@ -596,6 +635,9 @@ check(slot.recipes[ME] and slot.recipes[ME].Leatherworking and slot.gear[ME][1].
 said = {}
 check(not BK:KeepBeforeUpgrade(old, "Old-Realm", T0 + 60) and #said == 0 and GuildOSDB._prevVersion["Old-Realm"] == slot,
   "converted already: nothing kept again, nothing said, the slot as it was")
+check(not BK:KeepBeforeUpgrade({ recipes = { y = {} }, members = {} }, "Old-Realm", T0 + 120)
+  and GuildOSDB._prevVersion["Old-Realm"] == slot and #said == 0,
+  "an old shape again within the slot's days (a merge, a downgrade): the slot is never overwritten (#460)")
 check(not BK:KeepBeforeUpgrade({ members = {}, settings = {} }, "New-Realm", T0) and GuildOSDB._prevVersion["New-Realm"] == nil,
   "a new, empty database keeps nothing")
 -- The string an older version's /gos restore takes: today's data with the old shapes back, the live rows untouched.

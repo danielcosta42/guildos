@@ -5376,7 +5376,6 @@ L["Look: %s."] = "Visual: %s."
 L["Merge"] = "Mesclar"
 L["Older copy of this guild"] = "Cópia antiga desta guilda"
 L["Merged, safe to delete"] = "Mesclada, pode apagar"
-L["Merge the older copy %s into the data in use (%s)? Only what the data in use lacks is added; nothing is removed. The interface reloads."] = "Mesclar a cópia antiga %s nos dados em uso (%s)? Só entra o que falta nos dados em uso; nada é removido. A interface recarrega."
 L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."] = "%s foi mesclada nos dados em uso. Agora pode ser apagada em Configurações › Dados e suporte."
 L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."] = "Apagar %s, os dados do Guild OS em uso (%s), e recarregar a interface? Não dá para desfazer."
 L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."] = "Também há nesta conta uma cópia antiga desta guilda: %s (%s). Para ficar com as duas, use Mesclar em Configurações › Dados e suporte."
@@ -5440,3 +5439,7 @@ L["Only the Guild Master, or who may configure recruitment, changes the guild's 
 L["Day before month in dates (dd/mm/yyyy)"] = "Dia antes do mês nas datas (dd/mm/aaaa)"
 L["Off: month first (mm/dd/yyyy)."] = "Desligado: o mês primeiro (mm/dd/aaaa)."
 L["date, date format, day, month, dd/mm, mm/dd"] = "data, formato de data, dia, mês, dd/mm, mm/dd, date"
+
+-- The narrow merge (Core/Utils.lua, #460)
+L["Merge the older copy %s into the data in use (%s)? Only what this copy has and the data in use lacks is added: members, records and log entries it does not have. Nothing is removed, and nothing the data in use already has is changed. The interface reloads."] = "Mesclar a cópia antiga %s nos dados em uso (%s)? Só entra o que esta cópia tem e os dados em uso não têm: membros, registros e linhas de histórico que faltam. Nada é removido, e nada que os dados em uso já têm é alterado. A interface recarrega."
+L["The merge failed: nothing was changed."] = "A mesclagem falhou: nada foi alterado."

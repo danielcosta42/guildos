@@ -5311,7 +5311,6 @@ L["Look: %s."] = "Aussehen: %s."
 L["Merge"] = "Zusammenführen"
 L["Older copy of this guild"] = "Ältere Kopie dieser Gilde"
 L["Merged, safe to delete"] = "Zusammengeführt, kann gelöscht werden"
-L["Merge the older copy %s into the data in use (%s)? Only what the data in use lacks is added; nothing is removed. The interface reloads."] = "Die ältere Kopie %s mit den verwendeten Daten (%s) zusammenführen? Es wird nur ergänzt, was den verwendeten Daten fehlt; nichts wird entfernt. Die Oberfläche wird neu geladen."
 L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."] = "%s wurde mit den verwendeten Daten zusammengeführt. Sie kann jetzt unter Einstellungen › Daten und Support gelöscht werden."
 L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."] = "%s löschen, die verwendeten Guild-OS-Daten (%s), und die Oberfläche neu laden? Das kann nicht rückgängig gemacht werden."
 L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."] = "Auf diesem Account gibt es auch eine ältere Kopie dieser Gilde: %s (%s). Um beide zu behalten, nutze stattdessen Zusammenführen unter Einstellungen › Daten und Support."
@@ -5375,3 +5374,7 @@ L["Only the Guild Master, or who may configure recruitment, changes the guild's 
 L["Day before month in dates (dd/mm/yyyy)"] = "Tag vor Monat in Daten (TT/MM/JJJJ)"
 L["Off: month first (mm/dd/yyyy)."] = "Aus: Monat zuerst (MM/TT/JJJJ)."
 L["date, date format, day, month, dd/mm, mm/dd"] = "datum, datumsformat, tag, monat, tt/mm, mm/tt, date"
+
+-- The narrow merge (Core/Utils.lua, #460)
+L["Merge the older copy %s into the data in use (%s)? Only what this copy has and the data in use lacks is added: members, records and log entries it does not have. Nothing is removed, and nothing the data in use already has is changed. The interface reloads."] = "Die ältere Kopie %s mit den verwendeten Daten (%s) zusammenführen? Hinzugefügt wird nur, was diese Kopie hat und den verwendeten Daten fehlt: Mitglieder, Einträge und Protokollzeilen, die dort fehlen. Nichts wird entfernt, und nichts, was die verwendeten Daten schon haben, wird geändert. Die Oberfläche wird neu geladen."
+L["The merge failed: nothing was changed."] = "Das Zusammenführen ist fehlgeschlagen: Nichts wurde geändert."

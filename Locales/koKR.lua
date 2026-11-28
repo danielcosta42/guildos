@@ -5191,7 +5191,6 @@ L["Look: %s."] = "외형: %s."
 L["Merge"] = "병합"
 L["Older copy of this guild"] = "이 길드의 이전 사본"
 L["Merged, safe to delete"] = "병합됨, 삭제해도 안전함"
-L["Merge the older copy %s into the data in use (%s)? Only what the data in use lacks is added; nothing is removed. The interface reloads."] = "이전 사본 %s을(를) 사용 중인 데이터(%s)에 병합할까요? 사용 중인 데이터에 없는 것만 추가되며 아무것도 지워지지 않습니다. 인터페이스를 다시 불러옵니다."
 L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."] = "%s을(를) 사용 중인 데이터에 병합했습니다. 이제 설정 › 데이터 및 지원에서 삭제할 수 있습니다."
 L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."] = "사용 중인 Guild OS 데이터 %s(%s)을(를) 지우고 인터페이스를 다시 불러올까요? 되돌릴 수 없습니다."
 L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."] = "이 계정에는 이 길드의 이전 사본도 있습니다: %s (%s). 둘 다 유지하려면 대신 설정 › 데이터 및 지원에서 병합을 사용하세요."
@@ -5255,3 +5254,7 @@ L["Only the Guild Master, or who may configure recruitment, changes the guild's 
 L["Day before month in dates (dd/mm/yyyy)"] = "날짜에서 일을 월보다 먼저 (dd/mm/yyyy)"
 L["Off: month first (mm/dd/yyyy)."] = "끄면: 월이 먼저 (mm/dd/yyyy)."
 L["date, date format, day, month, dd/mm, mm/dd"] = "날짜, 날짜 형식, 일, 월, dd/mm, mm/dd, date"
+
+-- The narrow merge (Core/Utils.lua, #460)
+L["Merge the older copy %s into the data in use (%s)? Only what this copy has and the data in use lacks is added: members, records and log entries it does not have. Nothing is removed, and nothing the data in use already has is changed. The interface reloads."] = "이전 사본 %s을(를) 사용 중인 데이터(%s)에 병합할까요? 이 사본에 있고 사용 중인 데이터에 없는 것만 추가됩니다: 없는 구성원, 기록, 로그 항목. 아무것도 지워지지 않으며, 사용 중인 데이터에 이미 있는 것은 바뀌지 않습니다. 인터페이스를 다시 불러옵니다."
+L["The merge failed: nothing was changed."] = "병합에 실패했습니다: 아무것도 바뀌지 않았습니다."

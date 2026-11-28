@@ -510,6 +510,8 @@ check(danger.variant == "danger", "erasing is the danger button")
 -- ── #460: an older copy of this guild is labelled as such, with Merge, never Delete; merged, it may go ──
 do
   local keepKey, keepDb, keepAll = GuildOS.guildKey, GuildOS.db, GuildOSDB
+  local keepAnni, keepRetail = GuildOS.Client.isAnniversary, GuildOS.Client.isRetail
+  GuildOS.Client.isAnniversary, GuildOS.Client.isRetail = false, false   -- WoW: Forever, where the copies are
   GuildOSDB = { ["Guild-Realm"] = keepDb, ["Guild-"] = { members = { A = { name = "A" } }, _opened = 1 },
                 ["Other-Realm"] = { members = {}, _opened = 1 } }
   GuildOS.guildKey = "Guild-Realm"
@@ -532,6 +534,7 @@ do
   walk(data, function(f) if f.kind == "Button" and f:IsVisible() and f.label and f.label.text == "Delete" then deletes = deletes + 1 end end)
   check(deletes == 2, "and it may be deleted")
   GuildOS.guildKey, GuildOS.db, GuildOSDB = keepKey, keepDb, keepAll
+  GuildOS.Client.isAnniversary, GuildOS.Client.isRetail = keepAnni, keepRetail
 end
 
 -- ── The help page stays light (#449): its guide tiles are paintings, two regions each ─────────

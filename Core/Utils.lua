@@ -1843,7 +1843,7 @@ function GuildOS:IsProtectedGuildDB(key)
     local curName, curRealm = splitDBKey(self.guildKey)
     -- An older copy already merged into the one in use (MergeGuildDB) holds nothing the one in use lacks: it may go.
     local v = type(GuildOSDB) == "table" and GuildOSDB[key] or nil
-    if type(v) == "table" and v._mergedInto == self.guildKey then return false end
+    if type(v) == "table" and v._mergedInto == self.guildKey and self:IsMergeableCopy(key) then return false end
     if name ~= "_noguild" and name == curName then return true end
     local guild = IsInGuild and IsInGuild() and GetGuildInfo and GetGuildInfo("player") or nil
     if guild and guild == name then return true end
@@ -1873,8 +1873,9 @@ function GuildOS:GuildDatabases()
                 noGuild = name == "_noguild", opened = tonumber(v._opened), est = v._openedEst and true or nil,
                 current = current, protected = protected,
                 -- This guild's data under another key (#394): an older copy, merged into the one in use on request.
-                copy = (protected and self.guildKey and self.db and true) or nil,
-                merged = (not current and v._mergedInto == self.guildKey and self.guildKey ~= nil) or nil,
+                copy = (protected and self:IsMergeableCopy(k)) or nil,
+                merged = (not current and v._mergedInto == self.guildKey and self.guildKey ~= nil
+                    and self:IsMergeableCopy(k)) or nil,
                 bytes = measured(k, v, current) }
         end
     end
@@ -1946,26 +1947,55 @@ end
 -- guild" and the live one as "in use", with "Erase guild data" right below. Merge takes from the copy what the
 -- live one lacks, never the other way round, and only then may the copy be deleted.
 ----------------------------------------------------------------------
--- Fields that say when a record was last written: the first one found on both sides decides which is newer.
+-- WoW: Forever only: there one guild's data could end up under two keys. On TBC and retail a key of the same name on
+-- another realm is another guild, never a copy. A copy is a key of this guild's name whose realm part is "", "Unknown"
+-- or another spelling of this realm (the #394 shapes).
+function GuildOS:IsMergeableCopy(key)
+    if type(key) ~= "string" or not (self.guildKey and self.db) or key == self.guildKey then return false end
+    if self.Client and (self.Client.isAnniversary or self.Client.isRetail) then return false end
+    local v = type(GuildOSDB) == "table" and GuildOSDB[key] or nil
+    if not GuildOS.IsGuildDBKey(key, v) then return false end
+    local name, realm = splitDBKey(key)
+    local curName, curRealm = splitDBKey(self.guildKey)
+    if not name or name ~= curName then return false end
+    local aliases = { [""] = true, Unknown = true, [curRealm or ""] = true }
+    local raw = GetRealmName and GetRealmName()
+    if raw then aliases[raw] = true end
+    local remembered = self.RealmName and self:RealmName()
+    if remembered then aliases[remembered] = true end
+    return aliases[realm or ""] == true
+end
+
+-- Fields that say when a record was last written: a list whose every entry has one is kept in date order.
 GuildOS.MERGE_STAMPS = { "updated", "lastUpdate", "lastSeen", "lastOnline", "ts", "at", "t", "time",
     "timestamp", "date", "joined", "added", "created" }
--- Never merged: the copy's own bookkeeping, and the markers of what has been converted (lowered below instead).
-local MERGE_SKIP = { _opened = true, _openedEst = true, _mergedInto = true, _mergedAt = true, schema = true,
-    version = true }
--- An older shape whose newer one the live record already holds: taking it would overwrite the newer at the
--- next load's conversion (row.gear became row.gc).
-local MERGE_SUPERSEDED = { gear = "gc" }
+-- Never merged: the copy's own bookkeeping, the conversion markers (never lowered), the old shapes (taking them would
+-- make the next load convert again over the live data and overwrite its backup slot), what each client keeps for
+-- itself (the roster it last saw, its outbox, what it already told or showed, its sync revisions), and the stores
+-- whose deletions are tombstoned and synced (an old ban would come back).
+GuildOS.MERGE_SKIP = {
+    _opened = true, _openedEst = true, _mergedInto = true, _mergedAt = true, schema = true, version = true,
+    recipes = true,
+    memberHistoryBase = true, memberHistoryOut = true, memberHistoryMigrated = true, modSeen = true,
+    discordTold = true, birthdayTold = true, birthdaySaid = true, foundingPrompt = true, sync = true,
+    trialBaseline = true, trialBaselinePending = true, raidPrompted = true, firstSeenSince = true,
+    __companionByGuild = true, digest = true, lastRead = true, ledgerSince = true,
+    banList = true,
+}
+local MERGE_SKIP = GuildOS.MERGE_SKIP
+-- A field of an old shape inside a record: never copied (row.gear became row.gc).
+local MERGE_OLD_FIELD = { gear = true }
 
 local function mergeStamp(t)
     if type(t) ~= "table" then return nil end
     for _, f in ipairs(GuildOS.MERGE_STAMPS) do
         local n = tonumber(t[f])
-        if n then return n, f end
+        if n then return n end
     end
     return nil
 end
 
--- A list: keys 1..n and nothing else (an empty table is neither, and takes either shape).
+-- A list: keys 1..n and nothing else (an empty table is neither).
 local function isList(t)
     local n = 0
     for k in pairs(t) do
@@ -1973,6 +2003,12 @@ local function isList(t)
         n = n + 1
     end
     return n > 0 and n == #t
+end
+
+local function plainList(t)
+    if type(t) ~= "table" or not isList(t) then return false end
+    for _, v in ipairs(t) do if type(v) == "table" then return false end end
+    return true
 end
 
 local function canon(v)
@@ -1995,32 +2031,34 @@ local function entryId(e)
     return nil
 end
 
-local mergeInto
+-- A copy of a value coming over: the old shapes' fields left behind.
+local function bring(v)
+    if type(v) ~= "table" then return v end
+    local out = {}
+    for k, x in pairs(v) do
+        if not MERGE_OLD_FIELD[k] then out[k] = bring(x) end
+    end
+    return out
+end
 
--- The entries of `src` that `dst` lacks, matched by id or else by the whole entry (its time included); the
--- ones on both sides with an id are merged as records. Kept in date order when every entry has a date.
+-- The entries of list `src` that list `dst` lacks (by id, else by the whole entry), appended; an entry on both sides
+-- is left as live has it. Kept in date order (the live list's direction) when every entry is dated.
 local function mergeList(dst, src, stats)
-    -- A list of plain values (channels, messages, names) is a setting: the live one's stays as it is.
-    if #dst > 0 and type(src[1]) ~= "table" then return end
-    local seen, byId = {}, {}
-    local had = #dst
-    -- The live list's own order: newest first when its first entry is dated after its last.
-    local first, last = mergeStamp(dst[1]), mergeStamp(dst[had])
-    local newestFirst = first and last and first > last
-    for i, e in ipairs(dst) do
+    local seen = {}
+    for _, e in ipairs(dst) do
         local id = entryId(e)
-        if id then byId[id] = i end
+        if id then seen[id] = true end
         seen[canon(e)] = true
     end
-    local added = 0
+    local had, added = #dst, 0
+    local first, last = mergeStamp(dst[1]), mergeStamp(dst[had])
+    local newestFirst = first and last and first > last
     for _, e in ipairs(src) do
         local id = entryId(e)
-        if id and byId[id] then
-            if type(dst[byId[id]]) == "table" and type(e) == "table" then mergeInto(dst[byId[id]], e, stats, false) end
-        elseif not seen[canon(e)] then
-            dst[#dst + 1] = type(e) == "table" and GuildOS:DeepCopy(e) or e
+        if not (seen[id or ""] or seen[canon(e)]) then
+            dst[#dst + 1] = bring(e)
+            if id then seen[id] = true end
             seen[canon(e)] = true
-            if id then byId[id] = #dst end
             added = added + 1
         end
     end
@@ -2029,7 +2067,7 @@ local function mergeList(dst, src, stats)
     local order = {}
     for i, e in ipairs(dst) do
         local at = mergeStamp(e)
-        if not at then return end   -- not every entry dated: the new ones stay at the end
+        if not at then return end
         order[i] = { e = e, at = at, i = i }
     end
     table.sort(order, function(a, b)
@@ -2042,80 +2080,83 @@ local function mergeList(dst, src, stats)
     for i, o in ipairs(order) do dst[i] = o.e end
 end
 
--- `src` into `dst`: a key `dst` lacks is copied; a table on both sides is merged (a list of records gains
--- its missing entries, a record keeps its own fields unless the copy's is newer by its stamp); a plain value stays as `dst`
--- has it, unless `newer` (inside a record the copy wrote later).
-mergeInto = function(dst, src, stats, newer, top)
-    if newer == nil then
-        local a, b = mergeStamp(dst), mergeStamp(src)
-        newer = (a and b and b > a) or false
-        if newer then stats.records = stats.records + 1 end
+-- One store (a top-level table both have), into `dst` (live's own copy, a scratch): a list of records gains the
+-- entries it lacks; a list of plain values (a setting) stays live's; a keyed store gains the keys it lacks, and a
+-- store of stores (no stamp of its own, every value a table) one level further. A key both have is never changed:
+-- no field comes back that live cleared, no record live has is rewritten.
+local function mergeStore(dst, src, stats, depth, path)
+    if isList(src) then
+        if plainList(src) then return end
+        if next(dst) == nil or isList(dst) then mergeList(dst, src, stats) end
+        return
     end
+    if isList(dst) then return end
+    -- Sessions live deleted stay deleted (raidTracker's tombstones).
+    local dead = path == "raidTracker.sessions" and stats.deadSessions or nil
     for k, v in pairs(src) do
-        if not (top and MERGE_SKIP[k]) and not (MERGE_SUPERSEDED[k] and dst[MERGE_SUPERSEDED[k]] ~= nil) then
-            local d = dst[k]
-            if d == nil then
-                dst[k] = type(v) == "table" and GuildOS:DeepCopy(v) or v
+        local d = dst[k]
+        if d == nil then
+            if not (dead and dead[k]) and not plainList(v) and not MERGE_OLD_FIELD[k] then
+                dst[k] = bring(v)
                 stats.keys = stats.keys + 1
-            elseif type(d) == "table" and type(v) == "table" then
-                if isList(v) and (isList(d) or next(d) == nil) then
-                    mergeList(d, v, stats)
-                elseif not isList(d) then
-                    -- A record the copy wrote later wins inside it too; otherwise each one decides by its own stamp.
-                    local inherit = nil
-                    if newer and mergeStamp(d) == nil then inherit = true end
-                    mergeInto(d, v, stats, inherit)
-                end
-            elseif newer and type(d) ~= "table" and type(v) ~= "table" and d ~= v then
-                dst[k] = v
             end
+        elseif depth < 2 and type(d) == "table" and type(v) == "table" and mergeStamp(d) == nil then
+            mergeStore(d, v, stats, depth + 1, path .. "." .. tostring(k))
         end
     end
 end
 
--- Merges guild database `src` into `dst` (pure; tools/memory-compact.lua). Only adds or freshens: nothing the
--- live one has is removed. The copy's old-shape recipes for a list the live one already has compact are left
--- out, and any conversion marker (db.schema) the copy is behind on is lowered, so the next load's idempotent
--- conversions also run over what came in. Returns { keys, entries, records }.
-function GuildOS.MergeGuildDBTables(dst, src)
-    local stats = { keys = 0, entries = 0, records = 0 }
-    if type(dst) ~= "table" or type(src) ~= "table" or dst == src then return stats end
-    local legacy = src.recipes
-    if type(legacy) == "table" and type(dst.recipeIds) == "table" then
-        local kept = {}
-        for key, profs in pairs(legacy) do
-            if type(profs) == "table" then
-                local have = type(dst.recipeIds[key]) == "table" and dst.recipeIds[key] or {}
-                for prof, list in pairs(profs) do
-                    if have[prof] == nil then
-                        kept[key] = kept[key] or {}
-                        kept[key][prof] = list
-                    end
+-- What merging database `src` into `dst` gives, built apart (pure; tools/memory-compact.lua): a table of the
+-- top-level keys that change, each a new table (or value), and the counts. `dst` and `src` are not touched; the
+-- caller swaps the changes in. Only adds: nothing live has is removed or rewritten.
+function GuildOS.MergeGuildDBPlan(dst, src)
+    local stats = { keys = 0, entries = 0, deadSessions = nil }
+    local changes = {}
+    if type(dst) ~= "table" or type(src) ~= "table" or dst == src then return changes, stats end
+    local rt = type(dst.raidTracker) == "table" and dst.raidTracker or nil
+    stats.deadSessions = rt and type(rt.deletedSessions) == "table" and rt.deletedSessions or {}
+    for k, v in pairs(src) do
+        if not MERGE_SKIP[k] then
+            local d = dst[k]
+            if d == nil then
+                if type(v) == "table" and not plainList(v) then
+                    changes[k] = bring(v)
+                    stats.keys = stats.keys + 1
                 end
+            elseif type(d) == "table" and type(v) == "table" then
+                local scratch = GuildOS:DeepCopy(d)
+                local before = stats.keys + stats.entries
+                mergeStore(scratch, v, stats, 1, tostring(k))
+                if stats.keys + stats.entries > before then changes[k] = scratch end
             end
         end
-        local shallow = {}
-        for k, v in pairs(src) do shallow[k] = v end
-        shallow.recipes = next(kept) and kept or nil
-        src = shallow
     end
-    mergeInto(dst, src, stats, false, true)
-    if type(dst.schema) == "table" then
-        local theirs = type(src.schema) == "table" and src.schema or {}
-        for k, mine in pairs(dst.schema) do
-            if (tonumber(theirs[k]) or 0) < (tonumber(mine) or 0) then dst.schema[k] = theirs[k] end
-        end
-    end
+    stats.deadSessions = nil
+    return changes, stats
+end
+
+-- The same, applied to `dst` at once (the changes swapped in only once all of them are built). Returns the counts.
+function GuildOS.MergeGuildDBTables(dst, src)
+    local changes, stats = GuildOS.MergeGuildDBPlan(dst, src)
+    for k, v in pairs(changes) do dst[k] = v end
     return stats
 end
 
--- The older copy of this guild at `key` into the one in use, the copy stamped as merged (and so deletable).
--- Nil when it is not such a copy.
+-- The older copy of this guild at `key` into the one in use, the copy stamped as merged (and so deletable). Under
+-- SafeCall: an error changes nothing and is said. Nil when it is not such a copy, or when it failed.
 function GuildOS:MergeGuildDB(key, now)
-    if type(GuildOSDB) ~= "table" or not (self.guildKey and self.db) or key == self.guildKey then return nil end
+    if type(GuildOSDB) ~= "table" or not self:IsMergeableCopy(key) then return nil end
     local src = GuildOSDB[key]
-    if not GuildOS.IsGuildDBKey(key, src) or not self:IsProtectedGuildDB(key) then return nil end
-    local stats = GuildOS.MergeGuildDBTables(self.db, src)
+    local ok, changes, stats = pcall(GuildOS.MergeGuildDBPlan, self.db, src)
+    if not ok then
+        if self.Print then self:Print(L["The merge failed: nothing was changed."]) end
+        if self.RecordError then pcall(self.RecordError, self, "MergeGuildDB: " .. tostring(changes)) end
+        return nil
+    end
+    for k, v in pairs(changes) do self.db[k] = v end
+    -- The history's ceiling, as at its own load.
+    local MH = self.MemberHistory
+    if MH and MH.Cap and type(self.db.memberHistory) == "table" then pcall(MH.Cap, self.db.memberHistory, MH.MAX_KEYS) end
     src._mergedInto, src._mergedAt = self.guildKey, now or time()
     sizeOf[self.guildKey], sizeOf[key] = nil, nil
     return stats
@@ -2131,9 +2172,9 @@ GuildOS.GuildDBSizeText = sizeLabel
 -- the merged data afresh, and the conversions run over it).
 function GuildOS:AskMergeGuildDB(key)
     local src = type(GuildOSDB) == "table" and GuildOSDB[key] or nil
-    if key == self.guildKey or not GuildOS.IsGuildDBKey(key, src) or not self:IsProtectedGuildDB(key) then return false end
+    if not (src and self:IsMergeableCopy(key)) then return false end
     GuildOS.Dialogs["GUILDOS_MERGE_GUILD_DB"] = GuildOS.Dialogs["GUILDOS_MERGE_GUILD_DB"] or {
-        text = L["Merge the older copy %s into the data in use (%s)? Only what the data in use lacks is added; nothing is removed. The interface reloads."],
+        text = L["Merge the older copy %s into the data in use (%s)? Only what this copy has and the data in use lacks is added: members, records and log entries it does not have. Nothing is removed, and nothing the data in use already has is changed. The interface reloads."],
         button1 = L["Merge"], button2 = L["Cancel"],
         OnAccept = function(dialog)
             local d = dialog and dialog.data
