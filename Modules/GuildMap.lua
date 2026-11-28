@@ -12,7 +12,8 @@
 --
 -- Security (as LFGBoard / RECRUIT_STATS): identity is the envelope sender, never the payload; GUILD only;
 -- every number is clamped; class and level come from the roster. Privacy: "Share my position with the guild"
--- (on unless turned off); off, this client never sends a position. Nothing is sent in an instance in
+-- (on unless turned off); off, this client never sends a position. Allied guilds get it only through their own
+-- switch, "Share my position with allied guilds" (off unless turned on; Modules/AllianceMap.lua). Nothing is sent in an instance in
 -- combat or during a boss, in a chat lockdown, or when the client keeps the position secret; in an
 -- instance only its name goes, never coordinates.
 ----------------------------------------------------------------------
@@ -358,7 +359,21 @@ function GuildMap:SetSharing(on)
     if was and not on then
         self:_Send("MP", "-")
         self.sent = nil
+        -- The allied guilds' copy goes with it (sharing with them needs this switch too).
+        if GuildOS.AllianceMap then GuildOS.AllianceMap:StopSharing() end
     end
+    if self.uiRefresh then self.uiRefresh() end
+end
+
+-- "Share my position with allied guilds" (Modules/AllianceMap.lua): a consent of its own, OFF unless the player
+-- turned it on. It goes to other guilds' members, so the guild's switch (on by default) never stands for it; both
+-- must be on, and the alliance's leader must send the map. Turning it off retracts the position at once.
+function GuildMap:IsSharingAllies() return prefs().shareAllies == true end
+
+function GuildMap:SetSharingAllies(on)
+    local was = self:IsSharingAllies()
+    prefs().shareAllies = on and true or false
+    if was and not on and GuildOS.AllianceMap then GuildOS.AllianceMap:StopSharing() end
     if self.uiRefresh then self.uiRefresh() end
 end
 
@@ -435,12 +450,17 @@ local chains = {}
 -- The client's maps do not change in a session; C_Map.GetMapInfo answers a new table each call, and the minimap
 -- watch asks once a second. Kept per map (false: no map), with the chains, until the next zone change.
 local infos, zones = {}, {}
+-- Bounded all the same: the maps asked about come from other clients' lines too (review #449). Past CACHE_MAX
+-- entries a cache starts again (a client has a few thousand maps; a session's walk asks for far fewer).
+GuildMap.CACHE_MAX = 1024
+local nInfos, nZones = 0, 0
 local function mapInfo(id)
     if not id then return nil end
     local info = infos[id]
     if info == nil then
         info = GuildOS.Compat.MapInfo(id) or false
-        infos[id] = info
+        if nInfos >= GuildMap.CACHE_MAX then infos, nInfos = {}, 0 end
+        infos[id], nInfos = info, nInfos + 1
     end
     return info or nil
 end
@@ -478,10 +498,13 @@ function GuildMap:_ZoneOf(mapID)
     local z = zones[mapID]
     if z == nil then
         z = zoneOf(mapID)
-        zones[mapID] = z
+        if nZones >= self.CACHE_MAX then zones, nZones = {}, 0 end
+        zones[mapID], nZones = z, nZones + 1
     end
     return z
 end
+-- For the tests: how many maps each cache holds.
+function GuildMap:_CacheSizes() return nInfos, nZones end
 
 ----------------------------------------------------------------------
 -- Sending
@@ -1083,6 +1106,7 @@ end
 -- A zone change: the one line that goes unwatched (at most every WHERE_GAP seconds).
 function GuildMap:OnZoneEvent()
     chains, infos, zones, yards = {}, {}, {}, {}
+    nInfos, nZones = 0, 0
     GuildOS.Compat.After(2, function() GuildMap:_MaybeSend(now(), true) end)
     if self.uiRefresh then self.uiRefresh() end
 end

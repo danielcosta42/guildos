@@ -84,6 +84,16 @@
 -- from guildos.me through the companion (specs/salao/alianca.md); nothing goes
 -- between guilds by whisper any more (audit #448).
 --
+-- WHAT FLOWS, the leader's switches (site spec 123): GOSGILD1.alliance.share says, for this guild, whether it
+-- sends and whether it receives each item (Link.ReadShare, Link:Shares). Here: the /g is said on the channel only
+-- when chat.send, an ally's /g shown only when chat.recv, and the same for the room with room.*; Modules/Alliance.lua
+-- shows GOSALLY1's directory, crafters and open raids only when their recv is on (GOSALLY1 itself is read as
+-- before: the site already filters what the others send); Modules/AllianceMap.lua sends this client's position on
+-- the channel when map.send and draws allies in the same zone when map.recv. A pasted code, or an old site's block
+-- with no `share`, is the chat and the room both ways and nothing else. The shared bans keep coming in
+-- GOSGILD1.allianceBans, already filtered by the site (BanList reads them). The candidate pool lives on the site
+-- (Applications, "referred by", a /ginvite line to copy) and never reaches the game.
+--
 -- HONEST LIMITS, the same as GreenWall's: who does not run Guild OS does not
 -- see the other guilds; the key is readable by every member of every guild in
 -- it; a line sent by a macro does not cross, since no key was pressed.
@@ -360,7 +370,90 @@ function Link.ReadSiteCode(v)
     end
     local name = type(v.name) == "string" and not v.name:find("[|\r\n]") and GuildOS:SanitizeUserText(v.name, 144) or ""
     if GuildOS:Utf8Len(name) < 2 or GuildOS:Utf8Len(name) > 48 then return nil end
-    return { line = v.code, name = name, version = version }
+    -- The leader's switches (site spec 123), additive: a block without them (or with a broken `share`) reads as an
+    -- old site's, and the code itself stands either way.
+    -- `at`: when the block that named it was written (GuildOS.Finite), to order two reads of the same code (#449).
+    local at = GuildOS.Finite and GuildOS.Finite(v.at) or nil
+    return { line = v.code, name = name, version = version, share = Link.ReadShare(v.share), at = at }
+end
+
+----------------------------------------------------------------------
+-- What the alliance shares (site spec 123): GOSGILD1.alliance.share
+----------------------------------------------------------------------
+-- Each item as the leader set it on guildos.me, for THIS guild: whether it sends it and whether it receives it. An
+-- item flows from guild A to guild B when the leader turned it on, A sends and B receives; the site already sends
+-- { send = false, recv = false } for an item the leader turned off, so this client only reads its own guild's two.
+--   chat       the shared /g (relayed into the channel / shown as /g)
+--   room       the alliance room (Modules/AllianceChat.lua)
+--   raids, directory, crafters   GOSALLY1's open raids, members and their recipes (the site filters what the
+--              others send; this client shows them only when it receives them)
+--   map        positions on the world map, same zone only (Modules/AllianceMap.lua)
+--   bans       the alliance's bans: they come in GOSGILD1.allianceBans, which the site already filters by this
+--              switch; nothing more to gate here
+--   candidates the shared candidate pool: it lives on the site (Applications, "referred by"), never in game
+-- With no `share` (an old site) or a pasted code, the chat and the room go both ways and nothing else does.
+Link.SHARE_ITEMS = { "chat", "room", "raids", "directory", "crafters", "candidates", "bans", "map" }
+Link.SHARE_DEFAULT = {
+    chat = { send = true, recv = true }, room = { send = true, recv = true },
+    raids = { send = false, recv = false }, directory = { send = false, recv = false },
+    crafters = { send = false, recv = false }, candidates = { send = false, recv = false },
+    bans = { send = false, recv = false }, map = { send = false, recv = false },
+}
+
+-- Pure. `share` as the site sent it, held to its shape (the inbox is untrusted): a table of the known items, each a
+-- table of `send` and `recv`, true only when they are the boolean true; unknown keys ignored; a known item that is
+-- missing reads as off (a partial block). Nil (treat as absent: the defaults) when `share` is not a table, or a
+-- known item is there and is not a table.
+function Link.ReadShare(share)
+    if type(share) ~= "table" then return nil end
+    local out = {}
+    for _, item in ipairs(Link.SHARE_ITEMS) do
+        local v = share[item]
+        if v ~= nil and type(v) ~= "table" then return nil end
+        out[item] = { send = v ~= nil and v.send == true, recv = v ~= nil and v.recv == true }
+    end
+    return out
+end
+
+-- Pure. A share as a short string (two of "0"/"1" per item, send then recv, in SHARE_ITEMS' order), to compare two.
+function Link.ShareKey(share)
+    if type(share) ~= "table" then return "" end
+    local out = {}
+    for i, item in ipairs(Link.SHARE_ITEMS) do
+        local v = type(share[item]) == "table" and share[item] or {}
+        out[i] = (v.send == true and "1" or "0") .. (v.recv == true and "1" or "0")
+    end
+    return table.concat(out)
+end
+
+-- The switches in force: the site's for the site's code (this client's block, or an officer's relay of it), the
+-- defaults for a pasted code, an old site's block, or no alliance at all.
+function Link:Share()
+    local cfg = self:Config()
+    local site = cfg and cfg.site and GuildOS.db and GuildOS.db.allianceLinkSite
+    local s = type(site) == "table" and site.share or nil
+    if type(s) ~= "table" then return Link.SHARE_DEFAULT end
+    if self._shareOf ~= s then self._shareOf, self._share = s, Link.ReadShare(s) or Link.SHARE_DEFAULT end
+    return self._share
+end
+
+-- Whether this guild sends ("send") or receives ("recv") `item` now.
+function Link:Shares(item, dir)
+    local v = self:Share()[item]
+    return v ~= nil and v[dir] == true
+end
+
+-- For the screens: the items this guild sends and receives, in SHARE_ITEMS' order, never "candidates" (it lives on
+-- the site). Two lists of item names.
+function Link:ShareLists()
+    local sends, recvs = {}, {}
+    for _, item in ipairs(Link.SHARE_ITEMS) do
+        if item ~= "candidates" then
+            if self:Shares(item, "send") then sends[#sends + 1] = item end
+            if self:Shares(item, "recv") then recvs[#recvs + 1] = item end
+        end
+    end
+    return sends, recvs
 end
 
 -- The site's code as the companion's block says it now: (code) when it names one, (false) when a block was read
@@ -371,7 +464,10 @@ function Link:SiteCode()
     local block = I and I.GuildBlock and I:GuildBlock()
     if type(block) ~= "table" then return nil end
     if block.alliance == nil then return false end
-    return Link.ReadSiteCode(block.alliance)
+    local site = Link.ReadSiteCode(block.alliance)
+    -- The block's own time: an officer whose block is older than what a member holds never sets it back (#449).
+    if site then site.at = GuildOS.Finite and GuildOS.Finite(block.at) or nil end
+    return site
 end
 
 -- Brings the remembered site code up to the block's. True when it changed (and _Changed ran).
@@ -381,7 +477,8 @@ function Link:SyncSite()
     if site == nil then return false end
     local held = GuildOS.db.allianceLinkSite
     if site then
-        if held and held.line == site.line and held.name == site.name and held.version == site.version then
+        if held and held.line == site.line and held.name == site.name and held.version == site.version
+           and Link.ShareKey(held.share) == Link.ShareKey(site.share) then
             -- This client's own block names it now: no longer only a relay's, so its end is told (SyncSite).
             if held.relayed then held.relayed = nil end
             return false
@@ -424,8 +521,10 @@ function Link:PublishSite()
     local site = self:SiteCode()
     if site == nil then return false end
     if site then
-        GuildOS.SyncService:Publish("allylink", "site", { line = site.line, name = site.name, version = site.version },
-            { priority = "ALERT" })
+        -- `share = false` when the site sends none: "the defaults", unlike a 2.2 officer's relay, which has no field
+        -- at all (and says nothing of the switches). `at`: the block's time, so an older read never wins.
+        GuildOS.SyncService:Publish("allylink", "site", { line = site.line, name = site.name, version = site.version,
+            share = site.share or false, at = site.at }, { priority = "ALERT" })
         return true
     end
     local db = GuildOS.db
@@ -457,13 +556,23 @@ function Link:_TakeSite(d, sender)
         self:_Changed()
         return true
     end
-    local site = Link.ReadSiteCode({ code = d.line, name = d.name, version = d.version })
+    local site = Link.ReadSiteCode({ code = d.line, name = d.name, version = d.version, share = d.share, at = d.at })
     if not site then return false end
+    local same = held and held.line == site.line and held.name == site.name and held.version == site.version
+    -- A relay with no share field at all (a 2.2 officer's, which never carried one) says nothing of the switches:
+    -- for the very code held, the switches held stand. `false` (a 2.3 officer whose site sends none) is the defaults.
+    -- A share it cannot read is treated the same: only an explicit `false` brings the defaults back.
+    if same and d.share ~= false and site.share == nil then
+        site.share = held.share
+    end
+    -- Two officers' reads of the same code: the older block never sets back what a newer one gave (#449).
+    if same and site.at and held.at and site.at < held.at then return false end
     if site.line == db.allianceLinkSiteGone and site.version <= (tonumber(db.allianceLinkSiteGoneV) or math.huge) then
         return false
     end
     if held and (site.version < held.version
-                 or (held.line == site.line and held.name == site.name and held.version == site.version)) then
+                 or (held.line == site.line and held.name == site.name and held.version == site.version
+                     and Link.ShareKey(held.share) == Link.ShareKey(site.share))) then
         return false
     end
     site.relayed = true   -- not this client's own block's: SyncSite never relays its end
@@ -473,13 +582,19 @@ function Link:_TakeSite(d, sender)
 end
 
 -- Somebody asked (at their login): an officer whose block says otherwise than what they hold answers, after a
--- moment, unless another officer answered first. `held` is the site code the asker holds ("" for none).
-function Link:_AnswerSite(held)
+-- moment, unless another officer answered first. `held` is the site code the asker holds ("" for none), `heldShare`
+-- the key of the switches it holds with it (Link.ShareKey; nil from a 2.2 asker, which never sends one: the code
+-- alone is compared for it, as before). The same code under other switches is answered too: a member without the
+-- companion would keep the old ones (the shared /g still on) until the code itself changed.
+function Link:_AnswerSite(held, heldShare)
     if not (GuildOS.SyncService and GuildOS:IsOfficer()) then return end
     local site = self:SiteCode()
     if site == nil then return end
     held = type(held) == "string" and held or ""
-    if site and held == site.line then return end
+    if site and held == site.line
+       and (type(heldShare) ~= "string" or heldShare == Link.ShareKey(site.share)) then
+        return
+    end
     -- An end only for the very code this officer's own block saw end: an asker names whatever it likes, and a
     -- block that says nothing of alliances (none, or a stale one) is not the end of somebody else's code.
     local db = GuildOS.db
@@ -859,6 +974,12 @@ function Link:_MarkThrottled()
 end
 
 function Link:Say(kind, text)
+    -- The leader's switches (site spec 123): this guild says its /g only when it sends the chat, the room's lines
+    -- only when it sends the room.
+    if not self:Shares(kind == "A" and "room" or "chat", "send") then
+        self.stats.withheld = (self.stats.withheld or 0) + 1
+        return false
+    end
     local pact = self:Pact()
     local index = self:ChannelIndex()
     local mine = GuildOS.Alliance:MyGuildName()
@@ -902,8 +1023,9 @@ end
 -- synced roster can be days old (somebody changed guild, a namesake on another
 -- realm, the index is by short name) and a stale one used to drop real lines in
 -- silence (issue #431). Our own guild's code counts only in the room: its /g we
--- already hear from the game itself.
-function Link:GuildOfLine(code, author, kind, said)
+-- already hear from the game itself. `quiet`: name the guild but record nothing of it (Heard): a line of a kind
+-- this guild does not receive is not shown, so it does not make its speaker "on now" either (review #449).
+function Link:GuildOfLine(code, author, kind, said, quiet)
     local pact = self:Pact()
     if not pact then
         return nil
@@ -952,7 +1074,7 @@ function Link:GuildOfLine(code, author, kind, said)
     if guild == mine and kind ~= "A" then
         return nil
     end
-    if guild ~= L["Allied guild"] then
+    if guild ~= L["Allied guild"] and not quiet then
         self:Heard(guild)   -- the line came through the key: it holds it
         A:Heard(Link.Speaker(author), guild)   -- and its speaker is on now
     end
@@ -983,7 +1105,10 @@ function Link:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName
     end
     self.stats.heard = self.stats.heard + 1
     local kind, code, text, said, proto = Link.Decode(msg)
-    local guild = kind and self:GuildOfLine(code, author, kind, said)
+    -- The leader's switches (site spec 123), read first: a kind this guild does not receive names its guild for the
+    -- counts below and nothing more (no presence from it).
+    local recv = kind ~= nil and self:Shares(kind == "A" and "room" or "chat", "recv")
+    local guild = kind and self:GuildOfLine(code, author, kind, said, not recv)
     if not guild then
         self.stats.dropped = self.stats.dropped + 1
         return
@@ -991,6 +1116,11 @@ function Link:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName
     local who = Link.Speaker(author)
     Link.last[guild] = { t = GetServerTime(), who = who, kind = kind, proto = proto }
     if GuildOS.Compat.IsIgnored(author) then
+        return
+    end
+    -- What this guild does not receive is not shown, before the player's own hide and block (which stay).
+    if not recv then
+        self.stats.withheld = (self.stats.withheld or 0) + 1
         return
     end
     local chat = GuildOS.AllianceChat
@@ -1011,7 +1141,10 @@ function Link:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName
         if f and GuildOS.Compat.ChatFrameShows(f, "GUILD") then
             if not GuildOS.Compat.ReplayChatEvent(f, "CHAT_MSG_GUILD", tagged, author, lang, "", target, flags,
                                                   0, 0, "", 0, lineID, guid) and f.AddMessage then
-                f:AddMessage(Link.FormatPlain(guild, author, text))
+                -- In the guild chat's own colour: AddMessage without one prints white (#449, the allied lines
+                -- showed white under green guild lines where the game's handler would not take the replay).
+                local r, g, b = Link.GuildChatColor()
+                f:AddMessage(Link.FormatPlain(guild, author, text), r, g, b)
             end
         end
     end
@@ -1042,6 +1175,15 @@ function Link:_OnPresence(event, author, chanBaseName)
 end
 
 -- Where a frame has no handler to replay through: the line as /g reads.
+--- The colour the player's chat settings give guild lines (ChatTypeInfo.GUILD), the game's default green without them.
+function Link.GuildChatColor()
+    local info = type(ChatTypeInfo) == "table" and ChatTypeInfo.GUILD
+    if type(info) == "table" and tonumber(info.r) and tonumber(info.g) and tonumber(info.b) then
+        return info.r, info.g, info.b
+    end
+    return 0.25, 1.0, 0.25
+end
+
 function Link.FormatPlain(guild, author, text)
     local tag = "|cff" .. GuildOS.Alliance.GuildColorHex(guild) .. "[" .. guild .. "]|r"
     local who = tag .. " |Hplayer:" .. author .. "|h[" .. Link.Speaker(author) .. "]|h"
@@ -1269,7 +1411,7 @@ function Link:OnSync(env, sender)
     elseif env.act == "site" then
         self:_TakeSite(d, sender)
     elseif env.act == "ask" then
-        self:_AnswerSite(d.site)
+        self:_AnswerSite(d.site, d.share)
         local held = self:Store()
         if Link.Newer(held, d.rev) then
             -- They hold something newer than ours: ask, and they answer.
@@ -1298,8 +1440,10 @@ function Link:Ask()
     if GuildOS.SyncService and IsInGuild and IsInGuild() then
         self._askedAt = now
         local site = GuildOS.db.allianceLinkSite
+        local holds = type(site) == "table" and type(site.line) == "string"
         GuildOS.SyncService:Publish("allylink", "ask", { rev = tonumber(self:Store().rev) or 0,
-                                                         site = type(site) == "table" and site.line or "" })
+                                                         site = holds and site.line or "",
+                                                         share = holds and Link.ShareKey(site.share) or nil })
         -- An officer logging in tells the guild what its own block says, once a session (#449): a member who
         -- logged in while no officer was on, and asked nobody, gets the code, or its end, now.
         if not self._toldSite and GuildOS:IsOfficer() then
@@ -1353,6 +1497,12 @@ function Link:StatusReport(at)
     out[#out + 1] = string.format("channel: %s · joined: %s%s", tostring(self:ChannelName() or "-"),
         index and ("yes (#" .. index .. ")") or "no", err and (" · refused: " .. err.reason
         .. (Link.JOIN_REFUSED[err.reason] and " (not retried: /gos ally join)" or "")) or "")
+    local key = Link.ShareKey(self:Share())
+    local parts = {}
+    for i, item in ipairs(Link.SHARE_ITEMS) do parts[i] = item .. " " .. key:sub(2 * i - 1, 2 * i) end
+    out[#out + 1] = "share (send/recv): " .. table.concat(parts, " · ")
+        .. ((cfg.site and type(db.allianceLinkSite) == "table" and type(db.allianceLinkSite.share) == "table")
+            and "" or " (defaults)") .. string.format(" · withheld %d", self.stats.withheld or 0)
     local chat = GuildOS.AllianceChat
     local prefs = chat and chat:Prefs() or {}
     local st = self.stats
