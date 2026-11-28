@@ -936,7 +936,8 @@ local function cores()
   local rows = {}
   walk(panel, function(f) if f.coreName and f:IsVisible() then rows[f.coreName] = f end end)
   check(rows.Alfa and rows.Bravo, "the guild's cores are listed")
-  check(rows.Alfa.sub.text == "10 \194\183 2 of 10 \194\183 from Discord", "with size, fill and origin: " .. rows.Alfa.sub.text)
+  check(rows.Alfa.sub.text == "10 \194\183 2 of 10 \194\183 from Discord \194\183 1 guest",
+    "with size, fill, origin and its guests (thanks Yazrakh): " .. rows.Alfa.sub.text)
   check(rows.Bravo.sub.text:find("only in this game", 1, true), "and a core only this game has says so")
   check(shows(panel, "New cores are born on Discord") and shows(panel, "Received from the site"), "a linked guild is told where cores are born")
   rows.Alfa.scripts.OnClick(rows.Alfa)

@@ -164,6 +164,29 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
     card:SetPoint("BOTTOMRIGHT", -GAP, GAP)
     f.card = card
 
+    -- Which ranks count as raiders: an officer's menu of the guild's ranks, each ticked or not.
+    local rankBtn = UI:SetButtonVariant(UI:CreateButton(card, L["Ranks: all"], 130, 22), "ghost")
+    rankBtn:SetPoint("TOPRIGHT", -PAD, -8)
+    f.rankBtn = rankBtn
+    local rankMenu = CreateFrame("Frame", "GuildOSRaiderRankMenu", UIParent, "UIDropDownMenuTemplate")
+    local function rankMenuInit(_, level)
+        local title = UIDropDownMenu_CreateInfo()
+        title.text, title.isTitle, title.notCheckable = L["Ranks that count as raiders"], true, true
+        UIDropDownMenu_AddButton(title, level)
+        for _, r in ipairs(RR():Ranks()) do
+            local info = UIDropDownMenu_CreateInfo()
+            info.text, info.checked, info.keepShownOnClick, info.isNotRadio = r.name, r.on, true, true
+            local rn = r.name
+            info.func = function() RR():SetRankCounts(rn, not RR():RankCounts(rn)) end
+            UIDropDownMenu_AddButton(info, level)
+        end
+    end
+    f.rankMenuInit = rankMenuInit
+    rankBtn:SetScript("OnClick", function(self)
+        UIDropDownMenu_Initialize(rankMenu, rankMenuInit, "MENU")
+        ToggleDropDownMenu(1, nil, rankMenu, self, 0, 0)
+    end)
+
     -- The table's header row: the shared one, the paper's red Cinzel and a 1px rule under it (#371).
     local header = UI:CreateTableHeader(card, HEAD_H)
     header:SetPoint("TOPLEFT", PAD, -CARD_TOP + 2)
@@ -243,12 +266,13 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
         local isOfficer = GuildOS:IsOfficer()
         local child2 = f.child
 
-        -- Gather the guild's members at the level cap (offline included; issue #53).
+        -- Gather the guild's members at the level cap (offline included; issue #53), of the ranks that count
+        -- as raiders (an officer's filter: social ranks are not raiders by their level alone).
         local list = {}
         local n = GetNumGuildMembers() or 0
         for i = 1, n do
-            local name, _, _, level, _, _, _, _, online, _, classFile = GetGuildRosterInfo(i)
-            if name and (level or 0) >= GuildOS.Client.maxLevel then
+            local name, rankName, _, level, _, _, _, _, online, _, classFile = GetGuildRosterInfo(i)
+            if name and RR():InPool(level, rankName) then
                 local short = name:match("^([^-]+)") or name
                 local realm = name:match("-(.+)$") or GetRealmName()
                 list[#list + 1] = { name = short, key = GuildOS:GetPlayerKey(short, realm), class = classFile, online = online }
@@ -346,6 +370,10 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
             c.card:ClearAllPoints()
             c.card:SetPoint("TOPLEFT", (i - 1) * (cw + G), -GAP)
             c.card:SetSize(cw, f.KPI_H - GAP - 6)
+        end
+        if f.rankBtn then
+            f.rankBtn.label:SetText(RR():RankFilterText())
+            f.rankBtn:SetShown(isOfficer and true or false)
         end
         f.kpi[1].val:SetText(tostring(#list))
         f.kpi[2].val:SetText(tostring(online))

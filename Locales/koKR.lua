@@ -5204,3 +5204,12 @@ L["what's new, release notes, patch notes, changelog, update, popup, news"] = "�
 -- Editing the public note from the roster (UI/RosterFrame.lua, Modules/NoteCommand.lua)
 L["Edit public note"] = "공개 쪽지 편집"
 L["This client lets only the game's own guild roster change notes: it opens now, edit %s's note there."] = "이 클라이언트는 게임의 길드 목록에서만 쪽지를 바꿀 수 있습니다: 지금 열리니 거기서 %s의 쪽지를 편집하세요."
+
+-- Which ranks count as raiders (Modules/RaiderRoster.lua, UI/RaiderPanel.lua); a core's guests (UI/CorePanel.lua)
+L["Ranks: all"] = "등급: 전체"
+L["Ranks: %d of %d"] = "등급: %d/%d"
+L["Ranks that count as raiders"] = "공격대원으로 셀 등급"
+L["%d guests"] = "손님 %d명"
+
+-- A core's one guest (UI/CorePanel.lua)
+L["1 guest"] = "손님 1명"

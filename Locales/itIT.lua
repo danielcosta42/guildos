@@ -5348,3 +5348,12 @@ L["what's new, release notes, patch notes, changelog, update, popup, news"] = "n
 -- Editing the public note from the roster (UI/RosterFrame.lua, Modules/NoteCommand.lua)
 L["Edit public note"] = "Modifica nota pubblica"
 L["This client lets only the game's own guild roster change notes: it opens now, edit %s's note there."] = "Questo client permette di cambiare le note solo nell'elenco di gilda del gioco: si apre ora, modifica lì la nota di %s."
+
+-- Which ranks count as raiders (Modules/RaiderRoster.lua, UI/RaiderPanel.lua); a core's guests (UI/CorePanel.lua)
+L["Ranks: all"] = "Gradi: tutti"
+L["Ranks: %d of %d"] = "Gradi: %d di %d"
+L["Ranks that count as raiders"] = "Gradi che contano come raider"
+L["%d guests"] = "%d ospiti"
+
+-- A core's one guest (UI/CorePanel.lua)
+L["1 guest"] = "1 ospite"

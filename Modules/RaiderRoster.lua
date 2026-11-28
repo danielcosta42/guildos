@@ -22,6 +22,54 @@ function RaiderRoster:Initialize()
     GuildOS.db.raiders = GuildOS.db.raiders or {}
 end
 
+----------------------------------------------------------------------
+-- Which ranks count as raiders (Discord, thanks Yazrakh): the pool was everybody at the level cap, social
+-- ranks and alts included. An officer turns ranks off; a rank not turned off counts, so a new rank does too.
+-- Kept by rank name in the guild's database (db.raiderRanksOff), as the cores' raid leader ranks are.
+----------------------------------------------------------------------
+local function ranksOff()
+    local db = GuildOS.db
+    if type(db.raiderRanksOff) ~= "table" then db.raiderRanksOff = {} end
+    return db.raiderRanksOff
+end
+
+function RaiderRoster:RankCounts(rankName)
+    if type(rankName) ~= "string" or rankName == "" then return true end
+    local off = type(GuildOS.db.raiderRanksOff) == "table" and GuildOS.db.raiderRanksOff or {}
+    return off[rankName] ~= true
+end
+
+function RaiderRoster:SetRankCounts(rankName, on)
+    if not GuildOS:IsOfficer() or type(rankName) ~= "string" or rankName == "" then return false end
+    ranksOff()[rankName] = (not on) and true or nil
+    self:Refresh()
+    return true
+end
+
+-- Whether a roster line is in the raiders' pool: at the level cap, and of a rank that counts.
+function RaiderRoster:InPool(level, rankName)
+    return (tonumber(level) or 0) >= (GuildOS.Client.maxLevel or 0) and self:RankCounts(rankName)
+end
+
+-- The guild's ranks in order, each with whether it counts: { { name, on } }.
+function RaiderRoster:Ranks()
+    local out = {}
+    local n = GuildControlGetNumRanks and GuildControlGetNumRanks() or 0
+    for i = 1, n do
+        local rn = GuildControlGetRankName and GuildControlGetRankName(i)
+        if type(rn) == "string" and rn ~= "" then out[#out + 1] = { name = rn, on = self:RankCounts(rn) } end
+    end
+    return out
+end
+
+-- The filter's button: "All ranks", or how many of them count.
+function RaiderRoster:RankFilterText()
+    local ranks, on = self:Ranks(), 0
+    for _, r in ipairs(ranks) do if r.on then on = on + 1 end end
+    if on == #ranks then return GuildOS.L["Ranks: all"] end
+    return string.format(GuildOS.L["Ranks: %d of %d"], on, #ranks)
+end
+
 function RaiderRoster:GetAll() return GuildOS.db.raiders or {} end
 function RaiderRoster:Get(key) return GuildOS.db.raiders and GuildOS.db.raiders[key] or nil end
 

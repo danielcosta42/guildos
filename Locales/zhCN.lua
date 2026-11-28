@@ -5204,3 +5204,12 @@ L["what's new, release notes, patch notes, changelog, update, popup, news"] = "�
 -- Editing the public note from the roster (UI/RosterFrame.lua, Modules/NoteCommand.lua)
 L["Edit public note"] = "编辑公开备注"
 L["This client lets only the game's own guild roster change notes: it opens now, edit %s's note there."] = "此客户端只允许在游戏自带的公会名单中修改备注：现在将其打开，请在那里编辑 %s 的备注。"
+
+-- Which ranks count as raiders (Modules/RaiderRoster.lua, UI/RaiderPanel.lua); a core's guests (UI/CorePanel.lua)
+L["Ranks: all"] = "会阶：全部"
+L["Ranks: %d of %d"] = "会阶：%d/%d"
+L["Ranks that count as raiders"] = "算作团队成员的会阶"
+L["%d guests"] = "%d 名访客"
+
+-- A core's one guest (UI/CorePanel.lua)
+L["1 guest"] = "1 名访客"
