@@ -428,6 +428,12 @@ do
   GuildOSDB.dateOrder = nil
   check(GuildOS:DateText(t, "/%Y") == "28/11/2026", "unset: the language's order")
   GetLocale = keepLocale
+  -- Every day-and-month date goes through the helper: none hard-coded day first or month first.
+  for _, f in ipairs({ "UI/WinterVeilPanel.lua", "UI/RaidToolsPanel.lua", "UI/AlliancePanel.lua", "UI/VeilChimney.lua" }) do
+    local src = io.open(ADDON .. "/" .. f):read("*a")
+    check(not src:find("%d/%m", 1, true) and not src:find("%m/%d", 1, true) and src:find("GuildOS:DateText(", 1, true),
+      f .. " writes its dates in the account's order")
+  end
   check(UI.SCALE_MIN == 0.8 and UI.SCALE_MAX == 1.5, "the scale goes past 120%, up to 150%")
   local src = io.open(ADDON .. "/UI/SettingsPanel.lua"):read("*a")
   check(src:find("scale:SetMinMaxValues(UI.SCALE_MIN, UI.SCALE_MAX)", 1, true), "and the slider uses it")

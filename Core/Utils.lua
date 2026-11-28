@@ -1124,7 +1124,7 @@ function GuildOS:DayFirst()
     local o = type(GuildOSDB) == "table" and GuildOSDB.dateOrder
     if o == "dmy" then return true end
     if o == "mdy" then return false end
-    return not MONTH_FIRST[GetLocale()]
+    return not MONTH_FIRST[(GetLocale and GetLocale()) or "enUS"]
 end
 
 function GuildOS:SetDayFirst(on)

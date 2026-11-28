@@ -58,7 +58,7 @@ local function solid(parent, layer, c, a)
     return t
 end
 
-local function dayOf(t) return t and date("%d/%m", t) or "" end
+local function dayOf(t) return t and GuildOS:DateText(t) or "" end   -- the account's order of day and month
 
 function Chimney.Create(parent, scope)
     local ch = { scope = scope, shownH = 0, target = nil, info = nil }

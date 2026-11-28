@@ -510,7 +510,7 @@ local function BuildHall(panel)
             local lines = {}
             for i = 1, math.min(#raids, MAX_RAIDS) do
                 local r = raids[i]
-                local when = r.when and GuildOS:LocalDate("%d/%m %H:%M", r.when) or "?"
+                local when = r.when and GuildOS:DateText(r.when, " %H:%M") or "?"
                 local count = r.size and string.format(" (%d/%d)", r.going or 0, r.size)
                     or (r.going and string.format(" (%d)", r.going) or "")
                 local extra = (r.where and ("  " .. GuildOS:SanitizeUserText(r.where, 80)) or "")

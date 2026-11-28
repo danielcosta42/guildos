@@ -1049,7 +1049,7 @@ function GuildOS:CreateRaidToolsPanel(parent, _mainFrame)
         local opts = {}
         if snap.kind == "site" then
             for _, r in ipairs(R:SiteRaids()) do
-                local when = (tonumber(r.startsAt) or 0) > 0 and date("%d/%m %H:%M", r.startsAt) or ""
+                local when = (tonumber(r.startsAt) or 0) > 0 and GuildOS:DateText(r.startsAt, " %H:%M") or ""
                 opts[#opts + 1] = { value = r.raidId or r, text = ((r.title ~= "" and r.title) or r.instance or L["Raid"]) .. (when ~= "" and ("  \194\183  " .. when) or "") }
             end
             raid:SetOptions(opts)
