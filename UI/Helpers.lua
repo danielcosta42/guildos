@@ -1545,7 +1545,7 @@ end
 
 -- Create a close button (the mockup's .xbtn): a round crimson button with a gold ring and a light ×,
 -- brighter under the cursor. btn.x is the glyph.
-local CLOSE_RED = { r = 0.765, g = 0.153, b = 0.114 }
+local CLOSE_RED = C.close   -- a token: the skin sets it before anything is drawn
 function Helpers:CreateCloseButton(parent)
     local header = popupHeader(parent, "__fwClosed")
     local btn = CreateFrame("Button", nil, header or parent, "BackdropTemplate")
@@ -1555,7 +1555,7 @@ function Helpers:CreateCloseButton(parent)
     orb:SetVertexColor(CLOSE_RED.r, CLOSE_RED.g, CLOSE_RED.b, 1)
     local ring = Style:Texture(btn, "ring", "BORDER", 0)
     ring:SetAllPoints()
-    ring:SetVertexColor(C.crimsonLine.r, C.crimsonLine.g, C.crimsonLine.b, 1)
+    ring:SetVertexColor(C.closeLine.r, C.closeLine.g, C.closeLine.b, 1)
     btn.orb, btn.ring = orb, ring
 
     local x = newText(btn, 12, "button")
@@ -1867,7 +1867,7 @@ function Helpers:CreateMetricChip(parent, value, caption, size)
         fill:SetColor(C.paperBox)
         line:SetColor(C.paperRule)
     else
-        fill:SetRGBA(10 / 255, 5 / 255, 2 / 255, 0.5)
+        fill:SetColor(C.darkCard, (C.darkCard.a or 0.55) - 0.05)   -- a little lighter than a dark card
         line:SetColor(C.lineHi)
     end
     chip.fill, chip.line = fill, line

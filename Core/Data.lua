@@ -52,6 +52,11 @@ local T = {
     darkButton  = hex("3a2c17"),  -- the dark button (its light falls to #20180d)
     darkInk     = hex("f2d68a"),
     darkCard  = rgb(10 / 255, 5 / 255, 2 / 255, 0.55),  -- a dark card on the wood
+    crest     = hex("6b1c12"),  -- the crest's disc in the title bar
+    entryLine = hex("4a3519"),  -- the line under the room's strip of entries
+    crestInk  = hex("ffd24a"),  -- the crest's letter
+    close     = hex("c3271d"),  -- the close button
+    closeLine = hex("d6a84b"),  -- the close button's ring
     -- The parchment cards: the paper, its ink and its softer ink, its lines, its title and its shadowed edge.
     paper      = hex("f3e4c2"),
     paperInk   = hex("3a2a17"),
@@ -85,7 +90,8 @@ GuildOS.Colors = {
     ok = T.ok, danger = T.danger, warn = T.warn, info = T.info, epic = T.epic,
     gold2 = T.gold2, metal2 = T.metal2, door = T.door, wood = T.wood, crimson = T.crimson,
     crimsonLine = T.crimsonLine, crimsonInk = T.crimsonInk, count = T.count, darkCard = T.darkCard,
-    darkButton = T.darkButton, darkInk = T.darkInk,
+    darkButton = T.darkButton, darkInk = T.darkInk, crest = T.crest, entryLine = T.entryLine,
+    crestInk = T.crestInk, close = T.close, closeLine = T.closeLine,
     paper = T.paper, paperInk = T.paperInk, paperSoft = T.paperSoft, paperLine = T.paperLine,
     paperRule = T.paperRule, paperTitle = T.paperTitle, paperEdge = T.paperEdge, paperLight = T.paperLight,
     paperLink = T.paperLink, quiet = T.quiet, quietInk = T.quietInk,
@@ -219,6 +225,7 @@ end
 
 -- A screen's own paper shades: { c = the table it draws with, light = rgb, dark = rgb or nil, wood = token or nil }.
 GuildOS.PaperShades = {}
+local function clamp01(x) return x < 0 and 0 or (x > 1 and 1 or x) end
 local function follow(s)
     local v
     if GuildOS.darkPaper and s.wood then
@@ -226,6 +233,17 @@ local function follow(s)
         v = rgb(r, g, b)
     else
         v = GuildOS.darkPaper and s.dark or s.light
+        if GuildOS.skin and GuildOS.skin ~= "salao" then
+            if s.wood then
+                -- An ink on another skin's light paper: kept, made to read on it.
+                local r, g, b = GuildOS.PaperReadable(v.r, v.g, v.b)
+                v = rgb(r, g, b)
+            else
+                -- A shade drawn for the parchment: the same step away from that skin's paper.
+                local base, cur = (GuildOS.darkPaper and DARK_PAPER or LIGHT_PAPER).paper, GuildOS.Colors.paper
+                v = rgb(clamp01(cur.r + v.r - base.r), clamp01(cur.g + v.g - base.g), clamp01(cur.b + v.b - base.b))
+            end
+        end
     end
     s.c.r, s.c.g, s.c.b = v.r, v.g, v.b
 end
@@ -256,14 +274,104 @@ function GuildOS:OnPaperChange(fn) GuildOS.PaperListeners[#GuildOS.PaperListener
 -- else in the palette moves. Called by Style:Resolve before anything is drawn; frames already drawn keep their
 -- colours until a reload.
 function GuildOS:SetDarkPaper(on)
-    GuildOS.darkPaper = on and true or false
-    local C, from = GuildOS.Colors, on and DARK_PAPER or LIGHT_PAPER
+    return GuildOS:SetSkin(GuildOS.skin or "salao", on)
+end
+
+-- ── Skins (Settings > Interface, GuildOSDB.skin) ─────────────────────
+-- A skin is a set of palette tokens, its own art (Core/Style.lua) and its own title and number faces. The Salão is
+-- the palette above. The Engenhoca ("Gizmo") is the goblins' vault, flat: graphite plates with polished copper trim,
+-- an emerald primary button, light (enamel) or dark (graphite) cards. Every skin names every token: the base ones
+-- here, the wood's and the paper's in each mode (tools/skins.lua checks it, and that the inks read).
+local SALAO_BASE = {}
+for k, v in pairs(T) do
+    if not LIGHT_PAPER[k] and not LIGHT_WOOD[k] then SALAO_BASE[k] = rgb(v.r, v.g, v.b, v.a) end
+end
+GuildOS.SKIN_BASE_KEYS = {}
+for k in pairs(SALAO_BASE) do GuildOS.SKIN_BASE_KEYS[#GuildOS.SKIN_BASE_KEYS + 1] = k end
+table.sort(GuildOS.SKIN_BASE_KEYS)
+
+local GIZMO_BASE = {
+    lineHi   = hex("a8622f"),  -- the copper: a control's, a dark card's and the frame's border
+    text     = hex("ecebe6"),
+    textSoft = hex("b0b4b1"),
+    label    = hex("a3a8a5"),
+    labelDim = hex("8f9592"),
+    disabled = hex("575d60"),
+    gold     = hex("f0b46e"),  -- the polished copper's light: the guild's name, the open room, a table's header
+    goldHover  = hex("f6c58a"),
+    goldActive = hex("d99a52"),
+    onGold   = hex("1c0f05"),
+    ok       = hex("4fd18c"),
+    danger   = hex("ef7b72"),
+    warn     = hex("e89a5a"),
+    info     = hex("5b93cf"),
+    epic     = hex("a86fe0"),
+    gold2     = hex("f4c48a"),  -- a chosen pill, a dark card's title
+    metal2    = hex("e8a26c"),  -- the bright copper: the frame's inner line, the crest's ring
+    door      = hex("cfd2cf"),
+    wood      = hex("262b2e"),  -- the open door
+    crimson   = hex("17804a"),  -- the primary button: emerald (its light falls to 62%)
+    crimsonLine = hex("57d18f"),
+    crimsonInk  = hex("f2fff6"),
+    count     = hex("d8452f"),
+    darkButton  = hex("2f3538"),
+    darkInk     = hex("f4c48a"),
+    darkCard  = rgb(10 / 255, 12 / 255, 13 / 255, 0.72),
+    crest     = hex("262b2e"),
+    entryLine = hex("33393d"),
+    crestInk  = hex("4fd18c"),
+    close     = hex("8e2b1f"),
+    closeLine = hex("e8a26c"),
+}
+local GIZMO_WOOD = {
+    light = { bg = hex("16191b"), panel = hex("1e2225"), popup = hex("131618"), well = hex("0e1011"), line = hex("2f3538") },
+    dark  = { bg = hex("0e1011"), panel = hex("141719"), popup = hex("0b0d0e"), well = hex("070809"), line = hex("262b2e") },
+}
+local GIZMO_PAPER = {
+    light = {
+        paper = hex("ecebe6"), paperLight = hex("f8f7f3"), paperInk = hex("1c1f21"), paperSoft = hex("53595b"),
+        paperLine = hex("d3d1c9"), paperRule = hex("b3b1a9"), paperTitle = hex("8c4317"), paperEdge = hex("8b8f8c"),
+        paperLink = hex("8a4a1c"), quiet = hex("f8f7f3"), quietInk = hex("1c1f21"), paperBox = hex("e1dfd7"),
+        paperShade = hex("d6d4cc"), paperOff = hex("d6d4cd"), paperOffInk = hex("62676a"), paperMark = hex("53595b"),
+        paperMarkTitle = hex("8c4317"),
+    },
+    dark = {
+        paper = hex("22272a"), paperLight = hex("2b3135"), paperInk = hex("e6e7e3"), paperSoft = hex("a9afae"),
+        paperLine = hex("3d4448"), paperRule = hex("50585c"), paperTitle = hex("f0aa6c"), paperEdge = hex("5a6266"),
+        paperLink = hex("f0b46e"), quiet = hex("343b3f"), quietInk = hex("eceeea"), paperBox = hex("1c2023"),
+        paperShade = hex("3a4246"), paperOff = hex("1f2326"), paperOffInk = hex("858b8a"), paperMark = hex("4c5357"),
+        paperMarkTitle = hex("93471a"),
+    },
+}
+GuildOS.SkinPalettes = {
+    salao     = { base = SALAO_BASE, wood = { light = LIGHT_WOOD, dark = DARK_WOOD }, paper = { light = LIGHT_PAPER, dark = DARK_PAPER },
+                  woodTint = { dark = GuildOS.EBONY } },
+    engenhoca = { base = GIZMO_BASE, wood = GIZMO_WOOD, paper = GIZMO_PAPER, woodTint = { dark = rgb(0.62, 0.64, 0.66) } },
+}
+
+-- Switch the skin and its paper: every token, every screen's paper shade and every listener's table, in place, and
+-- the faces (GuildOS:SetSkinFonts). Called by Style:Resolve before anything is drawn; frames already drawn keep their
+-- colours until a reload. An unknown skin is the Salão.
+function GuildOS:SetSkin(id, dark)
+    local P = GuildOS.SkinPalettes[id] or GuildOS.SkinPalettes.salao
+    GuildOS.skin = GuildOS.SkinPalettes[id] and id or "salao"
+    GuildOS.darkPaper = dark and true or false
+    local mode = GuildOS.darkPaper and "dark" or "light"
+    local C = GuildOS.Colors
+    for k, v in pairs(P.base) do
+        local t = C[k]
+        if t then t.r, t.g, t.b, t.a = v.r, v.g, v.b, v.a or 1 end
+    end
+    local from = P.paper[mode]
     for _, k in ipairs(GuildOS.PAPER_KEYS) do
         local t, v = C[k], from[k]
         t.r, t.g, t.b, t.a = v.r, v.g, v.b, v.a or 1
     end
     -- The wood's tokens, then every legacy key copied from them (border, headerBg, row2…), as RepointColors does.
-    GuildOS:RepointColors(on and DARK_WOOD or LIGHT_WOOD)
+    GuildOS:RepointColors(P.wood[mode])
+    -- The boards' and the title bar's tint (Style:Texture), or none.
+    GuildOS.WoodTint = P.woodTint and P.woodTint[mode] or nil
+    if GuildOS.SetSkinFonts then GuildOS:SetSkinFonts(GuildOS.skin) end
     for _, s in ipairs(GuildOS.PaperShades) do follow(s) end
     for _, fn in ipairs(GuildOS.PaperListeners) do fn(GuildOS.darkPaper) end
     return GuildOS.darkPaper
@@ -282,6 +390,10 @@ local UI_REGULAR = FONT_DIR .. "AlegreyaSans-Regular.ttf"
 local UI_MEDIUM  = FONT_DIR .. "AlegreyaSans-Medium.ttf"
 local UI_BOLD    = FONT_DIR .. "AlegreyaSans-Bold.ttf"
 local READING    = FONT_DIR .. "Alegreya-Regular.ttf"
+-- The Engenhoca's faces (SIL Open Font License, Media/Fonts): Chakra Petch SemiBold for titles, IBM Plex Mono Medium
+-- for the numbers of a tile and a countdown, read off like a gauge.
+local GIZMO_TITLE = FONT_DIR .. "ChakraPetch-SemiBold.ttf"
+local GIZMO_NUM   = FONT_DIR .. "IBMPlexMono-Medium.ttf"
 GuildOS.FONT_DIR = FONT_DIR
 
 GuildOS.Fonts = {
@@ -319,7 +431,28 @@ local UI_BUMP   = 1
 -- item and zone name the client gave in those languages would draw as boxes. There the client's own fonts
 -- are the only ones used. Cinzel has no Cyrillic either: on a Russian client a title takes the game's.
 GuildOS.GameFontOnly = ({ koKR = true, zhCN = true, zhTW = true })[GuildOS.Locale or ""] == true
-local LATIN_ONLY = { [TITLE] = true }
+-- Chakra Petch has no Cyrillic either.
+local LATIN_ONLY = { [TITLE] = true, [GIZMO_TITLE] = true }
+-- The title faces: never under TITLE_MIN, the game's title face where the client lacks the language.
+local TITLE_FACES = { [TITLE] = true, [GIZMO_TITLE] = true }
+
+-- Each skin's title face, and the face of the numbers that are read off (a tile, a countdown).
+local SKIN_FACES = {
+    salao     = { title = TITLE,       num = TITLE },
+    engenhoca = { title = GIZMO_TITLE, num = GIZMO_NUM },
+}
+local TITLE_ROLES = { "wordmark", "windowTitle", "sectionTitle", "colHeader" }
+local NUM_ROLES = { "metricValue", "countdown" }
+
+-- Point the roles at the skin's faces, in place (GuildOS:SetSkin, at load).
+function GuildOS:SetSkinFonts(id)
+    local faces = SKIN_FACES[id] or SKIN_FACES.salao
+    local F = GuildOS.Fonts
+    F.title = faces.title
+    for _, role in ipairs(TITLE_ROLES) do F[role].file = faces.title end
+    for _, role in ipairs(NUM_ROLES) do F[role].file = faces.num end
+end
+GuildOS.SkinFaces = SKIN_FACES
 
 -- The game's title face where the client has one: the font its quest titles use (Morpheus on Latin clients,
 -- its Cyrillic cut on ruRU, the client's own on koKR, zhCN and zhTW), else its standard text font.
@@ -339,7 +472,7 @@ end
 -- player chose the game's.
 function GuildOS:FontFace(file)
     if GuildOS:UsesGameFont() or (LATIN_ONLY[file] and GuildOS.Locale == "ruRU") then
-        return file == TITLE and gameTitleFont() or STANDARD_TEXT_FONT
+        return TITLE_FACES[file] and gameTitleFont() or STANDARD_TEXT_FONT
     end
     return file
 end
@@ -351,7 +484,7 @@ function GuildOS:ApplyFont(fontString, size, role)
     local spec = role and GuildOS.Fonts[role]
     local file = type(spec) == "table" and spec.file or UI_REGULAR
     local px = tonumber(size) or (type(spec) == "table" and spec.size) or UI_MIN
-    if file == TITLE then
+    if TITLE_FACES[file] then
         px = math.max(TITLE_MIN, px)
     else
         px = math.max(UI_MIN, px + (tonumber(size) and UI_BUMP or 0))
@@ -396,8 +529,8 @@ end
 -- Cyrillic and Greek) or the game's font, so a guild or an event named in another script never draws as boxes.
 function GuildOS:SetTitleText(fontString, text)
     local f = fontString.__gosFont
-    if f and f.file == TITLE then
-        local want = GuildOS.IsLatinText(text) and GuildOS:FontFace(TITLE) or GuildOS:FontFace(UI_BOLD)
+    if f and TITLE_FACES[f.file] then
+        local want = GuildOS.IsLatinText(text) and GuildOS:FontFace(f.file) or GuildOS:FontFace(UI_BOLD)
         if want ~= f.face then
             fontString:SetFont(want, f.px, "")
             f.face = want

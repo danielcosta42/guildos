@@ -1344,12 +1344,60 @@ def p_moderation():
     return p.done()
 
 
+def p_looks():
+    # The two skins side by side: the Hall's window (wood, bronze, parchment) and the Gizmo's (graphite plates,
+    # copper trim, enamel cards with two cut corners, an emerald button).
+    p = Pic(23)
+    p.wood()
+    # The Hall.
+    win = p.rr_mask((36, 50, 244, 206), 7)
+    p.shadow(win, 6, (0, 4), 0.7)
+    p.rr((36, 50, 244, 206), 7, hexc("3b2614"), INK["metal"], 2.4)
+    p.rr((39, 53, 241, 76), 5, hexc("2e1d0f"), INK["metal2"], 0.8)
+    p.dot(54, 64.5, 7.5, hexc("6b1c12"))
+    p.bar(68, 60, 54, 4, INK["gold"])
+    p.bar(68, 67, 34, 2.5, INK["soft"])
+    p.parchment((48, 86, 150, 194), 4)
+    p.lines(58, 100, 80, 7, INK["paperLine"], 12, 3)
+    p.rr((104, 176, 142, 188), 3, hexc("b0261b"), hexc("d6a84b"), 1)
+    p.dark_panel((158, 86, 232, 194), 4)
+    for i, c in enumerate((CLASS[2], CLASS[5], CLASS[7], CLASS[1])):
+        p.avatar(176 + (i % 2) * 38, 108 + (i // 2) * 36, 9, c)
+    p.glow(232, 200, 60, INK["flame"], 0.35)
+    # The Gizmo.
+    gx0, gy0, gx1, gy1 = 268, 50, 476, 206
+    win = p.rr_mask((gx0, gy0, gx1, gy1), 1)
+    p.shadow(win, 6, (0, 4), 0.7)
+    p.rr((gx0, gy0, gx1, gy1), 1, hexc("1d2124"), hexc("a8622f"), 2.4)
+    for x in range(gx0 + 52, gx1, 52):
+        p.line([(x, gy0 + 28), (x, gy1 - 3)], hexc("e8a26c", 60), 0.8)
+    for x in range(gx0 + 52, gx1, 52):
+        p.dot(x, gy0 + 30, 1.6, hexc("8a5a36"))
+    p.rr((gx0 + 3, gy0 + 3, gx1 - 3, gy0 + 26), 0, hexc("23282b"))
+    p.bar(gx0 + 3, gy0 + 26, gx1 - gx0 - 6, 1.6, hexc("e8a26c"))
+    p.poly([(286 - 7, 64.5), (286 - 3.5, 58), (286 + 3.5, 58), (286 + 7, 64.5), (286 + 3.5, 71), (286 - 3.5, 71)], hexc("262b2e"))
+    p.dot(286, 64.5, 2.4, hexc("4fd18c"))
+    p.bar(300, 60, 54, 4, hexc("f0b46e"))
+    p.bar(300, 67, 34, 2.5, hexc("a8aca9"))
+    card = [(280 + 5, 86), (382, 86), (382, 194 - 5), (382 - 5, 194), (280, 194), (280, 86 + 5)]
+    m = p.poly_mask(card)
+    p.shadow(m, 3, (0, 2), 0.6)
+    p.fill_mask(m, hexc("ecebe6"))
+    p.lines(290, 100, 80, 7, hexc("b3b1a9"), 12, 3)
+    p.rr((336, 176, 374, 188), 0.5, hexc("17804a"), hexc("57d18f"), 1)
+    p.rr((390, 86, 464, 194), 0, hexc("0c0e0f", 200), hexc("474d51"), 1)
+    for i, c in enumerate((CLASS[2], CLASS[5], CLASS[7], CLASS[1])):
+        x, y = 408 + (i % 2) * 38, 108 + (i // 2) * 36
+        p.rr((x - 9, y - 9, x + 9, y + 9), 2, c, hexc("f4c48a"), 1)
+    return p.done()
+
+
 PICTURES = {
     "salao": p_salao, "search": p_search, "officers": p_officers, "members": p_members, "raids": p_raids,
     "map": p_map, "map-fires": lambda: p_map(True), "bank": p_bank, "light": p_light, "shield": p_shield,
     "compact": p_compact, "gm": p_gm, "departure": p_departure, "notes": p_notes, "done": p_done,
     "signup": p_signup, "groups": p_groups, "alts": p_alts, "wishlist": p_wishlist, "crafts": p_crafts,
-    "site": p_site, "moderation": p_moderation,
+    "site": p_site, "moderation": p_moderation, "looks": p_looks,
 }
 
 

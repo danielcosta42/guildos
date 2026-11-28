@@ -541,15 +541,40 @@ PAGES.interface = function(F)
         return 34
     end })
 
-    -- The interface style (issue #122), where the client draws more than one.
-    local styleRow = CreateFrame("Frame", nil, F.content)
-    local styleH = GuildOS.Style.BuildPicker and GuildOS.Style:BuildPicker(styleRow, 0) or 0
-    if styleH > 0 then
-        styleRow:SetSize(1, styleH)
-        F:Row(styleRow, { h = styleH, gap = 12 })
-    else
-        styleRow:Hide()
+    -- The skin (Core/Style.lua): the Hall's wood and parchment or the Gizmo's graphite and copper, one pill each.
+    -- Read once at load (Style:Resolve, before anything is drawn), so it applies after a reload, as the font does.
+    local skinRow = CreateFrame("Frame", nil, F.content)
+    skinRow:SetSize(1, 26)
+    local skinLabel = UI:CreateText(skinRow, L["Look"], 12, C.text.r, C.text.g, C.text.b)
+    skinLabel:SetPoint("LEFT", 0, 0)
+    local skinPills = {}
+    for _, id in ipairs(GuildOS.Style.ORDER) do
+        local pill = UI:CreateButton(skinRow, GuildOS.Style:Name(id), 40, UI.SP.HIT)
+        pill:SetScript("OnClick", function()
+            GuildOS.Style:Choose(id)
+            markReload("skin", id ~= boot.skin)
+            F:Refresh()
+        end)
+        UI:SetButtonVariant(pill, "chip")
+        pill:SetWidth(math.ceil(tonumber(pill.label:GetStringWidth()) or 30) + 22)
+        pill.skin = id
+        skinPills[#skinPills + 1] = pill
     end
+    F:Sync(function()
+        local want = GuildOS.Style:WantsSkin()
+        for _, pill in ipairs(skinPills) do UI:SetSelected(pill, pill.skin == want) end
+    end)
+    F:Row(skinRow, { wide = true, place = function(_, w)
+        local x = labelColumn(w) + 8
+        for _, pill in ipairs(skinPills) do
+            pill:ClearAllPoints()
+            pill:SetPoint("LEFT", skinRow, "LEFT", x, 0)
+            x = x + num(pill:GetWidth(), 60) + 6
+        end
+        return 26
+    end })
+    F:Note(L["The Hall: wood and parchment. The Gizmo: the goblins' vault, flat, in graphite and copper. Applies after you reload the interface."])
+    if UI.RegisterTourAnchor then UI:RegisterTourAnchor("settings.skin", skinRow) end
 
     -- The game's font, back as a choice (Discord 1556991354478010459): the addon's fonts stay the default; ticked,
     -- every text draws in the game's after a reload. Korean and Chinese clients always use the game's (#103).
@@ -566,7 +591,7 @@ PAGES.interface = function(F)
 
     -- Dark mode: ebony wood and a darker parchment with a light ink, the gold unchanged. Read once at load
     -- (Style:Resolve, before anything is drawn), so it applies after a reload, as the font does.
-    F:Check(L["Dark mode"], L["Ebony wood and darker parchment cards, with the same gold."],
+    F:Check(L["Dark mode"], L["Darker cards, in either look: ebony and dark parchment in the Hall, dark graphite in the Gizmo."],
         function() return GuildOS.Style:WantsDarkMode() end,
         function(checked)
             GuildOS.Style:SetDarkMode(checked)
@@ -1528,7 +1553,8 @@ function GuildOS:RefreshSettingsPanel(content, key)
     key = OLD_KEYS[key] or key
     if not PAGES[key] then key = "profile" end
     boot = boot or { font = (GuildOS.Style and GuildOS.Style.gameFont) == true,
-                     dark = (GuildOS.Style and GuildOS.Style.darkMode) == true, modules = {} }
+                     dark = (GuildOS.Style and GuildOS.Style.darkMode) == true,
+                     skin = GuildOS.Style and GuildOS.Style:Current() or "salao", modules = {} }
     local isOfficer = GuildOS:IsOfficer()
     local shape = shapeOf(key, isOfficer)
     local F = content.__settingsForm
