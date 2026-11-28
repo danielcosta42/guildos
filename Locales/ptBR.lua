@@ -5435,3 +5435,8 @@ L["Using your own messages: only you change them, they are not shared, and you w
 L["Using the guild's messages, shared by the officers."] = "Usando as mensagens da guilda, compartilhadas pelos oficiais."
 L["Using the guild's messages, shared by the officers. Only the Guild Master, or who may configure recruitment, changes them."] = "Usando as mensagens da guilda, compartilhadas pelos oficiais. Só o Mestre da guilda, ou quem pode configurar o recrutamento, as muda."
 L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] = "Só o Mestre da guilda, ou quem pode configurar o recrutamento, muda as mensagens de boas-vindas da guilda. Marque \"Usar minhas próprias mensagens\" para escrever as suas."
+
+-- The date order (Core/Utils.lua, Settings > Interface)
+L["Day before month in dates (dd/mm/yyyy)"] = "Dia antes do mês nas datas (dd/mm/aaaa)"
+L["Off: month first (mm/dd/yyyy)."] = "Desligado: o mês primeiro (mm/dd/aaaa)."
+L["date, date format, day, month, dd/mm, mm/dd"] = "data, formato de data, dia, mês, dd/mm, mm/dd, date"

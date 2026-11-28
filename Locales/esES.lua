@@ -5371,3 +5371,8 @@ L["Using your own messages: only you change them, they are not shared, and you w
 L["Using the guild's messages, shared by the officers."] = "Usando los mensajes de la hermandad, compartidos por los oficiales."
 L["Using the guild's messages, shared by the officers. Only the Guild Master, or who may configure recruitment, changes them."] = "Usando los mensajes de la hermandad, compartidos por los oficiales. Solo el maestro de hermandad, o quien puede configurar el reclutamiento, los cambia."
 L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] = "Solo el maestro de hermandad, o quien puede configurar el reclutamiento, cambia los mensajes de bienvenida de la hermandad. Marca \"Usar mis propios mensajes\" para escribir los tuyos."
+
+-- The date order (Core/Utils.lua, Settings > Interface)
+L["Day before month in dates (dd/mm/yyyy)"] = "Día antes del mes en las fechas (dd/mm/aaaa)"
+L["Off: month first (mm/dd/yyyy)."] = "Desactivado: el mes primero (mm/dd/aaaa)."
+L["date, date format, day, month, dd/mm, mm/dd"] = "fecha, formato de fecha, día, mes, dd/mm, mm/dd, date"

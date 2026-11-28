@@ -5250,3 +5250,8 @@ L["Using your own messages: only you change them, they are not shared, and you w
 L["Using the guild's messages, shared by the officers."] = "길드의 메시지 사용 중, 관리자들이 함께 씁니다."
 L["Using the guild's messages, shared by the officers. Only the Guild Master, or who may configure recruitment, changes them."] = "길드의 메시지 사용 중, 관리자들이 함께 씁니다. 길드장 또는 모집을 설정할 수 있는 사람만 바꿉니다."
 L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] = "길드장 또는 모집을 설정할 수 있는 사람만 길드의 환영 메시지를 바꿉니다. 직접 쓰려면 \"내 메시지 사용\"을 선택하세요."
+
+-- The date order (Core/Utils.lua, Settings > Interface)
+L["Day before month in dates (dd/mm/yyyy)"] = "날짜에서 일을 월보다 먼저 (dd/mm/yyyy)"
+L["Off: month first (mm/dd/yyyy)."] = "끄면: 월이 먼저 (mm/dd/yyyy)."
+L["date, date format, day, month, dd/mm, mm/dd"] = "날짜, 날짜 형식, 일, 월, dd/mm, mm/dd, date"

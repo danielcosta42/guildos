@@ -1117,9 +1117,23 @@ end
 
 -- A date with day and month in the order the client's language writes them, then `rest`
 -- (" %H:%M", "/%Y"): the addon read month first in every language (issue #170).
+-- Settings › Interface lets the player choose (Discord, thanks S4ro): GuildOSDB.dateOrder "dmy" (dd/mm/yyyy) or
+-- "mdy", the account's; unset, the language's order.
 local MONTH_FIRST = { enUS = true, koKR = true, zhCN = true, zhTW = true }
+function GuildOS:DayFirst()
+    local o = type(GuildOSDB) == "table" and GuildOSDB.dateOrder
+    if o == "dmy" then return true end
+    if o == "mdy" then return false end
+    return not MONTH_FIRST[GetLocale()]
+end
+
+function GuildOS:SetDayFirst(on)
+    if type(GuildOSDB) ~= "table" then return end
+    GuildOSDB.dateOrder = on and "dmy" or "mdy"
+end
+
 function GuildOS:DateText(timestamp, rest)
-    return date((MONTH_FIRST[GetLocale()] and "%m/%d" or "%d/%m") .. (rest or ""), timestamp)
+    return date((self:DayFirst() and "%d/%m" or "%m/%d") .. (rest or ""), timestamp)
 end
 
 function GuildOS:TimeAgo(timestamp)

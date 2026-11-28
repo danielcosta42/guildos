@@ -5250,3 +5250,8 @@ L["Using your own messages: only you change them, they are not shared, and you w
 L["Using the guild's messages, shared by the officers."] = "Используются сообщения гильдии, общие для офицеров."
 L["Using the guild's messages, shared by the officers. Only the Guild Master, or who may configure recruitment, changes them."] = "Используются сообщения гильдии, общие для офицеров. Менять их может только глава гильдии или тот, кто настраивает набор."
 L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] = "Приветствия гильдии меняет только глава гильдии или тот, кто настраивает набор. Отметьте \"Использовать свои сообщения\", чтобы написать свои."
+
+-- The date order (Core/Utils.lua, Settings > Interface)
+L["Day before month in dates (dd/mm/yyyy)"] = "День перед месяцем в датах (дд/мм/гггг)"
+L["Off: month first (mm/dd/yyyy)."] = "Выключено: сначала месяц (мм/дд/гггг)."
+L["date, date format, day, month, dd/mm, mm/dd"] = "дата, формат даты, день, месяц, дд/мм, мм/дд, date"

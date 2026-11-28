@@ -5250,3 +5250,8 @@ L["Using your own messages: only you change them, they are not shared, and you w
 L["Using the guild's messages, shared by the officers."] = "正在使用公會的訊息，由幹部共享。"
 L["Using the guild's messages, shared by the officers. Only the Guild Master, or who may configure recruitment, changes them."] = "正在使用公會的訊息，由幹部共享。只有會長或可以設定招募的人能修改。"
 L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] = "只有會長或可以設定招募的人能修改公會的歡迎訊息。勾選\"使用我自己的訊息\"來寫你自己的。"
+
+-- The date order (Core/Utils.lua, Settings > Interface)
+L["Day before month in dates (dd/mm/yyyy)"] = "日期中日在月之前（dd/mm/yyyy）"
+L["Off: month first (mm/dd/yyyy)."] = "關閉：月在前（mm/dd/yyyy）。"
+L["date, date format, day, month, dd/mm, mm/dd"] = "日期, 日期格式, 日, 月, dd/mm, mm/dd, date"

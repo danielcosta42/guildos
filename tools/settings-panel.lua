@@ -410,6 +410,29 @@ for _, p in ipairs(PAGES) do
   content:SetSize(900, 1)
   GuildOS:RefreshSettingsPanel(content, p)
 end
+-- Day before month (thanks S4ro) and text past 120% (thanks Einstorm), on Interface.
+do
+  parent.SelectSub("interface")
+  local box = find(parent.subPanels.interface.content, "check", "Day before month in dates (dd/mm/yyyy)")
+  check(box ~= nil, "Interface has the date order")
+  local keepLocale = GetLocale
+  GetLocale = function() return "enUS" end
+  GuildOSDB.dateOrder = nil
+  local t = os.time({ year = 2026, month = 11, day = 28, hour = 12 })
+  check(not GuildOS:DayFirst() and GuildOS:DateText(t, "/%Y") == "11/28/2026", "English: month first by default")
+  GuildOS:SetDayFirst(true)
+  check(GuildOSDB.dateOrder == "dmy" and GuildOS:DateText(t, "/%Y") == "28/11/2026", "ticked: dd/mm/yyyy, for the account")
+  GetLocale = function() return "deDE" end
+  GuildOS:SetDayFirst(false)
+  check(GuildOS:DateText(t, "/%Y") == "11/28/2026", "unticked: month first, whatever the language")
+  GuildOSDB.dateOrder = nil
+  check(GuildOS:DateText(t, "/%Y") == "28/11/2026", "unset: the language's order")
+  GetLocale = keepLocale
+  check(UI.SCALE_MIN == 0.8 and UI.SCALE_MAX == 1.5, "the scale goes past 120%, up to 150%")
+  local src = io.open(ADDON .. "/UI/SettingsPanel.lua"):read("*a")
+  check(src:find("scale:SetMinMaxValues(UI.SCALE_MIN, UI.SCALE_MAX)", 1, true), "and the slider uses it")
+end
+
 -- "Show What's new after updates" (thanks Xinta): on Interface, the account's choice through the onboarding module.
 do
   parent.SelectSub("interface")

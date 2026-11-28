@@ -512,6 +512,8 @@ PAGES.profile = function(F)
     if UI.RegisterTourAnchor then UI:RegisterTourAnchor("settings.roles", picker) end
 end
 
+UI.SCALE_MIN, UI.SCALE_MAX = 0.8, 1.5
+
 PAGES.interface = function(F)
     F:Section(L["Appearance"])
     local scaleRow = CreateFrame("Frame", nil, F.content)
@@ -519,7 +521,8 @@ PAGES.interface = function(F)
     local scaleLabel = UI:CreateText(scaleRow, L["UI scale"], 12, C.text.r, C.text.g, C.text.b)
     scaleLabel:SetPoint("LEFT", 0, 2)
     local scale = CreateFrame("Slider", "GuildOSScaleSlider", scaleRow, "OptionsSliderTemplate")
-    scale:SetMinMaxValues(0.8, 1.2)
+    -- Up to 150% (Discord, thanks Einstorm): the window is clamped to the screen at any scale.
+    scale:SetMinMaxValues(UI.SCALE_MIN, UI.SCALE_MAX)
     scale:SetValueStep(0.05)
     scale:SetObeyStepOnDrag(true)
     -- The template's three texts, by the names it gives them.
@@ -528,7 +531,7 @@ PAGES.interface = function(F)
         if fs then fs:SetText(text) end
     end
     say("Low", "80%")
-    say("High", "120%")
+    say("High", string.format("%d%%", UI.SCALE_MAX * 100))
     scale:SetScript("OnValueChanged", function(_, value)
         value = math.floor(value * 20 + 0.5) / 20   -- snap to the 0.05 step
         GuildOS:SetSetting("uiScale", value)
@@ -604,6 +607,12 @@ PAGES.interface = function(F)
             GuildOS.Style:SetDarkMode(checked)
             markReload("dark", (checked and true or false) ~= boot.dark)
         end)
+
+    -- The order of day and month in every date Guild OS writes (Discord, thanks S4ro): the account's choice,
+    -- ticked as the language writes it until changed.
+    F:Check(L["Day before month in dates (dd/mm/yyyy)"], L["Off: month first (mm/dd/yyyy)."],
+        function() return GuildOS:DayFirst() end,
+        function(checked) GuildOS:SetDayFirst(checked) end)
 
     -- What's new at login after an update (Discord, thanks Xinta): the account's choice, on by default. Patches
     -- never open it; off, a new version does not either. Settings › Help keeps What's new and "Show tips again".

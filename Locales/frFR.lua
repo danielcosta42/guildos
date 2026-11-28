@@ -5370,3 +5370,8 @@ L["Using your own messages: only you change them, they are not shared, and you w
 L["Using the guild's messages, shared by the officers."] = "Les messages de la guilde sont utilisés, partagés par les officiers."
 L["Using the guild's messages, shared by the officers. Only the Guild Master, or who may configure recruitment, changes them."] = "Les messages de la guilde sont utilisés, partagés par les officiers. Seul le maître de guilde, ou qui peut configurer le recrutement, les modifie."
 L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] = "Seul le maître de guilde, ou qui peut configurer le recrutement, modifie les messages de bienvenue de la guilde. Cochez \"Utiliser mes propres messages\" pour écrire les vôtres."
+
+-- The date order (Core/Utils.lua, Settings > Interface)
+L["Day before month in dates (dd/mm/yyyy)"] = "Jour avant le mois dans les dates (jj/mm/aaaa)"
+L["Off: month first (mm/dd/yyyy)."] = "Désactivé : le mois d'abord (mm/jj/aaaa)."
+L["date, date format, day, month, dd/mm, mm/dd"] = "date, format de date, jour, mois, jj/mm, mm/jj"

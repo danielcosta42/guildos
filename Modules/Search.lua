@@ -36,6 +36,8 @@ Search.SETTINGS_SECTIONS = {
     { sub = "interface", label = L["Appearance"], words = L["font, game font, scale, size, look"] },
     { sub = "interface", label = L["Look"], words = L["skin, theme, gizmo, goblin, hall, flat, wood, parchment, graphite, copper"] },
     { sub = "interface", label = L["Dark mode"], words = L["dark, dark mode, theme, night, night mode, colours"] },
+    { sub = "interface", label = L["Day before month in dates (dd/mm/yyyy)"],
+      words = L["date, date format, day, month, dd/mm, mm/dd"] },
     { sub = "interface", label = L["Show What's new after updates"],
       words = L["what's new, release notes, patch notes, changelog, update, popup, news"] },
     { sub = "interface", label = L["In the game"], words = L["minimap, button, tooltip, alt-click, snow"] },
