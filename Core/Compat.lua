@@ -399,7 +399,7 @@ local quietWho        -- { [name] = { unregistered } } while an addon's /who is 
 local quietEndedAt    -- GetTime() when the last one ended: its answer may still be dispatched in that frame
 local whoAnswerAt     -- GetTime() of the last WHO_LIST_UPDATE heard while ours was out
 local shownAt = {}    -- [name] = GetTime() a watched frame opened while ours was out
-local hooked, watcher = {}, nil
+local whoHooked, watcher = {}, nil
 
 local function whoForever()
     return not (GuildOS.Client and (GuildOS.Client.isAnniversary or GuildOS.Client.isRetail))
@@ -428,8 +428,8 @@ end
 Compat._OnWhoAnswer = onWhoAnswer
 
 local function hookShow(name, f)
-    if hooked[name] or not f.HookScript then return end
-    hooked[name] = true
+    if whoHooked[name] or not f.HookScript then return end
+    whoHooked[name] = true
     f:HookScript("OnShow", function()
         local now = GetTime and GetTime() or 0
         if not ourWindow(now) then return end
