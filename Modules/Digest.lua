@@ -464,6 +464,7 @@ function Digest:Show(lines)
     local y = 0
     if #lines == 0 then
         local empty = text("empty", 11, C.silver)
+        empty:SetText("")
         empty:SetText(L["Nothing new since your last login."])
         empty:SetPoint("TOPLEFT", 2, -y)
         empty:SetWidth(UI:TextWidth(f.body, 4))
@@ -481,6 +482,7 @@ function Digest:Show(lines)
                 if gi > 1 then y = y + 4 end
                 local hc = C.gold2 or C.gold
                 local hd = text("heading", 11, hc)
+                hd:SetText("")
                 hd:SetText(grp.title)
                 hd:SetPoint("TOPLEFT", 0, -y)
                 hd:SetWidth(UI:TextWidth(f.body, 4))
@@ -491,6 +493,7 @@ function Digest:Show(lines)
                     local g = pool.Take("glyph", function() return UI:CreateGlyph(f.body, 22) end)
                     g:SetPoint("TOPLEFT", 0, -y + 3)
                     local plain = tostring(line):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+                    g.letter:SetText("")
                     g:Set(grp.glyph or (plain:match("^[%z\1-\127\194-\244][\128-\191]*") or ""):upper(), color)
                 else
                     local dot = text("dot", 12, C.label)
@@ -498,6 +501,10 @@ function Digest:Show(lines)
                     dot:SetPoint("TOPLEFT", 2, -y)
                 end
                 local fs = text("line", 11, C.text)
+                -- Emptied first (#449): a text drawn at login before its font was ready shows nothing, and the game
+                -- does not draw a text again when it is handed the same string; "" then the line makes it.
+                fs:SetWordWrap(true)   -- a long list of names wraps instead of being cut ("Leon Br…")
+                fs:SetText("")
                 fs:SetText(line)
                 fs:SetPoint("TOPLEFT", x, -y)
                 -- Not f.body:GetWidth(): the body is placed by its anchors and reads 0 until the game lays it out, and
@@ -578,6 +585,14 @@ function Digest:ShowOnLogin()
     self.shownThisSession = true
     if #lines > 0 then
         -- Never in combat, one login popup at a time (audit B21).
-        GuildOS:ShowWhenClear("digest", function() return self:Show(lines) end)
+        GuildOS:ShowWhenClear("digest", function()
+            local f = self:Show(lines)
+            -- Drawn again a moment later (#449): at login the fonts may not be ready yet, and the popup came up with
+            -- its glyphs and no text. The pool reuses the same parts, so this makes nothing new.
+            GuildOS.Compat.After(1, function()
+                if f and f:IsShown() then GuildOS:SafeCall(self.Show, self, lines) end
+            end)
+            return f
+        end)
     end
 end
