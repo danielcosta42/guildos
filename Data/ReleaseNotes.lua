@@ -3,10 +3,11 @@
 -- What's new opens with them at the first login with this version (Modules/Onboarding.lua).
 ----------------------------------------------------------------------
 GuildOS.RELEASE_NOTES = {
-    version = "2.4.0",
+    version = "2.5.0",
     lines = {
-        "Guild OS now comes in two looks: the Hall (wood and parchment, as before) and the Gizmo, the goblins' vault, flat, in graphite and polished copper with an emerald button. Choose in Settings > Interface > Look, or on the \"Which look?\" card; it applies after you reload the interface.",
-        "Dark mode works in both looks: ebony and dark parchment in the Hall, dark graphite in the Gizmo.",
-        "/gos style lists the looks; /gos style gizmo (or engenhoca, or salao) switches and offers the reload."
+        "With characters in more than one guild on the same account, the companion now publishes each guild's own data instead of only the last character's (Companion 2.9.0).",
+        "Allied guildmates' names in your guild chat are in their class colours again (default chat and Chattynator).",
+        "The tabs of a core (Roster, Requests, Rule, Config) no longer show over each other.",
+        "The cores list no longer draws a core's details over its name."
     },
 }
