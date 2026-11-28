@@ -1081,6 +1081,18 @@ do
   sync(env("site", { line = SITE4, name = "Pacto do Sul", version = 7 }), "Ofi-Realm")
   check(not Link:Shares("chat", "send") and not Link:Shares("chat", "recv") and Link:Shares("map", "send"),
     "a 2.2 relay never turns the shared /g back on")
+  -- A 2.3 officer whose site sends no share relays `false`: the defaults, said out loud (never an answer forever).
+  sync(env("site", { line = SITE4, name = "Pacto do Sul", version = 7, share = false }), "Ofi-Realm")
+  check(Link:Share() == Link.SHARE_DEFAULT, "a relay of the same code with share = false brings the defaults")
+  -- Two officers' reads of the same code: the older block never sets back the newer one's switches.
+  sync(env("site", { line = SITE4, name = "Pacto do Sul", version = 7, at = 2000,
+    share = { map = { send = true, recv = true } } }), "Ofi-Realm")
+  sync(env("site", { line = SITE4, name = "Pacto do Sul", version = 7, at = 1000,
+    share = { chat = { send = true, recv = true } } }), "Ofi-Realm")
+  check(Link:Shares("map", "send") and not Link:Shares("chat", "send"), "an older block's relay never wins")
+  sync(env("site", { line = SITE4, name = "Pacto do Sul", version = 7, at = 3000,
+    share = { chat = { send = true, recv = true } } }), "Ofi-Realm")
+  check(Link:Shares("chat", "send") and not Link:Shares("map", "send"), "a newer block's relay is taken")
   -- A new key version (or a new code) with a broken share: nothing held for it, the defaults.
   sync(env("site", { line = SITE4, name = "Pacto do Sul", version = 8, share = "broken" }), "Ofi-Realm")
   check(GuildOS.db.allianceLinkSite.version == 8 and Link:Share() == Link.SHARE_DEFAULT,

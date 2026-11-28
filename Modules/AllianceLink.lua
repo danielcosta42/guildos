@@ -372,7 +372,9 @@ function Link.ReadSiteCode(v)
     if GuildOS:Utf8Len(name) < 2 or GuildOS:Utf8Len(name) > 48 then return nil end
     -- The leader's switches (site spec 123), additive: a block without them (or with a broken `share`) reads as an
     -- old site's, and the code itself stands either way.
-    return { line = v.code, name = name, version = version, share = Link.ReadShare(v.share) }
+    -- `at`: when the block that named it was written (GuildOS.Finite), to order two reads of the same code (#449).
+    local at = GuildOS.Finite and GuildOS.Finite(v.at) or nil
+    return { line = v.code, name = name, version = version, share = Link.ReadShare(v.share), at = at }
 end
 
 ----------------------------------------------------------------------
@@ -462,7 +464,10 @@ function Link:SiteCode()
     local block = I and I.GuildBlock and I:GuildBlock()
     if type(block) ~= "table" then return nil end
     if block.alliance == nil then return false end
-    return Link.ReadSiteCode(block.alliance)
+    local site = Link.ReadSiteCode(block.alliance)
+    -- The block's own time: an officer whose block is older than what a member holds never sets it back (#449).
+    if site then site.at = GuildOS.Finite and GuildOS.Finite(block.at) or nil end
+    return site
 end
 
 -- Brings the remembered site code up to the block's. True when it changed (and _Changed ran).
@@ -516,8 +521,10 @@ function Link:PublishSite()
     local site = self:SiteCode()
     if site == nil then return false end
     if site then
+        -- `share = false` when the site sends none: "the defaults", unlike a 2.2 officer's relay, which has no field
+        -- at all (and says nothing of the switches). `at`: the block's time, so an older read never wins.
         GuildOS.SyncService:Publish("allylink", "site", { line = site.line, name = site.name, version = site.version,
-            share = site.share }, { priority = "ALERT" })
+            share = site.share or false, at = site.at }, { priority = "ALERT" })
         return true
     end
     local db = GuildOS.db
@@ -549,14 +556,17 @@ function Link:_TakeSite(d, sender)
         self:_Changed()
         return true
     end
-    local site = Link.ReadSiteCode({ code = d.line, name = d.name, version = d.version, share = d.share })
+    local site = Link.ReadSiteCode({ code = d.line, name = d.name, version = d.version, share = d.share, at = d.at })
     if not site then return false end
-    -- A relay with no share it can read (a 2.2 officer's, which never carried one) says nothing of the switches:
-    -- for the very code held, the switches held stand. Only a code not held yet falls to the defaults.
-    if site.share == nil and held and held.line == site.line and held.name == site.name
-       and held.version == site.version then
+    local same = held and held.line == site.line and held.name == site.name and held.version == site.version
+    -- A relay with no share field at all (a 2.2 officer's, which never carried one) says nothing of the switches:
+    -- for the very code held, the switches held stand. `false` (a 2.3 officer whose site sends none) is the defaults.
+    -- A share it cannot read is treated the same: only an explicit `false` brings the defaults back.
+    if same and d.share ~= false and site.share == nil then
         site.share = held.share
     end
+    -- Two officers' reads of the same code: the older block never sets back what a newer one gave (#449).
+    if same and site.at and held.at and site.at < held.at then return false end
     if site.line == db.allianceLinkSiteGone and site.version <= (tonumber(db.allianceLinkSiteGoneV) or math.huge) then
         return false
     end
