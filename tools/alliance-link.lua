@@ -1061,9 +1061,58 @@ do
   sync(env("site", { line = SITE4, name = "Pacto do Sul", version = 7, share = { chat = { send = true, recv = true } } }),
     "Ofi-Realm")
   check(Link:Shares("chat", "send") and not Link:Shares("map", "send"), "a relayed new share at the same version is taken")
+  -- A 2.2 officer relays the same code with no share at all: that says nothing of the switches, the held ones stand
+  -- (the defaults would turn the shared /g and the room back on behind the leader's back).
+  sync(env("site", { line = SITE4, name = "Pacto do Sul", version = 7 }), "Ofi-Realm")
+  check(Link:Share() ~= Link.SHARE_DEFAULT and Link:Shares("chat", "send") and not Link:Shares("map", "send")
+    and GuildOS.db.allianceLinkSite.share ~= nil, "a relay of the same code with no share keeps the share held")
   sync(env("site", { line = SITE4, name = "Pacto do Sul", version = 7, share = "broken" }), "Ofi-Realm")
-  check(Link:Share() == Link.SHARE_DEFAULT, "a relayed broken share: the defaults")
+  check(Link:Share() ~= Link.SHARE_DEFAULT and not Link:Shares("map", "send"),
+    "a relay of the same code with a share it cannot read keeps the share held")
+  -- The held share with only the map on: a relay without one leaves it so.
+  sync(env("site", { line = SITE4, name = "Pacto do Sul", version = 7, share = { map = { send = true, recv = true } } }),
+    "Ofi-Realm")
+  sync(env("site", { line = SITE4, name = "Pacto do Sul", version = 7 }), "Ofi-Realm")
+  check(not Link:Shares("chat", "send") and not Link:Shares("chat", "recv") and Link:Shares("map", "send"),
+    "a 2.2 relay never turns the shared /g back on")
+  -- A new key version (or a new code) with a broken share: nothing held for it, the defaults.
+  sync(env("site", { line = SITE4, name = "Pacto do Sul", version = 8, share = "broken" }), "Ofi-Realm")
+  check(GuildOS.db.allianceLinkSite.version == 8 and Link:Share() == Link.SHARE_DEFAULT,
+    "a relayed broken share for a code not held: the defaults")
   check(table.concat(Link:StatusReport(), "\n"):find("share (send/recv): chat 11", 1, true), "/gos ally status says the switches")
+  -- A member asks with the switches it holds; an officer whose block says other switches for the same code answers.
+  sync(env("site", { line = SITE4, name = "Pacto do Sul", version = 8, share = { chat = { send = true, recv = true } } }),
+    "Ofi-Realm")
+  published = {}
+  Link._askedAt = nil
+  officer = false
+  Link:Ask()
+  officer = true
+  local ask
+  for _, m in ipairs(published) do if m.act == "ask" then ask = m.data end end
+  check(ask and ask.site == SITE4 and ask.share == Link.ShareKey(GuildOS.db.allianceLinkSite.share)
+    and ask.share == "1100000000000000", "a member asks with the code and the key of the switches it holds")
+  local OFFICER_SHARE = { chat = { send = false, recv = false }, room = { send = true, recv = true } }
+  blk = { guild = "Guilda A", alliance = { code = SITE4, name = "Pacto do Sul", version = 8, share = OFFICER_SHARE } }
+  GuildOS.CompanionImport = { GuildBlock = function() return blk end }
+  Link:SyncSite()
+  local function answered(data)
+    published, deferred, defer = {}, {}, true
+    sync(env("ask", data), "Novo-Realm")
+    for _, fn in ipairs(deferred) do fn() end
+    defer = false
+    local out = {}
+    for _, m in ipairs(published) do if m.act == "site" then out[#out + 1] = m.data end end
+    return out
+  end
+  local rev = GuildOS.db.allianceLink and GuildOS.db.allianceLink.rev or 0
+  local ans = answered({ rev = rev, site = SITE4, share = ask.share })
+  check(#ans == 1 and ans[1].line == SITE4 and type(ans[1].share) == "table" and ans[1].share.chat.send == false,
+    "the same code under stale switches is answered, with the switches in force")
+  check(#answered({ rev = rev, site = SITE4, share = Link.ShareKey(Link.ReadShare(OFFICER_SHARE)) }) == 0,
+    "the same code under the same switches is not")
+  check(#answered({ rev = rev, site = SITE4 }) == 0, "a 2.2 asker (no share in the ask) holding the code: as before, no answer")
+  check(#answered({ rev = rev, site = "" }) == 1, "and one holding none is answered")
   GuildOS.CompanionImport = realCI
 end
 print(("alliance-link: %d checks passed"):format(checks))

@@ -551,6 +551,12 @@ function Link:_TakeSite(d, sender)
     end
     local site = Link.ReadSiteCode({ code = d.line, name = d.name, version = d.version, share = d.share })
     if not site then return false end
+    -- A relay with no share it can read (a 2.2 officer's, which never carried one) says nothing of the switches:
+    -- for the very code held, the switches held stand. Only a code not held yet falls to the defaults.
+    if site.share == nil and held and held.line == site.line and held.name == site.name
+       and held.version == site.version then
+        site.share = held.share
+    end
     if site.line == db.allianceLinkSiteGone and site.version <= (tonumber(db.allianceLinkSiteGoneV) or math.huge) then
         return false
     end
@@ -566,13 +572,19 @@ function Link:_TakeSite(d, sender)
 end
 
 -- Somebody asked (at their login): an officer whose block says otherwise than what they hold answers, after a
--- moment, unless another officer answered first. `held` is the site code the asker holds ("" for none).
-function Link:_AnswerSite(held)
+-- moment, unless another officer answered first. `held` is the site code the asker holds ("" for none), `heldShare`
+-- the key of the switches it holds with it (Link.ShareKey; nil from a 2.2 asker, which never sends one: the code
+-- alone is compared for it, as before). The same code under other switches is answered too: a member without the
+-- companion would keep the old ones (the shared /g still on) until the code itself changed.
+function Link:_AnswerSite(held, heldShare)
     if not (GuildOS.SyncService and GuildOS:IsOfficer()) then return end
     local site = self:SiteCode()
     if site == nil then return end
     held = type(held) == "string" and held or ""
-    if site and held == site.line then return end
+    if site and held == site.line
+       and (type(heldShare) ~= "string" or heldShare == Link.ShareKey(site.share)) then
+        return
+    end
     -- An end only for the very code this officer's own block saw end: an asker names whatever it likes, and a
     -- block that says nothing of alliances (none, or a stale one) is not the end of somebody else's code.
     local db = GuildOS.db
@@ -1386,7 +1398,7 @@ function Link:OnSync(env, sender)
     elseif env.act == "site" then
         self:_TakeSite(d, sender)
     elseif env.act == "ask" then
-        self:_AnswerSite(d.site)
+        self:_AnswerSite(d.site, d.share)
         local held = self:Store()
         if Link.Newer(held, d.rev) then
             -- They hold something newer than ours: ask, and they answer.
@@ -1415,8 +1427,10 @@ function Link:Ask()
     if GuildOS.SyncService and IsInGuild and IsInGuild() then
         self._askedAt = now
         local site = GuildOS.db.allianceLinkSite
+        local holds = type(site) == "table" and type(site.line) == "string"
         GuildOS.SyncService:Publish("allylink", "ask", { rev = tonumber(self:Store().rev) or 0,
-                                                         site = type(site) == "table" and site.line or "" })
+                                                         site = holds and site.line or "",
+                                                         share = holds and Link.ShareKey(site.share) or nil })
         -- An officer logging in tells the guild what its own block says, once a session (#449): a member who
         -- logged in while no officer was on, and asked nobody, gets the code, or its end, now.
         if not self._toldSite and GuildOS:IsOfficer() then
