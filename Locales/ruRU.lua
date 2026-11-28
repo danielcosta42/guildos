@@ -5258,3 +5258,7 @@ L["date, date format, day, month, dd/mm, mm/dd"] = "дата, формат да�
 -- The narrow merge (Core/Utils.lua, #460)
 L["Merge the older copy %s into the data in use (%s)? Only what this copy has and the data in use lacks is added: members, records and log entries it does not have. Nothing is removed, and nothing the data in use already has is changed. The interface reloads."] = "Объединить старую копию %s с используемыми данными (%s)? Добавится только то, что есть в этой копии и чего нет в используемых данных: недостающие участники, записи и строки журнала. Ничего не удаляется, и ничего из уже имеющегося не меняется. Интерфейс перезагрузится."
 L["The merge failed: nothing was changed."] = "Объединение не удалось: ничего не изменено."
+
+-- /gos recruit welcome with an officer's own messages (Modules/RecruitmentSystem.lua)
+L["(your own messages, not shared)"] = "(ваши собственные сообщения, не общие)"
+L["The welcome message was not changed."] = "Приветствие не изменено."

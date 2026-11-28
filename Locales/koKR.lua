@@ -5258,3 +5258,7 @@ L["date, date format, day, month, dd/mm, mm/dd"] = "날짜, 날짜 형식, 일, 
 -- The narrow merge (Core/Utils.lua, #460)
 L["Merge the older copy %s into the data in use (%s)? Only what this copy has and the data in use lacks is added: members, records and log entries it does not have. Nothing is removed, and nothing the data in use already has is changed. The interface reloads."] = "이전 사본 %s을(를) 사용 중인 데이터(%s)에 병합할까요? 이 사본에 있고 사용 중인 데이터에 없는 것만 추가됩니다: 없는 구성원, 기록, 로그 항목. 아무것도 지워지지 않으며, 사용 중인 데이터에 이미 있는 것은 바뀌지 않습니다. 인터페이스를 다시 불러옵니다."
 L["The merge failed: nothing was changed."] = "병합에 실패했습니다: 아무것도 바뀌지 않았습니다."
+
+-- /gos recruit welcome with an officer's own messages (Modules/RecruitmentSystem.lua)
+L["(your own messages, not shared)"] = "(내 메시지, 공유되지 않음)"
+L["The welcome message was not changed."] = "환영 메시지가 바뀌지 않았습니다."

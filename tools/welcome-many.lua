@@ -196,6 +196,14 @@ do
   check(fromOwn, "never from the guild's while they have their own")
   check(R:RemoveWelcome(3) and #R:OwnWelcomes() == 2, "and removes from it")
   -- Another officer's change to the guild's list does not reach the own list.
+  local keepN, keepRI = GetNumGuildMembers, GetGuildRosterInfo
+  local RO = { { "Boss", 0 }, { "Raider", 4 } }
+  GetNumGuildMembers = function() return #RO end
+  GetGuildRosterInfo = function(i) local r = RO[i]; if r then return r[1], "R", r[2] end end
+  check(not R:OnWelcomeConfigSync({ act = "welcome", rev = 9e8, data = { on = true, msgs = { "From a raider" } } }, "Raider")
+    and R.WelcomeList(rr)[1] == "Guild A", "a snapshot from a rank that may not change the guild's list is not taken")
+  check(not R:OnWelcomeConfigSync({ act = "welcome", rev = 9e8, data = { on = true, msgs = { "Stranger" } } }, "Nobody"),
+    "nor from a name the roster does not know")
   R:OnWelcomeConfigSync({ act = "welcome", rev = 9e8, data = { on = true, msgs = { "New guild one" } } }, "Boss")
   check(R.WelcomeList(rr)[1] == "New guild one" and R:OwnWelcomes()[1] == "Hello {name}, from me",
     "a guild change from another officer leaves the own list alone")
@@ -216,6 +224,21 @@ do
   check(ui:find('L["Use my own messages"]', 1, true) and ui:find("R:BackToGuildWelcomes()", 1, true)
     and ui:find("Using your own messages", 1, true) and ui:find("Using the guild's messages", 1, true),
     "the welcome card offers it and says which list is in use")
+  -- /gos recruit welcome msg: a refusal is said, not claimed; "Current:" is the list in use.
+  GetGuildInfo = function() return "Guild", "Officer", 4 end
+  rr.minRankIndex = 2
+  printed = {}
+  R:HandleCommand({ "welcome", "msg", "Typed", "by", "a", "raider" })
+  local out = table.concat(printed, "\n")
+  check(not out:find("Welcome message set to", 1, true) and out:find("Use my own messages", 1, true)
+    and R.WelcomeList(rr)[1] ~= "Typed by a raider", "/gos recruit welcome msg says the refusal")
+  R:UseOwnWelcomes()
+  R:SetWelcome(1, "My very own")
+  printed = {}
+  R:HandleCommand({ "welcome", "msg" })
+  check(table.concat(printed, "\n"):find("My very own", 1, true), "Current: the list in use, the own one")
+  R:BackToGuildWelcomes()
+  GetNumGuildMembers, GetGuildRosterInfo = keepN, keepRI
   GuildOS.db, GetGuildInfo, CanGuildInvite = keepDb, keepGI, keepCGI
 end
 print("welcome-many: " .. checks .. " checks passed")

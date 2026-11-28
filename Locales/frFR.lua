@@ -5378,3 +5378,7 @@ L["date, date format, day, month, dd/mm, mm/dd"] = "date, format de date, jour, 
 -- The narrow merge (Core/Utils.lua, #460)
 L["Merge the older copy %s into the data in use (%s)? Only what this copy has and the data in use lacks is added: members, records and log entries it does not have. Nothing is removed, and nothing the data in use already has is changed. The interface reloads."] = "Fusionner l'ancienne copie %s dans les données utilisées (%s) ? Seul ce que cette copie contient et qui manque aux données utilisées est ajouté : membres, fiches et lignes de journal absents. Rien n'est retiré, et rien de ce que les données utilisées ont déjà n'est modifié. L'interface se recharge."
 L["The merge failed: nothing was changed."] = "La fusion a échoué : rien n'a été modifié."
+
+-- /gos recruit welcome with an officer's own messages (Modules/RecruitmentSystem.lua)
+L["(your own messages, not shared)"] = "(vos propres messages, non partagés)"
+L["The welcome message was not changed."] = "Le message de bienvenue n'a pas été modifié."

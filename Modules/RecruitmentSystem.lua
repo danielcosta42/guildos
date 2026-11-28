@@ -672,6 +672,14 @@ function Recruitment:MayEditGuildWelcomes()
     return self:CanUseRecruitment() and true or false
 end
 
+-- Whether `sender` (a guild member's name off the wire) may change the guild's list: the GM, or a rank up to the
+-- one recruitment allows (minRankIndex, as CanUseRecruitment), by the roster. Unknown on the roster: no.
+function Recruitment:SenderMayEditWelcomes(sender)
+    if type(sender) ~= "string" or sender == "" then return false end
+    local maxRank = (GuildOS.db and GuildOS.db.recruitment and GuildOS.db.recruitment.minRankIndex) or 2
+    return GuildOS:HasRankUpToByName(sender, maxRank) and true or false
+end
+
 -- The list the welcome card edits and this client draws from: its own when it has one, else the guild's.
 function Recruitment:EditableWelcomes()
     return self:OwnWelcomes() or Recruitment.WelcomeList(GuildOS.db.recruitment)
@@ -1000,6 +1008,9 @@ function Recruitment:OnWelcomeConfigSync(env, sender)
     at = math.min(at, serverNow() + Recruitment.WELCOME_STAMP_SLACK)
     local d = Recruitment.ValidWelcome(env.data)
     if not d then return false end
+    -- The guild's list is the GM's or whoever may configure recruitment (their rank, read from the roster): another
+    -- officer's snapshot is not taken.
+    if not Recruitment:SenderMayEditWelcomes(sender) then return false end
     local by = d.by or (sender and GuildOS:ShortName(sender)) or "?"
     local held = tonumber(r.welcomeCfgAt)
     if held and (at < held or (at == held and (by or ""):lower() >= (r.welcomeCfgBy or ""):lower())) then return false end
@@ -2287,8 +2298,11 @@ function Recruitment:HandleCommand(args)
         GuildOS:Print(L["Channels: |cffFFFFFF"] .. table.concat(s.channels, ", ") .. "|r")
         GuildOS:Print(L["Message: |cffFFFFFF"] .. s.message .. "|r")
         GuildOS:Print(L["Welcome: "] .. wStatus)
-        GuildOS:Print(L["Welcome msg: |cffFFFFFF"] .. s.welcomeMessage .. "|r")
-        local more = #Recruitment.WelcomeList(s) - 1
+        -- The list this client welcomes with: its own, when it has one.
+        local inUse = Recruitment:EditableWelcomes()
+        GuildOS:Print(L["Welcome msg: |cffFFFFFF"] .. (inUse[1] or "") .. "|r")
+        if Recruitment:UsesOwnWelcomes() then GuildOS:Print(L["(your own messages, not shared)"]) end
+        local more = #inUse - 1
         if more > 0 then GuildOS:Print(string.format(L["(+%d more, one drawn at random each time)"], more)) end
         GuildOS:Print(L["Discord: |cffFFFFFF"] .. s.discord .. "|r")
     elseif cmd == "welcome" then
@@ -2309,10 +2323,15 @@ function Recruitment:HandleCommand(args)
             if problem then
                 GuildOS:Print(problem)
             elseif newMsg and newMsg ~= "" then
-                Recruitment:SetWelcome(1, newMsg)
-                GuildOS:Print(L["Welcome message set to: |cffFFFFFF"] .. newMsg .. "|r")
+                -- Refused (the guild's list, by a rank that may not change it, or the list full): said, not claimed.
+                local ok, why = Recruitment:SetWelcome(1, newMsg)
+                if ok then
+                    GuildOS:Print(L["Welcome message set to: |cffFFFFFF"] .. newMsg .. "|r")
+                else
+                    GuildOS:Print(why or L["The welcome message was not changed."])
+                end
             else
-                GuildOS:Print(L["Current: |cffFFFFFF"] .. GuildOS.db.recruitment.welcomeMessage .. "|r")
+                GuildOS:Print(L["Current: |cffFFFFFF"] .. (Recruitment:EditableWelcomes()[1] or "") .. "|r")
             end
         else
             GuildOS:Print(L["Usage: /guildos recruit welcome <on|off|msg> [text]"])
