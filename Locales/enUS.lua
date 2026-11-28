@@ -3168,3 +3168,12 @@ L["%s asks you to invite %s: %s is full and they come to %s. The game lets no ad
 L["%s is full and guildos.me names no branch for newcomers: %s was not invited."] = "%s is full and guildos.me names no branch for newcomers: %s was not invited."
 L["Tell the family which characters are mine"] = "Tell the family which characters are mine"
 L["Off unless you turn it on. Once a session your client names your characters in the family's guilds on the family's channel, where every member of every guild of the family who runs Guild OS can read it, so your characters there show as one person. Characters you said no to in the alt question are never named."] = "Off unless you turn it on. Once a session your client names your characters in the family's guilds on the family's channel, where every member of every guild of the family who runs Guild OS can read it, so your characters there show as one person. Characters you said no to in the alt question are never named."
+
+-- An officer's own welcome messages (Modules/RecruitmentSystem.lua, the welcome card)
+L["Use my own messages"] = "Use my own messages"
+L["Back to the guild list"] = "Back to the guild list"
+L["Go back to the guild's welcome messages? Your own messages are discarded."] = "Go back to the guild's welcome messages? Your own messages are discarded."
+L["Using your own messages: only you change them, they are not shared, and you welcome with them."] = "Using your own messages: only you change them, they are not shared, and you welcome with them."
+L["Using the guild's messages, shared by the officers."] = "Using the guild's messages, shared by the officers."
+L["Using the guild's messages, shared by the officers. Only the Guild Master, or who may configure recruitment, changes them."] = "Using the guild's messages, shared by the officers. Only the Guild Master, or who may configure recruitment, changes them."
+L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] = "Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."

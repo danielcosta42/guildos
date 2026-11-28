@@ -5241,3 +5241,12 @@ L["%s asks you to invite %s: %s is full and they come to %s. The game lets no ad
 L["%s is full and guildos.me names no branch for newcomers: %s was not invited."] = "%s заполнена, а guildos.me не указывает гильдию для новичков: %s не приглашён."
 L["Tell the family which characters are mine"] = "Сообщать семье, какие персонажи мои"
 L["Off unless you turn it on. Once a session your client names your characters in the family's guilds on the family's channel, where every member of every guild of the family who runs Guild OS can read it, so your characters there show as one person. Characters you said no to in the alt question are never named."] = "Выключено, пока вы не включите. Раз за сеанс ваш клиент называет ваших персонажей в гильдиях семьи в канале семьи, где это может прочесть любой участник любой гильдии семьи с Guild OS, чтобы ваши персонажи там считались одним человеком. Персонажи, о которых вы сказали «нет» в вопросе об альтах, никогда не называются."
+
+-- An officer's own welcome messages (Modules/RecruitmentSystem.lua, the welcome card)
+L["Use my own messages"] = "Использовать свои сообщения"
+L["Back to the guild list"] = "Вернуться к списку гильдии"
+L["Go back to the guild's welcome messages? Your own messages are discarded."] = "Вернуться к приветствиям гильдии? Ваши собственные сообщения будут удалены."
+L["Using your own messages: only you change them, they are not shared, and you welcome with them."] = "Используются ваши сообщения: меняете их только вы, они не передаются другим, и вы приветствуете ими."
+L["Using the guild's messages, shared by the officers."] = "Используются сообщения гильдии, общие для офицеров."
+L["Using the guild's messages, shared by the officers. Only the Guild Master, or who may configure recruitment, changes them."] = "Используются сообщения гильдии, общие для офицеров. Менять их может только глава гильдии или тот, кто настраивает набор."
+L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] = "Приветствия гильдии меняет только глава гильдии или тот, кто настраивает набор. Отметьте \"Использовать свои сообщения\", чтобы написать свои."

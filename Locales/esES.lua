@@ -5362,3 +5362,12 @@ L["%s asks you to invite %s: %s is full and they come to %s. The game lets no ad
 L["%s is full and guildos.me names no branch for newcomers: %s was not invited."] = "%s está llena y guildos.me no indica hermandad para los nuevos: %s no fue invitado."
 L["Tell the family which characters are mine"] = "Decir a la familia qué personajes son míos"
 L["Off unless you turn it on. Once a session your client names your characters in the family's guilds on the family's channel, where every member of every guild of the family who runs Guild OS can read it, so your characters there show as one person. Characters you said no to in the alt question are never named."] = "Desactivado hasta que lo actives. Una vez por sesión tu cliente nombra tus personajes de las hermandades de la familia en el canal de la familia, donde puede leerlo todo miembro de cada hermandad de la familia que use Guild OS, para que tus personajes cuenten como una sola persona. Los personajes a los que dijiste que no en la pregunta de alts nunca se nombran."
+
+-- An officer's own welcome messages (Modules/RecruitmentSystem.lua, the welcome card)
+L["Use my own messages"] = "Usar mis propios mensajes"
+L["Back to the guild list"] = "Volver a la lista de la hermandad"
+L["Go back to the guild's welcome messages? Your own messages are discarded."] = "¿Volver a los mensajes de bienvenida de la hermandad? Tus propios mensajes se descartan."
+L["Using your own messages: only you change them, they are not shared, and you welcome with them."] = "Usando tus propios mensajes: solo tú los cambias, no se comparten y das la bienvenida con ellos."
+L["Using the guild's messages, shared by the officers."] = "Usando los mensajes de la hermandad, compartidos por los oficiales."
+L["Using the guild's messages, shared by the officers. Only the Guild Master, or who may configure recruitment, changes them."] = "Usando los mensajes de la hermandad, compartidos por los oficiales. Solo el maestro de hermandad, o quien puede configurar el reclutamiento, los cambia."
+L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] = "Solo el maestro de hermandad, o quien puede configurar el reclutamiento, cambia los mensajes de bienvenida de la hermandad. Marca \"Usar mis propios mensajes\" para escribir los tuyos."

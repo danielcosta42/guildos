@@ -5385,3 +5385,12 @@ L["%s asks you to invite %s: %s is full and they come to %s. The game lets no ad
 L["%s is full and guildos.me names no branch for newcomers: %s was not invited."] = "%s è piena e guildos.me non indica una gilda per i nuovi: %s non è stato invitato."
 L["Tell the family which characters are mine"] = "Dire alla famiglia quali personaggi sono miei"
 L["Off unless you turn it on. Once a session your client names your characters in the family's guilds on the family's channel, where every member of every guild of the family who runs Guild OS can read it, so your characters there show as one person. Characters you said no to in the alt question are never named."] = "Spento finché non lo accendi. Una volta per sessione il tuo client nomina i tuoi personaggi nelle gilde della famiglia sul canale della famiglia, dove ogni membro di ogni gilda della famiglia che usa Guild OS può leggerlo, così i tuoi personaggi lì contano come una persona sola. I personaggi a cui hai detto no nella domanda sugli alt non vengono mai nominati."
+
+-- An officer's own welcome messages (Modules/RecruitmentSystem.lua, the welcome card)
+L["Use my own messages"] = "Usa i miei messaggi"
+L["Back to the guild list"] = "Torna all'elenco della gilda"
+L["Go back to the guild's welcome messages? Your own messages are discarded."] = "Tornare ai messaggi di benvenuto della gilda? I tuoi messaggi vengono scartati."
+L["Using your own messages: only you change them, they are not shared, and you welcome with them."] = "Usi i tuoi messaggi: solo tu li cambi, non sono condivisi e dai il benvenuto con quelli."
+L["Using the guild's messages, shared by the officers."] = "Usi i messaggi della gilda, condivisi dagli ufficiali."
+L["Using the guild's messages, shared by the officers. Only the Guild Master, or who may configure recruitment, changes them."] = "Usi i messaggi della gilda, condivisi dagli ufficiali. Solo il capogilda, o chi può configurare il reclutamento, li cambia."
+L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] = "Solo il capogilda, o chi può configurare il reclutamento, cambia i messaggi di benvenuto della gilda. Spunta \"Usa i miei messaggi\" per scrivere i tuoi."

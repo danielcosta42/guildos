@@ -3962,7 +3962,13 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
         remove:SetWidth(math.ceil(remove.label:GetStringWidth() or 30) + 6)
         remove:SetScript("OnClick", function()
             for _, row in ipairs(welcomeRows) do row.box:ClearFocus() end
-            if i <= #R.WelcomeList(GuildOS.db.recruitment) and not R:RemoveWelcome(i) then return end
+            if i <= #R:EditableWelcomes() then
+                local ok, why = R:RemoveWelcome(i)
+                if not ok then
+                    if why then GuildOS:Print(why) end
+                    return
+                end
+            end
             -- The rows under it move up with their text, saved or not.
             for j = i, WELCOME_MAX - 1 do welcomeRows[j].box:SetText(welcomeRows[j + 1].box:GetText() or "") end
             welcomeRows[WELCOME_MAX].box:SetText("")
@@ -3974,7 +3980,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     welcomeCard:Add(welcomeList, { place = function(_, w)
         welcomeCap:SetWidth(math.max(1, w))
         local y = 14 + Forms.LABEL_GAP   -- under the label, as a field's (Forms:MakeField)
-        local saved = #R.WelcomeList(GuildOS.db.recruitment)
+        local saved = #R:EditableWelcomes()
         local rw = 0
         for _, row in ipairs(welcomeRows) do rw = math.max(rw, row.remove:GetWidth()) end
         for i = 1, WELCOME_MAX do
@@ -4007,7 +4013,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
         for i = 1, welcomeShown do
             if not commitWelcome(i) then return end
         end
-        welcomeShown = math.min(WELCOME_MAX, #R.WelcomeList(GuildOS.db.recruitment) + 1)
+        welcomeShown = math.min(WELCOME_MAX, #R:EditableWelcomes() + 1)
         refreshWelcomes()
         welcomeRows[welcomeShown].box:SetFocus()
     end)
@@ -4023,6 +4029,32 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     local welcomeBack = UI.WelcomeBackList and UI:WelcomeBackList(welcomeCard, function() relayout() end)
     -- One welcome for the guild (#449): who changed it last; another officer's change redraws the card.
     local welcomeShared = R.WelcomeSharedText and welcomeCard:Note(R:WelcomeSharedText())
+    -- Which list is in use (Discord, thanks Ley): the guild's, shared, or this officer's own, never synced. Ticked,
+    -- the guild's is copied for them to change; unticked, the copy goes (asked first) and the guild's is back.
+    local ownChk = welcomeCard:Check(L["Use my own messages"])
+    local ownNote = welcomeCard:Note("")
+    GuildOS.Dialogs["GUILDOS_WELCOME_BACK_TO_GUILD"] = GuildOS.Dialogs["GUILDOS_WELCOME_BACK_TO_GUILD"] or {
+        text = L["Go back to the guild's welcome messages? Your own messages are discarded."],
+        button1 = L["Back to the guild list"], button2 = L["Cancel"],
+        OnAccept = function() R:BackToGuildWelcomes(); if R.welcomeUiRefresh then R.welcomeUiRefresh() end end,
+        OnCancel = function() if R.welcomeUiRefresh then R.welcomeUiRefresh() end end,
+        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+    ownChk.checkbox.onChanged = function(_, checked)
+        if checked then
+            R:UseOwnWelcomes()
+            if R.welcomeUiRefresh then R.welcomeUiRefresh() end
+        elseif R:UsesOwnWelcomes() then
+            GuildOS:ShowDialog("GUILDOS_WELCOME_BACK_TO_GUILD")
+        end
+    end
+    local function refreshOwn()
+        local own = R:UsesOwnWelcomes()
+        ownChk.checkbox:SetChecked(own)
+        ownNote:SetText(own and L["Using your own messages: only you change them, they are not shared, and you welcome with them."]
+            or (R:MayEditGuildWelcomes() and L["Using the guild's messages, shared by the officers."]
+                or L["Using the guild's messages, shared by the officers. Only the Guild Master, or who may configure recruitment, changes them."]))
+    end
 
     -- The card's Save: the Discord (left alone while empty, as it always was) and every message shown.
     local function commitDiscord()
@@ -4036,7 +4068,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     commitWelcome = function(i)
         local txt = welcomeRows[i].box:GetText()
         if not txt or txt == "" then return true end
-        if R.WelcomeList(GuildOS.db.recruitment)[i] == txt then return true end
+        if R:EditableWelcomes()[i] == txt then return true end
         -- A text the game would refuse is not kept: the welcome would just never come (#270).
         local ok, problem = R:SetWelcome(i, txt)
         if problem then GuildOS:Print(problem); return false end
@@ -4061,7 +4093,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     discordBox.saveButton = welcomeSave
     -- The rows from the saved list; a row added and not saved yet stays open, empty.
     refreshWelcomes = function()
-        local list = R.WelcomeList(GuildOS.db.recruitment)
+        local list = R:EditableWelcomes()
         welcomeShown = math.max(1, #list, math.min(welcomeShown, #list + 1))
         for i = 1, WELCOME_MAX do
             local box = welcomeRows[i].box
@@ -4070,6 +4102,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
             elseif list[i] and not box:HasFocus() then box:SetText(list[i]) end
         end
         if welcomeShared then welcomeShared:SetText(R:WelcomeSharedText()) end
+        refreshOwn()
         if welcomeBack then welcomeBack.refresh() else relayout() end
     end
     R.welcomeUiRefresh = function()

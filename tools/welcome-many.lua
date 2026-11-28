@@ -160,4 +160,62 @@ do
   check(F("Hi {unknown}", "Ana") == "Hi {unknown}", "an unknown placeholder stays as written")
   GetGuildInfo = realGI
 end
+-- ── An officer's own messages (Discord, thanks Ley) ──────────────────────
+do
+  local keepDb, keepGI, keepCGI = GuildOS.db, GetGuildInfo, CanGuildInvite
+  GuildOS.db = { recruitment = { welcomeMessage = "Guild A", welcomeMessages = { "Guild A", "Guild B" }, minRankIndex = 2 } }
+  local rr = GuildOS.db.recruitment
+  CanGuildInvite = function() return false end
+  check(not R:UsesOwnWelcomes() and #R:EditableWelcomes() == 2, "the guild's list is the default")
+  -- A member of a rank that may not configure recruitment: the guild's list is not theirs to change.
+  GetGuildInfo = function() return "Guild", "Officer", 4 end
+  local ok, why = R:SetWelcome(1, "Mine")
+  check(not ok and why and why:find("Use my own messages", 1, true) and rr.welcomeMessage == "Guild A",
+    "only the GM or who may configure recruitment changes the guild's list, and they are told how to write theirs")
+  check(not R:RemoveWelcome(2) and #R.WelcomeList(rr) == 2, "nor removes from it")
+  -- Use my own messages: a copy of the guild's, theirs only.
+  local stamped = rr.welcomeCfgAt
+  check(R:UseOwnWelcomes() and R:UsesOwnWelcomes() and #R:OwnWelcomes() == 2 and R:OwnWelcomes()[2] == "Guild B",
+    "Use my own messages copies the guild's list")
+  check(R:SetWelcome(1, "Hello {name}, from me") and R:SetWelcome(3, "Third of mine"),
+    "their own list is theirs to change, whatever their rank")
+  check(rr.welcomeMessage == "Guild A" and #R.WelcomeList(rr) == 2 and rr.welcomeCfgAt == stamped,
+    "the guild's list is untouched and nothing is stamped to sync")
+  local snap = R.WelcomeSnapshot(rr)
+  check(#snap.msgs == 2 and snap.msgs[1] == "Guild A" and snap.own == nil and snap.ownWelcomes == nil,
+    "what travels to the officers is the guild's list only")
+  R._drawnWelcome = nil
+  local drawn = R:WelcomeMessage()
+  check(drawn == "Hello {name}, from me" or drawn == "Guild B" or drawn == "Third of mine", "the welcomer draws from their own list: " .. tostring(drawn))
+  local fromOwn = true
+  for _ = 1, 30 do
+    R._drawnWelcome = nil
+    local d = R:WelcomeMessage()
+    if d == "Guild A" then fromOwn = false end
+  end
+  check(fromOwn, "never from the guild's while they have their own")
+  check(R:RemoveWelcome(3) and #R:OwnWelcomes() == 2, "and removes from it")
+  -- Another officer's change to the guild's list does not reach the own list.
+  R:OnWelcomeConfigSync({ act = "welcome", rev = 9e8, data = { on = true, msgs = { "New guild one" } } }, "Boss")
+  check(R.WelcomeList(rr)[1] == "New guild one" and R:OwnWelcomes()[1] == "Hello {name}, from me",
+    "a guild change from another officer leaves the own list alone")
+  -- Back to the guild list: the copy goes.
+  check(R:BackToGuildWelcomes() and not R:UsesOwnWelcomes() and rr.ownWelcomes == nil and R:EditableWelcomes()[1] == "New guild one",
+    "Back to the guild list discards the copy")
+  check(not R:BackToGuildWelcomes(), "and there is nothing more to discard")
+  GetGuildInfo = function() return "Guild", "Officer", 1 end
+  check(R:MayEditGuildWelcomes() and R:SetWelcome(1, "Edited by a recruiter") and rr.welcomeMessage == "Edited by a recruiter",
+    "who may configure recruitment changes the guild's list")
+  GetGuildInfo = function() return "Guild", "GM", 0 end
+  local keepGL = GuildOS.Compat.IsGuildLeader
+  GuildOS.Compat.IsGuildLeader = function() return true end
+  rr.minRankIndex = -1
+  check(R:MayEditGuildWelcomes(), "and the GM always does")
+  GuildOS.Compat.IsGuildLeader = keepGL
+  local ui = io.open(ADDON .. "/UI/RosterFrame.lua"):read("*a")
+  check(ui:find('L["Use my own messages"]', 1, true) and ui:find("R:BackToGuildWelcomes()", 1, true)
+    and ui:find("Using your own messages", 1, true) and ui:find("Using the guild's messages", 1, true),
+    "the welcome card offers it and says which list is in use")
+  GuildOS.db, GetGuildInfo, CanGuildInvite = keepDb, keepGI, keepCGI
+end
 print("welcome-many: " .. checks .. " checks passed")

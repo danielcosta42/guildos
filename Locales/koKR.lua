@@ -5241,3 +5241,12 @@ L["%s asks you to invite %s: %s is full and they come to %s. The game lets no ad
 L["%s is full and guildos.me names no branch for newcomers: %s was not invited."] = "%s: 정원이 찼고 guildos.me가 신규 회원용 길드를 지정하지 않았습니다: %s님은 초대되지 않았습니다."
 L["Tell the family which characters are mine"] = "내 캐릭터를 가문에 알리기"
 L["Off unless you turn it on. Once a session your client names your characters in the family's guilds on the family's channel, where every member of every guild of the family who runs Guild OS can read it, so your characters there show as one person. Characters you said no to in the alt question are never named."] = "켜기 전까지는 꺼져 있습니다. 세션마다 한 번, 클라이언트가 가문 채널에서 가문 길드에 있는 내 캐릭터들을 알려 줍니다. Guild OS를 쓰는 가문 모든 길드의 모든 회원이 읽을 수 있으며, 그곳의 내 캐릭터들이 한 사람으로 표시됩니다. 부캐 질문에서 아니요라고 답한 캐릭터는 절대 알리지 않습니다."
+
+-- An officer's own welcome messages (Modules/RecruitmentSystem.lua, the welcome card)
+L["Use my own messages"] = "내 메시지 사용"
+L["Back to the guild list"] = "길드 목록으로 돌아가기"
+L["Go back to the guild's welcome messages? Your own messages are discarded."] = "길드의 환영 메시지로 돌아갈까요? 내 메시지는 삭제됩니다."
+L["Using your own messages: only you change them, they are not shared, and you welcome with them."] = "내 메시지 사용 중: 나만 바꿀 수 있고, 공유되지 않으며, 내가 환영할 때 사용됩니다."
+L["Using the guild's messages, shared by the officers."] = "길드의 메시지 사용 중, 관리자들이 함께 씁니다."
+L["Using the guild's messages, shared by the officers. Only the Guild Master, or who may configure recruitment, changes them."] = "길드의 메시지 사용 중, 관리자들이 함께 씁니다. 길드장 또는 모집을 설정할 수 있는 사람만 바꿉니다."
+L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] = "길드장 또는 모집을 설정할 수 있는 사람만 길드의 환영 메시지를 바꿉니다. 직접 쓰려면 \"내 메시지 사용\"을 선택하세요."

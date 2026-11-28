@@ -5241,3 +5241,12 @@ L["%s asks you to invite %s: %s is full and they come to %s. The game lets no ad
 L["%s is full and guildos.me names no branch for newcomers: %s was not invited."] = "%s已滿，且guildos.me沒有指定接收新人的公會：%s未被邀請。"
 L["Tell the family which characters are mine"] = "告訴家族哪些角色是我的"
 L["Off unless you turn it on. Once a session your client names your characters in the family's guilds on the family's channel, where every member of every guild of the family who runs Guild OS can read it, so your characters there show as one person. Characters you said no to in the alt question are never named."] = "預設關閉，除非你開啟。每次登入，你的客戶端會在家族頻道中說出你在家族各公會中的角色，家族所有公會中使用Guild OS的每個成員都能看到，這樣你在那裡的角色會被視為同一個人。在分身詢問中你選擇「否」的角色永遠不會被說出。"
+
+-- An officer's own welcome messages (Modules/RecruitmentSystem.lua, the welcome card)
+L["Use my own messages"] = "使用我自己的訊息"
+L["Back to the guild list"] = "回到公會列表"
+L["Go back to the guild's welcome messages? Your own messages are discarded."] = "回到公會的歡迎訊息？你自己的訊息將被捨棄。"
+L["Using your own messages: only you change them, they are not shared, and you welcome with them."] = "正在使用你自己的訊息：只有你能修改，不會共享，你發送歡迎時使用它們。"
+L["Using the guild's messages, shared by the officers."] = "正在使用公會的訊息，由幹部共享。"
+L["Using the guild's messages, shared by the officers. Only the Guild Master, or who may configure recruitment, changes them."] = "正在使用公會的訊息，由幹部共享。只有會長或可以設定招募的人能修改。"
+L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] = "只有會長或可以設定招募的人能修改公會的歡迎訊息。勾選\"使用我自己的訊息\"來寫你自己的。"

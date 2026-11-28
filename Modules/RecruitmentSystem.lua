@@ -623,20 +623,87 @@ local function writeWelcomes(r, list)
     r.welcomeMessage = copy[1] or ""
 end
 
+----------------------------------------------------------------------
+-- An officer's own welcomes (Discord, thanks Ley; approved by the maintainer). The guild's list stays the default
+-- and syncs as before. "Use my own messages" copies it into a list of this character's that only they edit and that
+-- never syncs (r.ownWelcomes[key], outside WelcomeSnapshot); when this character is the elected welcomer, the welcome
+-- is drawn from it. "Back to the guild list" discards the copy. The guild's list is edited only by the GM or whoever
+-- may configure recruitment.
+----------------------------------------------------------------------
+local function myKey() return GuildOS:GetPlayerKey(GuildOS.Compat.PlayerName()) end
+
+-- This character's own list, or nil while it uses the guild's.
+function Recruitment:OwnWelcomes()
+    local r = GuildOS.db and GuildOS.db.recruitment
+    local own = r and type(r.ownWelcomes) == "table" and r.ownWelcomes[myKey()]
+    if type(own) ~= "table" then return nil end
+    local out = {}
+    for _, t in ipairs(own) do
+        if type(t) == "string" and t ~= "" and #out < Recruitment.WELCOME_MAX then out[#out + 1] = t end
+    end
+    return out
+end
+
+function Recruitment:UsesOwnWelcomes() return self:OwnWelcomes() ~= nil end
+
+-- "Use my own messages": the guild's list, copied for this character.
+function Recruitment:UseOwnWelcomes()
+    local r = GuildOS.db and GuildOS.db.recruitment
+    if not r or self:UsesOwnWelcomes() then return false end
+    r.ownWelcomes = type(r.ownWelcomes) == "table" and r.ownWelcomes or {}
+    r.ownWelcomes[myKey()] = Recruitment.WelcomeList(r)
+    self._drawnWelcome = nil
+    return true
+end
+
+-- "Back to the guild list": the copy discarded.
+function Recruitment:BackToGuildWelcomes()
+    local r = GuildOS.db and GuildOS.db.recruitment
+    if not (r and type(r.ownWelcomes) == "table" and r.ownWelcomes[myKey()]) then return false end
+    r.ownWelcomes[myKey()] = nil
+    if next(r.ownWelcomes) == nil then r.ownWelcomes = nil end
+    self._drawnWelcome = nil
+    return true
+end
+
+-- Whether this character may change the guild's list: the GM, or whoever may configure recruitment.
+function Recruitment:MayEditGuildWelcomes()
+    if GuildOS.Compat.IsGuildLeader and GuildOS.Compat.IsGuildLeader() then return true end
+    return self:CanUseRecruitment() and true or false
+end
+
+-- The list the welcome card edits and this client draws from: its own when it has one, else the guild's.
+function Recruitment:EditableWelcomes()
+    return self:OwnWelcomes() or Recruitment.WelcomeList(GuildOS.db.recruitment)
+end
+Recruitment.ActiveWelcomes = Recruitment.EditableWelcomes
+
+local function writeOwn(list)
+    local r = GuildOS.db.recruitment
+    r.ownWelcomes = type(r.ownWelcomes) == "table" and r.ownWelcomes or {}
+    local copy = {}
+    for k, t in ipairs(list) do copy[k] = t end
+    r.ownWelcomes[myKey()] = copy
+    Recruitment._drawnWelcome = nil
+end
+
 -- Puts `text` at place `i` of the list, or adds it at the end when `i` is past it. False and why
--- when the game would refuse it, or when the list is full.
+-- when the game would refuse it, when the list is full, or when it is the guild's and this character may not change it.
 function Recruitment:SetWelcome(i, text)
     local r = GuildOS.db.recruitment
     if not r then return false end
     local problem = Recruitment.ChatTextProblem(text)
     if problem then return false, problem end
-    local list = Recruitment.WelcomeList(r)
+    local own = self:OwnWelcomes()
+    if not own and not self:MayEditGuildWelcomes() then return false, L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] end
+    local list = own or Recruitment.WelcomeList(r)
     if i > #list then
         if #list >= Recruitment.WELCOME_MAX then return false end
         list[#list + 1] = text
     else
         list[i] = text
     end
+    if own then writeOwn(list) return true end
     writeWelcomes(r, list)
     self:WelcomeChanged()
     return true
@@ -645,9 +712,12 @@ end
 -- Takes place `i` off the list; the last welcome left stays.
 function Recruitment:RemoveWelcome(i)
     local r = GuildOS.db.recruitment
-    local list = Recruitment.WelcomeList(r)
+    local own = self:OwnWelcomes()
+    if not own and not self:MayEditGuildWelcomes() then return false, L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] end
+    local list = own or Recruitment.WelcomeList(r)
     if #list <= 1 or not list[i] then return false end
     table.remove(list, i)
+    if own then writeOwn(list) return true end
     writeWelcomes(r, list)
     self:WelcomeChanged()
     return true
@@ -740,7 +810,8 @@ function Recruitment:WelcomeMessage(back)
         return Recruitment.WelcomeWithRules(drawnBack, r ~= nil and r.welcomeRules == true, GR ~= nil and GR:HasRules())
     end
     self._usedBack = nil
-    local list = Recruitment.WelcomeList(r)
+    -- The elected welcomer's own list when they have one, else the guild's.
+    local list = self:ActiveWelcomes()
     local drawn = self._drawnWelcome
     local still = false
     for _, t in ipairs(list) do
