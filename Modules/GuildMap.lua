@@ -450,12 +450,17 @@ local chains = {}
 -- The client's maps do not change in a session; C_Map.GetMapInfo answers a new table each call, and the minimap
 -- watch asks once a second. Kept per map (false: no map), with the chains, until the next zone change.
 local infos, zones = {}, {}
+-- Bounded all the same: the maps asked about come from other clients' lines too (review #449). Past CACHE_MAX
+-- entries a cache starts again (a client has a few thousand maps; a session's walk asks for far fewer).
+GuildMap.CACHE_MAX = 1024
+local nInfos, nZones = 0, 0
 local function mapInfo(id)
     if not id then return nil end
     local info = infos[id]
     if info == nil then
         info = GuildOS.Compat.MapInfo(id) or false
-        infos[id] = info
+        if nInfos >= GuildMap.CACHE_MAX then infos, nInfos = {}, 0 end
+        infos[id], nInfos = info, nInfos + 1
     end
     return info or nil
 end
@@ -493,10 +498,13 @@ function GuildMap:_ZoneOf(mapID)
     local z = zones[mapID]
     if z == nil then
         z = zoneOf(mapID)
-        zones[mapID] = z
+        if nZones >= self.CACHE_MAX then zones, nZones = {}, 0 end
+        zones[mapID], nZones = z, nZones + 1
     end
     return z
 end
+-- For the tests: how many maps each cache holds.
+function GuildMap:_CacheSizes() return nInfos, nZones end
 
 ----------------------------------------------------------------------
 -- Sending
@@ -1098,6 +1106,7 @@ end
 -- A zone change: the one line that goes unwatched (at most every WHERE_GAP seconds).
 function GuildMap:OnZoneEvent()
     chains, infos, zones, yards = {}, {}, {}, {}
+    nInfos, nZones = 0, 0
     GuildOS.Compat.After(2, function() GuildMap:_MaybeSend(now(), true) end)
     if self.uiRefresh then self.uiRefresh() end
 end

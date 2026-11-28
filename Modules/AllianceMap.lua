@@ -22,8 +22,9 @@
 --
 -- The line: "1,<code>,<mapID>,<x>,<y>" with code the sender's guild's three characters (AllianceLink.Code), mapID
 -- the zone's map, x and y whole numbers 0..9999 (ten-thousandths of the map). "1,<code>,-" is a retraction. Every
--- field is checked on receipt and the coordinates clamped; anything else is dropped. A sender heard more often
--- than SENDER_GAP is dropped too. Identity is the channel's sender, never the payload.
+-- field is checked on receipt and the coordinates clamped; anything else is dropped, and so is a map the client does
+-- not know. A sender heard more often than SENDER_GAP is dropped too, whatever zone it names. Identity is the
+-- channel's sender, never the payload.
 ----------------------------------------------------------------------
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local AM = {}
@@ -40,8 +41,12 @@ AM.GONE       = 150       -- and is gone after this
 AM.SENDER_GAP = 10        -- seconds: lines from one sender closer than this are dropped (nobody honest sends them)
 AM.MAX_ALLIES = 200       -- allies kept at most
 AM.LINE_MAX   = 40        -- bytes of a line
+AM.MAP_MAX    = 100000    -- a mapID above this is no map of any client (retail's run in the thousands)
+AM.HEARD_MAX  = 500       -- senders remembered for SENDER_GAP at most (a flood past it is dropped)
 
 AM.allies = {}            -- [sender] = { key, name, guild, mapID, x, y, t }
+AM.heard = {}             -- [sender] = when its last position line was taken to be looked at (SENDER_GAP)
+AM.heardN = 0
 AM.sent = nil             -- what this client last sent: { t, mapID, x, y }
 AM.stats = { sent = 0, received = 0, dropped = 0, retracted = 0 }
 
@@ -218,7 +223,21 @@ function AM:HandleLine(sender, text)
         return true
     end
     local old = self.allies[sender]
-    if old and t - old.t < AM.SENDER_GAP then self.stats.dropped = self.stats.dropped + 1; return false end
+    -- One sender's lines at most every SENDER_GAP, whatever zone they name: before the map is looked up at all, so
+    -- a flood of lines for other zones costs nothing (review #449: only a pin's sender was held to it).
+    local last = self.heard[sender]
+    if last and t - last < AM.SENDER_GAP then self.stats.dropped = self.stats.dropped + 1; return false end
+    if not last then
+        if self.heardN >= AM.HEARD_MAX then self:_PruneHeard(t) end
+        if self.heardN >= AM.HEARD_MAX then self.stats.dropped = self.stats.dropped + 1; return false end
+        self.heardN = self.heardN + 1
+    end
+    self.heard[sender] = t
+    -- A map no client has is never looked up (GuildMap caches every map it is asked about).
+    if p.mapID > AM.MAP_MAX or not GuildOS.Compat.MapInfo(p.mapID) then
+        self.stats.dropped = self.stats.dropped + 1
+        return false
+    end
     -- Only the zone this client is in: anything else is not kept at all.
     local zone = self:MyZone()
     if not zone or GM():_ZoneOf(p.mapID) ~= zone then
@@ -239,10 +258,19 @@ function AM:HandleLine(sender, text)
     return true
 end
 
+function AM:_PruneHeard(t)
+    local n = 0
+    for k, at in pairs(self.heard) do
+        if t - at >= AM.SENDER_GAP then self.heard[k] = nil else n = n + 1 end
+    end
+    self.heardN = n
+end
+
 function AM:_Prune(t)
     for k, a in pairs(self.allies) do
         if t - a.t > AM.GONE then self.allies[k] = nil end
     end
+    if next(self.heard) then self:_PruneHeard(t) end
 end
 
 function AM:_Refresh()

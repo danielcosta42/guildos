@@ -128,7 +128,7 @@ local recv
 for _, f in ipairs(frames) do if f.events.CHAT_MSG_ADDON and f.fn and f ~= GM._openMapFrame then recv = f end end
 
 local function reset()
-  out, AM.sent, AM.allies = {}, nil, {}
+  out, AM.sent, AM.allies, AM.heard, AM.heardN = {}, nil, {}, {}, 0
   me.map, me.x, me.y = 1955, 0.5, 0.5
   inInstance, combat, lockdown, throttled, active = false, false, false, false, true
   share.send, share.recv = true, true
@@ -369,6 +369,42 @@ check(a and a.alpha < 1 and a.alpha > 0, "a pin fades after FADE")
 clock = clock + AM.GONE
 AM:Tick(clock)
 check(#AM:GetAllies(clock) == 0 and next(AM.allies) == nil, "and is gone after GONE")
+-- Lines for other zones are held to SENDER_GAP too, before any map is looked up, and a map no client has is never
+-- cached (review #449: arbitrary mapIDs grew GuildMap's caches without bound).
+reset()
+local zonesAsked = 0
+local realZoneOf = GM._ZoneOf
+GM._ZoneOf = function(self, id) zonesAsked = zonesAsked + 1; return realZoneOf(self, id) end
+hear("Bia-Realm", "1,bbb,1952,2500,2500")
+local asked = zonesAsked
+for i = 1, 50 do hear("Bia-Realm", "1,bbb," .. (1952 + i % 3) .. ",2500,2500") end
+check(zonesAsked == asked, "a sender's lines for other zones faster than SENDER_GAP: dropped before any map lookup")
+clock = clock + AM.SENDER_GAP
+hear("Bia-Realm", "1,bbb,1955,2500,2500")
+check(AM.allies["Bia-Realm"] ~= nil, "at the pace, its line in my zone is taken")
+GM._ZoneOf = realZoneOf
+reset()
+GM:OnZoneEvent()
+local infosBefore, zonesBefore = GM:_CacheSizes()
+for i = 1, 300 do hear("Flood" .. i .. "-Realm", "1,bbb," .. (20000 + i) .. ",100,100") end
+hear("Far-Realm", "1,bbb,999999,100,100")
+local infosAfter, zonesAfter = GM:_CacheSizes()
+check(zonesAfter == zonesBefore and infosAfter == infosBefore, "maps no client has: never cached")
+check(next(AM.allies) == nil, "and never kept")
+reset()
+for i = 1, AM.HEARD_MAX + 50 do hear("Many" .. i .. "-Realm", "1,bbb,1952,100,100") end
+check(AM.heardN == AM.HEARD_MAX, "at most HEARD_MAX senders remembered")
+clock = clock + AM.SENDER_GAP
+AM:Tick(clock)
+check(AM.heardN == 0 and next(AM.heard) == nil, "and forgotten after SENDER_GAP")
+-- The caches themselves are bounded: past CACHE_MAX they start again.
+GM:OnZoneEvent()
+for i = 1, GM.CACHE_MAX + 10 do MAPS[30000 + i] = { name = "Z" .. i, mapType = 3, parentMapID = 1945 } end
+for i = 1, GM.CACHE_MAX + 10 do GM:_ZoneOf(30000 + i) end
+local ni, nz = GM:_CacheSizes()
+check(ni <= GM.CACHE_MAX and nz <= GM.CACHE_MAX, ("GuildMap's map caches stay under CACHE_MAX (%d, %d)"):format(ni, nz))
+for i = 1, GM.CACHE_MAX + 10 do MAPS[30000 + i] = nil end
+GM:OnZoneEvent()
 reset()
 for i = 1, AM.MAX_ALLIES + 20 do hear("Ally" .. i .. "-Realm", "1,bbb,1955,100,100") end
 local n = 0
