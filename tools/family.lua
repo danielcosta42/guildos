@@ -464,6 +464,7 @@ check(F:SayHi(true) and not env.addon[#env.addon].text:find("Neg-Realm", 1, true
 GuildOS.AltAutoDetect = nil
 F:SetSharesChars(false)
 -- Somebody new says hello: an officer's goes back once, after a moment (they did not hear the one we said earlier).
+runTimers(env.clock + F.HI_REPLY_MAX + 1)   -- answers still pending from the hellos above
 F._hiSaid, F._hiReplyAt = true, nil
 local nHi = #env.addon
 env.clock = env.clock + 10
@@ -479,15 +480,22 @@ famMsg("hi", 1, 0, { "-" }, "Novo-Realm")
 runTimers(env.clock + F.HI_REPLY_MAX + 1)
 check(#env.addon == nHi + 1, "and never to somebody already heard")
 env.clock = env.clock + F.HI_REPLY_GAP + 1
+env.officers["Ofi-Realm"] = true
 famMsg("hi", 1, 0, { "-" }, "Novo3-Realm")
 famMsg("hi", 2, 0, { "-" }, "Ofi-Realm")
 runTimers(env.clock + F.HI_REPLY_MAX + 1)
 check(#env.addon == nHi + 1, "another officer of ours answered first: ours stays quiet")
-env.officer = false
+-- A plain member of ours saying hello meanwhile does not keep the officer's answer back.
 env.clock = env.clock + F.HI_REPLY_GAP + 1
 famMsg("hi", 1, 0, { "-" }, "Novo4-Realm")
+famMsg("hi", 2, 7, { "-" }, "Membro-Realm")
 runTimers(env.clock + F.HI_REPLY_MAX + 1)
-check(#env.addon == nHi + 1, "a member never answers")
+check(#env.addon == nHi + 2, "a member's hello never keeps an officer's answer back")
+env.officer = false
+env.clock = env.clock + F.HI_REPLY_GAP + 1
+famMsg("hi", 1, 0, { "-" }, "Novo5-Realm")
+runTimers(env.clock + F.HI_REPLY_MAX + 1)
+check(#env.addon == nHi + 2, "a member never answers")
 env.officer = true
 
 -- The invite job, on this branch officer's client.
@@ -495,7 +503,12 @@ local AQ = GuildOS.ActionQueue
 check(F:MainOfficerMax() == 1, "back to 1 with no main officer heard")
 env.clock = env.clock + 10
 famMsg("inv", 1, 3, { "Recruta-Realm" }, "Raso-Realm")
-check(AQ:Pending() == 0 and #env.invited == 0, "a job from a member of the main who is no officer: nothing")
+-- Any rank's job is only that member's request (the main's officer threshold is not known on a branch): queued
+-- behind this officer's key press, never invited.
+local req = AQ:Peek()
+check(req and req.name == "Recruta, asked by Raso" and #env.invited == 0,
+  "a job from a member of the main who is no officer: a request waiting for a click, never an invite")
+AQ:Clear()
 GuildOS.db.recruitment.autoInvite.enabled = false
 env.clock = env.clock + 10
 famMsg("inv", 1, 0, { "Recruta-Realm" }, "Chefe-Realm")

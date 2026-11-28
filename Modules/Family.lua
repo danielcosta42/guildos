@@ -981,7 +981,7 @@ function Family:_OnAddon(text, sender)
     local fn = self.handlers[kind]
     if fn then GuildOS:SafeCall(fn, sender, guild, r, fields, gi) end
     -- A hello from one of ours: an officer of our guild has said it, so ours need not (the reply below).
-    if kind == "hi" and guild == self._mineEntry then self._ourHiAt = t end
+    if kind == "hi" and guild == self._mineEntry and GuildOS:IsOfficerByName(sender) then self._ourHiAt = t end
     -- Somebody new said hello: an officer answers with ours, so who joined earlier is known to them (the officers a
     -- full main's officer is told to ask). Only officers, after a random 0..HI_REPLY_MAX seconds, and not when
     -- another officer of our guild said hello meanwhile; at most once a HI_REPLY_GAP. Members never answer: one
@@ -1241,11 +1241,12 @@ end
 -- rank (their word) is an officer's, a name of a character's shape, and only where this character may invite and the
 -- auto-invite is on (Recruitment:FamilyInvite: its filters, never without this officer's key press or click). The
 -- first officer who takes it tells the others ("took").
-function Family:_OnInvite(sender, guild, rank, fields)
+function Family:_OnInvite(sender, guild, _rank, fields)
     local branch, main = Family.Recruit(self:Get())
     local name = Family.InviteName(fields[1])
     if not branch or branch ~= self._mineEntry or guild ~= main or not name then return end
-    if not self:IsOfficer(guild, rank) then return end
+    -- No rank test (#449 review): on a branch the main's officer threshold is not known (only 1 is assumed), and the
+    -- claim is anybody's word anyway; the job is a request the branch officer accepts with a key press or a click.
     if not (CanGuildInvite and CanGuildInvite()) then return end
     local R = GuildOS.Recruitment
     if not (R and R.FamilyInvite) then return end
