@@ -5441,7 +5441,7 @@ L["Off: month first (mm/dd/yyyy)."] = "Desligado: o mês primeiro (mm/dd/aaaa)."
 L["date, date format, day, month, dd/mm, mm/dd"] = "data, formato de data, dia, mês, dd/mm, mm/dd, date"
 
 -- The narrow merge (Core/Utils.lua, #460)
-L["Merge the older copy %s into the data in use (%s)? Only what this copy has and the data in use lacks is added: members, records and log entries it does not have. Nothing is removed, and nothing the data in use already has is changed. The interface reloads."] = "Mesclar a cópia antiga %s nos dados em uso (%s)? Só entra o que esta cópia tem e os dados em uso não têm: membros, registros e linhas de histórico que faltam. Nada é removido, e nada que os dados em uso já têm é alterado. A interface recarrega."
+L["Merge the older copy %s into the data in use (%s)? Only the members, their history, first sightings, recipes, trials and raid nights that this copy has and the data in use lacks are added. Nothing is removed, and nothing the data in use already has is changed. The interface reloads."] = "Mesclar a cópia antiga %s nos dados em uso (%s)? Só entram os membros, o histórico deles, primeiras aparições, receitas, períodos de teste e noites de raide que esta cópia tem e os dados em uso não têm. Nada é removido, e nada que os dados em uso já têm é alterado. A interface recarrega."
 L["The merge failed: nothing was changed."] = "A mesclagem falhou: nada foi alterado."
 
 -- /gos recruit welcome with an officer's own messages (Modules/RecruitmentSystem.lua)

@@ -5256,7 +5256,7 @@ L["Off: month first (mm/dd/yyyy)."] = "关闭：月在前（mm/dd/yyyy）。"
 L["date, date format, day, month, dd/mm, mm/dd"] = "日期, 日期格式, 日, 月, dd/mm, mm/dd, date"
 
 -- The narrow merge (Core/Utils.lua, #460)
-L["Merge the older copy %s into the data in use (%s)? Only what this copy has and the data in use lacks is added: members, records and log entries it does not have. Nothing is removed, and nothing the data in use already has is changed. The interface reloads."] = "将旧副本 %s 合并到正在使用的数据（%s）中？只添加此副本有而正在使用的数据没有的内容：缺少的成员、记录和日志条目。不会删除任何东西，也不会改动正在使用的数据已有的内容。界面将重新载入。"
+L["Merge the older copy %s into the data in use (%s)? Only the members, their history, first sightings, recipes, trials and raid nights that this copy has and the data in use lacks are added. Nothing is removed, and nothing the data in use already has is changed. The interface reloads."] = "将旧副本 %s 合并到正在使用的数据（%s）中？只添加此副本有而正在使用的数据没有的成员、其历史、首次见到时间、配方、试用期和团队之夜。不会删除任何东西，也不会改动正在使用的数据已有的内容。界面将重新载入。"
 L["The merge failed: nothing was changed."] = "合并失败：没有任何改动。"
 
 -- /gos recruit welcome with an officer's own messages (Modules/RecruitmentSystem.lua)

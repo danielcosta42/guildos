@@ -451,72 +451,68 @@ GuildOS.guildKey, GuildOS.db = keepKey, keepDb
 -- merge first.
 local live = {
   members = { Ann = { name = "Ann", lastSeen = 500, rank = 2 }, Bob = { name = "Bob", lastSeen = 100, gc = "packed" } },
-  log = { { t = 10, msg = "a" }, { t = 30, msg = "c" } },
-  events = { { id = "e1", title = "Raid", at = 5 } },
-  settings = { welcome = "live", channels = { "General" }, emptyList = {} },
+  firstSeen = { Ann = 400 },
   recipeIds = { Ann = { Tailoring = "packed" } },
+  trials = { Ann = { start = 1 } }, trialTombs = { Eve = 900 },
   memberHistory = { Ann = { stints = { { joinAt = 100, leftAt = 300, how = "leave" } }, ranks = {} } },
-  memberHistoryBase = { at = 900, m = { Ann = { r = 1 } } }, memberHistoryOut = { { k = "Ann", a = "j", t = 800 } },
-  raidTracker = { sessions = { s1 = { start = 1 } }, deletedSessions = { s9 = true }, currentGroupTag = "" },
-  banList = {},
-  schema = { gear = 1, recipes = 2, history = 1 }, version = "2.5.0", _opened = 900,
+  memberHistoryBase = { at = 900, m = { Ann = { r = 1 }, Fay = { r = 4 } } }, memberHistoryOut = { { k = "Ann", a = "j", t = 800 } },
+  raidTracker = { sessions = { s1 = { start = 1 } }, deletedSessions = { s9 = true }, mergedSessions = { s8 = "s1" },
+                  currentGroupTag = "" },
+  log = { { t = 10, msg = "a" } }, settings = { welcome = "live", channels = { "General" } },
+  cores = { Main = { members = {} } }, altLinks = { AltA = "Ann" }, lfgBoard = {}, guildWishlists = {}, officerNotes = {},
+  banList = {}, schema = { gear = 1, recipes = 2, history = 1 }, version = "2.5.0", _opened = 900,
 }
 local older = {
   members = { Ann = { name = "Ann", lastSeen = 900, note = "older note" },
               Bob = { name = "Bob", lastSeen = 300, gear = { [1] = "item:1" } },
               Cid = { name = "Cid", lastSeen = 50, gear = { [1] = "item:2" } } },
-  log = { { t = 20, msg = "b" }, { t = 10, msg = "a" } },
-  events = { { id = "e1", title = "Raid", at = 5, extra = true }, { id = "e2", title = "New", at = 7 } },
-  settings = { welcome = "copy", channels = { "Trade", "LFG" }, emptyList = { "X" }, onlyInCopy = true },
-  recipes = { Ann = { Cooking = { "y" } } },
+  firstSeen = { Ann = 100, Cid = 40 },
+  recipeIds = { Cid = { Mining = "packed" } }, recipes = { Ann = { Cooking = { "y" } } },
+  trials = { Cid = { start = 2 }, Eve = { start = 3 } },
   memberHistory = { Ann = { stints = { { joinAt = 100, joinEst = true } }, ranks = {} },
-                    Dan = { stints = { { joinAt = 40 } }, ranks = {} } },
-  memberHistoryBase = { at = 100, m = { Ghost = { r = 5 } } }, memberHistoryOut = { { k = "Ghost", a = "j", t = 50 } },
-  modSeen = { x = 1 }, discordTold = { y = true }, birthdayTold = { z = true }, sync = { rev = { a = 9 } },
-  raidTracker = { sessions = { s2 = { start = 2 }, s9 = { start = 9 } } },
-  banList = { Evil = { reason = "old ban" } },
-  schema = { gear = 0 }, version = "1.30.0", _opened = 100, _openedEst = true,
-  bank = { gold = 12 },
+                    Dan = { stints = { { joinAt = 40, joinEst = true } }, ranks = {} },
+                    Fay = { stints = { { joinAt = 60 } }, ranks = {} },
+                    Gus = { stints = { { joinAt = 10, leftAt = 20, how = "leave" } }, ranks = {} } },
+  memberHistoryBase = { at = 700, m = { Ghost = { r = 5 } } }, memberHistoryOut = { { k = "Ghost", a = "j", t = 50 } },
+  modSeen = { x = 1 }, discordTold = { y = true }, sync = { rev = { a = 9 } },
+  raidTracker = { sessions = { s2 = { start = 2 }, s9 = { start = 9 }, s8 = { start = 8 } } },
+  log = { { t = 20, msg = "b" } }, settings = { welcome = "copy", onlyInCopy = true },
+  cores = { Old = { members = {} } }, altLinks = { AltB = "Bob" }, lfgBoard = { L1 = {} }, guildWishlists = { w = {} },
+  officerNotes = { Ann = { { text = "deleted note" } } }, banList = { Evil = { reason = "old ban" } },
+  schema = { gear = 0 }, version = "1.30.0", _opened = 650, _openedEst = true, bank = { gold = 12 },
 }
 local liveDump, olderDump = dump(live), dump(older)
-local changes = GuildOS.MergeGuildDBPlan(live, older)
+GuildOS.MergeGuildDBPlan(live, older)
 check(dump(live) == liveDump and dump(older) == olderDump, "merge: the plan is built apart, neither side touched")
 local stats = GuildOS.MergeGuildDBTables(live, older)
-check(live.bank and live.bank.gold == 12 and live.bank ~= older.bank, "merge: a store the live one lacks is copied")
-check(live.members.Cid and live.members.Cid.lastSeen == 50 and live.members.Cid.gear == nil,
-  "merge: a member the live one lacks comes over, without the old-shape gear")
+check(live.members.Cid and live.members.Cid.lastSeen == 50 and live.members.Cid.gear == nil
+  and live.firstSeen.Cid == 40 and live.recipeIds.Cid, "merge: a member live lacks comes over, without the old-shape gear")
 check(live.members.Ann.note == nil and live.members.Ann.lastSeen == 500 and live.members.Bob.gc == "packed"
-  and live.members.Bob.gear == nil and live.members.Bob.lastSeen == 100,
-  "merge: a record live has is never rewritten, nor gains a field (no resurrection), whatever the copy's date")
-check(#live.log == 3 and live.log[1].msg == "a" and live.log[2].msg == "b" and live.log[3].msg == "c",
-  "merge: a list of records gains the entries it lacks, the same one not twice, in date order")
-check(#live.events == 2 and live.events[1].extra == nil and live.events[2].id == "e2",
-  "merge: entries with an id are matched by it; live's is kept as it is")
-check(live.settings.welcome == "live" and #live.settings.channels == 1 and #live.settings.emptyList == 0
-  and live.settings.onlyInCopy == true, "merge: plain values and lists of plain values (even empty) keep live's")
-check(#live.memberHistory.Ann.stints == 1 and live.memberHistory.Ann.stints[1].leftAt == 300 and live.memberHistory.Dan
-  and live.memberHistory.Dan.stints[1].joinAt == 40, "merge: the history takes only the members it lacks, never mixes stints")
+  and live.members.Bob.gear == nil and live.firstSeen.Ann == 400, "merge: a record live has is never rewritten nor gains a field")
+check(live.trials.Cid and live.trials.Eve == nil, "merge: a trial live tombstoned is not brought back")
+check(live.raidTracker.sessions.s2 and live.raidTracker.sessions.s9 == nil and live.raidTracker.sessions.s8 == nil
+  and live.raidTracker.sessions.s1, "merge: raid nights live lacks come over; deleted or folded ones never")
+check(#live.memberHistory.Ann.stints == 1 and live.memberHistory.Ann.stints[1].leftAt == 300,
+  "merge: the history takes only the members live lacks, never mixes stints")
+check(live.memberHistory.Dan and live.memberHistory.Dan.stints[1].leftAt == 700 and live.memberHistory.Dan.stints[1].leftEst
+  and live.memberHistory.Dan.stints[1].how == "gone", "merge: a member open in the copy and not on live's roster is closed where the copy last saw them")
+check(live.memberHistory.Fay.stints[1].leftAt == nil, "merge: one on live's roster stays in the guild")
+check(live.memberHistory.Gus.stints[1].leftAt == 20, "merge: a closed passage comes as it is")
+check(live.bank == nil and #live.log == 1 and live.settings.onlyInCopy == nil and live.cores.Old == nil
+  and live.altLinks.AltB == nil and next(live.lfgBoard) == nil and next(live.guildWishlists) == nil
+  and next(live.officerNotes) == nil and next(live.banList) == nil, "merge: stores where a missing key may be a deletion or a rename stay as live has them")
 check(live.memberHistoryBase.m.Ghost == nil and #live.memberHistoryOut == 1 and live.modSeen == nil and live.discordTold == nil
-  and live.birthdayTold == nil and live.sync == nil, "merge: what each client keeps for itself stays out")
-check(live.raidTracker.sessions.s2 and live.raidTracker.sessions.s9 == nil and live.raidTracker.sessions.s1,
-  "merge: a raid night the live one deleted stays deleted")
-check(next(live.banList) == nil, "merge: no ban comes back")
+  and live.sync == nil, "merge: what each client keeps for itself stays out")
 check(live.recipes == nil and live.schema.gear == 1 and live.schema.recipes == 2 and live.schema.history == 1
   and live.version == "2.5.0" and live._opened == 900 and live._openedEst == nil,
   "merge: no old-shape recipes, schema never lowered, bookkeeping skipped")
 check(GuildOS.Backup == nil or GuildOS.Backup.Replaced == nil or GuildOS.Backup.Replaced(live) == nil,
   "merge: the live one is not in an old shape afterwards (its backup slot is not taken again)")
 check(dump(older) == olderDump, "merge: the copy itself is left as it was")
-check(stats.keys > 0 and stats.entries == 2, "merge: counted")
+check(stats.keys > 0 and stats.entries == 1, "merge: counted")
 local again = dump(live)
 GuildOS.MergeGuildDBTables(live, older)
 check(dump(live) == again, "merge: a second run adds nothing")
-local nf = { feed = { { at = 30 }, { at = 10 } } }
-GuildOS.MergeGuildDBTables(nf, { feed = { { at = 20 } } })
-check(nf.feed[1].at == 30 and nf.feed[2].at == 20 and nf.feed[3].at == 10, "merge: a newest-first list stays newest first")
-local plain = {}
-GuildOS.MergeGuildDBTables(plain, { names = { "a", "b" } })
-check(plain.names == nil, "merge: a list of plain values never comes over, even where live has none")
 
 -- On the account (as WoW: Forever, where the copies are): the copy is an older copy with Merge, the Erase dialog
 -- names what it erases and points to Merge; merged, the copy says so and may be deleted; opened again as the one in
