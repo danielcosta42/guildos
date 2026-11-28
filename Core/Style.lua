@@ -35,7 +35,8 @@ local NAMES = { "wood", "grain", "glow", "titlebar", "card", "card-line", "shado
 for _, name in ipairs(NAMES) do Style.ART[name] = DIR .. name .. ".tga" end
 
 -- A skin's own art: the textures it draws differently, in Media/<Dir>/<name>.tga (tools/engenhoca_art.py for the
--- Engenhoca); every other name keeps the Salão's file. The same names and shapes, so every screen draws in any skin.
+-- Engenhoca); every other name keeps the Salão's file. The same names, and the same sizes and slices where a box,
+-- a bar or a disc is cut from them, so every screen draws in any skin.
 Style.SKIN_ART = {
     engenhoca = {
         dir = "Interface\\AddOns\\GuildOS\\Media\\Engenhoca\\",
@@ -70,7 +71,8 @@ function Style:Description(id) return INFO[id] and INFO[id].desc or "" end
 function Style:Current() return self.current end
 
 -- The names the look had before the Salão (#445) are still known: asked for, they are the Salão.
-local OLD = { guildos = "salao", forever = "salao" }
+-- The skins' names as players type them (/gos style gizmo, /gos style hall) are known too.
+local OLD = { guildos = "salao", forever = "salao", hall = "salao", ["salão"] = "salao", gizmo = "engenhoca" }
 
 -- The skin as it will be after the next reload (Settings shows this, not the skin in use).
 function Style:WantsSkin()
@@ -81,9 +83,11 @@ end
 -- Save the skin for the next reload. Returns true when it differs from the one drawn now; false, "unknown" for a
 -- name that is not a skin.
 function Style:Choose(id)
+    if type(id) == "string" then id = id:lower() end
     id = OLD[id] or id
     if not INFO[id] then return false, "unknown" end
-    if type(GuildOSDB) == "table" then GuildOSDB.skin = id ~= Style.DEFAULT and id or nil end
+    if type(GuildOSDB) ~= "table" then return false end
+    GuildOSDB.skin = id ~= Style.DEFAULT and id or nil
     return id ~= self.current
 end
 

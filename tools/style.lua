@@ -186,6 +186,8 @@ ok = S:Choose("salao")
 check(not ok and GuildOSDB.skin == nil and S:WantsSkin() == "salao", "the Salão back: nothing saved, nothing to reload")
 ok = S:Choose("forever")
 check(not ok and GuildOSDB.skin == nil, "a name from before the Salão is the Salão")
+check(S:Choose("Gizmo") and GuildOSDB.skin == "engenhoca", "the Gizmo by its English name, any case")
+S:Choose("salao")
 S:Apply("engenhoca")
 check(popups[1] and popups[1].which == "GUILDOS_STYLE_RELOAD", "/gos style engenhoca offers the reload")
 

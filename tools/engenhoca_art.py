@@ -3,7 +3,7 @@
     python3 tools/engenhoca_art.py            # writes Media/Engenhoca/*.tga
     python3 tools/engenhoca_art.py --check    # exits 1 when a file on disk differs from what this draws
 
-The same names, sizes and slices as tools/salao_art.py, so Core/Style.lua lays every piece out the same way in
+The same names as tools/salao_art.py, and the same sizes and slices for every box, bar and disc, so Core/Style.lua lays every piece out the same way in
 either skin (Style.SKIN_ART); a name not drawn here keeps the Salão's file. Approved mockup "G2 · Cofre":
 graphite plates with a polished copper frieze and a small rivet, square corners, a box with two cut corners, no
 grain, no fire, no glow. White shapes are tinted in Lua; the plate and the title bar carry their own colours.
