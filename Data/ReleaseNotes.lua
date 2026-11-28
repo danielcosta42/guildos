@@ -3,8 +3,8 @@
 -- What's new opens with them at the first login with this version (Modules/Onboarding.lua).
 ----------------------------------------------------------------------
 GuildOS.RELEASE_NOTES = {
-    version = "2.2.1",
+    version = "2.2.2",
     lines = {
-        "Fixed lag spikes for guilds whose officers publish to guildos.me: the alliance directory the Companion brings is read a few milliseconds at a time after login and never in combat, and the roster is no longer re-read on every addon message (opening the Hall went from about 470 ms to 20 ms)."
+        "Fixed a stutter every time you entered or left combat after opening the Web tab with publishing on: the website export was rebuilt at every combat edge (up to two seconds in a big guild); it now only is when the tab opens or the switch changes."
     },
 }
