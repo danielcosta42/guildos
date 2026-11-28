@@ -495,6 +495,11 @@ do
   check(f.band == "bar" and f:GetLeft() == 900 and f:GetTop() == 60, "folded again: the bar where it was left")
   f:ToggleCollapsed()
   check(f:GetLeft() == 100 and f:GetTop() == 700, "and open again where it was")
+  -- A size bigger than the screen comes back clamped, not only its corner.
+  f:ToggleCollapsed()
+  g.restoreW, g.restoreH = 5000, 3000
+  f:ToggleCollapsed()
+  check(f.w <= SCREEN_W / (f.scale or 1) and f.h <= SCREEN_H / (f.scale or 1), "unfolded too big: clamped to the screen, size and all")
 end
 -- A click elsewhere closes the menu without a full-screen catcher (#449): GLOBAL_MOUSE_DOWN where it exists.
 fire(mm, "OnClick", "RightButton")
@@ -706,6 +711,14 @@ PixelUtil = nil
 GuildOS.db.settings.uiScale = 1.1
 UI:ApplyScale()
 check(f.scale == 1.1, "changing the UI scale rescales the window")
+-- At 150% a window near the right edge is brought back onto the (smaller, in its units) screen, size and all.
+f:SetSize(1400, 800)
+f:ClearAllPoints(); f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", 500, 880)
+GuildOS.db.settings.uiScale = 1.5
+UI:ApplyScale()
+local sw, sh = SCREEN_W / 1.5, SCREEN_H / 1.5
+check(f.scale == 1.5 and f:GetLeft() >= 0 and f:GetLeft() + f.w <= sw and f:GetTop() <= sh and f:GetTop() - f.h >= 0
+  and f.w <= sw and f.h <= sh, "150%: the window is clamped back inside the screen (" .. f:GetLeft() .. "," .. f:GetTop() .. ")")
 GuildOS.db.settings.uiScale = nil
 GuildOS.db.settings.window = nil
 GuildOS.RosterFrame = nil

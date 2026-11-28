@@ -1385,8 +1385,10 @@ local function createWindow()
         if not (left and top) then return end
         local scale = self:GetScale()
         if not scale or scale <= 0 then scale = 1 end
-        left, top = UI:ClampWindowRect(left, top, self:GetWidth(), self:GetHeight(),
+        local w, h
+        left, top, w, h = UI:ClampWindowRect(left, top, self:GetWidth(), self:GetHeight(),
             UIParent:GetWidth() / scale, UIParent:GetHeight() / scale)
+        self:SetSize(w, h)
         self:ClearAllPoints()
         self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
     end
@@ -1684,7 +1686,21 @@ end
 
 function UI:ApplyScale()
     local f = GuildOS.RosterFrame
-    if f then f:SetScale(GuildOS:GetSetting("uiScale") or 1) end
+    if f then
+        f:SetScale(GuildOS:GetSetting("uiScale") or 1)
+        -- A bigger scale (up to 150%) can push the window off the screen: back inside it, and kept there.
+        local left, top = f:GetLeft(), f:GetTop()
+        if left and top then
+            local scale = f:GetScale()
+            if not scale or scale <= 0 then scale = 1 end
+            local l, t, w, h = self:ClampWindowRect(left, top, f:GetWidth(), f:GetHeight(),
+                UIParent:GetWidth() / scale, UIParent:GetHeight() / scale)
+            f:SetSize(w, h)
+            f:ClearAllPoints()
+            f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t)
+            self:SaveWindowGeometry(f)
+        end
+    end
     self:RefreshHairlines()
 end
 
