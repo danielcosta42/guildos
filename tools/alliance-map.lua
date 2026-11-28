@@ -5,7 +5,8 @@
 --   luajit -e 'ADDON="."' tools/alliance-map.lua
 --
 -- What it holds: the line (encoding, decoding, clamping, every malformed payload refused); sending gated by the
--- leader's switch (map.send), the player's privacy ("Share my position with the guild"), an instance (in combat or
+-- leader's switch (map.send), the player's privacy ("Share my position with allied guilds", off by default, and
+-- "Share my position with the guild"), an instance (in combat or
 -- not), the chat lockdown, a throttled channel or whisper queue, and the channel probe; the low pace (moving at
 -- most every MOVE_MIN s, still every STILL_MAX s) and its cost over an hour; the retraction when sharing stops;
 -- receiving gated by map.recv and "Show guildmates on my map", kept and drawn only in the receiver's own zone,
@@ -131,7 +132,7 @@ local function reset()
   me.map, me.x, me.y = 1955, 0.5, 0.5
   inInstance, combat, lockdown, throttled, active = false, false, false, false, true
   share.send, share.recv = true, true
-  GuildOS.db.guildMapPrefs = {}
+  GuildOS.db.guildMapPrefs = { shareAllies = true }   -- the player's own consent; its default: section 2
 end
 -- Seconds pass, a Tick each TICK seconds, the player walking `step` of the map east each second.
 local function run(seconds, step)
@@ -170,6 +171,26 @@ check(AM.GuildTag("Guilda B") == "GB" and AM.GuildTag("Ordem do Dragão") == "OD
   "a pin's tag: the guild's initials")
 
 -- ── 2. Sending: what gates it ───────────────────────────────────────────
+-- "Share my position with allied guilds" is its own consent, OFF by default (#449 review: the guild's switch, on by
+-- default, never stood for other guilds' members).
+reset()
+GuildOS.db.guildMapPrefs = {}
+check(GM:IsSharing() and not GM:IsSharingAllies(), "by default: shared with the guild, not with allied guilds")
+run(120, 0.01)
+check(#out == 0, "\"Share my position with allied guilds\" left at its default: nothing goes")
+GM:SetSharingAllies(true)
+check(GuildOS.db.guildMapPrefs.shareAllies == true, "the switch is kept with the guild map's prefs")
+AM:Tick(clock)
+check(#out == 1 and out[1].text:match("^1,aaa,1955,%d+,5000$"), "turned on: the position goes")
+out = {}
+GM:SetSharingAllies(false)
+check(#out == 1 and out[1].text == "1,aaa,-", "turned off: one retraction at once")
+run(120, 0.01)
+check(#out == 1, "and nothing more")
+reset()
+GM:SetSharing(false)
+run(120, 0.01)
+check(#out == 0, "allied guilds on but \"Share my position with the guild\" off: nothing goes")
 reset()
 AM:Tick(clock)
 check(#out == 1 and out[1].prefix == AM.PREFIX and out[1].channel == "CHANNEL" and out[1].target == 5,
@@ -252,12 +273,18 @@ check(perMin <= 60 / AM.MOVE_MIN + 1e-9, "at most 4 lines a minute from any clie
 -- ── 4. The retraction ───────────────────────────────────────────────────
 reset()
 AM:Tick(clock)
-GM:SetSharing(false)
 out = {}
+GM:SetSharing(false)
+check(#out == 1 and out[1].text == "1,aaa,-", "sharing with the guild turned off: one retraction on the channel, at once")
 AM:Tick(clock + 1)
-check(#out == 1 and out[1].text == "1,aaa,-", "sharing turned off: one retraction on the channel")
 AM:Tick(clock + 30)
 check(#out == 1, "and nothing more")
+reset()
+AM:Tick(clock)
+out = {}
+GuildOS.db.guildMapPrefs.shareAllies = false   -- off without the setter (another character's settings, a reload)
+AM:Tick(clock + 1)
+check(#out == 1 and out[1].text == "1,aaa,-", "the allied switch found off at a tick: one retraction")
 reset()
 AM:Tick(clock)
 inInstance = true

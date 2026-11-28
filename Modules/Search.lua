@@ -30,7 +30,7 @@ Search.SETTINGS_SECTIONS = {
     { sub = "profile",   label = L["Your raid roles"], words = L["role, tank, healer, dps, spec"] },
     { sub = "profile",   label = L["Notices"], words = L["login, digest, popup, notification, version"] },
     { sub = "profile",   label = L["Privacy"], cond = function() return GuildOS.Journal ~= nil or GuildOS.GuildMap ~= nil end,
-      words = L["share, location, map, journal, hide"] },
+      words = L["share, location, map, journal, hide, alliance, allies"] },
     { sub = "profile",   label = L["Birthday"], cond = function() return GuildOS.Birthdays ~= nil end },
     { sub = "help",      label = L["Tours"], words = L["intro, tutorial, onboarding, help, tour, guide"] },
     { sub = "interface", label = L["Appearance"], words = L["font, game font, scale, size, look"] },

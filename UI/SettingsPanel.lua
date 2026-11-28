@@ -451,9 +451,15 @@ PAGES.profile = function(F)
     end
     if GuildOS.GuildMap then
         F:Check(L["Share my position with the guild"],
-            L["Only while a guildmate has the guild map open; never coordinates in an instance, nothing in combat there."],
+            L["Guildmates see where you are while one of them has the guild map open, and your zone when you change zones; in an instance only its name, nothing in combat there. Not allied guilds: that is the switch below."],
             function() return GuildOS.GuildMap:IsSharing() end,
             function(checked) GuildOS.GuildMap:SetSharing(checked) end)
+        -- Its own consent, off by default (#449 review): other guilds' members are not the player's guild.
+        F:Check(L["Share my position with allied guilds"],
+            L["Off unless you turn it on. Members of the allied guilds on the alliance's channel see your zone and where you are in it, about every 15 s while you move and every 60 s when still; never in an instance. Only while the switch above is on and your leader shares the map with the alliance."],
+            function() return GuildOS.GuildMap:IsSharingAllies() end,
+            function(checked) GuildOS.GuildMap:SetSharingAllies(checked) end,
+            { indent = SUB_INDENT, enabled = function() return GuildOS.GuildMap:IsSharing() end })
         F:Check(L["Show guildmates on my map"],
             L["Off: no guildmate on your world map or minimap, and Guild OS asks nobody for positions. Campfires stay."],
             function() return GuildOS.GuildMap:IsShowingOthers() end,

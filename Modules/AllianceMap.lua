@@ -7,8 +7,10 @@
 --     addon message through ChatThrottleLib (Compat.SendAddonMessage, "BULK"), at a LOW pace: at most every
 --     MOVE_MIN seconds while it moves, every STILL_MAX seconds when it does not. Only the zone's map and the
 --     coordinates on it go, nothing else. Never in an instance (in combat or not), never in a chat lockdown,
---     never when the player turned off "Share my position with the guild" (GuildMap:IsSharing, the same switch as
---     the guild's map), never while the server said "too fast" lately (the channel's throttle, AllianceLink:
+--     never unless the player turned on "Share my position with allied guilds" (GuildMap:IsSharingAllies, OFF by
+--     default: other guilds' members are not the player's guild, so the guild's switch never stands for it) and
+--     left "Share my position with the guild" on (GuildMap:IsSharing), never while the server said "too fast"
+--     lately (the channel's throttle, AllianceLink:
 --     Throttled, or the whisper queue's backoff, WhisperQueue:Interval), never where /gos probe channel measured
 --     a channel addon message from a timer refused. Stopping to share (the switch, map.send off, an instance)
 --     sends one retraction, so the pin goes at once.
@@ -109,7 +111,9 @@ end
 -- not sent by this guild, or the player does not share), "instance", "locked" (chat lockdown), "nomap".
 function AM:_ReadSelf()
     local L, G = link(), GM()
-    if not (L and G and L:Active() and L:Shares("map", "send") and G:IsSharing()) then return nil, "off" end
+    if not (L and G and L:Active() and L:Shares("map", "send") and G:IsSharing() and G:IsSharingAllies()) then
+        return nil, "off"
+    end
     local Compat = GuildOS.Compat
     if Compat.InstanceState() then return nil, "instance" end
     if Compat.InChatLockdown and Compat.InChatLockdown() then return nil, "locked" end
@@ -146,22 +150,40 @@ function AM:_Say(line)
     return true
 end
 
+local function myCode()
+    local L = link()
+    local mine = GuildOS.Alliance and GuildOS.Alliance:MyGuildName()
+    return mine and L and L.Code(mine)
+end
+
+-- One retraction when a position went out, so allies' pins go at once.
+function AM:_Retract()
+    if not self.sent then return false end
+    local code = myCode()
+    local ok = code and self:_Say(AM.Encode(code, nil)) or false
+    if ok then self.stats.retracted = self.stats.retracted + 1 end
+    self.sent = nil
+    return ok
+end
+
+-- The player turned a switch off (GuildMap:SetSharingAllies, SetSharing): the retraction now, not at the next tick.
+function AM:StopSharing()
+    local _, why = self:_ReadSelf()
+    if why == "off" then return self:_Retract() end
+    return false
+end
+
 -- Every TICK seconds: a position when one is owed, a retraction once when sharing stops.
 function AM:Tick(t)
     t = t or now()
     self:_Prune(t)
     local pos, why = self:_ReadSelf()
-    local L = link()
-    local mine = GuildOS.Alliance and GuildOS.Alliance:MyGuildName()
-    local code = mine and L and L.Code(mine)
     if not pos then
-        -- Stopped sharing (the switch, the leader's, an instance): one retraction, so allies' pins go at once.
-        if self.sent and (why == "off" or why == "instance") then
-            if code and self:_Say(AM.Encode(code, nil)) then self.stats.retracted = self.stats.retracted + 1 end
-            self.sent = nil
-        end
+        -- Stopped sharing (the switches, the leader's, an instance): one retraction, so allies' pins go at once.
+        if self.sent and (why == "off" or why == "instance") then self:_Retract() end
         return false
     end
+    local code = myCode()
     if not code or not AM.ShouldSend(self.sent, pos, t) then return false end
     if not self:_Say(AM.Encode(code, pos)) then return false end
     self.sent = { t = t, mapID = pos.mapID, x = pos.x, y = pos.y }
