@@ -973,7 +973,9 @@ function Link:_MarkThrottled()
     self.stats.throttled = (self.stats.throttled or 0) + 1
 end
 
-function Link:Say(kind, text)
+-- `budget` ({ left }), from OnPlayerChat: the channel lines this key press may still carry, shared with the family's
+-- channel (Modules/Family.lua), which takes its turn first; nil, a press of its own (the room's button).
+function Link:Say(kind, text, budget)
     -- The leader's switches (site spec 123): this guild says its /g only when it sends the chat, the room's lines
     -- only when it sends the room.
     if not self:Shares(kind == "A" and "room" or "chat", "send") then
@@ -990,9 +992,10 @@ function Link:Say(kind, text)
     -- What one key press may carry: the parts of the line, one where the probe heard a second channel line from the
     -- same key press refused, and one while the server's "throttled" notice is fresh (the rest would be dropped,
     -- and each counts against the player).
-    local most = Link.PartsPerPress()
-    if self:Throttled() then most = 1 end
+    local most = budget and budget.left or Link.PartsPerPress()
+    if self:Throttled() then most = math.min(most, 1) end
     for i, part in ipairs(Link.Split(kind, Link.Code(mine), text, mine)) do
+        if budget then budget.left = math.max(0, budget.left - (i <= most and 1 or 0)) end
         if i > most then
             self.stats.unsent = (self.stats.unsent or 0) + 1
         elseif GuildOS.Compat.SendChannelMessage(part, index) then
@@ -1010,7 +1013,13 @@ end
 -- channels never come here.
 function Link:OnPlayerChat(chatType, text)
     if chatType == "GUILD" then
-        self:Say("G", text)
+        -- One key press, one budget of channel lines for the family's channel and the alliance's: the server refuses
+        -- what is past it, and a refused line is a lost one (Link.PartsPerPress). The family's goes first: its guilds
+        -- are one community.
+        local budget = { left = Link.PartsPerPress() }
+        local F = GuildOS.Family
+        if F and F.OnPlayerChat then GuildOS:SafeCall(F.OnPlayerChat, F, chatType, text, budget) end
+        self:Say("G", text, budget)
     end
 end
 
@@ -1134,9 +1143,10 @@ function Link:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName
     if chat and not chat:Prefs().guildBridge then
         return
     end
-    -- A guild of our family (site spec 127): its /g comes on the family's channel, drawn there (Modules/Family.lua).
+    -- A guild of our family (site spec 127) is heard on the family's channel too: the same speaker's same line drawn
+    -- from there a moment ago is not drawn again (Family.Seen), and nothing is left out only for its guild.
     local F = GuildOS.Family
-    if F and F:CarriesGuild(guild) then
+    if F and F:IsOtherGuild(guild) and F.Seen("ally", who, text, (GetTime and GetTime()) or 0) then
         self.stats.family = (self.stats.family or 0) + 1
         return
     end

@@ -15,13 +15,20 @@
 --     the speaker's class colour, in the guild chat's colour where the frame takes no replay; never our own echo, our
 --     own guild's line, an ignored player's, a secret one or an unknown guild's; the player's switch hides it; a
 --     guild in an alliance too draws a family guild's /g once;
---   * the addon messages ("hi", "inv"): a sender on our roster is of our guild at its roster rank, one claiming our
---     guild and not on it is refused, another version's or a burst's are dropped; the main officers' threshold, the
---     account's characters (both sides must say it), the invite job only from an officer of the full main;
+--   * the addon messages ("hi", "inv", "took"): a sender on our roster is of our guild at its roster rank, one claiming
+--     our guild and not on it is refused, another version's or a burst's are dropped; a claim only ever narrows the
+--     main officers' threshold; the account's characters only with the player's consent and never one declined in
+--     the alt prompt (both sides must say it); a newcomer gets our hello once; the invite job only from an officer of
+--     the full main, a name of a character's shape, with the auto-invite on and its filters, always behind this
+--     officer's key press or click, as that member's request, and taken off the other officers' queues once taken;
+--   * one key press's channel lines are shared between the family's and the alliance's channel, and a line heard on
+--     both is drawn once, never skipped only for its guild; the password is derived from the key; a guild the game
+--     does not answer for a moment does not leave the channel;
+--   * the family's end is its key and version: a new family with another key is taken, an old end ends nothing else;
 --   * the officers' relay for members without the companion: only from an officer, never over our own block, never
 --     older, its end only of what it relayed;
 --   * recruiting while the main is full: the keyword whisper on the main's officer is answered and handed to the
---     branch, nothing invited there; the branch's officer invites (the queue on Anniversary, the /ginvite line to
+--     branch with the whole name, nothing invited there (nor with no branch named); the branch's officer invites (the queue on Anniversary, the /ginvite line to
 --     copy with its note on WoW: Forever);
 --   * /gos family status never says the key.
 --
@@ -298,6 +305,20 @@ local CH = F.ChannelNameFor(KEY)
 check(CH:match("^GOSF[0-9a-z]+$") and #CH == 16 and #CH <= 31, "GOSF and twelve base-36 characters, under the 31 the game keeps")
 check(F.ChannelNameFor(KEY) == CH and F.ChannelNameFor(KEY2) ~= CH, "the same key, the same channel; another key, another")
 check(CH ~= Link.ChannelNameFor("TAG", KEY) and CH:sub(1, 4) ~= "GOSA", "never an alliance's channel")
+local PW, PW2 = F.ChannelPasswordFor(KEY), F.ChannelPasswordFor(KEY2)
+check(PW:match("^[0-9a-z]+$") and #PW == 16 and PW ~= KEY and PW ~= CH and PW2 ~= PW, "the password: 16 base-36 characters of the key's hash, never the key")
+
+-- The invite job's name.
+local IN = F.InviteName
+check(IN("Recruta") and IN("Recruta-Realm") and IN("Chehul Costa") and IN("Chehul-Costa") and IN("Zoë-Area52")
+  and IN("Bob-Mal'Ganis"), "a character's shape: letters, a Forever surname, a realm")
+check(not IN("Victim|cffff0000x") and not IN("a\nb") and not IN("Bob Ana Lia") and not IN("Bob!") and not IN("1Bob")
+  and not IN("") and not IN(string.rep("a", 97)) and not IN("Bob-") and not IN(" Bob"), "anything else is refused")
+
+-- The family's end, by key first.
+local G = { version = 3, key = KEY }
+check(F.Ended(G, { key = KEY, version = 3 }) and F.Ended(G, { key = KEY, version = 2 }), "an end covers its key's versions up to its own")
+check(not F.Ended(G, { key = KEY, version = 4 }) and not F.Ended(G, { key = KEY2, version = 1 }), "never a newer version, nor another key's")
 
 -- The addon messages.
 local msg = F.EncodeMsg("hi", 3, 2, 4, { "-", "Ana-Realm@2" })
@@ -328,7 +349,7 @@ check(F:Active() and #F:Guilds() == 2 and F:Mine() == BRANCH and not F:IsMain(),
 check(F:IsFamilyGuild("FILHOS DA HORDA") and F:IsFamilyGuild(BRANCH) and not F:IsFamilyGuild("Outra"), "IsFamilyGuild, SameGuildName's rules")
 check(F:IsOtherGuild(MAIN) and not F:IsOtherGuild(BRANCH), "the other guilds of the family")
 check(F:MainRankOf(BRANCH, 2) == 1 and F:Full() and F:RecruitTo() == BRANCH and F:Redirect() == nil, "ranks, full, recruitTo; a branch redirects nothing")
-check(env.joined[CH] == KEY, "the channel is joined with the key as its password")
+check(env.joined[CH] == PW, "the channel is joined with the key's derived password")
 local removedOurs = false
 for _, rm in ipairs(env.removed) do if rm.name == CH then removedOurs = true end end
 check(removedOurs, "and taken out of the chat frames")
@@ -384,13 +405,13 @@ check(F.stats.shown == shown + 1, "counted")
 local function famMsg(kind, gi_, rank_, fields_, sender, version)
   addonLine(CH, F.EncodeMsg(kind, version or 3, gi_, rank_, fields_), sender)
 end
-check(not F:IsOfficer(BRANCH, 3), "a branch's rank 3 is the main's 3: no officer under the default threshold")
-famMsg("hi", 1, 0, { "3" }, "Chefe-Realm")
-check(F:MainOfficerMax() == 3 and GuildOS.db.familyMainMax.max == 3, "a main officer's hi says the main's threshold")
-check(F:IsOfficer(BRANCH, 3) and not F:IsOfficer(BRANCH, 4), "a branch's rank 3 is the main's 3: an officer under it")
+check(not F:IsOfficer(BRANCH, 3) and F:IsOfficer(BRANCH, 2), "a branch's rank 2 is the main's 1: an officer under the default")
+famMsg("hi", 1, 0, { "9" }, "Random-Realm")
+check(F:MainOfficerMax() == 1 and GuildOS.db.familyMainMax == nil, "a claim never widens the main's threshold (review R3)")
 env.clock = env.clock + 10
-famMsg("hi", 1, 5, { "9" }, "Raso-Realm")
-check(F:MainOfficerMax() == 3, "a member above the threshold it says is not believed")
+famMsg("hi", 1, 0, { "0" }, "Chefe-Realm")
+check(F:MainOfficerMax() == 0 and not F:IsOfficer(BRANCH, 2) and F:IsOfficer(BRANCH, 0), "it may only narrow it")
+GuildOS.db.familyMainMax = nil
 local dropped = F.stats.msgDropped
 famMsg("hi", 2, 0, { "-" }, "Impostor-Realm")
 check(F.stats.msgDropped == dropped + 1, "a sender claiming our guild who is not on our roster is refused")
@@ -425,46 +446,121 @@ GuildOSDB.accountChars = { ["Ana-Realm"] = { name = "Ana", guild = BRANCH }, ["A
 check(F:SamePerson("Ana-Realm", "Alt-Realm") and not F:SamePerson("Ana-Realm", "Fora-Realm"), "this account's own characters in the family")
 F._hiSaid = nil
 local nAddon = #env.addon
-check(F:SayHi() and #env.addon == nAddon + 1, "hi once a session")
+check(not F:SharesChars() and F:SayHi() and #env.addon == nAddon + 1, "hi once a session")
 local hi = env.addon[#env.addon]
-check(hi.prefix == F.PREFIX and hi.channel == "CHANNEL" and hi.target == 7 and hi.text:find("Alt-Realm@1", 1, true)
-  and hi.text:find("Ana-Realm@2", 1, true) and not hi.text:find("Fora", 1, true), "on the channel, naming the account's family characters")
+check(hi.prefix == F.PREFIX and hi.channel == "CHANNEL" and hi.target == 7 and not hi.text:find("Realm@", 1, true),
+  "the account's characters are not named until the player says so (Settings › Privacy)")
 check(not F:SayHi(), "and not again")
+F:SetSharesChars(true)
+check(F:SayHi(true), "again, once the player turns it on")
+hi = env.addon[#env.addon]
+check(hi.text:find("Alt-Realm@1", 1, true) and hi.text:find("Ana-Realm@2", 1, true) and not hi.text:find("Fora", 1, true),
+  "now naming the account's family characters")
+GuildOSDB.accountChars["Neg-Realm"] = { name = "Neg", guild = MAIN }
+GuildOSDB.altAsk = { v = 1, pairs = { ["Ana-Realm|Neg-Realm"] = { d = "no" } } }
+GuildOS.AltAutoDetect = { _Asks = function() return GuildOSDB.altAsk.pairs end }
+check(F:SayHi(true) and not env.addon[#env.addon].text:find("Neg-Realm", 1, true)
+  and env.addon[#env.addon].text:find("Alt-Realm@1", 1, true), "never a character the player said no to in the alt question")
+GuildOS.AltAutoDetect = nil
+F:SetSharesChars(false)
+-- Somebody new says hello: ours goes back once (they did not hear the one we said earlier).
+F._hiSaid, F._hiReplyAt = true, nil
+local nHi = #env.addon
+env.clock = env.clock + 10
+famMsg("hi", 1, 0, { "-" }, "Novo-Realm")
+check(#env.addon == nHi + 1 and env.addon[#env.addon].text:find("^1\thi\t"), "a newcomer to the channel gets our hello")
+env.clock = env.clock + 10
+famMsg("hi", 1, 0, { "-" }, "Outro2-Realm")
+check(#env.addon == nHi + 1, "at most one a HI_REPLY_GAP")
+famMsg("hi", 1, 0, { "-" }, "Novo-Realm")
+check(#env.addon == nHi + 1, "and never to somebody already heard")
 
 -- The invite job, on this branch officer's client.
-GuildOS.db.familyMainMax = nil
+local AQ = GuildOS.ActionQueue
 check(F:MainOfficerMax() == 1, "back to 1 with no main officer heard")
 env.clock = env.clock + 10
-famMsg("inv", 1, 3, { "Recruta" }, "Raso-Realm")
-check(GuildOS.ActionQueue:Pending() == 0 and #env.invited == 0, "a job from a member of the main who is no officer: nothing")
+famMsg("inv", 1, 3, { "Recruta-Realm" }, "Raso-Realm")
+check(AQ:Pending() == 0 and #env.invited == 0, "a job from a member of the main who is no officer: nothing")
+GuildOS.db.recruitment.autoInvite.enabled = false
 env.clock = env.clock + 10
-famMsg("inv", 1, 0, { "Recruta" }, "Chefe-Realm")
-local item = GuildOS.ActionQueue:Peek()
-check((item and item.name == "Recruta" and item.verb == "invite to " .. BRANCH) or env.invited[1] == "Recruta",
-  "a job from the full main's officer: the branch's officer invites (the queue's key press)")
+famMsg("inv", 1, 0, { "Recruta-Realm" }, "Chefe-Realm")
+check(AQ:Pending() == 0 and #env.invited == 0, "the auto-invite off: a job does nothing (review R2)")
+GuildOS.db.recruitment.autoInvite.enabled = true
+env.clock = env.clock + 10
+famMsg("inv", 1, 0, { "Victim|cffff0000x" }, "Chefe-Realm")
+check(AQ:Pending() == 0 and #env.invited == 0, "a name that is no character's: nothing (review R2)")
+env.clock = env.clock + 10
+famMsg("inv", 1, 0, { "Recruta-Realm" }, "Chefe-Realm")
+local item = AQ:Peek()
+check(item and item.name == "Recruta, asked by Chefe" and item.verb == "invite to " .. BRANCH and #env.invited == 0,
+  "a job waits for this officer's key press or click, even where the game would invite at once, as that member's request")
 local said = false
-for _, p in ipairs(env.printed) do if p:find(MAIN .. " is full: invite Recruta to " .. BRANCH, 1, true) then said = true end end
-check(said, "and is told why")
+for _, p in ipairs(env.printed) do if p:find("Chefe asks you to invite Recruta-Realm to " .. BRANCH, 1, true) then said = true end end
+check(said, "and is told who asks")
+local nTook = #env.addon
+env.hardware = true
+AQ:Next()
+env.hardware = false
+check(env.invited[1] == "Recruta-Realm", "the key press invites the whole name")
+check(env.addon[nTook + 1] and env.addon[nTook + 1].text:find("^1\ttook\t3\t2\t2\tRecruta%-Realm$"), "and tells the family it was taken")
+-- Another officer of ours took one: off this queue.
+env.clock = env.clock + 10
+famMsg("inv", 1, 0, { "Segundo-Realm" }, "Chefe-Realm")
+check(AQ:Pending() == 1, "another job waits")
+famMsg("took", 2, 0, { "Segundo-Realm" }, "Intruso-Realm")
+check(AQ:Pending() == 1, "a 'took' from somebody not on our roster changes nothing")
+famMsg("took", 2, 0, { "Segundo-Realm" }, "Ofi-Realm")
+check(AQ:Pending() == 0, "one from our officer takes it off")
+-- The keyword's filters: a /who first, behind a key press too.
+GuildOS.db.recruitment.autoInvite.minLevel = 10
+env.clock = env.clock + 10
+famMsg("inv", 1, 0, { "Filtro-Realm" }, "Chefe-Realm")
+check(AQ:Peek() and AQ:Peek().kind == "who" and #env.invited == 1, "with filters, the /who waits for the key press")
+GuildOS.db.recruitment.autoInvite.minLevel = 0
+AQ:Clear()
+GuildOS.Recruitment._familyJobs = nil
+GuildOS.Recruitment._whoBusy = nil
 env.canInvite = false
-GuildOS.ActionQueue:Clear()
 env.clock = env.clock + 10
 famMsg("inv", 1, 0, { "Outro" }, "Chefe-Realm")
-check(GuildOS.ActionQueue:Pending() == 0, "a character that may not invite does nothing")
+check(AQ:Pending() == 0, "a character that may not invite does nothing")
 env.canInvite = true
 
 -- An alliance too: both work, and a family guild's /g is drawn once.
 GuildOS.db.allianceLink = { line = "GOS=NUCLEO:Kx7Pq2Lm9Z", rev = 1 }
 GuildOS.AllianceLink:_Changed()
 local ACH = Link.ChannelNameFor("NUCLEO", "Kx7Pq2Lm9Z")
-check(env.joined[ACH] == "Kx7Pq2Lm9Z" and env.joined[CH] == KEY, "the alliance's channel and the family's, both")
+check(env.joined[ACH] == "Kx7Pq2Lm9Z" and env.joined[CH] == PW, "the alliance's channel and the family's, both")
 local sentBefore = #env.sent
 pressEnter("GUILD", "duas vezes")
-check(#env.sent == sentBefore + 2, "a /g goes on both channels")
-local allyShown = Link.stats.shown
-fire("CHAT_MSG_CHANNEL", Link.Split("G", Link.Code(MAIN), "pela alianca", MAIN)[1], "Bob-Realm", "", "", "", "", 0, 5, ACH, 0, 2, "Player-1-B")
-check(Link.stats.shown == allyShown and (Link.stats.family or 0) == 1, "the alliance leaves a family guild's /g to the family channel")
-fire("CHAT_MSG_CHANNEL", Link.Split("G", Link.Code("Aliada"), "da alianca", "Aliada")[1], "Cid-Realm", "", "", "", "", 0, 5, ACH, 0, 3)
-check(Link.stats.shown == allyShown + 1, "and draws an allied guild's as before")
+check(#env.sent == sentBefore + 2 and env.sent[sentBefore + 1].target == 7 and env.sent[sentBefore + 2].target == 5,
+  "a /g goes on both channels, the family's first")
+-- One key press, one budget for both channels: where a second channel line of a press is refused, only one goes.
+GuildOSDB.probeInvite = { build = GuildOS.Client.build, results = { channelTwice = { click = false } } }
+sentBefore = #env.sent
+pressEnter("GUILD", "uma vez")
+check(#env.sent == sentBefore + 1 and env.sent[sentBefore + 1].target == 7, "one line a press: the family's (review R3a)")
+GuildOSDB.probeInvite = nil
+-- A family guild's line heard on both channels is drawn once, whichever comes first; nothing is left out by guild.
+local function allyLine(text, author, id)
+  fire("CHAT_MSG_CHANNEL", Link.Split("G", Link.Code(MAIN), text, MAIN)[1], author, "", "", "", "", 0, 5, ACH, 0, id, "Player-1-B")
+end
+env.clock = env.clock + 30
+local allyShown, famShown = Link.stats.shown, F.stats.shown
+channelLine(CH, Link.Split("G", Link.Code(MAIN), "pelos dois", MAIN)[1], "Bob-Realm", "Player-1-B")
+allyLine("pelos dois", "Bob-Realm", 2)
+check(F.stats.shown == famShown + 1 and Link.stats.shown == allyShown and (Link.stats.family or 0) == 1,
+  "the family's copy drawn, the alliance's not")
+allyLine("so pela alianca", "Bob-Realm", 3)
+check(Link.stats.shown == allyShown + 1, "a family guild's line heard only on the alliance's channel is drawn (review R3b)")
+allyLine("primeiro a alianca", "Cid-Realm", 4)
+channelLine(CH, Link.Split("G", Link.Code(MAIN), "primeiro a alianca", MAIN)[1], "Cid-Realm")
+check(Link.stats.shown == allyShown + 2 and F.stats.shown == famShown + 1, "the alliance's first: the family's copy is not drawn")
+env.clock = env.clock + 30
+channelLine(CH, Link.Split("G", Link.Code(MAIN), "pelos dois", MAIN)[1], "Bob-Realm", "Player-1-B")
+check(F.stats.shown == famShown + 2, "the same words later are a new line")
+fire("CHAT_MSG_CHANNEL", Link.Split("G", Link.Code("Aliada"), "da alianca", "Aliada")[1], "Cid-Realm", "", "", "", "", 0, 5, ACH, 0, 5)
+check(Link.stats.shown == allyShown + 3, "and an allied guild's as before")
 
 -- Status: never the key.
 local status = table.concat(F:StatusReport(), "\n")
@@ -475,12 +571,31 @@ env.block = { guild = BRANCH, at = 1790999500, family = contract({ key = KEY2, v
 F:EnsureJoined()
 F:EnsureJoined()
 local CH2 = F.ChannelNameFor(KEY2)
-check(env.joined[CH] == nil and env.joined[CH2] == KEY2, "a branch joined or left: a new channel")
+check(env.joined[CH] == nil and env.joined[CH2] == PW2, "a branch joined or left: a new channel")
+-- The game answers no guild for a moment (a reload): the channel stays.
+env.guild = nil
+F:EnsureJoined()
+check(env.joined[CH2] == PW2, "a guild the game does not answer for a moment leaves nothing")
+env.clock = env.clock + 30
+F:EnsureJoined()
+check(env.joined[CH2] == PW2, "nor half a minute of it")
+env.guild = BRANCH
+F:EnsureJoined()
+check(env.joined[CH2] == PW2 and F._guildUnknownSince == nil, "the guild back: as it was")
+env.guild = nil
+F:EnsureJoined()
+env.clock = env.clock + F.GUILD_SETTLE + 1
+F:EnsureJoined()
+check(env.joined[CH2] == nil, "a guild gone for good: the channel is left")
+env.guild = BRANCH
+F:EnsureJoined()
 -- The block names none: the family ends, its channel is left.
 env.block = { guild = BRANCH, at = 1790999600 }
 F:EnsureJoined()
-check(not F:Active() and env.joined[CH2] == nil and GuildOS.db.familyGone == 4, "a block that names none ends it")
-check(env.published[#env.published].data.gone == 4, "and the officer tells the guild")
+check(not F:Active() and env.joined[CH2] == nil and F.GoneOf(GuildOS.db).version == 4 and F.GoneOf(GuildOS.db).key == KEY2,
+  "a block that names none ends it, by its key and version")
+check(env.published[#env.published].data.gone.version == 4 and env.published[#env.published].data.gone.key == KEY2,
+  "and the officer tells the guild")
 
 -- ════════════════════════════════════════════════════════════════════════
 -- 3. The relay, on a member without the companion
@@ -496,21 +611,30 @@ relay({ act = "site", data = { f = contract({ key = "x" }), at = 1790999000 } },
 check(not F:Active(), "a relay that is not the contract is refused")
 relay({ act = "site", data = { f = contract(), at = 1790999000 } }, "Ofi")
 check(F:Active() and GuildOS.db.familySite.relayed, "an officer's relay is taken")
-relay({ act = "site", data = { f = contract({ version = 2, key = KEY2 }), at = 1790999900 } }, "Ofi")
-check(GuildOS.db.familySite.version == 3, "an older version never replaces it")
+relay({ act = "site", data = { f = contract({ version = 2 }), at = 1790999900 } }, "Ofi")
+check(GuildOS.db.familySite.version == 3, "an older version of its key never replaces it")
+relay({ act = "site", data = { f = contract({ version = 9, key = KEY2 }), at = 1790990000 } }, "Ofi")
+check(GuildOS.db.familySite.key == KEY, "another key from an older block does not")
 relay({ act = "site", data = { f = contract({ full = false }), at = 1790998000 } }, "Ofi")
 check(GuildOS.db.familySite.full == true, "nor an older block of the same version")
 relay({ act = "site", data = { f = contract({ full = false }), at = 1790999100 } }, "Ofi")
 check(GuildOS.db.familySite.full == nil, "a newer block of it does")
-relay({ act = "site", data = { gone = 2 } }, "Ofi")
+relay({ act = "site", data = { gone = { version = 2, key = KEY } } }, "Ofi")
 check(F:Active(), "an end of an older version ends nothing")
+relay({ act = "site", data = { gone = { version = 9, key = KEY2 } } }, "Ofi")
+check(F:Active(), "an end of another key's family ends nothing (review R1b)")
 relay({ act = "site", data = { gone = 3 } }, "Ofi")
-check(not F:Active() and GuildOS.db.familyGone == 3, "its end ends it")
+check(F:Active(), "an end that names no key is nothing")
+relay({ act = "site", data = { gone = { version = 3, key = KEY } } }, "Ofi")
+check(not F:Active() and F.GoneOf(GuildOS.db).version == 3, "its end ends it")
 relay({ act = "site", data = { f = contract(), at = 1790999999 } }, "Ofi")
 check(not F:Active(), "and the version that ended does not come back")
+relay({ act = "site", data = { f = contract({ key = KEY2, version = 1 }), at = 1791000000 } }, "Ofi")
+check(F:Active() and GuildOS.db.familySite.key == KEY2, "a new family with another key restarting at version 1 is taken (review R1)")
 env.block = { guild = BRANCH, at = 1790999000, family = contract({ version = 5, key = KEY2 }) }
+F:SyncSite()
 relay({ act = "site", data = { f = contract({ version = 6 }), at = 1790999999 } }, "Ofi")
-check(not GuildOS.db.familySite or not GuildOS.db.familySite.relayed, "never over this client's own block")
+check(GuildOS.db.familySite.version == 5 and not GuildOS.db.familySite.relayed, "never over this client's own block")
 
 -- ════════════════════════════════════════════════════════════════════════
 -- 4. The full main's officer: the keyword whisper goes to the branch
@@ -525,6 +649,7 @@ fire("PLAYER_ENTERING_WORLD")
 runTimers(130)
 check(F:IsMain() and F:Redirect() == BRANCH, "the main is full: newcomers go to the branch")
 check(F:MainOfficerMax() == 1 and F:IsOfficer(MAIN, 1), "the main's officer rule is its own threshold")
+check(F:KnownMainOfficer("Ana-Realm") and not F:KnownMainOfficer("Fora-Realm"), "the main vouches only for officers on its own roster")
 local lines = F:BadgeLines()
 check(F:BadgeText() == "Family: " .. MAIN .. " \194\183 " .. BRANCH and lines[1]:find("990/1000", 1, true)
   and lines[#lines] == MAIN .. " is full: newcomers go to " .. BRANCH .. ".", "the members tile's badge and tooltip")
@@ -539,7 +664,7 @@ for _, s in ipairs(env.sent) do if s.chatType == "WHISPER" then reply = s end en
 check(reply and reply.target == "Recruta-Realm" and reply.msg == MAIN .. " is full. You will be invited to " .. BRANCH .. ", the family's other guild.",
   "the newcomer is told where they go")
 local job = env.addon[nAddon2 + 1]
-check(job and job.prefix == F.PREFIX and job.text:find("^1\tinv\t3\t1\t0\tRecruta$"), "the job goes to the branch on the family channel")
+check(job and job.prefix == F.PREFIX and job.text:find("^1\tinv\t3\t1\t0\tRecruta%-Realm$"), "the job goes to the branch on the family channel, the whole name")
 local told = false
 for _, p in ipairs(env.printed) do if p:find("Ask Neta to invite them", 1, true) then told = true end end
 check(told, "the main's officer is told whom to ask")
@@ -551,6 +676,21 @@ fire("CHAT_MSG_WHISPER", "ginv", "Outro-Realm")
 local askAny = false
 for _, p in ipairs(env.printed) do if p:find("Ask an officer of " .. BRANCH .. " to invite them", 1, true) then askAny = true end end
 check(askAny and #env.addon == nAddon3, "out of the family channel: told to ask an officer of the branch")
+
+-- Full, and the site names no branch for newcomers: nothing invited into the main, the officer told (review R7).
+load("tbc", MAIN, 0)
+F = GuildOS.Family
+env.block = { guild = MAIN, at = 1790999000, family = contract({ recruitTo = false, guilds = {
+  { name = MAIN, main = true, self = true, members = 999, cap = 1000 }, { name = BRANCH, members = 12, cap = 1000 } } }) }
+env.roster = { { "Ana", 0 } }
+fire("PLAYER_ENTERING_WORLD")
+runTimers(130)
+check(F:Full() and not F:Redirect() and F:MainFull(), "full with no branch named")
+fire("CHAT_MSG_WHISPER", "ginv", "Recruta-Realm")
+runTimers(env.clock + 30)
+local noBranch = false
+for _, p in ipairs(env.printed) do if p:find("names no branch for newcomers: Recruta was not invited", 1, true) then noBranch = true end end
+check(#env.invited == 0 and GuildOS.ActionQueue:Pending() == 0 and noBranch, "never invited into a full main; the officer is told")
 
 -- ════════════════════════════════════════════════════════════════════════
 -- 5. WoW: Forever's branch officer: the /ginvite line to copy, with why
@@ -564,9 +704,17 @@ runTimers(130)
 check(F:Active(), "the family on WoW: Forever")
 addonLine(F:ChannelName(), F.EncodeMsg("inv", 3, 1, 0, { "Recruta" }), "Chefe-Sobrenome")
 local AQ = GuildOS.ActionQueue
-check(AQ:NextTyped() == "Recruta" and AQ:TypedNote("Recruta"):find(MAIN .. " is full and Recruta asked to join", 1, true)
-  and #env.invited == 0, "the line to copy, its note saying why")
+check(AQ:NextTyped() == "Recruta" and AQ:TypedNote("Recruta"):find("asks you to invite Recruta: " .. MAIN .. " is full", 1, true)
+  and #env.invited == 0, "the line to copy, its note saying who asks and why")
+local nT = #env.addon
 AQ:DoneTyped()
+check(env.addon[nT + 1] and env.addon[nT + 1].text:find("\ttook\t", 1, true), "copied: the family is told it was taken")
+addonLine(F:ChannelName(), F.EncodeMsg("inv", 3, 1, 0, { "Outra" }), "Chefe2-Sobrenome")
+check(AQ:NextTyped() == "Outra", "another job's line")
+env.roster[#env.roster + 1] = { "Ofi", 0 }
+F._ranksAt = nil
+addonLine(F:ChannelName(), F.EncodeMsg("took", 3, 2, 0, { "Outra" }), "Ofi")
+check(AQ:NextTyped() == nil, "another officer of ours took it: the line goes")
 check(AQ:TypedNote("Recruta") == nil, "the note goes with its line")
 
 print(("family: %d checks passed"):format(checks))

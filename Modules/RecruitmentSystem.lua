@@ -414,36 +414,82 @@ end
 -- An invite the whisper earned (#449). Through the officer action queue: at once where the game lets an addon
 -- invite from an event, else on the next key press of the queue's binding or a click of its toast. On WoW:
 -- Forever, the /ginvite line to copy. Without the queue (a test), at once.
--- `opts` (the family's job, Family:_OnInvite): `note`, what the line to copy says instead of "whispered the keyword",
--- and `verb`, what the queue's toast says.
+-- `opts` (the family's job, Family:_OnInvite): `note`, what the line to copy says instead of "whispered the keyword";
+-- `verb` and `label`, what the queue's toast says; `full`, the whole name to invite; `force`, always behind a key
+-- press or a click, never at once (a job off the channel is somebody's word, not this officer's); `onDone`, after it
+-- went. A /who the job waited for (FamilyInvite's filters) finds its job under the short name.
 function Recruitment:_DoInvite(name, opts)
+    opts = opts or (self._familyJobs and self._familyJobs[name])
+    if self._familyJobs then self._familyJobs[name] = nil end
     local AQ = GuildOS.ActionQueue
+    local full = opts and opts.full or nil
     if self:_InviteIsTyped() then
-        if AQ then AQ:OfferTyped(name, opts and opts.note) end
+        if AQ then AQ:OfferTyped(full or name, opts and opts.note, opts and opts.onDone) end
         return
     end
-    if not AQ then return self:_InviteNow(name) end
-    AQ:Add({ kind = "guildInvite", key = "ginv:" .. name, name = name, verb = opts and opts.verb,
+    if not AQ then
+        if opts and opts.force then return false end
+        return self:_InviteNow(name, full)
+    end
+    AQ:Add({ kind = "guildInvite", key = "ginv:" .. name, name = (opts and opts.label) or name,
+             verb = opts and opts.verb, force = opts and opts.force or nil,
              valid = function()
                  local BL = GuildOS.BanList
-                 if BL and (BL:IsBanned(name) or BL:AllianceBansFor(name)) then return false end
+                 if BL and (BL:IsBanned(full or name) or BL:AllianceBansFor(full or name)) then return false end
                  return not self:_OnInviteCooldown(name, GetServerTime())
              end,
-             run = function() return self:_InviteNow(name) end })
+             run = function()
+                 local went = self:_InviteNow(name, full)
+                 if went and opts and opts.onDone then pcall(opts.onDone) end
+                 return went
+             end })
 end
 
--- The family's job on a branch officer's client (Family:_OnInvite): the main is full and `name` whispered one of
--- its officers. Invited as a keyword whisper here would be (the bans and the cooldown checked), saying why.
-function Recruitment:FamilyInvite(name, main)
+-- The family's job on a branch officer's client (Family:_OnInvite): the main is full and `full` (the whole name,
+-- realm and all) whispered one of its officers. Only where this officer turned the auto-invite on, through its
+-- level and class filters (a /who first), never on its own: the toast's key press or click accepts it, and on WoW:
+-- Forever the officer copies the line. `asker` is who asked (shown: their word, not an order). `onDone` tells the
+-- family it was taken. Whether it was offered.
+function Recruitment:FamilyInvite(full, main, asker, onDone)
+    local cfg = GuildOS.db.recruitment and GuildOS.db.recruitment.autoInvite
+    if not (cfg and cfg.enabled) then return false end
+    local name = full:match("^([^-]+)") or full
     local BL = GuildOS.BanList
-    if BL and (BL:IsBanned(name) or BL:AllianceBansFor(name)) then return false end
+    if BL and (BL:IsBanned(full) or BL:AllianceBansFor(full)) then return false end
     if self:_OnInviteCooldown(name, GetServerTime()) then return false end
     local branch = GetGuildInfo("player") or "?"
-    GuildOS:Print(string.format(L["%s is full: invite %s to %s."], main, name, branch))
-    self:_DoInvite(name, {
-        note = string.format(L["%s is full and %s asked to join: they come to %s. The game lets no addon invite here: copy the line and send it (Ctrl+C, Enter, Ctrl+V, Enter)."], main, name, branch),
-        verb = string.format(L["invite to %s"], branch) })
+    local typed = self:_InviteIsTyped()
+    GuildOS:Print(string.format(L["%s asks you to invite %s to %s (%s is full)."],
+        asker, full, branch, main))
+    local opts = {
+        full = full, force = true, onDone = onDone,
+        label = string.format(L["%s, asked by %s"], name, asker),
+        verb = string.format(L["invite to %s"], branch),
+        note = string.format(L["%s asks you to invite %s: %s is full and they come to %s. The game lets no addon invite here: copy the line and send it (Ctrl+C, Enter, Ctrl+V, Enter)."], asker, full, main, branch),
+    }
+    local filtered = (cfg.minLevel or 0) > 0 or (cfg.classes and next(cfg.classes) ~= nil)
+    local AQ = GuildOS.ActionQueue
+    if filtered and not typed and AQ then
+        self._familyJobs = self._familyJobs or {}
+        self._familyJobs[name] = opts
+        AQ:Add({ kind = "who", key = "who:" .. name, name = opts.label, force = true,
+                 valid = function() return not self:_OnInviteCooldown(name, GetServerTime()) end,
+                 run = function() return self:_QualifyAndInvite(name) ~= false end })
+        return true
+    end
+    self:_DoInvite(name, opts)
     return true
+end
+
+-- A job the family says another officer took (Family "took"): off this officer's queue.
+function Recruitment:FamilyTaken(full)
+    local name = full:match("^([^-]+)") or full
+    if self._familyJobs then self._familyJobs[name] = nil end
+    local AQ = GuildOS.ActionQueue
+    if not AQ then return end
+    AQ:Remove("ginv:" .. name)
+    AQ:Remove("who:" .. name)
+    if AQ.DropTyped then AQ:DropTyped(full) end
 end
 
 function Recruitment:_InviteNow(name, full)
@@ -471,6 +517,13 @@ function Recruitment:_HandleKeywordWhisper(sender, author)
     if F and F:Redirect() then
         self:_MarkInvited(sender, GetServerTime(), cfg.cooldownSec)
         F:HandOff(sender, author)
+        return
+    end
+    -- Full with no branch named for newcomers: never invited into a full main; the officer is told.
+    if F and F.MainFull and F:MainFull() then
+        self:_MarkInvited(sender, GetServerTime(), cfg.cooldownSec)
+        GuildOS:Print(string.format(L["%s is full and guildos.me names no branch for newcomers: %s was not invited."],
+            F:Mine() or "?", sender))
         return
     end
     -- Filters need a /who (#449). C_FriendList.SendWho wants a hardware event (wiki; /gos probe invite measures

@@ -443,7 +443,14 @@ PAGES.profile = function(F)
         { indent = NOTE_INDENT })
 
     -- WoW: Forever's guild feed on guildos.me (issue #205), and the live guild map (#449): the member's own choice.
-    if GuildOS.Journal or GuildOS.GuildMap then F:Section(L["Privacy"]) end
+    if GuildOS.Journal or GuildOS.GuildMap or GuildOS.Family then F:Section(L["Privacy"]) end
+    -- The guild family (site spec 127): naming this account's characters to the family is the player's to choose.
+    if GuildOS.Family then
+        F:Check(L["Tell the family which characters are mine"],
+            L["Off unless you turn it on. Once a session your client names your characters in the family's guilds on the family's channel, where every member of every guild of the family who runs Guild OS can read it, so your characters there show as one person. Characters you said no to in the alt question are never named."],
+            function() return GuildOS.Family:SharesChars() end,
+            function(checked) GuildOS.Family:SetSharesChars(checked) end)
+    end
     if GuildOS.Journal then
         F:Check(L["Don't name me in Discord posts"], L["The guild's Discord posts leave your name out."],
             function() return GuildOS.Journal:IsOptedOut() end,
