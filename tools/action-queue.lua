@@ -464,6 +464,25 @@ box.scripts.OnEnterPressed(box)
 check(AQ:NextTyped() == "Fred Melo" and typedWin.shown and box.text == "/ginvite Fred Melo", "Enter: the next one")
 typedWin.opts.onClose(typedWin)
 check(AQ:NextTyped() == nil and not typedWin.shown, "the close: done")
+-- The family's job (review of c72e0dc): its onDone ("took") only when the line was copied or sent, never on the close
+-- or Escape, so the other officers keep a job nobody invited.
+local doneBy = {}
+AQ:OfferTyped("Gil Rios", "note", function() doneBy[#doneBy + 1] = "Gil" end)
+typedWin.opts.onClose(typedWin)
+check(#doneBy == 0 and AQ:NextTyped() == nil, "closed: no onDone")
+AQ:OfferTyped("Hel Paz", "note", function() doneBy[#doneBy + 1] = "Hel" end)
+for _, fn in ipairs(box.hooks.OnEscapePressed or {}) do fn(box) end
+if typedWin.shown then typedWin:Hide() end
+check(#doneBy == 0 and AQ:NextTyped() == nil, "Escape: no onDone")
+AQ:OfferTyped("Ivo Luz", "note", function() doneBy[#doneBy + 1] = "Ivo" end)
+box.scripts.OnEnterPressed(box)
+check(doneBy[1] == "Ivo", "Enter: the line was sent, its onDone runs")
+AQ:OfferTyped("Jon Sal", "note", function() doneBy[#doneBy + 1] = "Jon" end)
+IsControlKeyDown = function() return true end
+for _, fn in ipairs(box.hooks.OnKeyDown or {}) do fn(box, "C") end
+IsControlKeyDown = nil
+typedWin.opts.onClose(typedWin)
+check(doneBy[2] == "Jon", "Ctrl+C then the close: copied, its onDone runs")
 
 -- ── The binding ───────────────────────────────────────────────────────
 local fh = assert(io.open(ADDON .. "/Bindings.xml", "rb"))

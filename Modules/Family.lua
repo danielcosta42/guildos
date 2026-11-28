@@ -38,8 +38,8 @@
 --     (Settings › Chat, /gos family gchat). Our own guild's lines are never drawn (the game already did), nor our
 --     own echo, nor an ignored player's, nor anything the client keeps secret.
 --     Other kinds ride the same channel as addon messages (PREFIX, Family:OnMessage / Family:Send): "hi" (once a
---     session, and once back to somebody new: the sender's rank, the main officers' threshold, which a claim may only
---     narrow, and, only with the player's consent in Settings › Privacy, the account's characters in the family),
+--     session, and once back to somebody new from an officer: the sender's rank, the main officers' threshold, which
+--     nothing reads (a claim never moves it), and, only with the player's consent in Settings › Privacy, the account's characters in the family),
 --     "inv" (the invite job: always behind the branch officer's key press or click, as the asker's request, with the
 --     auto-invite on and its filters) and "took" (an officer took a job: the others drop it). The points pool will be another kind. A guild in an alliance too keeps both: one key press's
 --     lines are shared between the two channels, and a line heard on both is drawn once (Family.Seen).
@@ -85,6 +85,7 @@ Family.GUILD_SETTLE = 60    -- seconds the guild may read as none before its cha
 Family.DUP_WINDOW = 10      -- seconds a /g line drawn from one channel keeps its copy on the other from drawing
 Family.DUP_MAX    = 200
 Family.HI_REPLY_GAP = 30    -- seconds between two hellos sent back to somebody new
+Family.HI_REPLY_MAX = 5     -- seconds an officer waits, at random, before answering one
 Family.JOIN_REFUSED = { WRONG_PASSWORD = true, BANNED = true, INVALID_NAME = true, TOO_MANY_CHANNELS = true }
 
 Family.stats = { sent = 0, unsent = 0, heard = 0, shown = 0, dropped = 0, withheld = 0, msgs = 0, msgDropped = 0 }
@@ -424,16 +425,15 @@ function Family:MainFull()
     return fam ~= nil and fam.full == true and not fam.recruitTo and self._mineEntry == fam.main
 end
 
--- The main's officer threshold: ours in the main; in a branch, what the main's officers said on the channel ("hi"),
--- else 1 (the guild master and the first officer rank).
+-- The main's officer threshold: ours in the main; in a branch 1 (the guild master and the first officer rank). What
+-- the main's clients say of it on the channel is their word and never moves it either way: widened, anybody could
+-- become an officer; narrowed, a forged hello would drop every real officer's job (review of c72e0dc).
 function Family:MainOfficerMax()
     local fam = self:Get()
-    if not fam then return 1 end
-    if self._mineEntry == fam.main then
+    if fam and self._mineEntry == fam.main then
         return (GuildOS.db.settings and GuildOS.db.settings.officerMaxRank) or 1
     end
-    local held = GuildOS.db.familyMainMax
-    return (type(held) == "table" and held.version == fam.version and int(held.max, 0, Family.RANKS - 1)) or 1
+    return 1
 end
 
 -- Whether `guild`'s rank `rankIndex` is an officer of the family (the main's rule, through `ranks`).
@@ -980,11 +980,19 @@ function Family:_OnAddon(text, sender)
     Family.heard[who] = { g = guild, r = r, t = t }
     local fn = self.handlers[kind]
     if fn then GuildOS:SafeCall(fn, sender, guild, r, fields, gi) end
-    -- Somebody new said hello: ours back, at most once a HI_REPLY_GAP, so who joined earlier is heard by them too
-    -- (the officers a full main's officer is told to ask).
-    if kind == "hi" and fresh and self._hiSaid and t - (self._hiReplyAt or -math.huge) >= Family.HI_REPLY_GAP then
+    -- A hello from one of ours: an officer of our guild has said it, so ours need not (the reply below).
+    if kind == "hi" and guild == self._mineEntry then self._ourHiAt = t end
+    -- Somebody new said hello: an officer answers with ours, so who joined earlier is known to them (the officers a
+    -- full main's officer is told to ask). Only officers, after a random 0..HI_REPLY_MAX seconds, and not when
+    -- another officer of our guild said hello meanwhile; at most once a HI_REPLY_GAP. Members never answer: one
+    -- newcomer is a few hellos on the channel, not one from every client.
+    if kind == "hi" and fresh and guild ~= self._mineEntry and self._hiSaid and GuildOS:IsOfficer()
+       and t - (self._hiReplyAt or -math.huge) >= Family.HI_REPLY_GAP then
         self._hiReplyAt = t
-        self:SayHi(true)
+        GuildOS.Compat.After(math.random() * Family.HI_REPLY_MAX, function()
+            if (self._ourHiAt or -math.huge) >= t then return end
+            GuildOS:SafeCall(Family.SayHi, Family, true)
+        end)
     end
 end
 
@@ -1079,15 +1087,12 @@ function Family.ReadAccount(fam, senderKey, fields)
     return has and out or nil
 end
 
-function Family:_OnHi(sender, guild, rank, fields)
+function Family:_OnHi(sender, _, _, fields)
     local fam = self:Get()
     local db = GuildOS.db
-    -- The main officers' threshold, from one of them: their rank is their word (another guild's roster), so it may
-    -- only ever narrow who counts as an officer here, never widen it.
-    local max = int(tonumber(fields[1] or ""), 0, Family.RANKS - 1)
-    if max and guild == fam.main and rank and rank <= max and max < self:MainOfficerMax() and not self:IsMain() then
-        db.familyMainMax = { max = max, version = fam.version, at = now() }
-    end
+    -- fields[1], the main officers' threshold a main's officer says, is read by nobody (MainOfficerMax): kept on the
+    -- wire for the site's data or a check that can vouch for it.
+    db.familyMainMax = nil
     local key = GuildOS:SenderKey(sender)
     local account = key and Family.ReadAccount(fam, key, fields)
     if account then
@@ -1249,10 +1254,11 @@ function Family:_OnInvite(sender, guild, rank, fields)
     R:FamilyInvite(GuildOS:SenderName(name) or name, main, asker, function() Family:Send("took", { name }) end)
 end
 
--- Another officer of ours took a job: off this client's queue. Only from our own roster (Family:Sender).
-function Family:_OnTook(_, guild, _, fields)
+-- Another officer of ours took a job: off this client's queue. Only from our own roster (Family:Sender) at an
+-- officer's rank by our guild's own rule (GuildOS:IsOfficerByName): a member cannot cancel the officers' jobs.
+function Family:_OnTook(sender, guild, _, fields)
     local name = Family.InviteName(fields[1])
-    if not name or guild ~= self._mineEntry then return end
+    if not name or guild ~= self._mineEntry or not GuildOS:IsOfficerByName(sender) then return end
     local R = GuildOS.Recruitment
     if R and R.FamilyTaken then R:FamilyTaken(GuildOS:SenderName(name) or name) end
 end
@@ -1282,6 +1288,9 @@ function Family:StatusReport(at)
     out[#out + 1] = string.format("channel: %s · joined: %s%s", tostring(self:ChannelName()), index and ("yes (#"
         .. index .. ")") or "no", e and (" · refused: " .. e.reason) or "")
     local s = self.stats
+    if link().SharedPress and link().SharedPress() then
+        out[#out + 1] = "one channel line a key press (probed): each /g goes on the family's channel or the alliance's, in turn"
+    end
     out[#out + 1] = string.format("family /g: %s · sent %d · unsent %d · heard %d · shown %d · dropped %d · hidden %d"
         .. " · messages sent %d, dropped %d · main officers 0-%d", self:Bridge() and "shown" or "hidden", s.sent,
         s.unsent, s.heard, s.shown, s.dropped, s.withheld, s.msgs, s.msgDropped, self:MainOfficerMax())

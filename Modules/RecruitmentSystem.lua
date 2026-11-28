@@ -417,10 +417,8 @@ end
 -- `opts` (the family's job, Family:_OnInvite): `note`, what the line to copy says instead of "whispered the keyword";
 -- `verb` and `label`, what the queue's toast says; `full`, the whole name to invite; `force`, always behind a key
 -- press or a click, never at once (a job off the channel is somebody's word, not this officer's); `onDone`, after it
--- went. A /who the job waited for (FamilyInvite's filters) finds its job under the short name.
+-- went. Only the caller's own `opts`: a keyword invite never picks up a family job left for the same name.
 function Recruitment:_DoInvite(name, opts)
-    opts = opts or (self._familyJobs and self._familyJobs[name])
-    if self._familyJobs then self._familyJobs[name] = nil end
     local AQ = GuildOS.ActionQueue
     local full = opts and opts.full or nil
     if self:_InviteIsTyped() then
@@ -470,11 +468,16 @@ function Recruitment:FamilyInvite(full, main, asker, onDone)
     local filtered = (cfg.minLevel or 0) > 0 or (cfg.classes and next(cfg.classes) ~= nil)
     local AQ = GuildOS.ActionQueue
     if filtered and not typed and AQ then
-        self._familyJobs = self._familyJobs or {}
-        self._familyJobs[name] = opts
+        -- The /who's own job: _FinishWho takes it for this /who only, and drops it whatever the answer.
         AQ:Add({ kind = "who", key = "who:" .. name, name = opts.label, force = true,
                  valid = function() return not self:_OnInviteCooldown(name, GetServerTime()) end,
-                 run = function() return self:_QualifyAndInvite(name) ~= false end })
+                 run = function()
+                     if self._whoBusy then return false end
+                     self._whoJob = { name = name, opts = opts }
+                     local went = self:_QualifyAndInvite(name) ~= false
+                     if not went then self._whoJob = nil end
+                     return went
+                 end })
         return true
     end
     self:_DoInvite(name, opts)
@@ -484,7 +487,7 @@ end
 -- A job the family says another officer took (Family "took"): off this officer's queue.
 function Recruitment:FamilyTaken(full)
     local name = full:match("^([^-]+)") or full
-    if self._familyJobs then self._familyJobs[name] = nil end
+    if self._whoJob and self._whoJob.name == name then self._whoJob.opts = nil end
     local AQ = GuildOS.ActionQueue
     if not AQ then return end
     AQ:Remove("ginv:" .. name)
@@ -1058,15 +1061,20 @@ function Recruitment:_FinishWho(sender, info)
     if self._whoFrame then self._whoFrame:UnregisterEvent("WHO_LIST_UPDATE") end
     GuildOS.Compat.SetWhoToUI(false)
     self._whoBusy = nil
+    -- A family job's /who (FamilyInvite): its job, taken here whatever the answer, never left for a later invite.
+    local job = self._whoJob
+    self._whoJob = nil
+    local opts = job and job.name == sender and job.opts or nil
+    if job and job.name == sender and not opts then return end   -- the job was taken by another officer meanwhile
     local cfg = GuildOS.db.recruitment.autoInvite
     -- Re-check cooldown/ban in case time passed.
     if GuildOS.BanList and (GuildOS.BanList:IsBanned(sender) or GuildOS.BanList:AllianceBansFor(sender)) then return end
     if self:_OnInviteCooldown(sender, serverNow()) then return end
     if info then
-        if self:_PassesFilters(info, cfg) then self:_DoInvite(sender) end
+        if self:_PassesFilters(info, cfg) then self:_DoInvite(sender, opts) end
     else
         -- couldn't confirm → fail-safe
-        if cfg.whoFallback == "invite" then self:_DoInvite(sender) end
+        if cfg.whoFallback == "invite" then self:_DoInvite(sender, opts) end
     end
 end
 

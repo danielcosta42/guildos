@@ -16,7 +16,7 @@
 --     own guild's line, an ignored player's, a secret one or an unknown guild's; the player's switch hides it; a
 --     guild in an alliance too draws a family guild's /g once;
 --   * the addon messages ("hi", "inv", "took"): a sender on our roster is of our guild at its roster rank, one claiming
---     our guild and not on it is refused, another version's or a burst's are dropped; a claim only ever narrows the
+--     our guild and not on it is refused, another version's or a burst's are dropped; a claim never moves the
 --     main officers' threshold; the account's characters only with the player's consent and never one declined in
 --     the alt prompt (both sides must say it); a newcomer gets our hello once; the invite job only from an officer of
 --     the full main, a name of a character's shape, with the auto-invite on and its filters, always behind this
@@ -410,8 +410,8 @@ famMsg("hi", 1, 0, { "9" }, "Random-Realm")
 check(F:MainOfficerMax() == 1 and GuildOS.db.familyMainMax == nil, "a claim never widens the main's threshold (review R3)")
 env.clock = env.clock + 10
 famMsg("hi", 1, 0, { "0" }, "Chefe-Realm")
-check(F:MainOfficerMax() == 0 and not F:IsOfficer(BRANCH, 2) and F:IsOfficer(BRANCH, 0), "it may only narrow it")
-GuildOS.db.familyMainMax = nil
+check(F:MainOfficerMax() == 1 and F:IsOfficer(BRANCH, 2) and GuildOS.db.familyMainMax == nil,
+  "nor narrows it, and nothing of it is kept (review of c72e0dc: a forged 0 dropped every rank-1 officer's job)")
 local dropped = F.stats.msgDropped
 famMsg("hi", 2, 0, { "-" }, "Impostor-Realm")
 check(F.stats.msgDropped == dropped + 1, "a sender claiming our guild who is not on our roster is refused")
@@ -463,17 +463,32 @@ check(F:SayHi(true) and not env.addon[#env.addon].text:find("Neg-Realm", 1, true
   and env.addon[#env.addon].text:find("Alt-Realm@1", 1, true), "never a character the player said no to in the alt question")
 GuildOS.AltAutoDetect = nil
 F:SetSharesChars(false)
--- Somebody new says hello: ours goes back once (they did not hear the one we said earlier).
+-- Somebody new says hello: an officer's goes back once, after a moment (they did not hear the one we said earlier).
 F._hiSaid, F._hiReplyAt = true, nil
 local nHi = #env.addon
 env.clock = env.clock + 10
 famMsg("hi", 1, 0, { "-" }, "Novo-Realm")
-check(#env.addon == nHi + 1 and env.addon[#env.addon].text:find("^1\thi\t"), "a newcomer to the channel gets our hello")
+check(#env.addon == nHi, "not at once")
+runTimers(env.clock + F.HI_REPLY_MAX + 1)
+check(#env.addon == nHi + 1 and env.addon[#env.addon].text:find("^1\thi\t"), "a newcomer to the channel gets an officer's hello")
 env.clock = env.clock + 10
 famMsg("hi", 1, 0, { "-" }, "Outro2-Realm")
+runTimers(env.clock + F.HI_REPLY_MAX + 1)
 check(#env.addon == nHi + 1, "at most one a HI_REPLY_GAP")
 famMsg("hi", 1, 0, { "-" }, "Novo-Realm")
+runTimers(env.clock + F.HI_REPLY_MAX + 1)
 check(#env.addon == nHi + 1, "and never to somebody already heard")
+env.clock = env.clock + F.HI_REPLY_GAP + 1
+famMsg("hi", 1, 0, { "-" }, "Novo3-Realm")
+famMsg("hi", 2, 0, { "-" }, "Ofi-Realm")
+runTimers(env.clock + F.HI_REPLY_MAX + 1)
+check(#env.addon == nHi + 1, "another officer of ours answered first: ours stays quiet")
+env.officer = false
+env.clock = env.clock + F.HI_REPLY_GAP + 1
+famMsg("hi", 1, 0, { "-" }, "Novo4-Realm")
+runTimers(env.clock + F.HI_REPLY_MAX + 1)
+check(#env.addon == nHi + 1, "a member never answers")
+env.officer = true
 
 -- The invite job, on this branch officer's client.
 local AQ = GuildOS.ActionQueue
@@ -509,6 +524,9 @@ famMsg("inv", 1, 0, { "Segundo-Realm" }, "Chefe-Realm")
 check(AQ:Pending() == 1, "another job waits")
 famMsg("took", 2, 0, { "Segundo-Realm" }, "Intruso-Realm")
 check(AQ:Pending() == 1, "a 'took' from somebody not on our roster changes nothing")
+famMsg("took", 2, 0, { "Segundo-Realm" }, "Neto-Realm")
+check(AQ:Pending() == 1, "nor one from a member of ours who is no officer (review of c72e0dc)")
+env.officers["Ofi-Realm"] = true
 famMsg("took", 2, 0, { "Segundo-Realm" }, "Ofi-Realm")
 check(AQ:Pending() == 0, "one from our officer takes it off")
 -- The keyword's filters: a /who first, behind a key press too.
@@ -516,10 +534,21 @@ GuildOS.db.recruitment.autoInvite.minLevel = 10
 env.clock = env.clock + 10
 famMsg("inv", 1, 0, { "Filtro-Realm" }, "Chefe-Realm")
 check(AQ:Peek() and AQ:Peek().kind == "who" and #env.invited == 1, "with filters, the /who waits for the key press")
+local R = GuildOS.Recruitment
+env.hardware = true
+AQ:Next()
+env.hardware = false
+check(R._whoJob and R._whoJob.name == "Filtro", "the key press runs the /who, its job held for its answer")
+R:_FinishWho("Filtro", { level = 5, class = "MAGE" })
+check(R._whoJob == nil and AQ:Pending() == 0, "a level under the filter: nothing, and the job is gone")
 GuildOS.db.recruitment.autoInvite.minLevel = 0
+R:_MarkInvited("Filtro", 0, 0)
+R:_DoInvite("Filtro")
+local plain = AQ:Peek()
+check(plain and plain.name == "Filtro" and not plain.force and plain.verb == nil or (not plain and env.invited[#env.invited] == "Filtro"),
+  "a later keyword invite of the same name is a plain one: no family job takes it over")
 AQ:Clear()
-GuildOS.Recruitment._familyJobs = nil
-GuildOS.Recruitment._whoBusy = nil
+R._whoBusy = nil
 env.canInvite = false
 env.clock = env.clock + 10
 famMsg("inv", 1, 0, { "Outro" }, "Chefe-Realm")
@@ -533,13 +562,27 @@ local ACH = Link.ChannelNameFor("NUCLEO", "Kx7Pq2Lm9Z")
 check(env.joined[ACH] == "Kx7Pq2Lm9Z" and env.joined[CH] == PW, "the alliance's channel and the family's, both")
 local sentBefore = #env.sent
 pressEnter("GUILD", "duas vezes")
-check(#env.sent == sentBefore + 2 and env.sent[sentBefore + 1].target == 7 and env.sent[sentBefore + 2].target == 5,
-  "a /g goes on both channels, the family's first")
--- One key press, one budget for both channels: where a second channel line of a press is refused, only one goes.
+check(#env.sent == sentBefore + 2, "a /g goes on both channels")
+local function count(from)
+  local f, a = 0, 0
+  for i = from, #env.sent do if env.sent[i].target == 7 then f = f + 1 elseif env.sent[i].target == 5 then a = a + 1 end end
+  return f, a
+end
+sentBefore = #env.sent
+pressEnter("GUILD", string.rep("palavra ", 90))
+local fN, aN = count(sentBefore + 1)
+check(fN == 3 and aN == 3, "a long line: each channel its own lines of the press (review of c72e0dc)")
+-- Where a second channel line of a press is refused (the probe), both share one, taking turns.
 GuildOSDB.probeInvite = { build = GuildOS.Client.build, results = { channelTwice = { click = false } } }
 sentBefore = #env.sent
 pressEnter("GUILD", "uma vez")
-check(#env.sent == sentBefore + 1 and env.sent[sentBefore + 1].target == 7, "one line a press: the family's (review R3a)")
+local f1, a1 = count(sentBefore + 1)
+sentBefore = #env.sent
+pressEnter("GUILD", "outra vez")
+local f2, a2 = count(sentBefore + 1)
+check(f1 + a1 == 1 and f2 + a2 == 1 and f1 + f2 == 1 and a1 + a2 == 1, "one line a press, the channels in turn")
+check(table.concat(F:StatusReport(), "\n"):find("one channel line a key press", 1, true)
+  and table.concat(Link:StatusReport(), "\n"):find("one channel line a key press", 1, true), "both statuses say so")
 GuildOSDB.probeInvite = nil
 -- A family guild's line heard on both channels is drawn once, whichever comes first; nothing is left out by guild.
 local function allyLine(text, author, id)
@@ -561,6 +604,14 @@ channelLine(CH, Link.Split("G", Link.Code(MAIN), "pelos dois", MAIN)[1], "Bob-Re
 check(F.stats.shown == famShown + 2, "the same words later are a new line")
 fire("CHAT_MSG_CHANNEL", Link.Split("G", Link.Code("Aliada"), "da alianca", "Aliada")[1], "Cid-Realm", "", "", "", "", 0, 5, ACH, 0, 5)
 check(Link.stats.shown == allyShown + 3, "and an allied guild's as before")
+-- The family's /g hidden: hidden from the alliance's channel too.
+F:SetBridge(false)
+env.clock = env.clock + 30
+allyLine("escondido", "Bob-Realm", 6)
+check(Link.stats.shown == allyShown + 3, "the family's /g hidden: a family guild's line on the alliance's channel is hidden too")
+fire("CHAT_MSG_CHANNEL", Link.Split("G", Link.Code("Aliada"), "ainda", "Aliada")[1], "Cid-Realm", "", "", "", "", 0, 5, ACH, 0, 7)
+check(Link.stats.shown == allyShown + 4, "an allied guild's still shows")
+F:SetBridge(true)
 
 -- Status: never the key.
 local status = table.concat(F:StatusReport(), "\n")
@@ -707,12 +758,19 @@ local AQ = GuildOS.ActionQueue
 check(AQ:NextTyped() == "Recruta" and AQ:TypedNote("Recruta"):find("asks you to invite Recruta: " .. MAIN .. " is full", 1, true)
   and #env.invited == 0, "the line to copy, its note saying who asks and why")
 local nT = #env.addon
-AQ:DoneTyped()
+AQ:OfferTyped("Antes", nil, function() error("never") end)
+AQ:DoneTyped(true)
 check(env.addon[nT + 1] and env.addon[nT + 1].text:find("\ttook\t", 1, true), "copied: the family is told it was taken")
+nT = #env.addon
+AQ:DoneTyped()
+check(#env.addon == nT, "closed without copying: nothing told, the other officers keep it (review of c72e0dc)")
 addonLine(F:ChannelName(), F.EncodeMsg("inv", 3, 1, 0, { "Outra" }), "Chefe2-Sobrenome")
 check(AQ:NextTyped() == "Outra", "another job's line")
 env.roster[#env.roster + 1] = { "Ofi", 0 }
+env.roster[#env.roster + 1] = { "Membro", 7 }
 F._ranksAt = nil
+addonLine(F:ChannelName(), F.EncodeMsg("took", 3, 2, 0, { "Outra" }), "Membro")
+check(AQ:NextTyped() == "Outra", "a member's 'took' changes nothing")
 addonLine(F:ChannelName(), F.EncodeMsg("took", 3, 2, 0, { "Outra" }), "Ofi")
 check(AQ:NextTyped() == nil, "another officer of ours took it: the line goes")
 check(AQ:TypedNote("Recruta") == nil, "the note goes with its line")

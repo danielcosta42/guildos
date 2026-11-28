@@ -251,7 +251,7 @@ end
 
 --- Offers `name`'s invite as a line to copy; the UI shows it (onTyped). `note`, optional: what the window says of
 --- it in place of "whispered the keyword" (the family's job: the main is full); `onDone`, optional: run when the
---- line was copied or dismissed (DoneTyped). Whether it was offered.
+--- line was copied or sent (DoneTyped(true)), never when it was only dismissed. Whether it was offered.
 function AQ:OfferTyped(name, note, onDone)
     if type(name) ~= "string" or name == "" then return false end
     for _, n in ipairs(S.typed) do
@@ -291,10 +291,11 @@ function AQ:TypedNote(name)
     return name and S.typedNote[name] or nil
 end
 
---- The line was copied (or dismissed): the next one, if any.
-function AQ:DoneTyped()
+--- The line was copied (or dismissed): the next one, if any. `copied`: the player copied or sent it (Ctrl+C, Enter);
+--- only then does its onDone run (Escape and the close are no invite: the family's other officers keep the job).
+function AQ:DoneTyped(copied)
     local done = table.remove(S.typed, 1)
-    local fn = done and S.typedDone[done]
+    local fn = done and copied and S.typedDone[done]
     if done then S.typedNote[done], S.typedDone[done] = nil, nil end
     if fn then pcall(fn) end
     return S.typed[1]
