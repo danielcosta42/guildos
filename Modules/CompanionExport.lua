@@ -1170,7 +1170,7 @@ function Companion:Build()
 
     local text, why = onTheWire(payload)
     if not text then return nil, why end
-    return text, payload.count
+    return text, payload.count, payload
 end
 
 ----------------------------------------------------------------------
@@ -1225,7 +1225,7 @@ function Companion:BuildSelf()
 
     local text, why = onTheWire(payload)
     if not text then return nil, why end
-    return text, payload.count
+    return text, payload.count, payload
 end
 
 ----------------------------------------------------------------------
@@ -1244,8 +1244,44 @@ end
 -- The builds are wrapped. A payload that fails on the way out must never be
 -- the reason someone's client hangs on logout.
 ----------------------------------------------------------------------
+-- One string per guild beside the field above (the site's specs/126 §4.1): an account with characters in two guilds
+-- kept only the guild of whoever logged out last, and the companion sent that guild's data under the other's code.
+-- The new companion picks the entry of its code's guild; an old one reads only the field above, since an entry holds
+-- its payload WITHOUT the GOSCOMP1: prefix (the old companion lifts the first prefixed string in the file, and a
+-- table's keys are written in no fixed order). Keyed by the export's guildKey, with the guild's name beside it (on
+-- WoW: Forever the realm in the key is not stable, and the companion matches by name there). Each entry is kept
+-- BY_GUILD_DAYS from its own `at`.
+Companion.BY_GUILD_DAYS = 14
+local function prefixLess(text)
+    local p = WIRE_PREFIX
+    if type(text) ~= "string" or text:sub(1, #p) ~= p then return nil end
+    return text:sub(#p + 1)
+end
+function Companion.StoreByGuild(db, text, payload, isSelf, now)
+    if type(db) ~= "table" then return false end
+    now = now or time()
+    local map = type(db.__companionByGuild) == "table" and db.__companionByGuild or {}
+    db.__companionByGuild = map
+    local limit = Companion.BY_GUILD_DAYS * 86400
+    for k, e in pairs(map) do
+        if type(e) ~= "table" or now - (tonumber(e.at) or 0) > limit then map[k] = nil end
+    end
+    local body = prefixLess(text)
+    local key = type(payload) == "table" and payload.guildKey
+    if not body or type(key) ~= "string" or key == "" then return false end
+    -- One entry a guild: the same guild under another key (WoW: Forever's realm in the key is not stable) goes.
+    local gname = type(payload.guildName) == "string" and payload.guildName:lower() or nil
+    if gname then
+        for k, e in pairs(map) do
+            if k ~= key and type(e.guildName) == "string" and e.guildName:lower() == gname then map[k] = nil end
+        end
+    end
+    map[key] = { body = body, at = now, self = isSelf and true or false, guildName = payload.guildName }
+    return true
+end
+
 local function writeExport()
-    local ok, text = pcall(Companion.Build, Companion)
+    local ok, text, _, payload = pcall(Companion.Build, Companion)
     -- Build answers nil for the ordinary cases as well — logged out on a
     -- guildless alt, nobody has published anything yet. Keeping the previous
     -- string beats replacing a good payload with nothing.
@@ -1256,17 +1292,27 @@ local function writeExport()
         -- say "last written".
         GuildOSDB.__companionAt = time()
         GuildOSDB.__companionSelf = nil
+        pcall(Companion.StoreByGuild, GuildOSDB, text, payload, false)
     elseif GuildOSDB.__companionSelf then
         -- Unless the previous string is a pack from before the switch went on, which is
         -- no good payload: it is what an officer's upload must never pick.
         GuildOSDB.__companion, GuildOSDB.__companionSelf = nil, nil
+        -- And this guild's pack in the map, for the same reason.
+        local map, guild = GuildOSDB.__companionByGuild, GetGuildInfo and GetGuildInfo("player")
+        if type(map) == "table" and type(guild) == "string" then
+            for k, e in pairs(map) do
+                if type(e) == "table" and e.self and type(e.guildName) == "string"
+                   and e.guildName:lower() == guild:lower() then map[k] = nil end
+            end
+        end
     end
 end
 
 local function writePack()
-    local ok, text = pcall(Companion.BuildSelf, Companion)
+    local ok, text, _, payload = pcall(Companion.BuildSelf, Companion)
     if ok and type(text) == "string" then
         GuildOSDB.__companion = text
+        pcall(Companion.StoreByGuild, GuildOSDB, text, payload, true)
         -- No __companionAt: the Web panel's "last written" and Activation's publish
         -- step read it as the guild publishing, and a pack is not that.
         GuildOSDB.__companionSelf = true

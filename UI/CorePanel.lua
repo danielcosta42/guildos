@@ -299,7 +299,17 @@ function GuildOS:CreateCoresPanel(panel)
                 self.body:SetHeight(math.max(1, h))
                 return self:GetHeight()
             end
+            -- What the card is made of; anything else on it was drawn by a build (#449: a tab's texts and icons
+            -- drawn straight on a pooled card came back under the next tab's when the card was handed out again).
+            card.base = {}
+            for _, r in ipairs({ card:GetRegions() }) do card.base[r] = true end
+            for _, c in ipairs({ card:GetChildren() }) do card.base[c] = true end
             cardPool[cardsUsed] = card
+        else
+            for _, r in ipairs({ card:GetRegions() }) do if not card.base[r] then r:Hide() end end
+            for _, c in ipairs({ card:GetChildren() }) do if not card.base[c] then c:Hide() end end
+            for _, r in ipairs({ card.body:GetRegions() }) do r:Hide() end
+            for _, c in ipairs({ card.body:GetChildren() }) do c:Hide() end
         end
         track(card)
         card.titled = (title and title ~= "") and true or false
@@ -1183,17 +1193,32 @@ function GuildOS:CreateCoresPanel(panel)
         row.badge = UI:CreateBadge(row, L["active in the raid"], C.ok)
         row.badge:SetPoint("LEFT", lbl, "RIGHT", 8, 0)
         local sub = MakeLabel(row, "", SP.META, C.textSoft.r, C.textSoft.g, C.textSoft.b)
-        sub:SetPoint("BOTTOMLEFT", 42, 9)
+        -- One line under the name, cut with "…" when the list is narrow (#449: hung by its bottom and free to wrap,
+        -- a long line grew upward over the name); the whole line is in the tooltip.
+        sub:SetPoint("TOPLEFT", lbl, "BOTTOMLEFT", 0, -4)
         sub:SetPoint("RIGHT", row, "RIGHT", -6, 0)
         sub:SetJustifyH("LEFT")
+        if sub.SetWordWrap then sub:SetWordWrap(false) end
         row.label, row.sub = lbl, sub
         row:SetScript("OnClick", function(self)
             selectedCore = self.coreName
             BuildSettings(self.coreName)
             RebuildList()
         end)
-        row:SetScript("OnEnter", function() hover:Show() end)
-        row:SetScript("OnLeave", function() hover:Hide() end)
+        row:SetScript("OnEnter", function(self)
+            hover:Show()
+            if GameTooltip and self.coreName then
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:AddLine(self.coreName, 1, 1, 1)
+                local line = sub:GetText()
+                if line and line ~= "" then GameTooltip:AddLine(line, 0.8, 0.8, 0.8, true) end
+                GameTooltip:Show()
+            end
+        end)
+        row:SetScript("OnLeave", function()
+            hover:Hide()
+            if GameTooltip then GameTooltip:Hide() end
+        end)
         coreRows[idx] = row
         return row
     end

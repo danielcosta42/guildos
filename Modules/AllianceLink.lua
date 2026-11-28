@@ -1135,6 +1135,13 @@ function Link:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName
         return
     end
     self.stats.shown = self.stats.shown + 1
+    -- The speaker's class, from the line's GUID: the plain line names them in their class colour as /g does (#449:
+    -- on WoW: Forever the game's handler never takes the replay, so every allied name came out in plain green).
+    local class
+    if guid and GetPlayerInfoByGUID and not GuildOS.Compat.IsSecret(guid) then
+        local _, c = GetPlayerInfoByGUID(guid)
+        if type(c) == "string" and not GuildOS.Compat.IsSecret(c) then class = c end
+    end
     local tagged = "|cff" .. GuildOS.Alliance.GuildColorHex(guild) .. "[" .. guild .. "]|r " .. text
     for i = 1, (NUM_CHAT_WINDOWS or 10) do
         local f = _G["ChatFrame" .. i]
@@ -1144,16 +1151,11 @@ function Link:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName
                 -- In the guild chat's own colour: AddMessage without one prints white (#449, the allied lines
                 -- showed white under green guild lines where the game's handler would not take the replay).
                 local r, g, b = Link.GuildChatColor()
-                f:AddMessage(Link.FormatPlain(guild, author, text), r, g, b)
+                f:AddMessage(Link.FormatPlain(guild, author, text, class), r, g, b)
             end
         end
     end
     if GuildOS.GuildChat and GuildOS.GuildChat.AddAllied then
-        local class
-        if guid and GetPlayerInfoByGUID and not GuildOS.Compat.IsSecret(guid) then
-            local _, c = GetPlayerInfoByGUID(guid)
-            if not GuildOS.Compat.IsSecret(c) then class = c end
-        end
         GuildOS.GuildChat:AddAllied(guild, { n = who, m = text, c = class })
     end
 end
@@ -1184,9 +1186,14 @@ function Link.GuildChatColor()
     return 0.25, 1.0, 0.25
 end
 
-function Link.FormatPlain(guild, author, text)
+-- `class` (a class file name, from the line's GUID) colours the name as the game's /g does; without it, the line's own.
+function Link.FormatPlain(guild, author, text, class)
     local tag = "|cff" .. GuildOS.Alliance.GuildColorHex(guild) .. "[" .. guild .. "]|r"
-    local who = tag .. " |Hplayer:" .. author .. "|h[" .. Link.Speaker(author) .. "]|h"
+    local name = Link.Speaker(author)
+    if type(class) == "string" and GuildOS.ClassColors and GuildOS.ClassColors[class] then
+        name = "|cff" .. GuildOS:GetClassColorHex(class) .. name .. "|r"
+    end
+    local who = tag .. " |Hplayer:" .. author .. "|h[" .. name .. "]|h"
     local head = (type(CHAT_GUILD_GET) == "string" and CHAT_GUILD_GET:find("%s", 1, true))
         and CHAT_GUILD_GET:format(who) or ("[" .. L["Guild"] .. "] " .. who .. ": ")
     return head .. text
