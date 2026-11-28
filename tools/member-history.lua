@@ -181,6 +181,31 @@ check(MH.Cap(big, 20) == 15 and big.F1 == nil and big.F16 ~= nil and big.F30 ~= 
 check(MH.Cap({ X = { stints = { { joinAt = 1 } } } }, 0) == 0, "a present member is never dropped")
 check(MH.MAX_KEYS * (MH.MAX_STINTS * 80 + MH.MAX_RANKS * 70) < 3 * 1024 * 1024, "the documented bound: under 3 MB")
 
+-- The earliest evidence of a join (Discord, thanks chioku_k): it moves a seen start earlier, never later, never
+-- over an exact one, never before the passage before ended.
+local e = {}
+MH.EnsureOpen(e, "GM", 9000)
+check(MH.ApplyEarliestJoin(e, "GM", 2000) and e.GM.stints[1].joinAt == 2000 and e.GM.stints[1].joinEst,
+  "an earlier sighting or the founding day moves a seen start earlier, still seen")
+check(not MH.ApplyEarliestJoin(e, "GM", 5000) and e.GM.stints[1].joinAt == 2000, "a later one never moves it later")
+MH.ApplyJoin(e, "Mem", 4000, false)
+check(not MH.ApplyEarliestJoin(e, "Mem", 1000) and e.Mem.stints[1].joinAt == 4000 and not e.Mem.stints[1].joinEst,
+  "an exact join (the game's line, the event log) is kept")
+MH.ApplyJoin(e, "Back", 1000, false); MH.ApplyLeave(e, "Back", 3000, "leave", nil, false); MH.ApplyJoin(e, "Back", 8000, true)
+check(MH.ApplyEarliestJoin(e, "Back", 500) and e.Back.stints[2].joinAt == 3000, "never before the passage before ended")
+check(not MH.ApplyEarliestJoin(e, "Nobody", 100) and e.Nobody == nil, "no passage, nothing made")
+check(MH.ApplyNoteJoin(e, "GM", 1800) and MH.ApplyEarliestJoin(e, "GM", 1500) and e.GM.stints[1].joinSrc == nil,
+  "it also beats a later day read from a note")
+do
+  local keepDb, keepF = GuildOS.db, GuildOS.Founding
+  GuildOS.db = { firstSeen = { GM = 9000, A = 7000 }, foundingJoins = { A = { joinedAt = 6000 } } }
+  GuildOS.Founding = { Founders = function() return { GM = { joinedAt = 2000 } } end }
+  check(MH:EarliestEvidence("GM") == 2000 and MH:EarliestEvidence("A") == 6000 and MH:EarliestEvidence("Z") == nil,
+    "the earliest of the first sighting, the member's claim and the founders' date")
+  check(MH:EarliestEvidence("GM", false) == 9000, "with no founders, the sighting")
+  GuildOS.db, GuildOS.Founding = keepDb, keepF
+end
+
 -- ── 3. The diff ───────────────────────────────────────────────────────────
 local base = {
   Ana = { r = 3, rn = "Member", lv = 58, n = "x", o = "y", off = 0 },

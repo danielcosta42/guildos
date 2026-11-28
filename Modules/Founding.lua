@@ -280,6 +280,10 @@ function Founding:_Founders()
             if seen and (not joinedAt or seen < joinedAt) then joinedAt, src = seen, "firstSeen" end
             local manual = f.manual and f.manual[key]
             local left = GuildOS.db.foundingLeft and GuildOS.db.foundingLeft[key]
+            -- The GM founded the guild: they joined on the founding day, not when a client first saw them, which
+            -- put them after members who joined later (Discord, thanks chioku_k). Nobody joined before it either.
+            if rankIndex == 0 and (not joinedAt or f.foundedAt < joinedAt) then joinedAt, src = f.foundedAt, "founded" end
+            if joinedAt and joinedAt < f.foundedAt then joinedAt = f.foundedAt end
             if rankIndex == 0 or manual or (not left and joinedAt and joinedAt <= last) then
                 out[key] = { joinedAt = joinedAt or f.foundedAt, src = src or "firstSeen" }
             end

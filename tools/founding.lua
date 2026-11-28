@@ -178,6 +178,14 @@ check(F:JoinedAtOf(key("Orin Vale")) == nil and F:JoinedAtOf(key("Early Bird")) 
 check(G.db.foundingJoins[key("Mira Thornwood")].src == "firstSeen", "and nobody claims the game's own date before a probe finds it")
 local founders = F:Founders()
 check(founders[key("Chehul Costa")], "the GM is always a founder")
+-- The GM founded the guild: their join is the founding day, not when a client first saw them, so no member who
+-- joined later is dated before them (Discord, thanks chioku_k).
+check(founders[key("Chehul Costa")].joinedAt == LAUNCH and founders[key("Chehul Costa")].src == "founded",
+  "the GM joined on the founding day, not when first seen: " .. tostring(founders[key("Chehul Costa")].joinedAt))
+for k, v in pairs(founders) do
+  check(v.joinedAt >= LAUNCH, "nobody joined before the founding day: " .. k)
+  check(v.joinedAt >= founders[key("Chehul Costa")].joinedAt, "nobody is dated before the founding GM: " .. k)
+end
 check(founders[key("Mira Thornwood")], "whoever joined inside the 14 days is one")
 check(founders[key("Tess Varn")] and founders[key("Tess Varn")].joinedAt == LAUNCH + 2 * DAY, "the earlier of a claim and this client's sighting")
 check(founders[key("Orin Vale")] and founders[key("Orin Vale")].src == "firstSeen", "a member with no claim, by when this client first saw them")

@@ -260,6 +260,51 @@ function MemberHistory.ApplyNoteJoin(h, key, t)
     return false
 end
 
+-- The earliest evidence of when a present member joined (`t`: first sighting, their own claim, the founding day):
+-- it fills the open passage's start when there is none, or replaces a later one GuildOS only saw or read from a
+-- note, never before the passage before it ended. An exact time (the game's line, the event log) is not replaced:
+-- it is the start of this passage. Stays "seen" (est). True when the history changed.
+function MemberHistory.ApplyEarliestJoin(h, key, t)
+    if type(key) ~= "string" or key == "" or type(t) ~= "number" or t <= 0 then return false end
+    local r = recOf(h, key, false)
+    local s = r and r.stints
+    local last = s and s[#s]
+    if not last or last.leftAt ~= nil then return false end
+    local prev = s[#s - 1]
+    if prev and prev.leftAt and t < prev.leftAt then t = prev.leftAt end
+    if last.joinAt == nil or (last.joinEst and t < last.joinAt) then
+        last.joinAt, last.joinEst, last.joinSrc = t, true, nil
+        return true
+    end
+    return false
+end
+
+-- The earliest of what this client knows of when `key` joined: its first sighting, the member's own claim
+-- (WoW: Forever's founding sync) and the founders' dates (the GM's is the founding day; `founders` is
+-- MemberHistory:FoundersNow(), read once per look). Nil when nothing.
+function MemberHistory:FoundersNow()
+    local F = GuildOS.Founding
+    if not (F and F.Founders) or (GuildOS.IsFeatureEnabled and not GuildOS:IsFeatureEnabled("founding")) then return nil end
+    local ok, founders = pcall(F.Founders, F)
+    return ok and type(founders) == "table" and founders or nil
+end
+
+function MemberHistory:EarliestEvidence(key, founders)
+    local db = GuildOS.db or {}
+    local best
+    local function take(v)
+        v = tonumber(v)
+        if v and v > 0 and (not best or v < best) then best = v end
+    end
+    take(db.firstSeen and db.firstSeen[key])
+    local claim = type(db.foundingJoins) == "table" and db.foundingJoins[key]
+    if type(claim) == "table" then take(claim.joinedAt) end
+    if founders == nil then founders = self:FoundersNow() end
+    local fo = founders and founders[key]
+    if type(fo) == "table" then take(fo.joinedAt) end
+    return best
+end
+
 -- A present member's open passage, made when none is: the first look at the guild, from what GuildOS
 -- knew of them (`t`, firstSeen), never before their last departure. True when one was made.
 function MemberHistory.EnsureOpen(h, key, t)
@@ -872,6 +917,13 @@ function MemberHistory:Scan()
     for _, row in ipairs(rows) do
         local r = row.cls and h[row.key]
         if type(r) == "table" and r.cls ~= row.cls then r.cls = row.cls end
+    end
+    -- Every look, the earliest evidence of each one's join wins over a later date GuildOS only saw: a founder's or
+    -- a claim that arrived after the history was first made (the founding GM dated after members who joined later).
+    local founders = self:FoundersNow() or false
+    for _, row in ipairs(rows) do
+        local t = self:EarliestEvidence(row.key, founders)
+        if t then MemberHistory.ApplyEarliestJoin(h, row.key, t) end
     end
     local base = db.memberHistoryBase
     local changes, shared
