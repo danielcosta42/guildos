@@ -5186,3 +5186,12 @@ L["Guild OS comes in two looks: the Hall, in wood and parchment, and the Gizmo, 
 L["skin, theme, gizmo, goblin, hall, flat, wood, parchment, graphite, copper"] = "皮膚, 主題, 外觀, 機巧, 哥布林, 大廳, 扁平, 木材, 羊皮紙, 石墨, 銅"
 L["Reload the interface to use the new look?"] = "重新載入介面以使用新外觀？"
 L["Look: %s."] = "外觀：%s。"
+
+-- Merging an older copy of this guild (Core/Utils.lua, Core/Commands.lua, Settings > Data and support, #460)
+L["Merge"] = "合併"
+L["Older copy of this guild"] = "本公會的舊副本"
+L["Merged, safe to delete"] = "已合併，可安全刪除"
+L["Merge the older copy %s into the data in use (%s)? Only what the data in use lacks is added; nothing is removed. The interface reloads."] = "將舊副本 %s 合併到正在使用的資料（%s）中？只新增正在使用的資料缺少的內容，不會刪除任何東西。介面將重新載入。"
+L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."] = "已將 %s 合併到正在使用的資料。現在可以在 設定 › 資料與支援 中刪除它。"
+L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."] = "清除 %s，即正在使用的 Guild OS 資料（%s），並重新載入介面？此操作無法復原。"
+L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."] = "此帳號上還有本公會的舊副本：%s（%s）。要保留兩者，請改用 設定 › 資料與支援 中的合併。"

@@ -5306,3 +5306,12 @@ L["Guild OS comes in two looks: the Hall, in wood and parchment, and the Gizmo, 
 L["skin, theme, gizmo, goblin, hall, flat, wood, parchment, graphite, copper"] = "skin, thème, apparence, bidule, gobelin, salle, plat, bois, parchemin, graphite, cuivre"
 L["Reload the interface to use the new look?"] = "Recharger l’interface pour utiliser la nouvelle apparence ?"
 L["Look: %s."] = "Apparence : %s."
+
+-- Merging an older copy of this guild (Core/Utils.lua, Core/Commands.lua, Settings > Data and support, #460)
+L["Merge"] = "Fusionner"
+L["Older copy of this guild"] = "Ancienne copie de cette guilde"
+L["Merged, safe to delete"] = "Fusionnée, peut être supprimée"
+L["Merge the older copy %s into the data in use (%s)? Only what the data in use lacks is added; nothing is removed. The interface reloads."] = "Fusionner l'ancienne copie %s dans les données utilisées (%s) ? Seul ce qui manque aux données utilisées est ajouté ; rien n'est retiré. L'interface se recharge."
+L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."] = "%s a été fusionnée dans les données utilisées. Elle peut maintenant être supprimée dans Paramètres › Données et aide."
+L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."] = "Effacer %s, les données Guild OS utilisées (%s), et recharger l'interface ? C'est irréversible."
+L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."] = "Une ancienne copie de cette guilde est aussi sur ce compte : %s (%s). Pour garder les deux, utilisez plutôt Fusionner dans Paramètres › Données et aide."

@@ -1121,10 +1121,7 @@ PAGES.data = function(F, isOfficer)
     F:Note(L["Each guild a character of this account was in keeps its own Guild OS data, and all of it loads at every login."], { gap = 2 })
     local dbList = {}
     F:Sync(function() dbList = GuildOS.GuildDatabases and GuildOS:GuildDatabases() or {} end)
-    local function sizeText(bytes)
-        if bytes >= 1024 * 1024 then return string.format(L["%.1f MB"], bytes / (1024 * 1024)) end
-        return string.format(L["%d KB"], math.max(1, math.floor(bytes / 1024 + 0.5)))
-    end
+    local function sizeText(bytes) return GuildOS.GuildDBSizeText(bytes) end
     for i = 1, GUILD_DB_ROWS do
         local holder = CreateFrame("Frame", nil, F.content)
         holder:SetSize(1, 26)
@@ -1135,14 +1132,21 @@ PAGES.data = function(F, isOfficer)
         local del = UI:CreateButton(holder, L["Delete"], 90, 24)
         UI:SetButtonVariant(del, "danger")
         del:SetPoint("RIGHT", holder, "RIGHT", 0, 0)
+        -- An older copy of this guild (#394, #460): merged into the one in use, never deleted before that.
+        local merge = UI:CreateButton(holder, L["Merge"], 90, 24)
+        merge:SetPoint("RIGHT", holder, "RIGHT", 0, 0)
         local inUse = UI:CreateText(holder, L["In use"], 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
-        inUse:SetPoint("RIGHT", holder, "RIGHT", 0, 0)
+        inUse:SetJustifyH("RIGHT")
         label:SetPoint("RIGHT", del, "LEFT", -8, 0)
         del:SetScript("OnClick", function()
             local e = dbList[i]
             if e and not e.current and not e.protected then
                 GuildOS:AskDeleteGuildDB(e.key, function() F:Refresh() end)
             end
+        end)
+        merge:SetScript("OnClick", function()
+            local e = dbList[i]
+            if e and e.copy and not e.merged then GuildOS:AskMergeGuildDB(e.key) end
         end)
         F:Sync(function()
             local e = dbList[i]
@@ -1152,11 +1156,26 @@ PAGES.data = function(F, isOfficer)
             elseif e.est then when = string.format(L["before %s"], GuildOS:DateText(e.opened, "/%Y"))
             else when = GuildOS:DateText(e.opened, "/%Y") end
             label:SetText(string.format(L["%s · %s · last opened %s"], GuildOS:GuildDBLabel(e), sizeText(e.bytes), when))
-            -- The one in use, and this guild's under another realm's key (#394), are never offered for deletion.
+            -- The one in use, and this guild's under another realm's key (#394), are never offered for deletion:
+            -- the latter is an older copy, with Merge; once merged it says so, and only then is it deletable.
             local kept = e.current or e.protected
+            local canMerge = (e.copy and not e.merged) and true or false
             del:SetShown(not kept)
-            inUse:SetText(e.current and L["In use"] or L["This guild"])
-            inUse:SetShown(kept and true or false)
+            merge:SetShown(canMerge)
+            inUse:ClearAllPoints()
+            if canMerge then
+                inUse:SetPoint("RIGHT", merge, "LEFT", -8, 0)
+            elseif not kept then
+                inUse:SetPoint("RIGHT", del, "LEFT", -8, 0)
+            else
+                inUse:SetPoint("RIGHT", holder, "RIGHT", 0, 0)
+            end
+            inUse:SetText(e.current and L["In use"] or e.merged and L["Merged, safe to delete"]
+                or e.copy and L["Older copy of this guild"] or L["This guild"])
+            inUse:SetShown((kept or e.merged) and true or false)
+            label:ClearAllPoints()
+            label:SetPoint("LEFT", 0, 0)
+            label:SetPoint("RIGHT", (kept or e.merged) and inUse or del, "LEFT", -8, 0)
         end)
         F:Row(holder, { h = 26, wide = true, gap = 4, shown = function() return dbList[i] ~= nil end })
     end

@@ -5186,3 +5186,12 @@ L["Guild OS comes in two looks: the Hall, in wood and parchment, and the Gizmo, 
 L["skin, theme, gizmo, goblin, hall, flat, wood, parchment, graphite, copper"] = "스킨, 테마, 외형, 기계장치, 고블린, 회관, 평면, 나무, 양피지, 흑연, 구리"
 L["Reload the interface to use the new look?"] = "새 외형을 쓰려면 인터페이스를 다시 불러올까요?"
 L["Look: %s."] = "외형: %s."
+
+-- Merging an older copy of this guild (Core/Utils.lua, Core/Commands.lua, Settings > Data and support, #460)
+L["Merge"] = "병합"
+L["Older copy of this guild"] = "이 길드의 이전 사본"
+L["Merged, safe to delete"] = "병합됨, 삭제해도 안전함"
+L["Merge the older copy %s into the data in use (%s)? Only what the data in use lacks is added; nothing is removed. The interface reloads."] = "이전 사본 %s을(를) 사용 중인 데이터(%s)에 병합할까요? 사용 중인 데이터에 없는 것만 추가되며 아무것도 지워지지 않습니다. 인터페이스를 다시 불러옵니다."
+L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."] = "%s을(를) 사용 중인 데이터에 병합했습니다. 이제 설정 › 데이터 및 지원에서 삭제할 수 있습니다."
+L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."] = "사용 중인 Guild OS 데이터 %s(%s)을(를) 지우고 인터페이스를 다시 불러올까요? 되돌릴 수 없습니다."
+L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."] = "이 계정에는 이 길드의 이전 사본도 있습니다: %s (%s). 둘 다 유지하려면 대신 설정 › 데이터 및 지원에서 병합을 사용하세요."

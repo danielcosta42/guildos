@@ -5186,3 +5186,12 @@ L["Guild OS comes in two looks: the Hall, in wood and parchment, and the Gizmo, 
 L["skin, theme, gizmo, goblin, hall, flat, wood, parchment, graphite, copper"] = "скин, тема, оформление, механизм, гоблин, зал, плоский, дерево, пергамент, графит, медь"
 L["Reload the interface to use the new look?"] = "Перезагрузить интерфейс, чтобы применить новое оформление?"
 L["Look: %s."] = "Оформление: %s."
+
+-- Merging an older copy of this guild (Core/Utils.lua, Core/Commands.lua, Settings > Data and support, #460)
+L["Merge"] = "Объединить"
+L["Older copy of this guild"] = "Старая копия этой гильдии"
+L["Merged, safe to delete"] = "Объединено, можно удалить"
+L["Merge the older copy %s into the data in use (%s)? Only what the data in use lacks is added; nothing is removed. The interface reloads."] = "Объединить старую копию %s с используемыми данными (%s)? Добавится только то, чего нет в используемых данных; ничего не удаляется. Интерфейс перезагрузится."
+L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."] = "%s объединена с используемыми данными. Теперь её можно удалить в Настройки › Данные и поддержка."
+L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."] = "Стереть %s — используемые данные Guild OS (%s) — и перезагрузить интерфейс? Это нельзя отменить."
+L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."] = "На этой учётной записи есть и старая копия этой гильдии: %s (%s). Чтобы сохранить обе, используйте «Объединить» в Настройки › Данные и поддержка."

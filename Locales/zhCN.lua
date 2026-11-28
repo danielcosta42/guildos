@@ -5186,3 +5186,12 @@ L["Guild OS comes in two looks: the Hall, in wood and parchment, and the Gizmo, 
 L["skin, theme, gizmo, goblin, hall, flat, wood, parchment, graphite, copper"] = "皮肤, 主题, 外观, 机巧, 地精, 大厅, 扁平, 木材, 羊皮纸, 石墨, 铜"
 L["Reload the interface to use the new look?"] = "重新载入界面以使用新外观？"
 L["Look: %s."] = "外观：%s。"
+
+-- Merging an older copy of this guild (Core/Utils.lua, Core/Commands.lua, Settings > Data and support, #460)
+L["Merge"] = "合并"
+L["Older copy of this guild"] = "本公会的旧副本"
+L["Merged, safe to delete"] = "已合并，可安全删除"
+L["Merge the older copy %s into the data in use (%s)? Only what the data in use lacks is added; nothing is removed. The interface reloads."] = "将旧副本 %s 合并到正在使用的数据（%s）中？只添加正在使用的数据缺少的内容，不会删除任何东西。界面将重新载入。"
+L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."] = "已将 %s 合并到正在使用的数据。现在可以在 设置 › 数据与支持 中删除它。"
+L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."] = "清除 %s，即正在使用的 Guild OS 数据（%s），并重新载入界面？此操作无法撤销。"
+L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."] = "此账号上还有本公会的旧副本：%s（%s）。要保留两者，请改用 设置 › 数据与支持 中的合并。"

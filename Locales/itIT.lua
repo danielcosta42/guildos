@@ -5330,3 +5330,12 @@ L["Guild OS comes in two looks: the Hall, in wood and parchment, and the Gizmo, 
 L["skin, theme, gizmo, goblin, hall, flat, wood, parchment, graphite, copper"] = "skin, tema, aspetto, marchingegno, goblin, sala, piatto, legno, pergamena, grafite, rame"
 L["Reload the interface to use the new look?"] = "Ricaricare l'interfaccia per usare il nuovo aspetto?"
 L["Look: %s."] = "Aspetto: %s."
+
+-- Merging an older copy of this guild (Core/Utils.lua, Core/Commands.lua, Settings > Data and support, #460)
+L["Merge"] = "Unisci"
+L["Older copy of this guild"] = "Copia precedente di questa gilda"
+L["Merged, safe to delete"] = "Unita, si può eliminare"
+L["Merge the older copy %s into the data in use (%s)? Only what the data in use lacks is added; nothing is removed. The interface reloads."] = "Unire la copia precedente %s ai dati in uso (%s)? Si aggiunge solo ciò che manca ai dati in uso; non si toglie nulla. L'interfaccia si ricarica."
+L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."] = "%s è stata unita ai dati in uso. Ora si può eliminare in Impostazioni › Dati e supporto."
+L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."] = "Cancellare %s, i dati di Guild OS in uso (%s), e ricaricare l'interfaccia? Non si può annullare."
+L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."] = "Su questo account c'è anche una copia precedente di questa gilda: %s (%s). Per tenerle entrambe, usa invece Unisci in Impostazioni › Dati e supporto."

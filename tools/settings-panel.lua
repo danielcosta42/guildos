@@ -466,6 +466,33 @@ end
 local danger = find(everything, "button", "Erase guild data")
 check(danger.variant == "danger", "erasing is the danger button")
 
+-- ── #460: an older copy of this guild is labelled as such, with Merge, never Delete; merged, it may go ──
+do
+  local keepKey, keepDb, keepAll = GuildOS.guildKey, GuildOS.db, GuildOSDB
+  GuildOSDB = { ["Guild-Realm"] = keepDb, ["Guild-"] = { members = { A = { name = "A" } }, _opened = 1 },
+                ["Other-Realm"] = { members = {}, _opened = 1 } }
+  GuildOS.guildKey = "Guild-Realm"
+  local function page()
+    local data = newFrame("Frame", UIParent)
+    data:SetSize(900, 1)
+    GuildOS:RefreshSettingsPanel(data, "data")
+    return data
+  end
+  local data = page()
+  check(shows(data, "Older copy of this guild") and shows(data, "In use") and find(data, "button", "Merge"),
+    "the copy says it is an older copy of this guild, with Merge")
+  local deletes = 0
+  walk(data, function(f) if f.kind == "Button" and f:IsVisible() and f.label and f.label.text == "Delete" then deletes = deletes + 1 end end)
+  check(deletes == 1, "only another guild's has Delete (" .. deletes .. ")")
+  GuildOSDB["Guild-"]._mergedInto = "Guild-Realm"
+  data = page()
+  check(shows(data, "Merged, safe to delete") and not find(data, "button", "Merge"), "merged: it says so, and Merge goes")
+  deletes = 0
+  walk(data, function(f) if f.kind == "Button" and f:IsVisible() and f.label and f.label.text == "Delete" then deletes = deletes + 1 end end)
+  check(deletes == 2, "and it may be deleted")
+  GuildOS.guildKey, GuildOS.db, GuildOSDB = keepKey, keepDb, keepAll
+end
+
 -- ── The help page stays light (#449): its guide tiles are paintings, two regions each ─────────
 do
   local n0 = #allFrames

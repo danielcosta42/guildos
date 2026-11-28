@@ -3113,3 +3113,12 @@ L["Guild OS comes in two looks: the Hall, in wood and parchment, and the Gizmo, 
 L["skin, theme, gizmo, goblin, hall, flat, wood, parchment, graphite, copper"] = "skin, theme, gizmo, goblin, hall, flat, wood, parchment, graphite, copper"
 L["Reload the interface to use the new look?"] = "Reload the interface to use the new look?"
 L["Look: %s."] = "Look: %s."
+
+-- Merging an older copy of this guild (Core/Utils.lua, Core/Commands.lua, Settings > Data and support, #460)
+L["Merge"] = "Merge"
+L["Older copy of this guild"] = "Older copy of this guild"
+L["Merged, safe to delete"] = "Merged, safe to delete"
+L["Merge the older copy %s into the data in use (%s)? Only what the data in use lacks is added; nothing is removed. The interface reloads."] = "Merge the older copy %s into the data in use (%s)? Only what the data in use lacks is added; nothing is removed. The interface reloads."
+L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."] = "Merged %s into the data in use. It can now be deleted in Settings › Data and support."
+L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."] = "Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."
+L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."] = "An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."
