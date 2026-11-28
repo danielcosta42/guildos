@@ -1,4 +1,4 @@
-# Skins: o Salão e a Engenhoca (2.3)
+# Skins: o Salão e a Engenhoca (2.4)
 
 Decidido com o mantenedor em 2026-11-28. Mockups aprovados (o Salão de hoje e três caminhos goblin; escolhido o
 "G2 · Cofre"): https://claude.ai/artifact/764vEbqM8u84kPuVJap19m

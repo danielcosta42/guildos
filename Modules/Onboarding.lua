@@ -283,7 +283,7 @@ function O:Cards(kind, role, client)
     if not self:FeaturePending() then
         local notes = self:NoteCards({})
         if #notes == 0 then return c end
-        -- Whoever has not chosen a look since the Gizmo came (2.3; dark mode came in 2.1) is asked first.
+        -- Whoever has not chosen a look since the Gizmo came (2.4; dark mode came in 2.1) is asked first.
         local s = GuildOSDB and GuildOSDB._onboard
         if not (s and s.skinSeen) then table.insert(notes, 1, O.LookCard()) end
         return notes
@@ -293,7 +293,7 @@ function O:Cards(kind, role, client)
 end
 
 -- "Which look?": the skin (the Hall or the Gizmo) and dark mode, among the first cards of the welcome and of
--- What's new (dark mode in 2.1, the skins in 2.3).
+-- What's new (dark mode in 2.1, the skins in 2.4).
 function O.LookCard()
     return { id = "look", ill = "looks", title = L["Which look?"], extra = "look",
         body = L["Guild OS comes in two looks: the Hall, in wood and parchment, and the Gizmo, the goblins' vault in graphite and copper. Each has light or dark cards. Change it any time in Settings › Interface."] }
