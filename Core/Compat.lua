@@ -390,22 +390,71 @@ end
 -- two stay as a fallback. Blizzard's own Who list turns the flag on while it is open; giving it
 -- back (false) while that list is up would stop the list refreshing, so then it stays on.
 -- The game's frames that answer a /who themselves: the Social frame's Who list, and WoW: Forever's LFG window with
--- its own Who list, which opened over the screen at every /who Guild OS sent (the Groups search, the recruitment's
--- checks; Discord, thanks Justice). While an addon's /who is out, the ones not already open stop listening for its
--- answer (as LibWho does), and one that opened anyway is closed again when the answer is in.
+-- its own Who list, which opened over the screen at every /who Guild OS sent (the recruitment's checks, the scanner;
+-- Discord, thanks Justice). WoW: Forever only. While an addon's /who is out, the ones not already open stop listening
+-- for its answer (as LibWho does). One that opens anyway is closed only when it opened in the same frame as our /who's
+-- answer (WHO_LIST_UPDATE): a window the player opened meanwhile, by a click or a key, is never closed.
 Compat.WHO_FRAMES = { "FriendsFrame", "WhoFrame", "LFGParentFrame", "LFGWhoListFrame", "LFGBrowseFrame", "LFGListingFrame" }
-local quietWho   -- { [name] = { unregistered, wasShown } } while an addon's /who is out
+local quietWho        -- { [name] = { unregistered } } while an addon's /who is out
+local quietEndedAt    -- GetTime() when the last one ended: its answer may still be dispatched in that frame
+local whoAnswerAt     -- GetTime() of the last WHO_LIST_UPDATE heard while ours was out
+local shownAt = {}    -- [name] = GetTime() a watched frame opened while ours was out
+local hooked, watcher = {}, nil
+
+local function whoForever()
+    return not (GuildOS.Client and (GuildOS.Client.isAnniversary or GuildOS.Client.isRetail))
+end
+
+local function ourWindow(now)
+    return quietWho ~= nil or quietEndedAt == now
+end
+
+local function closeWhoFrame(name)
+    local f = _G[name]
+    if type(f) ~= "table" or not (f.IsShown and f:IsShown()) or (InCombatLockdown and InCombatLockdown()) then return end
+    if HideUIPanel and (name == "FriendsFrame" or name == "LFGParentFrame") then HideUIPanel(f) else f:Hide() end
+end
+
+-- Our /who's answer: whatever opened in this same frame opened from it, and closes.
+local function onWhoAnswer()
+    local now = GetTime and GetTime() or 0
+    if not ourWindow(now) then return end
+    whoAnswerAt = now
+    for name, at in pairs(shownAt) do
+        if at == now then closeWhoFrame(name) end
+        shownAt[name] = nil
+    end
+end
+Compat._OnWhoAnswer = onWhoAnswer
+
+local function hookShow(name, f)
+    if hooked[name] or not f.HookScript then return end
+    hooked[name] = true
+    f:HookScript("OnShow", function()
+        local now = GetTime and GetTime() or 0
+        if not ourWindow(now) then return end
+        if whoAnswerAt == now then closeWhoFrame(name) else shownAt[name] = now end
+    end)
+end
 
 local function quietWhoBegin()
-    if quietWho then return end
+    if quietWho or not whoForever() then return end
     quietWho = {}
+    if not watcher and CreateFrame then
+        watcher = CreateFrame("Frame")
+        watcher:SetScript("OnEvent", onWhoAnswer)
+        watcher:RegisterEvent("WHO_LIST_UPDATE")
+    end
     for _, name in ipairs(Compat.WHO_FRAMES) do
         local f = _G[name]
         if type(f) == "table" and f.IsShown then
-            local rec = { wasShown = f:IsShown() and true or false }
-            if not rec.wasShown and f.IsEventRegistered and f:IsEventRegistered("WHO_LIST_UPDATE") then
-                f:UnregisterEvent("WHO_LIST_UPDATE")
-                rec.unregistered = true
+            local rec = {}
+            if not f:IsShown() then
+                hookShow(name, f)
+                if f.IsEventRegistered and f:IsEventRegistered("WHO_LIST_UPDATE") then
+                    f:UnregisterEvent("WHO_LIST_UPDATE")
+                    rec.unregistered = true
+                end
             end
             quietWho[name] = rec
         end
@@ -416,15 +465,10 @@ local function quietWhoEnd()
     if not quietWho then return end
     local was = quietWho
     quietWho = nil
+    quietEndedAt = GetTime and GetTime() or 0
     for name, rec in pairs(was) do
         local f = _G[name]
-        if type(f) == "table" then
-            if rec.unregistered and f.RegisterEvent then f:RegisterEvent("WHO_LIST_UPDATE") end
-            -- Opened by our /who after all: closed again, never in combat (a panel the game protects then).
-            if not rec.wasShown and f.IsShown and f:IsShown() and not (InCombatLockdown and InCombatLockdown()) then
-                if HideUIPanel and (name == "FriendsFrame" or name == "LFGParentFrame") then HideUIPanel(f) else f:Hide() end
-            end
-        end
+        if type(f) == "table" and rec.unregistered and f.RegisterEvent then f:RegisterEvent("WHO_LIST_UPDATE") end
     end
 end
 Compat._QuietWhoActive = function() return quietWho ~= nil end
