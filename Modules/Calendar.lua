@@ -741,7 +741,8 @@ function Calendar:SiteRaidsToShow()
         local held = id ~= nil and (events[id] ~= nil or self:IsDeleted(id))
         if not held then
             for _, e in pairs(events) do
-                if not e.canceled and math.abs((tonumber(e.when) or 0) - when) <= 60
+                -- Cancelled counts too: a raid an officer cancelled does not come back read-only.
+                if math.abs((tonumber(e.when) or 0) - when) <= 60
                     and strtrim(tostring(e.title or "")):lower() == title:lower() then
                     held = true
                     break

@@ -1999,6 +1999,24 @@ local function copySeenAt(src)
     return t or (time and time()) or 0
 end
 
+-- A store of the copy keyed by member, rekeyed as this client keys them (LocalMemberKey): the copy was written the
+-- day the realm was empty, so its "Ana" is live's "Ana-Realm". Two of the copy's keys that are one member: the first
+-- kept. Every lacks and tombstone test runs on these keys, so a member live has is never added again.
+local function localKeys(t)
+    local out = {}
+    if type(t) ~= "table" then return out end
+    for k, v in pairs(t) do
+        local lk = k
+        if type(k) == "string" and k ~= "" then
+            local name = k:match("^([^-]+)%-?$")
+            -- A bare name (or "Name-", the empty realm) is a member of this realm; anything else as this client keys it.
+            lk = name and (GuildOS:GetPlayerKey(name) or k) or GuildOS:LocalMemberKey(k)
+        end
+        if out[lk] == nil then out[lk] = v end
+    end
+    return out
+end
+
 -- What merging database `src` into `dst` gives, built apart (pure; tools/memory-compact.lua): a table of the
 -- top-level keys that change, each a new table, and the counts. `dst` and `src` are not touched; the caller swaps the
 -- changes in. Only adds: nothing live has is removed or rewritten.
@@ -2013,8 +2031,8 @@ function GuildOS.MergeGuildDBPlan(dst, src)
     end
     local tombs = type(dst.trialTombs) == "table" and dst.trialTombs or {}
     for k in pairs(GuildOS.MERGE_KEYED) do
-        local from = src[k]
-        if type(from) == "table" then
+        local from = type(src[k]) == "table" and localKeys(src[k]) or nil
+        if from then
             local have = type(dst[k]) == "table" and dst[k] or {}
             for key, v in pairs(from) do
                 if have[key] == nil and type(v) == (k == "firstSeen" and "number" or "table")
@@ -2042,7 +2060,7 @@ function GuildOS.MergeGuildDBPlan(dst, src)
         end
     end
     -- The member history: the members live lacks, none left "in the guild" who is not on live's roster.
-    local hFrom = type(src.memberHistory) == "table" and src.memberHistory
+    local hFrom = type(src.memberHistory) == "table" and localKeys(src.memberHistory)
     if hFrom then
         local have = type(dst.memberHistory) == "table" and dst.memberHistory or {}
         local onRoster = type(dst.memberHistoryBase) == "table" and type(dst.memberHistoryBase.m) == "table"

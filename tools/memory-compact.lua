@@ -450,12 +450,12 @@ GuildOS.guildKey, GuildOS.db = keepKey, keepDb
 -- the other way round, and only then offered for deletion. Narrow: only what the live one lacks comes over. The pure
 -- merge first.
 local live = {
-  members = { Ann = { name = "Ann", lastSeen = 500, rank = 2 }, Bob = { name = "Bob", lastSeen = 100, gc = "packed" } },
-  firstSeen = { Ann = 400 },
-  recipeIds = { Ann = { Tailoring = "packed" } },
-  trials = { Ann = { start = 1 } }, trialTombs = { Eve = 900 },
-  memberHistory = { Ann = { stints = { { joinAt = 100, leftAt = 300, how = "leave" } }, ranks = {} } },
-  memberHistoryBase = { at = 900, m = { Ann = { r = 1 }, Fay = { r = 4 } } }, memberHistoryOut = { { k = "Ann", a = "j", t = 800 } },
+  members = { ["Ann-Realm"] = { name = "Ann", lastSeen = 500, rank = 2 }, ["Bob-Realm"] = { name = "Bob", lastSeen = 100, gc = "packed" } },
+  firstSeen = { ["Ann-Realm"] = 400 },
+  recipeIds = { ["Ann-Realm"] = { Tailoring = "packed" } },
+  trials = { ["Ann-Realm"] = { start = 1 } }, trialTombs = { ["Eve-Realm"] = 900 },
+  memberHistory = { ["Ann-Realm"] = { stints = { { joinAt = 100, leftAt = 300, how = "leave" } }, ranks = {} } },
+  memberHistoryBase = { at = 900, m = { ["Ann-Realm"] = { r = 1 }, ["Fay-Realm"] = { r = 4 } } }, memberHistoryOut = { { k = "Ann", a = "j", t = 800 } },
   raidTracker = { sessions = { s1 = { start = 1 } }, deletedSessions = { s9 = true }, mergedSessions = { s8 = "s1" },
                   currentGroupTag = "" },
   log = { { t = 10, msg = "a" } }, settings = { welcome = "live", channels = { "General" } },
@@ -485,19 +485,19 @@ local liveDump, olderDump = dump(live), dump(older)
 GuildOS.MergeGuildDBPlan(live, older)
 check(dump(live) == liveDump and dump(older) == olderDump, "merge: the plan is built apart, neither side touched")
 local stats = GuildOS.MergeGuildDBTables(live, older)
-check(live.members.Cid and live.members.Cid.lastSeen == 50 and live.members.Cid.gear == nil
-  and live.firstSeen.Cid == 40 and live.recipeIds.Cid, "merge: a member live lacks comes over, without the old-shape gear")
-check(live.members.Ann.note == nil and live.members.Ann.lastSeen == 500 and live.members.Bob.gc == "packed"
-  and live.members.Bob.gear == nil and live.firstSeen.Ann == 400, "merge: a record live has is never rewritten nor gains a field")
-check(live.trials.Cid and live.trials.Eve == nil, "merge: a trial live tombstoned is not brought back")
+check(live.members["Cid-Realm"] and live.members["Cid-Realm"].lastSeen == 50 and live.members["Cid-Realm"].gear == nil
+  and live.firstSeen["Cid-Realm"] == 40 and live.recipeIds["Cid-Realm"], "merge: a member live lacks comes over, without the old-shape gear")
+check(live.members["Ann-Realm"].note == nil and live.members["Ann-Realm"].lastSeen == 500 and live.members["Bob-Realm"].gc == "packed"
+  and live.members["Bob-Realm"].gear == nil and live.firstSeen["Ann-Realm"] == 400, "merge: a record live has is never rewritten nor gains a field")
+check(live.trials["Cid-Realm"] and live.trials["Eve-Realm"] == nil, "merge: a trial live tombstoned is not brought back")
 check(live.raidTracker.sessions.s2 and live.raidTracker.sessions.s9 == nil and live.raidTracker.sessions.s8 == nil
   and live.raidTracker.sessions.s1, "merge: raid nights live lacks come over; deleted or folded ones never")
-check(#live.memberHistory.Ann.stints == 1 and live.memberHistory.Ann.stints[1].leftAt == 300,
+check(#live.memberHistory["Ann-Realm"].stints == 1 and live.memberHistory["Ann-Realm"].stints[1].leftAt == 300,
   "merge: the history takes only the members live lacks, never mixes stints")
-check(live.memberHistory.Dan and live.memberHistory.Dan.stints[1].leftAt == 700 and live.memberHistory.Dan.stints[1].leftEst
-  and live.memberHistory.Dan.stints[1].how == "gone", "merge: a member open in the copy and not on live's roster is closed where the copy last saw them")
-check(live.memberHistory.Fay.stints[1].leftAt == nil, "merge: one on live's roster stays in the guild")
-check(live.memberHistory.Gus.stints[1].leftAt == 20, "merge: a closed passage comes as it is")
+check(live.memberHistory["Dan-Realm"] and live.memberHistory["Dan-Realm"].stints[1].leftAt == 700 and live.memberHistory["Dan-Realm"].stints[1].leftEst
+  and live.memberHistory["Dan-Realm"].stints[1].how == "gone", "merge: a member open in the copy and not on live's roster is closed where the copy last saw them")
+check(live.memberHistory["Fay-Realm"].stints[1].leftAt == nil, "merge: one on live's roster stays in the guild")
+check(live.memberHistory["Gus-Realm"].stints[1].leftAt == 20, "merge: a closed passage comes as it is")
 check(live.bank == nil and #live.log == 1 and live.settings.onlyInCopy == nil and live.cores.Old == nil
   and live.altLinks.AltB == nil and next(live.lfgBoard) == nil and next(live.guildWishlists) == nil
   and next(live.officerNotes) == nil and next(live.banList) == nil, "merge: stores where a missing key may be a deletion or a rename stay as live has them")
@@ -513,6 +513,31 @@ check(stats.keys > 0 and stats.entries == 1, "merge: counted")
 local again = dump(live)
 GuildOS.MergeGuildDBTables(live, older)
 check(dump(live) == again, "merge: a second run adds nothing")
+-- WoW: Forever's copy was written the day the realm was empty: its "Ana" is live's "Ana-Realm". Rekeyed first, so a
+-- member live has is never added again (not as a former member, not a second trial or sighting), and a key of the
+-- copy that is two of live's spellings adds nothing either.
+do
+  local keepAnni = GuildOS.Client.isAnniversary
+  GuildOS.Client.isAnniversary = false
+  local lv = { memberHistory = { ["Ana-Realm"] = { stints = { { joinAt = 100 } }, ranks = {} } },
+    memberHistoryBase = { at = 900, m = { ["Ana-Realm"] = { r = 3 } } }, firstSeen = { ["Ana-Realm"] = 100 },
+    trials = { ["Ana-Realm"] = { status = "trial", startDate = 100 } }, members = { ["Ana-Realm"] = { name = "Ana" } },
+    recipeIds = { ["Ana-Realm"] = { x = "p" } }, trialTombs = { ["Zed-Realm"] = 1 } }
+  local cp = { _opened = 500, memberHistory = { Ana = { stints = { { joinAt = 100, joinEst = true } }, ranks = {} },
+                                                ["Bea-"] = { stints = { { joinAt = 50 } }, ranks = {} } },
+    memberHistoryBase = { at = 500, m = { Ana = { r = 3 } } }, firstSeen = { Ana = 90, Bea = 40 },
+    trials = { Ana = { status = "trial", startDate = 100 }, Zed = { status = "trial" } }, members = { Ana = { name = "Ana" } },
+    recipeIds = { Ana = { y = "q" } } }
+  local before = dump(lv)
+  GuildOS.MergeGuildDBTables(lv, cp)
+  check(lv.memberHistory.Ana == nil and lv.trials.Ana == nil and lv.firstSeen.Ana == nil and lv.members.Ana == nil
+    and lv.recipeIds.Ana == nil and lv.memberHistory["Ana-Realm"].stints[1].leftAt == nil and lv.firstSeen["Ana-Realm"] == 100,
+    "live's Ana-Realm and the copy's Ana: nothing added for Ana, live wins")
+  check(lv.trials.Zed == nil and lv.trials["Zed-Realm"] == nil, "a trial live tombstoned under its full key stays out")
+  check(lv.firstSeen["Bea-Realm"] == 40 and lv.memberHistory["Bea-Realm"] and lv.memberHistory.Bea == nil,
+    "a member live lacks comes over under live's own key")
+  GuildOS.Client.isAnniversary = keepAnni
+end
 
 -- On the account (as WoW: Forever, where the copies are): the copy is an older copy with Merge, the Erase dialog
 -- names what it erases and points to Merge; merged, the copy says so and may be deleted; opened again as the one in
@@ -543,12 +568,12 @@ local reloads = 0
 local keepReload = ReloadUI
 ReloadUI = function() reloads = reloads + 1 end
 check(GuildOS:AskMergeGuildDB("Guild-") and shown and shown.which == "GUILDOS_MERGE_GUILD_DB"
-  and shown.text == "Guild (?)" and scratch.members.B == nil, "Merge asks first; nothing merged yet")
+  and shown.text == "Guild (?)" and scratch.members["B-Realm"] == nil, "Merge asks first; nothing merged yet")
 check(GuildOS.Dialogs.GUILDOS_MERGE_GUILD_DB.text:find("Nothing is removed", 1, true)
   and GuildOS.Dialogs.GUILDOS_MERGE_GUILD_DB.text:find("this copy has and the data in use lacks", 1, true),
   "the dialog says only what the copy has and live lacks is added, and nothing is removed")
 GuildOS.Dialogs.GUILDOS_MERGE_GUILD_DB.OnAccept({ data = shown.data })
-check(scratch.members.B and scratch.members.Me and reloads == 1, "confirmed, merged into the one in use, and reloaded")
+check(scratch.members["B-Realm"] and scratch.members.B == nil and scratch.members.Me and reloads == 1, "confirmed, merged into the one in use, and reloaded")
 check(GuildOSDB["Guild-"]._mergedInto == "Guild-Realm" and GuildOSDB["Guild-"]._mergedAt and GuildOSDB["Guild-Realm"] == scratch,
   "the copy is stamped as merged; the one in use stays")
 -- An error while merging changes nothing and is said.

@@ -322,7 +322,7 @@ check(not again, "the same start and title held under another id: shown once")
 events["manual-1"].canceled = true
 again = false
 for _, r in ipairs(Cal:SiteRaidsToShow()) do if r.id == "web:r-member" then again = true end end
-check(again, "a cancelled one does not hide it")
+check(not again, "nor one an officer cancelled: it does not come back read-only")
 events["manual-1"] = nil
 -- Deleted here: stays gone.
 Cal:Tombstones()["web:r-member"] = NOW
