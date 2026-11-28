@@ -347,6 +347,7 @@ local ev = replayed[1][1]
 check(ev.event == "CHAT_MSG_GUILD", "as a line of /g")
 check(ev.args[1]:find("[Guilda B]", 1, true) and ev.args[1]:find("bora", 1, true), "tagged with the guild")
 check(ev.args[2] == "Bob-Realm" and ev.args[12] == "Player-1-B" and ev.args[11] == 77, "the sender, line and GUID of the channel line")
+GuildOS.ClassColors = GuildOS.ClassColors or { MAGE = { r = 0.25, g = 0.78, b = 0.92 } }
 -- Where the game's handler will not take the replay, the plain line goes in the guild chat's colour, never white.
 do
   local keep, got = ChatFrame_MessageEventHandler, nil
@@ -356,6 +357,7 @@ do
   hear("G" .. Link.Code("Guilda B") .. " cor", "Bob-Realm", nil, "Player-1-B")
   check(got and got.text:find("cor", 1, true) and got.r == 0.1 and got.g == 0.9 and got.b == 0.2,
     "a line the handler refused prints in the guild chat's colour")
+  check(got.text:find("|cff" .. GuildOS:GetClassColorHex("MAGE") .. "Bob|r", 1, true), "and names the speaker in their class colour")
   ChatTypeInfo = nil
   got = nil
   hear("G" .. Link.Code("Guilda B") .. " cor2", "Bob-Realm", nil, "Player-1-B")
@@ -454,6 +456,11 @@ end
 -- A frame without a handler to replay through gets the line as /g reads.
 local plain = Link.FormatPlain("Guilda B", "Bob-Realm", "oi")
 check(plain:find("|Hchannel:GUILD|h[Guild]|h", 1, true) and plain:find("|Hplayer:Bob-Realm|h", 1, true), "the plain line reads as /g")
+local colored = Link.FormatPlain("Guilda B", "Bob-Realm", "oi", "MAGE")
+check(colored:find("|Hplayer:Bob-Realm|h[|cff" .. GuildOS:GetClassColorHex("MAGE") .. "Bob|r]|h", 1, true),
+  "with the speaker's class, the name is in its class colour")
+check(not Link.FormatPlain("Guilda B", "Bob-Realm", "oi", "NOPE"):find("|cff" .. GuildOS:GetClassColorHex("MAGE"), 1, true),
+  "an unknown class leaves the name in the line's colour")
 
 -- ── 6. Who is on now, and the site's hooks ─────────────────────────────
 local online = A:OnlineNow()
