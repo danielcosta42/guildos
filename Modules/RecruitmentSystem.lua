@@ -414,20 +414,36 @@ end
 -- An invite the whisper earned (#449). Through the officer action queue: at once where the game lets an addon
 -- invite from an event, else on the next key press of the queue's binding or a click of its toast. On WoW:
 -- Forever, the /ginvite line to copy. Without the queue (a test), at once.
-function Recruitment:_DoInvite(name)
+-- `opts` (the family's job, Family:_OnInvite): `note`, what the line to copy says instead of "whispered the keyword",
+-- and `verb`, what the queue's toast says.
+function Recruitment:_DoInvite(name, opts)
     local AQ = GuildOS.ActionQueue
     if self:_InviteIsTyped() then
-        if AQ then AQ:OfferTyped(name) end
+        if AQ then AQ:OfferTyped(name, opts and opts.note) end
         return
     end
     if not AQ then return self:_InviteNow(name) end
-    AQ:Add({ kind = "guildInvite", key = "ginv:" .. name, name = name,
+    AQ:Add({ kind = "guildInvite", key = "ginv:" .. name, name = name, verb = opts and opts.verb,
              valid = function()
                  local BL = GuildOS.BanList
                  if BL and (BL:IsBanned(name) or BL:AllianceBansFor(name)) then return false end
                  return not self:_OnInviteCooldown(name, GetServerTime())
              end,
              run = function() return self:_InviteNow(name) end })
+end
+
+-- The family's job on a branch officer's client (Family:_OnInvite): the main is full and `name` whispered one of
+-- its officers. Invited as a keyword whisper here would be (the bans and the cooldown checked), saying why.
+function Recruitment:FamilyInvite(name, main)
+    local BL = GuildOS.BanList
+    if BL and (BL:IsBanned(name) or BL:AllianceBansFor(name)) then return false end
+    if self:_OnInviteCooldown(name, GetServerTime()) then return false end
+    local branch = GetGuildInfo("player") or "?"
+    GuildOS:Print(string.format(L["%s is full: invite %s to %s."], main, name, branch))
+    self:_DoInvite(name, {
+        note = string.format(L["%s is full and %s asked to join: they come to %s. The game lets no addon invite here: copy the line and send it (Ctrl+C, Enter, Ctrl+V, Enter)."], main, name, branch),
+        verb = string.format(L["invite to %s"], branch) })
+    return true
 end
 
 function Recruitment:_InviteNow(name, full)
@@ -450,7 +466,7 @@ function Recruitment:_HandleKeywordWhisper(sender, author)
     -- Cooldown
     if self:_OnInviteCooldown(sender, GetServerTime()) then return end
     -- The guild family's main is full (site spec 127): the newcomer is told so and goes to the branch, whose
-    -- officers invite them (Modules/Family.lua). Nothing is invited here.
+    -- officers get the invite on the family's channel (Modules/Family.lua). Nothing is invited here.
     local F = GuildOS.Family
     if F and F:Redirect() then
         self:_MarkInvited(sender, GetServerTime(), cfg.cooldownSec)

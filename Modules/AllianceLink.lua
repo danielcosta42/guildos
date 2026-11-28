@@ -1134,6 +1134,12 @@ function Link:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName
     if chat and not chat:Prefs().guildBridge then
         return
     end
+    -- A guild of our family (site spec 127): its /g comes on the family's channel, drawn there (Modules/Family.lua).
+    local F = GuildOS.Family
+    if F and F:CarriesGuild(guild) then
+        self.stats.family = (self.stats.family or 0) + 1
+        return
+    end
     self.stats.shown = self.stats.shown + 1
     -- The speaker's class, from the line's GUID: the plain line names them in their class colour as /g does (#449:
     -- on WoW: Forever the game's handler never takes the replay, so every allied name came out in plain green).

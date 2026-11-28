@@ -687,6 +687,13 @@ PAGES.chat = function(F, isOfficer)
         { indent = SUB_INDENT, enabled = annotating })
     F:Check(L["Also in party and raid chat"], nil, function() return ct().group == true end, setCt("group"),
         { indent = SUB_INDENT, enabled = annotating })
+    -- The guild family's shared /g (site spec 127): the other guilds' lines in ours, on unless the player hides them.
+    local Fam = GuildOS.Family
+    if Fam then
+        F:Check(L["Show the family's guild chat"], L["The /g of the family's other guilds, in yours, with their guild's name in front."],
+            function() return GuildOS.Family:Bridge() end, function(checked) GuildOS.Family:SetBridge(checked) end,
+            { shown = function() return GuildOS.Family:Active() end })
+    end
 
     -- Mentions (issue #59): what /gos mentions sets. Personal, never synced.
     local mcfg = GuildOS.db.mentions

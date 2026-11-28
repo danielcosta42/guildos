@@ -198,7 +198,7 @@ function AQ:ShowTyped()
     local f = buildTyped()
     f.lineText, f.shownName = AQ.TypedLine(name), name
     local more = n > 1 and (" \194\183 " .. string.format(L["%d more"], n - 1)) or ""
-    f.note:SetText(string.format(L["%s whispered the keyword. The game lets no addon invite here: copy the line and send it (Ctrl+C, Enter, Ctrl+V, Enter)."], name) .. more)
+    f.note:SetText((AQ:TypedNote(name) or string.format(L["%s whispered the keyword. The game lets no addon invite here: copy the line and send it (Ctrl+C, Enter, Ctrl+V, Enter)."], name)) .. more)
     -- WoW: Forever's own right-click menu has no guild invite either: the typed line is the only way.
     f.box:SetText(f.lineText)
     local Kit = GuildOS.Kit

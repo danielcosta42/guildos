@@ -35,7 +35,7 @@ AQ.BINDING = "CLICK GuildOSQueueNext:LeftButton"  -- the binding's command (Bind
 AQ.MAX = 40                                       -- actions waiting at most; the oldest goes first
 AQ.TYPED_MAX = 10                                 -- /ginvite lines waiting at most (Forever)
 
-local S = { items = {}, typed = {}, armed = nil }
+local S = { items = {}, typed = {}, typedNote = {}, armed = nil }
 AQ._state = S
 
 local function Compat() return GuildOS.Compat end
@@ -248,14 +248,18 @@ function AQ.TypedLine(name)
     return "/ginvite " .. tostring(name)
 end
 
---- Offers `name`'s invite as a line to copy; the UI shows it (onTyped). Whether it was offered.
-function AQ:OfferTyped(name)
+--- Offers `name`'s invite as a line to copy; the UI shows it (onTyped). `note`, optional: what the window says of
+--- it in place of "whispered the keyword" (the family's job: the main is full). Whether it was offered.
+function AQ:OfferTyped(name, note)
     if type(name) ~= "string" or name == "" then return false end
     for _, n in ipairs(S.typed) do
         if n == name then return false end
     end
-    if #S.typed >= self.TYPED_MAX then table.remove(S.typed, 1) end
+    if #S.typed >= self.TYPED_MAX then
+        S.typedNote[table.remove(S.typed, 1)] = nil
+    end
     S.typed[#S.typed + 1] = name
+    S.typedNote[name] = type(note) == "string" and note or nil
     if self.onTyped then pcall(self.onTyped) end
     return true
 end
@@ -265,9 +269,15 @@ function AQ:NextTyped()
     return S.typed[1], #S.typed
 end
 
+--- What the window says of `name`'s line, when its offer gave a note.
+function AQ:TypedNote(name)
+    return name and S.typedNote[name] or nil
+end
+
 --- The line was copied (or dismissed): the next one, if any.
 function AQ:DoneTyped()
-    table.remove(S.typed, 1)
+    local done = table.remove(S.typed, 1)
+    if done then S.typedNote[done] = nil end
     return S.typed[1]
 end
 
