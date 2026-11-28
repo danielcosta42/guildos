@@ -362,14 +362,6 @@ function Family:Get()
     return fam
 end
 
--- Whether the family in force may decide anything that matters: not one a member relayed (fam.source "member"),
--- which only draws the chat and the badges until an officer's relay or this client's own block confirms it. Its
--- ranks never make anybody an officer, its "full" never redirects an invite, and no invite job is taken on its word.
-function Family:Trusted()
-    local fam = self:Get()
-    return fam ~= nil and fam.source ~= "member"
-end
-
 function Family:Active()
     return self:Get() ~= nil
 end
@@ -405,7 +397,6 @@ end
 
 -- The main's rank index for `guild`'s game rank `rankIndex`, or nil.
 function Family:MainRankOf(guild, rankIndex)
-    if not self:Trusted() then return nil end
     return Family.MainRank(self:Get(), guild, rankIndex)
 end
 
@@ -422,7 +413,6 @@ end
 
 -- (branch, main) when this client's guild is the full main and a whisper for an invite goes to the branch.
 function Family:Redirect()
-    if not self:Trusted() then return nil end
     local fam = self:Get()
     local to, main = Family.Recruit(fam)
     if not to or self._mineEntry ~= main then return nil end
@@ -431,7 +421,6 @@ end
 
 -- Whether this client's guild is the main, full, with no branch named for newcomers: nothing is invited into it.
 function Family:MainFull()
-    if not self:Trusted() then return false end
     local fam = self:Get()
     return fam ~= nil and fam.full == true and not fam.recruitTo and self._mineEntry == fam.main
 end
@@ -450,7 +439,6 @@ end
 -- Whether `guild`'s rank `rankIndex` is an officer of the family (the main's rule, through `ranks`).
 function Family:IsOfficer(guild, rankIndex)
     local fam = self:Get()
-    if not self:Trusted() then return false end
     return fam ~= nil and Family.IsOfficerRank(fam, guild, rankIndex, self:MainOfficerMax())
 end
 
@@ -539,7 +527,6 @@ function Family:SyncSite()
     if site then
         if type(held) == "table" and sameFamily(held, site) then
             if held.relayed then held.relayed = nil end
-            held.source = nil   -- confirmed by our own block
             held.at = site.at or held.at
             return false
         end
@@ -602,16 +589,6 @@ function Family:_TakeSite(d, sender)
     if not fam then return false end
     fam.at = GuildOS.Finite(d.at)
     if Family.Ended(goneOf(db), fam) then return false end
-    if held and held.source == "member" then
-        -- A member's relay is only held until an officer's: theirs wins on any difference, and the same one
-        -- becomes the officer's.
-        if sameFamily(held, fam) then
-            held.source, held.at = nil, fam.at or held.at
-            self:_Changed()
-            return true
-        end
-        held = nil
-    end
     if held then
         if held.key ~= fam.key then
             if (fam.at or 0) < (held.at or 0) then return false end
@@ -648,74 +625,6 @@ function Family:_Answer(version, at, key)
     end)
 end
 
-----------------------------------------------------------------------
--- Members pass it on (Daniel's approval, #460): with no officer online, a member who asks at login and holds no
--- family gets it from another member who holds one an officer relayed, or that their own Companion block names
--- ("have"). Narrow on both sides:
---   * only to an ask from somebody holding none, after the officers' window and a random moment more, and not when
---     somebody (officer or member) answered first: a login never draws a reply from everyone;
---   * taken only by a client holding no family at all and no block of its own, and only a family that reads fully
---     (Family.Read with our guild, so it names ours) and whose key is not one this guild saw end;
---   * never an end, a new version or another key from a member: those come only from officers or the own block;
---   * held as source "member": the first officer relay heard replaces it on any difference, and it grants nothing
---     (Family:Trusted).
-----------------------------------------------------------------------
-Family.MEMBER_ANSWER_WAIT = Family.ANSWER_MAX   -- the officers answer within ANSWER_MAX: a member only after it
-
--- The family as it travels (Read's shape): what this client holds, without its own marks.
-local function wireOf(fam)
-    local out = {}
-    for k, v in pairs(fam) do
-        if k ~= "relayed" and k ~= "source" and k ~= "at" and k ~= "mine" then out[k] = v end
-    end
-    return out
-end
-
--- Whether this client may pass its family on: one an officer relayed, or its own block's; never a member's relay.
-function Family:MayPassOn()
-    local site = self:SiteFamily()
-    if site then return site end
-    local held = self:Get()
-    if held and held.relayed and held.source ~= "member" then return held end
-    return nil
-end
-
-function Family:_AnswerMember(version, key)
-    if (tonumber(version) or 0) ~= 0 or key ~= nil then return end   -- they hold one: theirs to keep
-    if GuildOS:IsOfficer() and self:SiteFamily() then return end       -- the officers' own answer covers it
-    local fam = self:MayPassOn()
-    if not (fam and GuildOS.SyncService) then return end
-    local asked = clock()
-    self._siteHeard = nil
-    self._memberAnswers = self._memberAnswers or 0
-    GuildOS.Compat.After(self.MEMBER_ANSWER_WAIT + math.random() * Family.ANSWER_MAX, function()
-        if (self._siteHeard or -1) >= asked then return end
-        local now_ = self:MayPassOn()
-        if not now_ then return end
-        self._memberAnswers = self._memberAnswers + 1
-        GuildOS.SyncService:Publish("family", "have", { f = wireOf(now_), at = now_.at }, { priority = "ALERT" })
-    end)
-end
-
--- A member's relay: taken only into an empty place (see above). True when taken.
-function Family:_TakeMember(d, sender)
-    self._siteHeard = clock()
-    local db = GuildOS.db
-    if type(d) ~= "table" or not db or type(sender) ~= "string" then return false end
-    if d.gone ~= nil then return false end                       -- a member never ends it
-    if self:SiteFamily() ~= nil then return false end            -- our own block decides
-    if db.familySite ~= nil then return false end                -- holding one: never replaced by a member
-    local fam = Family.Read(d.f, myGuild())
-    if not fam then return false end
-    local gone = goneOf(db)
-    if gone and gone.key == fam.key then return false end         -- a key this guild saw end, any version
-    fam.at = GuildOS.Finite(d.at)
-    fam.relayed, fam.source = true, "member"
-    db.familySite = fam
-    self:_Changed()
-    return true
-end
-
 function Family:Ask()
     local t = clock()
     if self._askedAt and t - self._askedAt < Family.ASK_GAP then return end
@@ -736,11 +645,8 @@ function Family:OnSync(env, sender)
     if type(d) ~= "table" then return end
     if env.act == "site" then
         self:_TakeSite(d, sender)
-    elseif env.act == "have" then
-        self:_TakeMember(d, sender)
     elseif env.act == "ask" then
         self:_Answer(d.version, d.at, type(d.key) == "string" and d.key or nil)
-        self:_AnswerMember(d.version, type(d.key) == "string" and d.key or nil)
     end
 end
 
@@ -1336,7 +1242,6 @@ end
 -- auto-invite is on (Recruitment:FamilyInvite: its filters, never without this officer's key press or click). The
 -- first officer who takes it tells the others ("took").
 function Family:_OnInvite(sender, guild, _rank, fields)
-    if not self:Trusted() then return end   -- never a job on a member's relay of the family
     local branch, main = Family.Recruit(self:Get())
     local name = Family.InviteName(fields[1])
     if not branch or branch ~= self._mineEntry or guild ~= main or not name then return end
@@ -1378,7 +1283,7 @@ function Family:StatusReport(at)
             .. (g.members and string.format(" %d/%s", g.members, tostring(g.cap or "?")) or "")
     end
     out[#out + 1] = string.format("family: %s · source: %s · version %d%s", table.concat(names, " · "),
-        fam.source == "member" and "a member's relay" or fam.relayed and "relay" or "site", fam.version,
+        fam.relayed and "relay" or "site", fam.version,
         fam.full and (" · full, recruits to " .. tostring(fam.recruitTo or "-")) or "")
     local index, e = self:ChannelIndex(), self._joinError
     out[#out + 1] = string.format("channel: %s · joined: %s%s", tostring(self:ChannelName()), index and ("yes (#"

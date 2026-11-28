@@ -84,7 +84,7 @@ SyncService.OFFICER_CHANNEL_DOMAINS = {
 SyncService.MEMBER_ACTIONS = {
     event = { rsvp = true },    -- event signup
     allylink = { ask = true, have = true },   -- asking for the alliance code, and relaying an officer's
-    family = { ask = true, have = true },     -- asking for the family; a member passing on one an officer relayed (#460)
+    family = { ask = true },                  -- asking for the family an officer's block names
     poll  = { vote = true },    -- poll vote
     cta   = { going = true },   -- "On my way" to an officer's call to arms (issue #108)
 }
