@@ -48,6 +48,7 @@ SyncService.OFFICER_DOMAINS = {
     guildcfg  = true,  -- the guild's officer threshold (issue #81), its loot system (#185) and rule (audit L7), its trials (#249)
     founding  = true,  -- WoW: Forever's founding and an officer's suggested date (issue #208)
     allylink  = true,  -- the alliance code an officer saved (issue #348); ask/have are member relays
+    family    = true,  -- the guild family from guildos.me, relayed by an officer (site spec 127); ask is a member's
     gbankneed = true,  -- how much of each item the guild bank should hold (issue #380)
     gbankclean = true, -- what officers marked to take out of the guild bank and sell (issue #380)
     marks     = true,  -- the officers' safe list and nicknames (issue #429)
@@ -83,6 +84,7 @@ SyncService.OFFICER_CHANNEL_DOMAINS = {
 SyncService.MEMBER_ACTIONS = {
     event = { rsvp = true },    -- event signup
     allylink = { ask = true, have = true },   -- asking for the alliance code, and relaying an officer's
+    family = { ask = true },                  -- asking for the family an officer's block names
     poll  = { vote = true },    -- poll vote
     cta   = { going = true },   -- "On my way" to an officer's call to arms (issue #108)
 }

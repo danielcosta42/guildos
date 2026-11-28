@@ -171,8 +171,13 @@ local function buildTyped()
     end)
     -- Enter after Ctrl+C: this window goes, so the next Enter opens the chat box for Ctrl+V.
     box:SetScript("OnEnterPressed", function(self)
+        f.copied = true   -- Enter: the line goes to the chat box; Escape and the close do not count
         self:ClearFocus()
         f:Hide()
+    end)
+    -- Ctrl+C: the line was copied.
+    box:HookScript("OnKeyDown", function(_, key)
+        if key == "C" and IsControlKeyDown and IsControlKeyDown() then f.copied = true end
     end)
     box:HookScript("OnEscapePressed", function() f:Hide() end)
     box:HookScript("OnEditFocusGained", function(self) self:HighlightText() end)
@@ -180,8 +185,8 @@ local function buildTyped()
     -- However it went (Enter, Escape, the close), the line shown is done; the next one comes once this one is
     -- gone, never over a fight (ShowWhenClear).
     f:HookScript("OnHide", function()
-        if f.shownName and AQ:NextTyped() == f.shownName then AQ:DoneTyped() end
-        f.shownName = nil
+        if f.shownName and AQ:NextTyped() == f.shownName then AQ:DoneTyped(f.copied == true) end
+        f.shownName, f.copied = nil, nil
         if AQ:NextTyped() then GuildOS:ShowWhenClear("inviteline", function() return AQ:ShowTyped() end) end
     end)
     typed = f
@@ -198,7 +203,7 @@ function AQ:ShowTyped()
     local f = buildTyped()
     f.lineText, f.shownName = AQ.TypedLine(name), name
     local more = n > 1 and (" \194\183 " .. string.format(L["%d more"], n - 1)) or ""
-    f.note:SetText(string.format(L["%s whispered the keyword. The game lets no addon invite here: copy the line and send it (Ctrl+C, Enter, Ctrl+V, Enter)."], name) .. more)
+    f.note:SetText((AQ:TypedNote(name) or string.format(L["%s whispered the keyword. The game lets no addon invite here: copy the line and send it (Ctrl+C, Enter, Ctrl+V, Enter)."], name)) .. more)
     -- WoW: Forever's own right-click menu has no guild invite either: the typed line is the only way.
     f.box:SetText(f.lineText)
     local Kit = GuildOS.Kit

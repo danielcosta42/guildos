@@ -519,6 +519,9 @@ function PopulateDetail(frame, data)
     end
     local altTag = GuildOS.GetAltTag and GuildOS:GetAltTag(memberKey)
     if altTag and altTag ~= "" then extra[#extra + 1] = altTag end
+    -- The same person in another guild of the family (site spec 127): this account's characters, or both claimed it.
+    local famAlts = GuildOS.Family and GuildOS.Family:AltsLine(memberKey)
+    if famAlts then extra[#extra + 1] = famAlts end
     -- No GuildOS heard from this character, but from another of the group's (Discord #general): it is on the account.
     local carrier = not data.former and GuildOS.AltRoster and GuildOS.AltRoster:AddonCarrier(memberKey)
     if carrier and carrier ~= memberKey then

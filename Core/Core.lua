@@ -315,6 +315,8 @@ local MODULE_START = {
     { "Alliance", ui = "alliance" },
     { "AllianceChat" },
     { "AllianceLink" },
+    -- The guild family (site spec 127): one community over a main guild and its branches, and their shared /g.
+    { "Family" },
     { "GuildChat" },
     { "RosterLog" },
     -- Each member's passages and rank changes, kept past the log's 90 days (issue #425).

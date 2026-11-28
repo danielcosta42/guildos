@@ -973,7 +973,9 @@ function Link:_MarkThrottled()
     self.stats.throttled = (self.stats.throttled or 0) + 1
 end
 
-function Link:Say(kind, text)
+-- `budget` ({ left }), from OnPlayerChat: the channel lines this key press may still carry, shared with the family's
+-- channel (Modules/Family.lua), which takes its turn first; nil, a press of its own (the room's button).
+function Link:Say(kind, text, budget)
     -- The leader's switches (site spec 123): this guild says its /g only when it sends the chat, the room's lines
     -- only when it sends the room.
     if not self:Shares(kind == "A" and "room" or "chat", "send") then
@@ -990,9 +992,10 @@ function Link:Say(kind, text)
     -- What one key press may carry: the parts of the line, one where the probe heard a second channel line from the
     -- same key press refused, and one while the server's "throttled" notice is fresh (the rest would be dropped,
     -- and each counts against the player).
-    local most = Link.PartsPerPress()
-    if self:Throttled() then most = 1 end
+    local most = budget and budget.left or Link.PartsPerPress()
+    if self:Throttled() then most = math.min(most, 1) end
     for i, part in ipairs(Link.Split(kind, Link.Code(mine), text, mine)) do
+        if budget then budget.left = math.max(0, budget.left - (i <= most and 1 or 0)) end
         if i > most then
             self.stats.unsent = (self.stats.unsent or 0) + 1
         elseif GuildOS.Compat.SendChannelMessage(part, index) then
@@ -1008,10 +1011,29 @@ end
 
 -- A line of /g the player just sent. Officer chat and the guild's other
 -- channels never come here.
+-- Whether this client's key press carries one channel line only (/gos debug probe invite heard the second refused):
+-- then the family's channel and the alliance's share it.
+function Link.SharedPress()
+    return Link.PartsPerPress() == 1
+end
+
 function Link:OnPlayerChat(chatType, text)
-    if chatType == "GUILD" then
+    if chatType ~= "GUILD" then return end
+    local F = GuildOS.Family
+    local fam = F and F.OnPlayerChat and F
+    if not Link.SharedPress() then
+        -- Each channel its own lines of the press (review of c72e0dc: a shared budget starved the alliance).
+        if fam then GuildOS:SafeCall(F.OnPlayerChat, F, chatType, text) end
         self:Say("G", text)
+        return
     end
+    -- One line a press: the server refuses the next, and a refused line is a lost one. Both channels share it, and
+    -- the one that goes first takes turns from one press to the next, so neither is always the one left out.
+    local budget = { left = 1 }
+    Link._pressTurn = not Link._pressTurn
+    if fam and Link._pressTurn then GuildOS:SafeCall(F.OnPlayerChat, F, chatType, text, budget) end
+    self:Say("G", text, budget)
+    if fam and not Link._pressTurn then GuildOS:SafeCall(F.OnPlayerChat, F, chatType, text, budget) end
 end
 
 ----------------------------------------------------------------------
@@ -1132,6 +1154,19 @@ function Link:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName
         return
     end
     if chat and not chat:Prefs().guildBridge then
+        return
+    end
+    local F0 = GuildOS.Family
+    -- A guild of our family whose /g the player hid (Family:Bridge) is hidden here too.
+    if F0 and F0:IsOtherGuild(guild) and not F0:Bridge() then
+        self.stats.withheld = (self.stats.withheld or 0) + 1
+        return
+    end
+    -- A guild of our family (site spec 127) is heard on the family's channel too: the same speaker's same line drawn
+    -- from there a moment ago is not drawn again (Family.Seen), and nothing is left out only for its guild.
+    local F = GuildOS.Family
+    if F and F:IsOtherGuild(guild) and F.Seen("ally", who, text, (GetTime and GetTime()) or 0) then
+        self.stats.family = (self.stats.family or 0) + 1
         return
     end
     self.stats.shown = self.stats.shown + 1
@@ -1513,6 +1548,9 @@ function Link:StatusReport(at)
     local chat = GuildOS.AllianceChat
     local prefs = chat and chat:Prefs() or {}
     local st = self.stats
+    if Link.SharedPress() and GuildOS.Family and GuildOS.Family:Active() then
+        out[#out + 1] = "one channel line a key press (probed): each /g goes on the family's channel or the alliance's, in turn"
+    end
     out[#out + 1] = string.format("shared /g: %s · room: %s · sent %d · unsent %d · heard %d · shown %d · dropped %d",
         prefs.guildBridge and "shown" or "hidden", prefs.chat and "on" or "off",
         st.sent, st.unsent or 0, st.heard, st.shown, st.dropped)

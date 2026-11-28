@@ -446,6 +446,11 @@ local function handleCommand(msg)
         else
             GuildOS:Print(L["Usage: /gos cta [worldboss|pvp|defend|event|rally] [message]"])
         end
+    elseif msg == "family" or msg:match("^family%s") then
+        -- The guild family (site spec 127): its status, its channel again, the shared /g's switch.
+        if GuildOS.Family then
+            GuildOS.Family:HandleCommand(msg:match("^%a+%s+(.*)$") or "")
+        end
     elseif msg == "ally" or msg:match("^ally%s") or msg == "alliance" or msg:match("^alliance%s") then
         -- The alliance: its status and the shared /g's switch; the pact's old verbs say where
         -- alliances live now (Modules/Alliance.lua).
