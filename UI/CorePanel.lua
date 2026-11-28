@@ -299,7 +299,17 @@ function GuildOS:CreateCoresPanel(panel)
                 self.body:SetHeight(math.max(1, h))
                 return self:GetHeight()
             end
+            -- What the card is made of; anything else on it was drawn by a build (#449: a tab's texts and icons
+            -- drawn straight on a pooled card came back under the next tab's when the card was handed out again).
+            card.base = {}
+            for _, r in ipairs({ card:GetRegions() }) do card.base[r] = true end
+            for _, c in ipairs({ card:GetChildren() }) do card.base[c] = true end
             cardPool[cardsUsed] = card
+        else
+            for _, r in ipairs({ card:GetRegions() }) do if not card.base[r] then r:Hide() end end
+            for _, c in ipairs({ card:GetChildren() }) do if not card.base[c] then c:Hide() end end
+            for _, r in ipairs({ card.body:GetRegions() }) do r:Hide() end
+            for _, c in ipairs({ card.body:GetChildren() }) do c:Hide() end
         end
         track(card)
         card.titled = (title and title ~= "") and true or false
