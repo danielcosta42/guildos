@@ -173,6 +173,8 @@ do
   check(not ok and why and why:find("Use my own messages", 1, true) and rr.welcomeMessage == "Guild A",
     "only the GM or who may configure recruitment changes the guild's list, and they are told how to write theirs")
   check(not R:RemoveWelcome(2) and #R.WelcomeList(rr) == 2, "nor removes from it")
+  local okB, whyB = R:SetWelcomeBack(1, "Back {name}")
+  check(not okB and whyB and #R.WelcomeBackList(rr) == 0, "nor the welcome back, the same rule")
   -- Use my own messages: a copy of the guild's, theirs only.
   local stamped = rr.welcomeCfgAt
   check(R:UseOwnWelcomes() and R:UsesOwnWelcomes() and #R:OwnWelcomes() == 2 and R:OwnWelcomes()[2] == "Guild B",
@@ -200,10 +202,19 @@ do
   local RO = { { "Boss", 0 }, { "Raider", 4 } }
   GetNumGuildMembers = function() return #RO end
   GetGuildRosterInfo = function(i) local r = RO[i]; if r then return r[1], "R", r[2] end end
-  check(not R:OnWelcomeConfigSync({ act = "welcome", rev = 9e8, data = { on = true, msgs = { "From a raider" } } }, "Raider")
-    and R.WelcomeList(rr)[1] == "Guild A", "a snapshot from a rank that may not change the guild's list is not taken")
-  check(not R:OnWelcomeConfigSync({ act = "welcome", rev = 9e8, data = { on = true, msgs = { "Stranger" } } }, "Nobody"),
-    "nor from a name the roster does not know")
+  rr.welcomeEnabled = false
+  check(R:OnWelcomeConfigSync({ act = "welcome", rev = 8e8, data = { on = true, msgs = { "From a raider" }, discord = "d.gg/x" } }, "Raider")
+    and R.WelcomeList(rr)[1] == "Guild A" and rr.welcomeEnabled == true and rr.discord == "d.gg/x",
+    "from a rank that may not change the guild's messages: the switch and the Discord are taken, the messages are not")
+  R:OnWelcomeConfigSync({ act = "welcome", rev = 8e8 + 5, data = { on = true, msgs = { "Stranger" } } }, "Nobody")
+  check(R.WelcomeList(rr)[1] == "Guild A", "nor from a name the roster does not know")
+  -- The messages keep their own stamp: the GM's older snapshot still brings newer messages than those held.
+  rr.welcomeMsgsAt = 100
+  check(R:OnWelcomeConfigSync({ act = "welcome", rev = 7e8, data = { on = false, msgs = { "GM's own" }, msgsAt = 7e8 } }, "Boss")
+    and R.WelcomeList(rr)[1] == "GM's own" and rr.welcomeEnabled == true, "an older snapshot from the GM: its newer messages only")
+  -- The same predicate here: a rank that may not edit them locally is the one receivers refuse.
+  check(R.RankMayEditWelcomes(0) and R.RankMayEditWelcomes(2) and not R.RankMayEditWelcomes(4)
+    and R:SenderMayEditWelcomes("Boss") and not R:SenderMayEditWelcomes("Raider"), "one rule for editing and for taking them")
   R:OnWelcomeConfigSync({ act = "welcome", rev = 9e8, data = { on = true, msgs = { "New guild one" } } }, "Boss")
   check(R.WelcomeList(rr)[1] == "New guild one" and R:OwnWelcomes()[1] == "Hello {name}, from me",
     "a guild change from another officer leaves the own list alone")

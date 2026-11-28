@@ -667,17 +667,27 @@ function Recruitment:BackToGuildWelcomes()
 end
 
 -- Whether this character may change the guild's list: the GM, or whoever may configure recruitment.
+-- One rule on both sides (the officer editing here, and every client taking the snapshot): the GM, or a rank up to
+-- the one recruitment allows (minRankIndex). Pure on the rank.
+function Recruitment.RankMayEditWelcomes(rankIndex)
+    if type(rankIndex) ~= "number" then return false end
+    local maxRank = (GuildOS.db and GuildOS.db.recruitment and tonumber(GuildOS.db.recruitment.minRankIndex)) or 2
+    return rankIndex == 0 or rankIndex <= maxRank
+end
+
 function Recruitment:MayEditGuildWelcomes()
-    if GuildOS.Compat.IsGuildLeader and GuildOS.Compat.IsGuildLeader() then return true end
-    return self:CanUseRecruitment() and true or false
+    if not (IsInGuild and IsInGuild()) then return false end
+    local _, _, rankIndex = GetGuildInfo("player")
+    return Recruitment.RankMayEditWelcomes(rankIndex)
 end
 
 -- Whether `sender` (a guild member's name off the wire) may change the guild's list: the GM, or a rank up to the
 -- one recruitment allows (minRankIndex, as CanUseRecruitment), by the roster. Unknown on the roster: no.
 function Recruitment:SenderMayEditWelcomes(sender)
     if type(sender) ~= "string" or sender == "" then return false end
-    local maxRank = (GuildOS.db and GuildOS.db.recruitment and GuildOS.db.recruitment.minRankIndex) or 2
-    return GuildOS:HasRankUpToByName(sender, maxRank) and true or false
+    if GuildOS:HasRankUpToByName(sender, 0) then return true end
+    local maxRank = (GuildOS.db and GuildOS.db.recruitment and tonumber(GuildOS.db.recruitment.minRankIndex)) or 2
+    return maxRank >= 0 and GuildOS:HasRankUpToByName(sender, maxRank) and true or false
 end
 
 -- The list the welcome card edits and this client draws from: its own when it has one, else the guild's.
@@ -713,7 +723,7 @@ function Recruitment:SetWelcome(i, text)
     end
     if own then writeOwn(list) return true end
     writeWelcomes(r, list)
-    self:WelcomeChanged()
+    self:WelcomeChanged(true)   -- the messages themselves
     return true
 end
 
@@ -727,7 +737,7 @@ function Recruitment:RemoveWelcome(i)
     table.remove(list, i)
     if own then writeOwn(list) return true end
     writeWelcomes(r, list)
-    self:WelcomeChanged()
+    self:WelcomeChanged(true)   -- the messages themselves
     return true
 end
 
@@ -761,6 +771,7 @@ function Recruitment:SetWelcomeBack(i, text)
     if not r then return false end
     local problem = Recruitment.ChatTextProblem(text)
     if problem then return false, problem end
+    if not self:MayEditGuildWelcomes() then return false, L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] end
     local list = Recruitment.WelcomeBackList(r)
     if i > #list then
         if #list >= Recruitment.WELCOME_MAX then return false end
@@ -769,18 +780,19 @@ function Recruitment:SetWelcomeBack(i, text)
         list[i] = text
     end
     r.welcomeBackMessages = list
-    self:WelcomeChanged()
+    self:WelcomeChanged(true)   -- the messages themselves
     return true
 end
 
 -- Takes place `i` off the returning members' list; the last one may go (the normal welcome is used then).
 function Recruitment:RemoveWelcomeBack(i)
     local r = GuildOS.db.recruitment
+    if not self:MayEditGuildWelcomes() then return false, L["Only the Guild Master, or who may configure recruitment, changes the guild's welcome messages. Tick \"Use my own messages\" to write yours."] end
     local list = Recruitment.WelcomeBackList(r)
     if not list[i] then return false end
     table.remove(list, i)
     r.welcomeBackMessages = list
-    self:WelcomeChanged()
+    self:WelcomeChanged(true)   -- the messages themselves
     return true
 end
 
@@ -951,7 +963,8 @@ function Recruitment.WelcomeSnapshot(r)
     if type(r) ~= "table" then return nil end
     return { on = r.welcomeEnabled and true or false, msgs = Recruitment.WelcomeList(r),
              back = Recruitment.WelcomeBackList(r), discord = type(r.discord) == "string" and r.discord or "",
-             rules = r.welcomeRules == true, by = r.welcomeCfgBy }
+             rules = r.welcomeRules == true, by = r.welcomeCfgBy,
+             msgsAt = tonumber(r.welcomeMsgsAt) or tonumber(r.welcomeCfgAt) }
 end
 
 -- A snapshot off the network, checked field by field, or nil.
@@ -968,16 +981,20 @@ function Recruitment.ValidWelcome(d)
     end
     local discord = type(d.discord) == "string" and GuildOS:SanitizeUserText(d.discord, DISCORD_MAX) or ""
     local by = type(d.by) == "string" and d.by ~= "" and GuildOS:SanitizeUserText(d.by, 48) or nil
-    return { on = d.on == true, msgs = list(d.msgs), back = list(d.back), discord = discord, rules = d.rules == true, by = by }
+    return { on = d.on == true, msgs = list(d.msgs), back = list(d.back), discord = discord, rules = d.rules == true, by = by,
+             msgsAt = GuildOS.Finite(d.msgsAt) }
 end
 
 -- The officer changed the welcome here: a new stamp, and the snapshot to the officers a moment later (a card's Save
 -- changes several things at once: one envelope).
-function Recruitment:WelcomeChanged()
+-- `messages`: the guild's welcomes themselves changed (the lists), stamped apart: only who may edit them sends them,
+-- while the switch, the Discord and the rules' ending travel from any officer as before.
+function Recruitment:WelcomeChanged(messages)
     local r = GuildOS.db and GuildOS.db.recruitment
     if not (r and GuildOS:IsOfficer()) then return end
     local now = serverNow()
     r.welcomeCfgAt = math.max(now, (tonumber(r.welcomeCfgAt) or 0) + 1)
+    if messages then r.welcomeMsgsAt = r.welcomeCfgAt end
     r.welcomeCfgBy = GuildOS:ShortName(GuildOS.Compat.PlayerName())
     if self._welcomePublishSoon then return end
     self._welcomePublishSoon = true
@@ -1008,16 +1025,24 @@ function Recruitment:OnWelcomeConfigSync(env, sender)
     at = math.min(at, serverNow() + Recruitment.WELCOME_STAMP_SLACK)
     local d = Recruitment.ValidWelcome(env.data)
     if not d then return false end
-    -- The guild's list is the GM's or whoever may configure recruitment (their rank, read from the roster): another
-    -- officer's snapshot is not taken.
-    if not Recruitment:SenderMayEditWelcomes(sender) then return false end
     local by = d.by or (sender and GuildOS:ShortName(sender)) or "?"
     local held = tonumber(r.welcomeCfgAt)
-    if held and (at < held or (at == held and (by or ""):lower() >= (r.welcomeCfgBy or ""):lower())) then return false end
-    if #d.msgs > 0 then writeWelcomes(r, d.msgs) end
-    r.welcomeBackMessages = d.back
-    r.welcomeEnabled, r.discord, r.welcomeRules = d.on, d.discord, d.rules
-    r.welcomeCfgAt, r.welcomeCfgBy = at, by
+    local newer = not (held and (at < held or (at == held and (by or ""):lower() >= (r.welcomeCfgBy or ""):lower())))
+    -- The messages: only from the GM or whoever may configure recruitment (the same rule as editing them here, by
+    -- the sender's rank on the roster), and by their own stamp, so another officer's later switch never hides them.
+    local mAt = math.min(d.msgsAt or at, at)
+    local heldM = tonumber(r.welcomeMsgsAt) or held or 0
+    local msgsNewer = Recruitment:SenderMayEditWelcomes(sender) and (mAt > heldM or (newer and mAt == heldM))
+    if not newer and not msgsNewer then return false end
+    if msgsNewer then
+        if #d.msgs > 0 then writeWelcomes(r, d.msgs) end
+        r.welcomeBackMessages = d.back
+        r.welcomeMsgsAt = mAt
+    end
+    if newer then
+        r.welcomeEnabled, r.discord, r.welcomeRules = d.on, d.discord, d.rules
+        r.welcomeCfgAt, r.welcomeCfgBy = at, by
+    end
     self._drawnWelcome, self._drawnBack = nil, nil
     if self.welcomeUiRefresh then GuildOS:SafeCall(self.welcomeUiRefresh) end
     return true
