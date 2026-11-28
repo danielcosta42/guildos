@@ -549,18 +549,20 @@ PAGES.interface = function(F)
     skinLabel:SetPoint("LEFT", 0, 0)
     local skinPills = {}
     for _, id in ipairs(GuildOS.Style.ORDER) do
-        local pill = GuildOS.Forms:Pill(skinRow, GuildOS.Style:Name(id), false)
+        local pill = UI:CreateButton(skinRow, GuildOS.Style:Name(id), 40, UI.SP.HIT)
         pill:SetScript("OnClick", function()
             GuildOS.Style:Choose(id)
             markReload("skin", id ~= boot.skin)
             F:Refresh()
         end)
+        UI:SetButtonVariant(pill, "chip")
+        pill:SetWidth(math.ceil(tonumber(pill.label:GetStringWidth()) or 30) + 22)
         pill.skin = id
         skinPills[#skinPills + 1] = pill
     end
     F:Sync(function()
         local want = GuildOS.Style:WantsSkin()
-        for _, pill in ipairs(skinPills) do GuildOS.Forms:SetOn(pill, pill.skin == want) end
+        for _, pill in ipairs(skinPills) do UI:SetSelected(pill, pill.skin == want) end
     end)
     F:Row(skinRow, { wide = true, place = function(_, w)
         local x = labelColumn(w) + 8

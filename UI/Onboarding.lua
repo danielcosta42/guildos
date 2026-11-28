@@ -180,7 +180,9 @@ local function BuildFrame()
     skins.pills = {}
     local x = 0
     for _, id in ipairs(GuildOS.Style.ORDER) do
-        local pill = GuildOS.Forms:Pill(skins, GuildOS.Style:Name(id), false)
+        local pill = UI:CreateButton(skins, GuildOS.Style:Name(id), 40, UI.SP.HIT)
+        UI:SetButtonVariant(pill, "chip")
+        pill:SetWidth(math.ceil(tonumber(pill.label:GetStringWidth()) or 30) + 22)
         pill:SetPoint("LEFT", skins, "LEFT", x, 0)
         x = x + (tonumber(pill:GetWidth()) or 60) + 6
         pill.skin = id
@@ -315,7 +317,7 @@ local function BuildFrame()
         if look then
             if O() then O():LookSeen() end
             local skin = GuildOS.Style:WantsSkin()
-            for _, pill in ipairs(self.skinPick.pills) do GuildOS.Forms:SetOn(pill, pill.skin == skin) end
+            for _, pill in ipairs(self.skinPick.pills) do UI:SetSelected(pill, pill.skin == skin) end
             self.skinPick:ClearAllPoints()
             self.skinPick:SetPoint("TOPLEFT", self, "TOPLEFT", PAD, -y)
             y = y + UI.SP.HIT + 8
