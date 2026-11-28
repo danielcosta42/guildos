@@ -37,7 +37,7 @@ UI.Picture = Picture
 Picture.KEYS = {}
 for _, key in ipairs({ "salao", "search", "officers", "members", "raids", "map", "map-fires", "bank", "light",
                        "shield", "compact", "gm", "departure", "notes", "done", "signup", "groups", "alts",
-                       "wishlist", "crafts", "site", "moderation" }) do
+                       "wishlist", "crafts", "site", "moderation", "looks" }) do
     Picture.KEYS[key] = true
 end
 -- The help's guides, each its own painting where its `ill` is shared with another guide.
@@ -174,7 +174,27 @@ local function BuildFrame()
     gb.checkbox.onChanged = function(_, checked) GuildOS:SetSetting("hijackGuildButton", checked and true or false) end
     gb:Hide()
     f.gbToggle = gb
-    -- The look card's switch: dark mode, applied by a reload (the button beside it).
+    -- The look card's controls: the skin (a pill each) and dark mode, applied by a reload (the button under them).
+    local skins = CreateFrame("Frame", nil, f)
+    skins:SetSize(1, UI.SP.HIT)
+    skins.pills = {}
+    local x = 0
+    for _, id in ipairs(GuildOS.Style.ORDER) do
+        local pill = UI:CreateButton(skins, GuildOS.Style:Name(id), 40, UI.SP.HIT)
+        UI:SetButtonVariant(pill, "chip")
+        pill:SetWidth(math.ceil(tonumber(pill.label:GetStringWidth()) or 30) + 22)
+        pill:SetPoint("LEFT", skins, "LEFT", x, 0)
+        x = x + (tonumber(pill:GetWidth()) or 60) + 6
+        pill.skin = id
+        pill:SetScript("OnClick", function()
+            GuildOS.Style:Choose(id)
+            if O() then O():LookSeen() end
+            if f.Render and f:IsShown() then f:Render() end
+        end)
+        skins.pills[#skins.pills + 1] = pill
+    end
+    skins:Hide()
+    f.skinPick = skins
     local dm = UI:CreateCheckbox(f, L["Dark mode"], 18)
     dm.checkbox.onChanged = function(_, checked)
         if GuildOS.Style and GuildOS.Style.SetDarkMode then GuildOS.Style:SetDarkMode(checked) end
@@ -291,15 +311,22 @@ local function BuildFrame()
             self.gbToggle:SetPoint("TOPLEFT", self, "TOPLEFT", PAD, -y)
             y = y + 24
         end
-        self.darkToggle:SetShown(card.extra == "darkmode")
-        if card.extra == "darkmode" then
+        local look = card.extra == "look"
+        self.darkToggle:SetShown(look)
+        self.skinPick:SetShown(look)
+        if look then
             if O() then O():LookSeen() end
+            local skin = GuildOS.Style:WantsSkin()
+            for _, pill in ipairs(self.skinPick.pills) do UI:SetSelected(pill, pill.skin == skin) end
+            self.skinPick:ClearAllPoints()
+            self.skinPick:SetPoint("TOPLEFT", self, "TOPLEFT", PAD, -y)
+            y = y + UI.SP.HIT + 8
             local want = GuildOS.Style.WantsDarkMode and GuildOS.Style:WantsDarkMode() or false
             self.darkToggle.checkbox:SetChecked(want)
             self.darkToggle:ClearAllPoints()
             self.darkToggle:SetPoint("TOPLEFT", self, "TOPLEFT", PAD, -y)
             -- "Reload now" on its own row under the switch: it never runs past a narrow window or a long label.
-            local again = want ~= (GuildOS.Style.darkMode == true)
+            local again = want ~= (GuildOS.Style.darkMode == true) or skin ~= GuildOS.Style:Current()
             self.dmReload:ClearAllPoints()
             self.dmReload:SetPoint("TOPLEFT", self, "TOPLEFT", PAD, -(y + 28))
             self.dmReload:SetShown(again)

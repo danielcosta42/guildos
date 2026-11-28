@@ -16,6 +16,7 @@ local _ = L
 -- Any entry added below whose value differs from its key goes here too.
 L["Guild OS has one look now: the Salão."] = "Guild OS has one look now: the Hall."
 L["Salão"] = "Hall"
+L["Engenhoca"] = "Gizmo"
 L["The officers post notices for the whole guild. The newest also show in the Salão."] = "The officers post notices for the whole guild. The newest also show in the Hall."
 L["Welcome to the Salão"] = "Welcome to the new Guild OS"
 L["2.0 \194\183 the Salão"] = "2.0 \194\183 the Hall"
@@ -3102,3 +3103,13 @@ L["%d groups open"] = "%d groups open"
 L["Groups (%d open)"] = "Groups (%d open)"
 L["Click to find a group in Raids › Groups."] = "Click to find a group in Raids › Groups."
 L["Tell me when a group fits (my role, or a quest in my log)"] = "Tell me when a group fits (my role, or a quest in my log)"
+
+-- The skins (Core/Style.lua, Settings > Interface, the welcome's look card)
+L["Look"] = "Look"
+L["The Hall: wood and parchment. The Gizmo: the goblins' vault, flat, in graphite and copper. Applies after you reload the interface."] = "The Hall: wood and parchment. The Gizmo: the goblins' vault, flat, in graphite and copper. Applies after you reload the interface."
+L["Darker cards, in either look: ebony and dark parchment in the Hall, dark graphite in the Gizmo."] = "Darker cards, in either look: ebony and dark parchment in the Hall, dark graphite in the Gizmo."
+L["Which look?"] = "Which look?"
+L["Guild OS comes in two looks: the Hall, in wood and parchment, and the Gizmo, the goblins' vault in graphite and copper. Each has light or dark cards. Change it any time in Settings › Interface."] = "Guild OS comes in two looks: the Hall, in wood and parchment, and the Gizmo, the goblins' vault in graphite and copper. Each has light or dark cards. Change it any time in Settings › Interface."
+L["skin, theme, gizmo, goblin, hall, flat, wood, parchment, graphite, copper"] = "skin, theme, gizmo, goblin, hall, flat, wood, parchment, graphite, copper"
+L["Reload the interface to use the new look?"] = "Reload the interface to use the new look?"
+L["Look: %s."] = "Look: %s."

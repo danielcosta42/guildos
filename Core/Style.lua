@@ -13,11 +13,15 @@ GuildOS.Style = Style
 local L = GuildOS.L
 
 Style.DEFAULT = "salao"
-Style.ORDER = { "salao" }
+-- The skins, in the order Settings and the welcome show them (Settings > Interface, GuildOSDB.skin).
+Style.ORDER = { "salao", "engenhoca" }
 Style.current = Style.DEFAULT
 
+-- The Salão: wood and parchment, bronze and gold, the look Guild OS 2.0 was made with. The Engenhoca ("Gizmo"):
+-- the goblins' vault, flat, graphite and polished copper, straight lines, an emerald button.
 local INFO = {
-    salao = { name = "Salão", desc = L["Flat and dark: the look Guild OS was made with."] },
+    salao     = { name = L["Salão"] },
+    engenhoca = { name = L["Engenhoca"] },
 }
 
 -- Every texture the look draws, by name: Media/Salao/<name>.tga (tools/salao_art.py; tools/salao-art.lua
@@ -25,10 +29,29 @@ local INFO = {
 local DIR = "Interface\\AddOns\\GuildOS\\Media\\Salao\\"
 Style.ART_DIR = DIR
 Style.ART = {}
-for _, name in ipairs({ "wood", "grain", "glow", "titlebar", "card", "card-line", "shadow", "button", "button-soft",
-                        "button-line", "pill", "pill-line", "orb", "disc", "circle", "ring", "ring-dash", "halo", "fade",
-                        "snow", "garland", "icon-search", "icon-gear", "mark-crest", "mark-warn", "mark-banner" }) do
-    Style.ART[name] = DIR .. name .. ".tga"
+local NAMES = { "wood", "grain", "glow", "titlebar", "card", "card-line", "shadow", "button", "button-soft",
+                "button-line", "pill", "pill-line", "orb", "disc", "circle", "ring", "ring-dash", "halo", "fade",
+                "snow", "garland", "icon-search", "icon-gear", "mark-crest", "mark-warn", "mark-banner" }
+for _, name in ipairs(NAMES) do Style.ART[name] = DIR .. name .. ".tga" end
+
+-- A skin's own art: the textures it draws differently, in Media/<Dir>/<name>.tga (tools/engenhoca_art.py for the
+-- Engenhoca); every other name keeps the Salão's file. The same names, and the same sizes and slices where a box,
+-- a bar or a disc is cut from them, so every screen draws in any skin.
+Style.SKIN_ART = {
+    engenhoca = {
+        dir = "Interface\\AddOns\\GuildOS\\Media\\Engenhoca\\",
+        names = { "wood", "grain", "glow", "titlebar", "card", "card-line", "shadow", "button", "button-soft",
+                  "button-line", "pill", "pill-line", "orb", "disc", "circle", "ring", "ring-dash", "halo" },
+    },
+}
+
+-- Point Style.ART at the skin's files, in place.
+local function pointArt(id)
+    for _, name in ipairs(NAMES) do Style.ART[name] = DIR .. name .. ".tga" end
+    local own = Style.SKIN_ART[id]
+    if own then
+        for _, name in ipairs(own.names) do Style.ART[name] = own.dir .. name .. ".tga" end
+    end
 end
 
 -- Where the art keeps its corners, as a share of the file's side: a 9-slice box's corner (`card` is 32px
@@ -39,32 +62,45 @@ local CAP = { button = 0.125, ["button-soft"] = 0.125, ["button-line"] = 0.125, 
 local CAP_RATIO = { button = 0.25, ["button-soft"] = 0.25, ["button-line"] = 0.25, pill = 0.5, ["pill-line"] = 0.5 }
 
 ----------------------------------------------------------------------
--- The registry: one look, nothing to choose
+-- The registry: the skins
 ----------------------------------------------------------------------
-function Style:Has(id) return id == "salao" end
-function Style:Available() return { "salao" } end
+function Style:Has(id) return INFO[id] ~= nil end
+function Style:Available() return { unpack(Style.ORDER) } end
 function Style:Name(id) return INFO[id] and INFO[id].name or tostring(id) end
 function Style:Description(id) return INFO[id] and INFO[id].desc or "" end
 function Style:Current() return self.current end
 
--- Nothing is saved (#445): there is one look. Kept for the callers that still ask.
--- The two names the look had before phase 3 are still known: asked for, they get the same answer.
-local OLD = { guildos = true, forever = true }
-function Style:Choose(id)
-    if not (INFO[id] or OLD[id]) then return false, "unknown" end
-    return false, "one"
+-- The names the look had before the Salão (#445) are still known: asked for, they are the Salão.
+-- The skins' names as players type them (/gos style gizmo, /gos style hall) are known too.
+local OLD = { guildos = "salao", forever = "salao", hall = "salao", ["salão"] = "salao", gizmo = "engenhoca" }
+
+-- The skin as it will be after the next reload (Settings shows this, not the skin in use).
+function Style:WantsSkin()
+    local id = type(GuildOSDB) == "table" and GuildOSDB.skin
+    return INFO[id] and id or Style.DEFAULT
 end
 
--- At load, before any window is built. The palette is Core/Data.lua's and the fonts are the addon's own
--- unless the player ticked "Use the game's font" (GuildOSDB.gameFont, Settings > Interface): read here once, so
--- the whole interface draws in one font until the next reload. A saved GuildOSDB.style is ignored.
+-- Save the skin for the next reload. Returns true when it differs from the one drawn now; false, "unknown" for a
+-- name that is not a skin.
+function Style:Choose(id)
+    if type(id) == "string" then id = id:lower() end
+    id = OLD[id] or id
+    if not INFO[id] then return false, "unknown" end
+    if type(GuildOSDB) ~= "table" then return false end
+    GuildOSDB.skin = id ~= Style.DEFAULT and id or nil
+    return id ~= self.current
+end
+
+-- At load, before any window is built: the skin (GuildOSDB.skin), its cards light or dark (GuildOSDB.darkMode) and
+-- the fonts, the addon's own unless the player ticked "Use the game's font" (GuildOSDB.gameFont, Settings >
+-- Interface): read here once, so the whole interface draws in one skin and one font until the next reload.
+-- A saved GuildOSDB.style (before the Salão) is ignored.
 function Style:Resolve()
-    self.current = "salao"
+    self.current = self:WantsSkin()
     self.gameFont = type(GuildOSDB) == "table" and GuildOSDB.gameFont == true
-    -- Dark mode (GuildOSDB.darkMode, Settings > Interface): the parchment's tokens switch here, in place, so the
-    -- whole interface draws on one paper until the next reload.
     self.darkMode = type(GuildOSDB) == "table" and GuildOSDB.darkMode == true
-    if GuildOS.SetDarkPaper then GuildOS:SetDarkPaper(self.darkMode) end
+    pointArt(self.current)
+    if GuildOS.SetSkin then GuildOS:SetSkin(self.current, self.darkMode) end
     return self.current
 end
 
@@ -97,19 +133,26 @@ GuildOS.Dialogs["GUILDOS_STYLE_RELOAD"] = {
     timeout = 0, whileDead = true, hideOnEscape = true,
 }
 
--- /gos style <id>: there is one look now (#445).
+-- /gos style <id>: save a skin; it is drawn after a reload (the dialog offers it).
 function Style:Apply(id)
-    local _, why = self:Choose(id)
+    local changed, why = self:Choose(id)
     if why == "unknown" then
-        GuildOS:Print(string.format(L["Unknown style: %s. Styles: %s"], tostring(id), "salao"))
-    else
-        GuildOS:Print(L["Guild OS has one look now: the Salão."])
+        GuildOS:Print(string.format(L["Unknown style: %s. Styles: %s"], tostring(id), table.concat(Style.ORDER, ", ")))
+        return false
     end
-    return false
+    if changed then
+        GuildOS:ShowDialog("GUILDOS_STYLE_RELOAD", L["Reload the interface to use the new look?"])
+    else
+        GuildOS:Print(string.format(L["Look: %s."], self:Name(self:WantsSkin())))
+    end
+    return changed
 end
 
 function Style:PrintList()
-    GuildOS:Print("  salao - Salão (" .. L["in use"] .. ")")
+    for _, id in ipairs(Style.ORDER) do
+        local mark = id == self.current and (" (" .. L["in use"] .. ")") or ""
+        GuildOS:Print("  " .. id .. " - " .. self:Name(id) .. mark)
+    end
 end
 
 ----------------------------------------------------------------------
@@ -128,10 +171,11 @@ function Style:Texture(frame, name, layer, sub, tile)
         t:SetTexture(self.ART[name])
     end
     t.__art = name
-    -- Dark mode: the boards and the title bar in ebony (GuildOS.EBONY); the rest of the art keeps its colours.
-    if GuildOS.darkPaper and (name == "wood" or name == "titlebar") and GuildOS.EBONY then
-        local e = GuildOS.EBONY
-        t:SetVertexColor(e.r, e.g, e.b, 1)
+    -- Dark cards: the boards and the title bar take the skin's tint (the Salão's ebony, GuildOS.EBONY); the rest of
+    -- the art keeps its colours.
+    local tintW = GuildOS.WoodTint
+    if tintW and (name == "wood" or name == "titlebar") then
+        t:SetVertexColor(tintW.r, tintW.g, tintW.b, 1)
     end
     return t
 end

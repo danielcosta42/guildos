@@ -21,7 +21,7 @@ rasterizado a 64x64 — a 30px na tela isso dá um traço de ~1.4px.
 ## Fontes (o Salão, fase 3, #449)
 
 Fontes em `Fonts/`, todas sob a SIL Open Font License 1.1, com as licenças junto, como a OFL exige.
-Vêm do Google Fonts (`github.com/google/fonts`: `ofl/cinzel`, `ofl/alegreya`, `ofl/alegreyasans`).
+Vêm do Google Fonts (`github.com/google/fonts`: `ofl/cinzel`, `ofl/alegreya`, `ofl/alegreyasans`, `ofl/chakrapetch`, `ofl/ibmplexmono`).
 Cinzel e Alegreya são fontes variáveis, e o WoW lê só a instância padrão (400) de uma: os arquivos
 aqui são instâncias estáticas cortadas com o fontTools (`fontTools.varLib.instancer`, Cinzel em 700,
 Alegreya em 400). Detalhes e fallbacks: `specs/salao/fase3.md`.
@@ -33,7 +33,9 @@ Alegreya em 400). Detalhes e fallbacks: `specs/salao/fase3.md`.
 | `Fonts/AlegreyaSans-Medium.ttf` | nome de membro |
 | `Fonts/AlegreyaSans-Bold.ttf` | botão, distintivo, porta aberta, pílula escolhida |
 | `Fonts/Alegreya-Regular.ttf` | texto para ler: recado, mensagem, campo de várias linhas |
-| `Fonts/OFL-Cinzel.txt`, `Fonts/OFL-Alegreya.txt`, `Fonts/OFL-AlegreyaSans.txt` | licenças |
+| `Fonts/ChakraPetch-SemiBold.ttf` | a skin Engenhoca: os títulos (no lugar da Cinzel); sem cirílico, no ruRU vai a fonte de título do jogo |
+| `Fonts/IBMPlexMono-Medium.ttf` | a skin Engenhoca: o número de um bloco e de uma contagem regressiva |
+| `Fonts/OFL-Cinzel.txt`, `Fonts/OFL-Alegreya.txt`, `Fonts/OFL-AlegreyaSans.txt`, `Fonts/OFL-ChakraPetch.txt`, `Fonts/OFL-IBMPlexMono.txt` | licenças |
 
 Fonte nova só aparece depois de reiniciar o cliente: `/reload` não basta na primeira vez.
 
