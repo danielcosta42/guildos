@@ -657,6 +657,22 @@ do
   assert(#files == 1 and whole.self == nil and #whole.members == #ROSTER and whole.rosterComplete == true,
     "switch on: the whole export and no pack")
   assert(GuildOSDB.__companionAt == NOW, "and it stamps when it was written, as it always has")
+  -- And one entry per guild beside it (the site's specs/126 §4.1): the payload without its prefix, so the old
+  -- companion's regex still finds only __companion; when, whether it is a pack, and the guild's name.
+  local byGuild = GuildOSDB.__companionByGuild
+  local entry = byGuild and byGuild["Raid Guild-Firemaw"]
+  assert(entry and entry.body and entry.body:sub(1, 9) ~= "GOSCOMP1:" and "GOSCOMP1:" .. entry.body == GuildOSDB.__companion,
+    "the guild's entry holds the export without its prefix")
+  assert(entry.at == NOW and entry.self == false and entry.guildName == "Raid Guild", "with when, not a pack, and the name")
+  -- Another guild's entry stays beside it, and one older than BY_GUILD_DAYS goes at the next write.
+  byGuild["Other Guild-Firemaw"] = { body = "x", at = NOW - 3600, self = true, guildName = "Other Guild" }
+  byGuild["Old Guild-Firemaw"] = { body = "y", at = NOW - (Companion.BY_GUILD_DAYS * 86400 + 1), self = false,
+    guildName = "Old Guild" }
+  logout()
+  assert(byGuild["Other Guild-Firemaw"] and not byGuild["Old Guild-Firemaw"], "other guilds kept, the stale one dropped")
+  assert(#onDisk(GuildOSDB) == 1, "still one prefixed string in the file for the old companion")
+  assert(not Companion.StoreByGuild(GuildOSDB, "notawire", { guildKey = "X" }, false), "no entry from a string that is no export")
+  byGuild["Other Guild-Firemaw"] = nil
   -- Off again: the pack replaces the export.
   switch(false)
   logout()
