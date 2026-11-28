@@ -104,14 +104,14 @@ function UnitFullName()
   return cur.name, nil
 end
 function UnitName() return (cur.name:match("^(%S+)")) end
-function GetGuildInfo() return "Guild", "Rank1", 1 end
+function GetGuildInfo() local rk = cur and cur.rank or 1; return "Guild", "Rank" .. rk, rk end
 function SendChatMessage(msg, chan) if chan == "GUILD" then welcomes[#welcomes + 1] = { from = cur.name, text = msg, at = T } end end
 local needsClick = GuildOS.Compat.NeedsClick
 GuildOS.Compat.NeedsClick = function() return cur and cur.click or false end
 
 local function newClient(name, opts)
   opts = opts or {}
-  local c = { name = name, click = opts.click, latency = opts.latency or 0.3, old = opts.old, online = true,
+  local c = { name = name, click = opts.click, latency = opts.latency or 0.3, old = opts.old, online = true, rank = opts.rank,
               db = { settings = { officerMaxRank = 1 }, sync = { rev = {} },
                      recruitment = { welcomeEnabled = true, welcomeMessage = "Welcome {name}!",
                                      welcomeMessages = { "Welcome {name}!" }, discord = "" } },
@@ -214,7 +214,7 @@ local function welcomesFor(who)
 end
 local function rosterOf(extra)
   local list = {}
-  for _, c in ipairs(clients) do list[#list + 1] = { name = c.name, rank = 1, online = c.online } end
+  for _, c in ipairs(clients) do list[#list + 1] = { name = c.name, rank = c.rank or 1, online = c.online } end
   for _, e in ipairs(extra or {}) do list[#list + 1] = e end
   list[#list + 1] = { name = "Zed Novo", rank = 5 }
   return list
@@ -299,6 +299,47 @@ run(400)
 clicks()
 bruno.click = nil
 check(#welcomesFor("Ugo Seis") == 1, "the lower name keeps it: one welcome (" .. #welcomesFor("Ugo Seis") .. ")")
+
+-- ── 5b. A plain member sorts before every officer; two click officers (Daniel's report) ──
+-- The welcome switch is the guild's, on for members too: a member's client is never in the election. Two officers
+-- on WoW: Forever who both queued the popup: the claim heard takes it off the other one's queue.
+local function pendingFor(who)
+  local n = 0
+  for _, c in ipairs(clients) do
+    if not c.old then
+      use(c)
+      for _, m in ipairs(R._pendingWelcomes or {}) do if m == who then n = n + 1 end end
+    end
+  end
+  return n
+end
+local member = newClient("Aaa Membro", { rank = 5, latency = 0.1 })
+clients[1].online, bruno.online, carla.online = true, true, true
+setRoster(rosterOf())
+joins("Tom Sete", { 0, 0, 0, 0, 0 })
+run(420)
+check(pendingFor("Tom Sete") == 1, "one popup, on the elected officer's client only (" .. pendingFor("Tom Sete") .. ")")
+clicks()
+w = welcomesFor("Tom Sete")
+check(#w == 1 and w[1].from ~= "Aaa Membro", "a member who sorts first never sends; one welcome (" .. #w .. ")")
+use(member)
+check(R._lastWelcomeDelay == nil and not R:OnJoinWelcome("Someone Else"), "the member's client never even waits")
+-- Both queued anyway (each missed the other): the claim drops it from the one who sorts after.
+use(clients[1]); R._welcomedRecently = {}; R._pendingWelcomes = {}
+use(bruno); R._welcomedRecently = {}; R._pendingWelcomes = {}; bruno.click = true
+ROSTER = { { name = "Ana Lima", rank = 1 }, { name = "Bruno", rank = 1, online = false } }
+use(clients[1]); R:OnJoinWelcome("Rui Oito")
+ROSTER = { { name = "Ana Lima", rank = 1, online = false }, { name = "Bruno", rank = 1 } }
+use(bruno); R:OnJoinWelcome("Rui Oito")
+ROSTER = savedRoster
+run(440)
+check(pendingFor("Rui Oito") == 1, "two officers who both queued it: one popup left (" .. pendingFor("Rui Oito") .. ")")
+use(bruno)
+check(#(R._pendingWelcomes or {}) == 0, "and it is the one who sorts first who keeps it")
+clicks()
+bruno.click = nil
+check(#welcomesFor("Rui Oito") == 1, "one welcome")
+member.online = false
 
 -- ── 6. The welcome is the guild's: shared, newest wins, the first run ───
 use(clients[1]); SS:Initialize(); clients[1].seen, clients[1].count = SS.seenIds, SS.seenCount

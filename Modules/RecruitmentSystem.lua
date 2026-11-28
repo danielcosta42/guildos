@@ -910,10 +910,16 @@ function Recruitment:OnWelcomeClaim(member, sender)
     if not list then return end
     -- The same order as the election (StableName): the realm plays no part; Forever's surnames are the roster's.
     if not Recruitment.SortsBefore(GuildOS:SenderName(sender) or sender, GuildOS.Compat.PlayerName()) then return end
+    local dropped = false
     for i = #list, 1, -1 do
-        if list[i] == member then table.remove(list, i) end
+        if list[i] == member then table.remove(list, i); dropped = true end
     end
-    self:ShowWelcomePopup()   -- redrawn without them, or hidden when nobody is left
+    if not dropped then return end
+    -- The officer action queue's entry goes with it, so no key press sends it from here either; the popup is
+    -- redrawn without them, or hidden when nobody is left.
+    -- (Still others waiting: the entry stays; its key press sends the list as it is now.)
+    if #list == 0 and GuildOS.ActionQueue then GuildOS.ActionQueue:Remove("welcome") end
+    self:ShowWelcomePopup()
 end
 
 ----------------------------------------------------------------------
@@ -2481,8 +2487,11 @@ function Recruitment:RegisterWelcomeEvent()
         -- RecordJoin only credits when THIS client has a matching pending invite.
         if GuildOS.RecruitEngagement then GuildOS.RecruitEngagement:RecordJoin(newMember) end
 
-        -- The welcome message itself is opt-in and gated separately.
+        -- The welcome message itself is opt-in and gated separately. The switch is the guild's, so it is on for
+        -- members too: only an officer's client takes part in the election, the same officers WelcomePlace counts
+        -- (Daniel: members and several officers sent it at once, a member sorting before the officers had place 0).
         if not GuildOS.db.recruitment.welcomeEnabled then return end
+        if not GuildOS:IsOfficer() then return end
 
         Recruitment._knownMembers[newMember] = true
         Recruitment:OnJoinWelcome(newMember)
@@ -2492,6 +2501,8 @@ end
 -- The game's line said `newMember` joined, on an officer's client with the welcome on: the election (above) decides
 -- whether this client sends it, after its place's delay, unless a claim came first.
 function Recruitment:OnJoinWelcome(newMember)
+    -- Officers only: a member's client is never in the election, whatever its name.
+    if not GuildOS:IsOfficer() then return false end
     local myName = GuildOS.Compat.PlayerName()
     self._welcomedRecently = self._welcomedRecently or {}
     self._welcomeIntents = self._welcomeIntents or {}
