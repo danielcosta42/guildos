@@ -1,7 +1,7 @@
-## [2.5.0] - 2026-11-28
+## [2.6.0] - 2026-11-28
 
 ### Added
-- With characters in more than one guild on the same account, the companion now publishes each guild's own data instead of only the last character's (Companion 2.9.0).
-- Allied guildmates' names in your guild chat are in their class colours again (default chat and Chattynator).
-- The tabs of a core (Roster, Requests, Rule, Config) no longer show over each other.
-- The cores list no longer draws a core's details over its name.
+- Guild families: a guild that overflows the game's member cap into branch guilds (set up on guildos.me) works as one community. Guild chat is shared between the family's guilds, and when the main guild is full, newcomers are routed to the branch that takes them, invited by a branch officer with a click.
+- The Members tile shows your guild's family, and a member's card lists their characters in the other family guilds.
+- A new privacy switch, "Tell the family which characters are mine", is off by default.
+- /gos family shows the family channel's status; /gos family gchat on|off shows or hides the family's shared chat.

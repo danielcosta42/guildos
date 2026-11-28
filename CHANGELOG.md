@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.6.0] - 2026-11-28
+
+### Added
+- Guild families: a guild that overflows the game's member cap into branch guilds (set up on guildos.me) works as one community. Guild chat is shared between the family's guilds, and when the main guild is full, newcomers are routed to the branch that takes them, invited by a branch officer with a click.
+- The Members tile shows your guild's family, and a member's card lists their characters in the other family guilds.
+- A new privacy switch, "Tell the family which characters are mine", is off by default.
+- /gos family shows the family channel's status; /gos family gchat on|off shows or hides the family's shared chat.
+
+
 ## [2.5.0] - 2026-11-28
 
 ### Added
