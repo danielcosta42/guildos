@@ -63,7 +63,7 @@ local IN_UI = {
   guildbutton = { { "UI/SettingsPanel.lua", "hijackGuildButton" } },
   debug       = { { "UI/SettingsPanel.lua", "GuildOS.Logger.debug = checked" } },
   ["debug errors"] = { { "UI/SettingsPanel.lua", "GuildOS:ShowErrors()" } },
-  style       = { { "UI/StylePreview.lua", "self:Apply(id)" }, { "UI/SettingsPanel.lua", "GuildOS.Style:ShowPreview()" } },
+  style       = { { "UI/SettingsPanel.lua", "GuildOS.Style:Choose(id)" }, { "UI/SettingsPanel.lua", "GuildOS.Style:ShowPreview()" } },
   ["debug probe"] = { { "UI/SettingsPanel.lua", "GuildOS.Probe:Run()" } },
   ["debug probe chat"] = { { "UI/SettingsPanel.lua", "GuildOS.Probe:RunChat()" } },
   ["debug probe channel"] = { { "UI/AuditPanel.lua", "GuildOS.Probe:RunChannel()" } },

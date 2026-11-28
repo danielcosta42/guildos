@@ -2,10 +2,10 @@
 -- against the real Core/Core.lua, Core/Compat.lua, Core/Utils.lua, Core/Data.lua, Core/Style.lua,
 -- UI/Helpers.lua and Core/Commands.lua under a stubbed client.
 --
--- One look since the Salão (#445), and since its phase 3 (#449) drawn from the addon's own art
--- (Media/Salao) on every client: no atlas of the WoW: Forever client paints it any more. Nothing to
--- choose, a saved style from before ignored; the palette, the fonts, every role and every control the
--- same with the client's atlases or without them.
+-- Drawn from the addon's own art (Media/Salao, #449) on every client: no atlas of the WoW: Forever client
+-- paints it any more. Two skins since 2.3: the Salão (the default) and the Engenhoca ("Gizmo",
+-- Media/Engenhoca), saved as GuildOSDB.skin and read at load; a saved style from before the Salão ignored;
+-- the palette, the fonts, every role and every control the same with the client's atlases or without them.
 --
 --   luajit -e 'ADDON="."' tools/style.lua
 --
@@ -166,22 +166,28 @@ for _, k in ipairs({ "FOREVER", "KEY_ATLASES", "_PaintNine", "_PaintThree", "Ski
   check(S[k] == nil, "the Forever atlas painter is gone: no " .. k)
 end
 
--- ── 2. One look, whatever the client has (#445, #449) ──────────────────
+-- ── 2. Two skins, whatever the client has ──────────────────────────────
 for _, opts in ipairs({ { noArt = true }, {} }) do
   S = load(opts)
   local where = opts.noArt and " (Anniversary, no atlases)" or " (Forever, its atlases)"
-  check(S:Has("salao") and not S:Has("forever") and not S:Has("guildos"), "one look" .. where)
-  check(#S:Available() == 1 and S:Available()[1] == "salao", "and nothing to choose" .. where)
+  check(S:Has("salao") and S:Has("engenhoca") and not S:Has("forever") and not S:Has("guildos"), "two skins" .. where)
+  local av = S:Available()
+  check(#av == 2 and av[1] == "salao" and av[2] == "engenhoca", "the Salão first, then the Engenhoca" .. where)
 end
 
--- ── 3. Nothing to choose ───────────────────────────────────────────────
+-- ── 3. Choosing ────────────────────────────────────────────────────────
 S = load()
 local ok, why = S:Choose("neon")
-check(not ok and why == "unknown" and GuildOSDB.style == nil, "an unknown style is refused, and nothing is saved")
-ok, why = S:Choose("salao")
-check(not ok and why == "one" and GuildOSDB.style == nil, "the one look is refused too: there is nothing to pick")
-S:Apply("salao")
-check(said("one look"), "/gos style says so")
+check(not ok and why == "unknown" and GuildOSDB.skin == nil, "an unknown skin is refused, and nothing is saved")
+ok = S:Choose("engenhoca")
+check(ok and GuildOSDB.skin == "engenhoca" and S:WantsSkin() == "engenhoca" and S:Current() == "salao",
+  "the Engenhoca is saved for the next reload; the Salão stays drawn")
+ok = S:Choose("salao")
+check(not ok and GuildOSDB.skin == nil and S:WantsSkin() == "salao", "the Salão back: nothing saved, nothing to reload")
+ok = S:Choose("forever")
+check(not ok and GuildOSDB.skin == nil, "a name from before the Salão is the Salão")
+S:Apply("engenhoca")
+check(popups[1] and popups[1].which == "GUILDOS_STYLE_RELOAD", "/gos style engenhoca offers the reload")
 
 -- ── 4. Resolving at load ───────────────────────────────────────────────
 for _, saved in ipairs({ "guildos", "forever" }) do
@@ -189,6 +195,22 @@ for _, saved in ipairs({ "guildos", "forever" }) do
   check(S:Resolve() == "salao" and S:Current() == "salao" and #printed == 0,
     "a saved " .. saved .. " style from before is ignored, silently")
 end
+S = load({ db = { skin = "neon" } })
+check(S:Resolve() == "salao", "an unknown saved skin draws the Salão")
+S = load({ db = { skin = "engenhoca" } })
+do
+  local C, GOLD = GuildOS.Colors, GuildOS.Colors.gold
+  check(S:Resolve() == "engenhoca" and GuildOS.skin == "engenhoca", "a saved Engenhoca is drawn")
+  check(C.gold == GOLD and math.abs(GOLD.r - 0xf0 / 255) < 1e-9, "its palette is written into the same tables")
+  check(S.ART.wood:find("Media\\Engenhoca\\wood.tga", 1, true) and S.ART.snow:find("Media\\Salao\\", 1, true),
+    "its own art where it has it, the Salão's elsewhere")
+  check(GuildOS.Fonts.windowTitle.file:find("ChakraPetch", 1, true) and GuildOS.Fonts.metricValue.file:find("IBMPlexMono", 1, true),
+    "its title and number faces")
+end
+S = load({ db = {} })
+S:Resolve()
+check(S.ART.wood:find("Media\\Salao\\wood.tga", 1, true) and GuildOS.Fonts.windowTitle.file:find("Cinzel", 1, true),
+  "the Salão draws its own art and faces")
 
 -- ── 5. The palette and the fonts, on every client ──────────────────────
 for _, opts in ipairs({ { db = {}, noArt = true }, { db = {} } }) do
@@ -281,16 +303,16 @@ end
 S = load({ db = { style = "guildos" } })
 GuildOS:Initialize()
 check(S:Current() == "salao" and GuildOS.Colors.gold.r == 1, "Initialize settles the one look before anything is drawn")
-local host = newRegion("Frame")
-check(S:BuildPicker(host, 100) == 100 and #(host.children or {}) == 0, "and Settings draws no style picker")
+check(S.BuildPicker == nil, "the old picker is gone: Settings > Interface draws the skins as pills")
 
 -- ── 8. /gos style ──────────────────────────────────────────────────────
 S = load({ db = {}, noArt = true }); S:Resolve()
 dofile(ADDON .. "/Core/Commands.lua")
 SlashCmdList.GUILDOS("style")
-check(said("salao - Salão (in use)"), "/gos style lists the one look")
+check(said("salao - Salão (in use)") and said("engenhoca - Engenhoca"), "/gos style lists the skins")
 SlashCmdList.GUILDOS("style forever")
-check(GuildOSDB.style == nil and not popups[1] and said("one look"), "/gos style forever saves nothing and says there is one look")
+check(GuildOSDB.style == nil and GuildOSDB.skin == nil and not popups[1] and said("Look: Salão."),
+  "/gos style forever saves nothing and names the look in use")
 SlashCmdList.GUILDOS("style neon")
 check(said("Unknown style: neon"), "an unknown style says which exists")
 
@@ -445,14 +467,15 @@ check(atlases == 0 and ffield.__look.fill and ffield.backdrop == nil, "a Forever
 local fbox = GuildOS.UI:CreateInput(fhost, 460, 250, { multiline = true })
 check(fbox.__look.fill and fbox.backdrop == nil, "a multi-line box too")
 
--- ── 12. The onboarding has no style step (#445, specs/salao/onboarding.md) ──
--- One look: the welcome and What's new (UI/Onboarding.lua) never ask for a style, and never reload.
+-- ── 12. The onboarding's look card (specs/salao/onboarding.md) ──────────
+-- The welcome and What's new (UI/Onboarding.lua) choose the skin on the look card, and reload only through
+-- Style:Reload (its "Reload now" button), never on their own.
 do
   local fh = assert(io.open(ADDON .. "/UI/Onboarding.lua", "rb"))
   local src = fh:read("*a")
   fh:close()
-  check(not src:find("styleStep", 1, true) and not src:find("Style:Choose", 1, true) and not src:find("ReloadUI", 1, true),
-    "the welcome has no style step and no reload")
+  check(not src:find("styleStep", 1, true) and not src:find("ReloadUI", 1, true), "the welcome never reloads on its own")
+  check(src:find("Style:Choose", 1, true) and src:find("Style:Reload", 1, true), "its look card chooses the skin and offers the reload")
 end
 
 print(("style: %d checks passed"):format(checks))

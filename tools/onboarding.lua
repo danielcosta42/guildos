@@ -227,7 +227,7 @@ check(cardIds("whatsnew", "member", "forever") == "look,salao,search,members,rai
 check(cardIds("whatsnew", "officer", "retail") == "look,salao,search,officers,raids,bank,light", "an officer on Retail: the Officers' Room, the bank")
 check(cardIds("whatsnew", "gm", "anniversary") == "look,salao,search,officers,raids,bank,gm", "the Guild Master's card, six at most after the look")
 check(cardIds("welcome") == "welcome,look,open,roles,privacy", "the welcome: light or dark second, then the old wizard's steps")
-check(O:Cards("welcome", "member", "retail")[2].extra == "darkmode", "the look card carries the dark mode switch")
+check(O:Cards("welcome", "member", "retail")[2].extra == "look", "the look card carries the skin and the dark mode switch")
 check(O:Cards("welcome", "member", "retail")[5].body:find("attunements", 1, true) == nil, "Retail's privacy card names no attunements")
 
 -- ── 7. The login guards ────────────────────────────────────────────────
