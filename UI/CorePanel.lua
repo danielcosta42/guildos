@@ -1193,17 +1193,32 @@ function GuildOS:CreateCoresPanel(panel)
         row.badge = UI:CreateBadge(row, L["active in the raid"], C.ok)
         row.badge:SetPoint("LEFT", lbl, "RIGHT", 8, 0)
         local sub = MakeLabel(row, "", SP.META, C.textSoft.r, C.textSoft.g, C.textSoft.b)
-        sub:SetPoint("BOTTOMLEFT", 42, 9)
+        -- One line under the name, cut with "…" when the list is narrow (#449: hung by its bottom and free to wrap,
+        -- a long line grew upward over the name); the whole line is in the tooltip.
+        sub:SetPoint("TOPLEFT", lbl, "BOTTOMLEFT", 0, -4)
         sub:SetPoint("RIGHT", row, "RIGHT", -6, 0)
         sub:SetJustifyH("LEFT")
+        if sub.SetWordWrap then sub:SetWordWrap(false) end
         row.label, row.sub = lbl, sub
         row:SetScript("OnClick", function(self)
             selectedCore = self.coreName
             BuildSettings(self.coreName)
             RebuildList()
         end)
-        row:SetScript("OnEnter", function() hover:Show() end)
-        row:SetScript("OnLeave", function() hover:Hide() end)
+        row:SetScript("OnEnter", function(self)
+            hover:Show()
+            if GameTooltip and self.coreName then
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:AddLine(self.coreName, 1, 1, 1)
+                local line = sub:GetText()
+                if line and line ~= "" then GameTooltip:AddLine(line, 0.8, 0.8, 0.8, true) end
+                GameTooltip:Show()
+            end
+        end)
+        row:SetScript("OnLeave", function()
+            hover:Hide()
+            if GameTooltip then GameTooltip:Hide() end
+        end)
         coreRows[idx] = row
         return row
     end
