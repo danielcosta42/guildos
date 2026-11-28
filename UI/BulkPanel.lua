@@ -87,6 +87,12 @@ local function undock()
     nextBtn:ClearAllPoints()
     nextBtn:Hide()
 end
+-- What the panel and tools/bulk-actions.lua reach of the button: the slot it docks in, the dock itself, the button.
+GuildOS.BulkNext = {
+    SetSlot = function(f) slot = f end,
+    Dock = function() dock() end,
+    Button = function() return nextBtn end,
+}
 local combat = CreateFrame("Frame")
 GuildOS.Compat.RegisterEvent(combat, "PLAYER_REGEN_DISABLED")
 GuildOS.Compat.RegisterEvent(combat, "PLAYER_REGEN_ENABLED")
@@ -314,6 +320,10 @@ function GuildOS:BuildBulkSub(panel)
     local list = UI.MakeVirtualList(listHolder, "GuildOSMgmtBulkScroll", ROW_H + 2, createRow, fillRow)
 
     refresh = function()
+        -- Docked at every refresh, not only at build and at the end of combat (Discord, thanks Wasabi): a tab
+        -- built in combat, or a button made only after it, otherwise waited for a combat edge that never came, and
+        -- Next was missing. Out of combat only; it makes the button first if the load could not.
+        dock()
         for key, b in pairs(actBtns) do Forms:SetOn(b, key == action) end
         -- The ranks, as the roster knows them now.
         local opts = { { value = -1, text = L["Any rank"] } }
@@ -378,5 +388,6 @@ function GuildOS:BuildBulkSub(panel)
 
     -- Only while it is on screen (memory audit): showing it refreshes it anyway.
     if BA then BA.uiRefresh = function() if panel:IsVisible() then refresh() end end end
+    if panel.HookScript then panel:HookScript("OnShow", function() dock() end) end
     return refresh
 end
