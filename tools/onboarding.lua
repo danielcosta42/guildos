@@ -196,9 +196,13 @@ check(not O:Pending(), "notes of another version than this build's: nothing")
 local lines = {}
 for i = 1, 14 do lines[i] = "line " .. i end
 GuildOS.RELEASE_NOTES = { version = "2.0.1", lines = lines }
-check(O:Pending() and O:LoginKind() == "whatsnew", "a new release opens What's new at login")
+check(not O:NotesPending() and not O:Pending() and O:LoginKind() == nil and not O:Dot(),
+  "a patch (2.0.0 to 2.0.1) never opens What's new on its own")
+GuildOS.VERSION = "2.1.0"
+GuildOS.RELEASE_NOTES = { version = "2.1.0", lines = lines }
+check(O:Pending() and O:LoginKind() == "whatsnew", "a new minor release opens What's new at login")
 local nc = O:Cards("whatsnew", "member", "forever")
-check(#nc == 5 and nc[1].id == "look" and nc[2].notes and nc[2].title:find("2.0.1", 1, true),
+check(#nc == 5 and nc[1].id == "look" and nc[2].notes and nc[2].title:find("2.1.0", 1, true),
   "the look card first (no look chosen yet), then its notes, four cards at most")
 check(nc[5].body:find("2 more", 1, true) ~= nil, "the lines left over are counted on the last card")
 check(O:IsNotesOnly(nc), "the look card leading the notes: still a release's notes (Done, no tour)")
@@ -209,9 +213,31 @@ for _ = 1, 3 do O:Later() end
 check(O:LoginKind() == nil and O:Dot(), "Later x3 on a release: the dot")
 O:Never()
 check(not O:Pending() and not O:Dot(), "Got it: closed for this release")
+GuildOS.VERSION = "2.1.1"
+GuildOS.RELEASE_NOTES = { version = "2.1.1", lines = { "fix" } }
+check(not O:Pending() and O:LoginKind() == nil, "nor its patch 2.1.1")
+GuildOS.VERSION = "3.0.0"
+GuildOS.RELEASE_NOTES = { version = "3.0.0", lines = { "big" } }
+check(O:Pending() and O:LoginKind() == "whatsnew", "a new major opens it")
+GuildOSDB._onboard.seen = "2.0.4"
 GuildOS.VERSION = "2.1.0"
 GuildOS.RELEASE_NOTES = { version = "2.1.0", lines = { "new" } }
 check(O:Pending() and O:LoginKind() == "whatsnew" and not O:Dot(), "the next release opens it again, Later starts over")
+-- "Show What's new after updates" (Settings › Interface), the account's: off, nothing opens on its own.
+check(O:AutoWhatsNew(), "on by default")
+O:SetAutoWhatsNew(false)
+check(not O:AutoWhatsNew() and GuildOSDB._onboard.autoWhatsNew == false and O:LoginKind() == nil and not O:Dot(),
+  "off: What's new does not open at login, and no dot")
+check(O:Pending() and #O:Cards("whatsnew", "member", "forever") >= 1, "but it is still there in the help")
+O:Reset()
+check(not O:AutoWhatsNew(), "Show tips again keeps the choice")
+GuildOS.db.settings.onboarded = nil
+check(O:LoginKind() == "welcome", "a new account still gets its welcome")
+GuildOS.db.settings.onboarded = true
+O:SetAutoWhatsNew(true)
+check(O:AutoWhatsNew() and GuildOSDB._onboard.autoWhatsNew == nil and O:LoginKind() == "whatsnew", "back on")
+check(O.MajorMinor("2.5.1") == "2.5" and O.MajorMinor("10.12.0-beta") == "10.12" and O.MajorMinor("2.0") == "2.0"
+  and O.MajorMinor(nil) == nil and O.MajorMinor("x") == nil, "major.minor of a version")
 GuildOSDB = { _onboard = { feature = "2.0" } }
 GuildOS.RELEASE_NOTES = nil
 check(#O:Cards("whatsnew", "member", "forever") == 7, "no notes in this build: the help still shows the big cards")

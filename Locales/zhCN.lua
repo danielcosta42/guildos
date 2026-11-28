@@ -5195,3 +5195,8 @@ L["Merge the older copy %s into the data in use (%s)? Only what the data in use 
 L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."] = "已将 %s 合并到正在使用的数据。现在可以在 设置 › 数据与支持 中删除它。"
 L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."] = "清除 %s，即正在使用的 Guild OS 数据（%s），并重新载入界面？此操作无法撤销。"
 L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."] = "此账号上还有本公会的旧副本：%s（%s）。要保留两者，请改用 设置 › 数据与支持 中的合并。"
+
+-- What's new after updates (Settings > Interface, Modules/Onboarding.lua)
+L["Show What's new after updates"] = "更新后显示新内容"
+L["Opens What's new at login after a new version (never for a small fix). Off: read it any time in Settings › Help."] = "新版本后登录时打开新内容（小修复不会打开）。关闭：可随时在 设置 › 帮助 中查看。"
+L["what's new, release notes, patch notes, changelog, update, popup, news"] = "新内容, 更新说明, 补丁说明, 更新日志, 更新, 弹窗, 新闻, what's new"

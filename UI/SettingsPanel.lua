@@ -598,6 +598,13 @@ PAGES.interface = function(F)
             markReload("dark", (checked and true or false) ~= boot.dark)
         end)
 
+    -- What's new at login after an update (Discord, thanks Xinta): the account's choice, on by default. Patches
+    -- never open it; off, a new version does not either. Settings › Help keeps What's new and "Show tips again".
+    F:Check(L["Show What's new after updates"],
+        L["Opens What's new at login after a new version (never for a small fix). Off: read it any time in Settings › Help."],
+        function() return not GuildOS.Onboarding or GuildOS.Onboarding:AutoWhatsNew() end,
+        function(checked) if GuildOS.Onboarding then GuildOS.Onboarding:SetAutoWhatsNew(checked) end end)
+
     F:Section(L["In the game"])
     local minimapCheck = F:Check(L["Show minimap button"], nil,
         function() return GuildOS.IsMinimapShown and GuildOS:IsMinimapShown() end,

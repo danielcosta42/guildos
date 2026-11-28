@@ -5195,3 +5195,8 @@ L["Merge the older copy %s into the data in use (%s)? Only what the data in use 
 L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."] = "%s을(를) 사용 중인 데이터에 병합했습니다. 이제 설정 › 데이터 및 지원에서 삭제할 수 있습니다."
 L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."] = "사용 중인 Guild OS 데이터 %s(%s)을(를) 지우고 인터페이스를 다시 불러올까요? 되돌릴 수 없습니다."
 L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."] = "이 계정에는 이 길드의 이전 사본도 있습니다: %s (%s). 둘 다 유지하려면 대신 설정 › 데이터 및 지원에서 병합을 사용하세요."
+
+-- What's new after updates (Settings > Interface, Modules/Onboarding.lua)
+L["Show What's new after updates"] = "업데이트 후 새 기능 보기"
+L["Opens What's new at login after a new version (never for a small fix). Off: read it any time in Settings › Help."] = "새 버전 이후 접속할 때 새 기능을 엽니다(작은 수정에는 열지 않음). 끄면: 설정 › 도움말에서 언제든 볼 수 있습니다."
+L["what's new, release notes, patch notes, changelog, update, popup, news"] = "새 기능, 릴리스 노트, 패치 노트, 변경 기록, 업데이트, 팝업, 소식, what's new"

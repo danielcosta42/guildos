@@ -113,12 +113,35 @@ function O:FeaturePending(s)
     return s.feature ~= self.WHATS_NEW_ID
 end
 
--- Whether this release's notes are still to see (none when the big cards tell them).
+-- "2.5" of "2.5.1": the part of a version that a release, not a patch, changes. Nil for anything else.
+function O.MajorMinor(v)
+    if type(v) ~= "string" then return nil end
+    local major, minor = v:match("^(%d+)%.(%d+)")
+    return major and (major .. "." .. minor) or nil
+end
+
+-- Whether this release's notes are still to see (none when the big cards tell them). A patch (2.5.0 to 2.5.1,
+-- the notes last seen of the same major and minor) never opens them on its own: they stay in the help hub
+-- (Discord, thanks Xinta).
 function O:NotesPending(s)
     s = s or GuildOSDB and GuildOSDB._onboard or {}
     local n = self:Notes()
     if not n or n.version == self.FEATURE_VERSION then return false end
-    return s.seen ~= n.version
+    if s.seen == n.version then return false end
+    local seenMM = O.MajorMinor(s.seen)
+    return not (seenMM and seenMM == O.MajorMinor(n.version))
+end
+
+-- Settings › Interface's "Show What's new after updates", the account's (GuildOSDB._onboard.autoWhatsNew): on
+-- unless turned off. Off, What's new never opens on its own at login; the help hub still shows it.
+function O:AutoWhatsNew()
+    local s = GuildOSDB and GuildOSDB._onboard
+    return not (type(s) == "table" and s.autoWhatsNew == false)
+end
+
+function O:SetAutoWhatsNew(on)
+    local s = self:Store()
+    if on then s.autoWhatsNew = nil else s.autoWhatsNew = false end
 end
 
 -- What is pending, as one key: "Later" and the dot count for it.
@@ -159,7 +182,9 @@ end
 function O:LoginKind()
     if not self:Pending() then return nil end
     if self:Store().later >= self.MAX_LATER then return nil end
-    return self:Arrival()
+    local kind = self:Arrival()
+    if kind == "whatsnew" and not self:AutoWhatsNew() then return nil end
+    return kind
 end
 
 -- The red dot on "?": the cards still pending but no longer shown at login, until the help is opened.
@@ -206,7 +231,11 @@ end
 
 -- "Show tips again": the account's record forgotten (tours, what's new, the members' hides).
 function O:Reset()
-    if type(GuildOSDB) == "table" then GuildOSDB._onboard = nil end
+    if type(GuildOSDB) == "table" then
+        -- The player's choice of whether What's new opens on its own is a setting, not a tip seen: it stays.
+        local off = type(GuildOSDB._onboard) == "table" and GuildOSDB._onboard.autoWhatsNew == false
+        GuildOSDB._onboard = off and { autoWhatsNew = false } or nil
+    end
     local gs = GuildOS.db and GuildOS.db.settings and GuildOS.db.settings.gettingStarted
     if type(gs) == "table" then gs.hidden = nil end
     self.session.shown = false

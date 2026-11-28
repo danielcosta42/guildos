@@ -3122,3 +3122,8 @@ L["Merge the older copy %s into the data in use (%s)? Only what the data in use 
 L["Merged %s into the data in use. It can now be deleted in Settings › Data and support."] = "Merged %s into the data in use. It can now be deleted in Settings › Data and support."
 L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."] = "Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."
 L["An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."] = "An older copy of this guild is also on this account: %s (%s). To keep both, use Merge in Settings › Data and support instead."
+
+-- What's new after updates (Settings > Interface, Modules/Onboarding.lua)
+L["Show What's new after updates"] = "Show What's new after updates"
+L["Opens What's new at login after a new version (never for a small fix). Off: read it any time in Settings › Help."] = "Opens What's new at login after a new version (never for a small fix). Off: read it any time in Settings › Help."
+L["what's new, release notes, patch notes, changelog, update, popup, news"] = "what's new, release notes, patch notes, changelog, update, popup, news"

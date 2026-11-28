@@ -410,6 +410,24 @@ for _, p in ipairs(PAGES) do
   content:SetSize(900, 1)
   GuildOS:RefreshSettingsPanel(content, p)
 end
+-- "Show What's new after updates" (thanks Xinta): on Interface, the account's choice through the onboarding module.
+do
+  parent.SelectSub("interface")
+  local box = find(parent.subPanels.interface.content, "check", "Show What's new after updates")
+  check(box ~= nil, "Interface has Show What's new after updates")
+  GuildOSDB._onboard = nil
+  check(GuildOS.Onboarding:AutoWhatsNew(), "on by default")
+  GuildOS.Onboarding:SetAutoWhatsNew(false)
+  check(GuildOSDB._onboard.autoWhatsNew == false, "turned off: saved for the account")
+  GuildOS.Onboarding:SetAutoWhatsNew(true)
+  dofile(ADDON .. "/Modules/Search.lua")
+  local hit
+  for _, sct in ipairs(GuildOS.Search.SETTINGS_SECTIONS) do
+    if sct.label == "Show What's new after updates" then hit = sct end
+  end
+  check(hit and hit.sub == "interface" and hit.words:find("release notes", 1, true) and hit.words:find("patch notes", 1, true),
+    "the search finds it by what's new, release notes, patch notes")
+end
 for _, label in ipairs({ "Show minimap button", "Guild button opens Guild OS", "Guild info on item tooltips",
   "Only while holding Shift", "Show login digest",
   "Annotate guild chat (class icon, level, alt tag)", "Class icon", "Level", "Alt tag",

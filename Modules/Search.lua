@@ -36,6 +36,8 @@ Search.SETTINGS_SECTIONS = {
     { sub = "interface", label = L["Appearance"], words = L["font, game font, scale, size, look"] },
     { sub = "interface", label = L["Look"], words = L["skin, theme, gizmo, goblin, hall, flat, wood, parchment, graphite, copper"] },
     { sub = "interface", label = L["Dark mode"], words = L["dark, dark mode, theme, night, night mode, colours"] },
+    { sub = "interface", label = L["Show What's new after updates"],
+      words = L["what's new, release notes, patch notes, changelog, update, popup, news"] },
     { sub = "interface", label = L["In the game"], words = L["minimap, button, tooltip, alt-click, snow"] },
     { sub = "chat",      label = L["Guild chat"], words = L["whisper, timestamp, class colours, alt tag, chat tweaks"] },
     { sub = "chat",      label = L["Mentions"], cond = function() return GuildOS.db and GuildOS.db.mentions ~= nil end,
