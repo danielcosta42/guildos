@@ -478,6 +478,24 @@ check(f.band ~= "bar" and f.activeRoom == "raids", "a room picked while folded u
 f:ToggleCollapsed()
 groupsItem.func()
 check(f.band ~= "bar" and f.activeRoom == "raids" and f.activeEntry.id == "groups", "and Groups too")
+-- The compact bar moves on its own (thanks Max): dragged somewhere else, it folds back there next time, and the
+-- window unfolds where it was open.
+do
+  local g = GuildOS:GetSetting("window")
+  g.barLeft, g.barTop, g.openLeft, g.openTop = nil, nil, nil, nil
+  f:ClearAllPoints(); f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", 100, 700)
+  f:ToggleCollapsed()
+  check(f.band == "bar" and f:GetLeft() == 100 and f:GetTop() == 700, "the first fold: the bar where the window was")
+  f:ClearAllPoints(); f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", 900, 60)   -- the bar dragged to the bottom
+  UI:SaveWindowGeometry(f)
+  f:ToggleCollapsed()
+  check(f.band ~= "bar" and f:GetLeft() == 100 and f:GetTop() == 700 and g.barLeft == 900 and g.barTop == 60,
+    "unfolded: the window back where it was open, the bar's place kept")
+  f:ToggleCollapsed()
+  check(f.band == "bar" and f:GetLeft() == 900 and f:GetTop() == 60, "folded again: the bar where it was left")
+  f:ToggleCollapsed()
+  check(f:GetLeft() == 100 and f:GetTop() == 700, "and open again where it was")
+end
 -- A click elsewhere closes the menu without a full-screen catcher (#449): GLOBAL_MOUSE_DOWN where it exists.
 fire(mm, "OnClick", "RightButton")
 local menu = GuildOSMinimapMenu

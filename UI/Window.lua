@@ -1378,18 +1378,35 @@ local function createWindow()
     -- bar band) it restores the size the window had, otherwise it folds to the
     -- bar. The saved fold decides, since the band is unknown until the first
     -- layout after /reload.
+    -- The compact bar keeps a place of its own (Discord, thanks Max): folding puts the bar where it was last left
+    -- (settings.window barLeft, barTop), unfolding puts the window back where it was open (openLeft, openTop).
+    -- Neither saved yet: it folds and unfolds in place, as before.
+    local function moveTo(self, left, top)
+        if not (left and top) then return end
+        local scale = self:GetScale()
+        if not scale or scale <= 0 then scale = 1 end
+        left, top = UI:ClampWindowRect(left, top, self:GetWidth(), self:GetHeight(),
+            UIParent:GetWidth() / scale, UIParent:GetHeight() / scale)
+        self:ClearAllPoints()
+        self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+    end
     function f:ToggleCollapsed()
         local g = store()
         pinTopLeft(self)
+        local left, top = self:GetLeft(), self:GetTop()
         if g.collapsed or self.band == "bar" then
             g.collapsed = nil
+            if left and top then g.barLeft, g.barTop = round(left), round(top) end
             -- Wide enough that the content area clears the bar band.
             self:SetSize(math.max(g.restoreW or DEFAULT_W,
                 bandMin("watch") + UI.LADDER_HYSTERESIS + 2 * PAD_NARROW), g.restoreH or DEFAULT_H)
+            moveTo(self, g.openLeft, g.openTop)
         else
             g.collapsed = true
             g.restoreW, g.restoreH = round(self:GetWidth()), round(self:GetHeight())
+            if left and top then g.openLeft, g.openTop = round(left), round(top) end
             self:SetSize(MIN_W, BAR_H)
+            moveTo(self, g.barLeft, g.barTop)
         end
         UI:SaveWindowGeometry(self)
         -- Laid out now: a hidden frame is not sure to get OnSizeChanged.
