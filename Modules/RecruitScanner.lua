@@ -372,15 +372,20 @@ function RecruitScanner:_SendSlice(sw, slice)
     sw.sent = sw.sent + 1
     self._lastWhoAt = clock()
     self._scanBusy = true
-    GuildOS.Compat.RegisterEvent(self._whoFrame, "WHO_LIST_UPDATE")
-    GuildOS.Compat.RegisterEvent(self._whoFrame, "UI_ERROR_MESSAGE")
-    GuildOS.Compat.SetWhoToUI(true)      -- the quiet window, right before the /who (Forever)
-    GuildOS.Compat.SendWho(GuildOS.Compat.WhoFilter(slice))
-    sw.seq = GuildOS.Compat.WhoSeq()     -- ours: another /who after it makes the answer ambiguous
+    -- The timeout first: whatever happens below, the slice ends and _scanBusy clears (the recruitment's
+    -- own /who check yields to it, so a stuck flag would silently stop auto-invite checks).
     local token = sw.token
     GuildOS.Compat.After(self.SWEEP.timeout, function()
         if RecruitScanner._sweep == sw and sw.inFlight and sw.token == token then RecruitScanner:_SliceAnswered(sw, nil) end
     end)
+    local ok = pcall(function()
+        GuildOS.Compat.RegisterEvent(self._whoFrame, "WHO_LIST_UPDATE")
+        GuildOS.Compat.RegisterEvent(self._whoFrame, "UI_ERROR_MESSAGE")
+        GuildOS.Compat.SetWhoToUI(true)      -- the quiet window, right before the /who (Forever)
+        GuildOS.Compat.SendWho(GuildOS.Compat.WhoFilter(slice))
+    end)
+    sw.seq = GuildOS.Compat.WhoSeq()         -- ours: another /who after it makes the answer ambiguous
+    if not ok then self:_Requeue(sw) end
 end
 
 -- The /who that was out is over (answered, timed out or refused): its events off, the quiet window shut.

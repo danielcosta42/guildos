@@ -437,6 +437,19 @@ do
   check(not env.timerSends, "no timer ever sent a /who")
 end
 
+-- ── A /who that throws does not leave the scanner busy ─────────────────
+do
+  local B, R = load("forever")
+  local realSend = C_FriendList.SendWho
+  C_FriendList.SendWho = function() error("boom") end
+  check(R:Scan() == true, "the click went through")
+  check(not R._scanBusy and not B.Compat._QuietWhoActive(), "a /who that throws: not busy, the window shut")
+  check(R._sweep.queue[1] ~= nil, "and the slice waits for the next click")
+  C_FriendList.SendWho = realSend
+  runTimers(env.clock + 7)
+  check(not R._scanBusy, "the timeout after it changes nothing")
+end
+
 -- ── The source ──────────────────────────────────────────────────────────
 local src = assert(io.open(ADDON .. "/Modules/RecruitScanner.lua", "rb")):read("*a")
 check(not src:find("GetNumWhoResults()", 1, true), "the scanner reads both counts through Compat.NumWhoResults")
