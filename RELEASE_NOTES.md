@@ -1,6 +1,8 @@
-## [2.8.1] - 2026-11-29
+## [2.9.0] - 2026-11-29
 
-### Fixed
-- WoW: Forever: chat no longer fills with "That operation is not permitted in this channel." and "The number of messages that can be sent to this channel is limited" from GuildOS's hidden alliance and family channels: the alliance map and the family's background messages stay off those channels unless /gos debug probe channel measured them working (thanks Veni).
-- When the server refuses or throttles one of GuildOS's hidden channels, its background messages pause for a minute, then longer each time it happens again (up to 15 minutes), and those server notices are hidden from chat; your own typed lines are never affected (thanks Veni).
-- WoW: Forever: /gos family status, /gos ally status and the alliance screen say that background messages on the hidden channels are off, and that /gos debug probe channel turns them on when its timer message comes back on your current game build (thanks Veni).
+### Added
+- The recruit scanner finds many more players without a guild: after the first Scan, the button becomes "Next slice (k/N)" and each click asks the server for a narrower slice of levels, classes, races and zones, merging everyone found into one list (thanks Justice).
+- The scanner never triggers "You are doing that too fast": it waits at least 6 seconds between searches, counts the wait down on the button, and waits longer if the server still complains (thanks Justice).
+- Closing the recruit scanner pauses its sweep: open it again and "Next slice" carries on, while New scan or a changed level or class starts over; every level band is searched once before the scanner goes deeper, and it tells you how many slices it did not get to (thanks Justice).
+- The scanner shows how many players it found and how many slices were too crowded to list in full, and stops after 60 searches, 10 minutes or 200 candidates (thanks Justice).
+- The recruit scanner and the automatic /who check of a whispering recruit no longer run at the same time: the check waits for the scanner's search to finish, so neither misreads the other's results (thanks Justice).
