@@ -2885,22 +2885,61 @@ end
 --   - anything else, or a message the client would refuse outright, is recorded
 --     once per reason for /guildos errors and dropped: never silent, never
 --     retried forever.
+-- After a loading screen (issue #478) every addon message is held for ZONE_SETTLE
+-- seconds: WoW: Forever answered GUILD lines sent during and just after the
+-- Deeprun Tram -> Ironforge load with GeneralError (9) and the game's "You are
+-- doing that too fast". The window opens on ZONE_CHANGED_NEW_AREA and on a
+-- PLAYER_ENTERING_WORLD that is neither the login nor a /reload (the login has
+-- its own stagger: CommSystem's first lines go 5 to 15 s in, so it is left as
+-- it was, and a zone change heard within ZONE_SETTLE of the login is part of
+-- that same load). What waits goes after the window, HELD_BATCH every HELD_PACE
+-- seconds; a GeneralError inside the window or SETTLE_GRACE seconds after it is
+-- held and tried once more after the window instead of being recorded.
 ----------------------------------------------------------------------
 local RESULT = (Enum and Enum.SendAddonMessageResult) or {}
 local SUCCESS = RESULT.Success or 0
 local CHANNEL_THROTTLE = RESULT.ChannelThrottle or 8
 local ADDON_THROTTLE = RESULT.AddonMessageThrottle or 3
 local LOCKDOWN = RESULT.AddOnMessageLockdown or RESULT.AddonMessageLockdown or 11
+local GENERAL_ERROR = RESULT.GeneralError or 9
 local RETRY_DELAYS = { 1, 2, 4, 8 }
 local PRIORITIES = { BULK = true, NORMAL = true, ALERT = true }
 Compat.HELD_MAX, Compat.HELD_POLL = 200, 2
+Compat.ZONE_SETTLE, Compat.SETTLE_GRACE = 8, 4
+Compat.HELD_BATCH, Compat.HELD_PACE = 4, 1
 Compat._held, Compat._reported = {}, {}
+Compat._settleUntil, Compat._loginAt, Compat._pacing = nil, nil, false
 
 local function inLockdown()
     return (C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()) and true or false
 end
 -- WoW: Forever's chat lockdown, false on a client without one (#124).
 Compat.InChatLockdown = inLockdown
+
+local function settleClock() return (GetTime and GetTime()) or 0 end
+
+-- Whether a loading screen's settle window holds addon messages at `t`, and the seconds left (#478).
+function Compat.Settling(t)
+    local u = Compat._settleUntil
+    t = t or settleClock()
+    if u and t < u then return true, u - t end
+    return false
+end
+
+-- Inside the window, or SETTLE_GRACE seconds after it: a GeneralError then is the load's, not the message's.
+local function settleRecent(t)
+    local u = Compat._settleUntil
+    return u ~= nil and (t or settleClock()) < u + Compat.SETTLE_GRACE
+end
+
+-- A loading screen ended at `t`: hold addon messages for ZONE_SETTLE seconds. A second one extends the window.
+function Compat.StartSettle(t)
+    t = t or settleClock()
+    local u = t + Compat.ZONE_SETTLE
+    if not Compat._settleUntil or u > Compat._settleUntil then Compat._settleUntil = u end
+end
+
+local function gated() return inLockdown() or Compat.Settling() end
 
 local function record(msg, reason)
     reason = tostring(reason)
@@ -2915,15 +2954,32 @@ local function poll()
     Compat.FlushHeldMessages()
 end
 
+-- One flush waits at a time: at the end of a settle window, else HELD_POLL seconds on (a lockdown can lift unheard).
+local function armPoll(delay)
+    if polling then return end
+    if not delay then
+        local settling, left = Compat.Settling()
+        delay = settling and (left + 0.05) or Compat.HELD_POLL
+    end
+    polling = true
+    Compat.After(delay, poll)
+end
+
 local function hold(msg)
     local held = Compat._held
     -- ponytail: past the cap the oldest message goes; sync re-broadcasts anyway.
     if #held >= Compat.HELD_MAX then table.remove(held, 1) end
     held[#held + 1] = msg
-    if not polling then
-        polling = true
-        Compat.After(Compat.HELD_POLL, poll)
-    end
+    armPoll()
+end
+
+-- A GeneralError, or a send that raised, inside a settle window or just after it: held once more, for after the
+-- window (#478). True when held; a second one is recorded as any other result.
+local function settleRetry(msg)
+    if msg.settleRetried or not settleRecent() then return false end
+    msg.settleRetried = true
+    hold(msg)
+    return true
 end
 
 local send
@@ -2935,6 +2991,7 @@ local function onResult(msg, didSend, result)
         return
     end
     if result == LOCKDOWN then return hold(msg) end
+    if result == GENERAL_ERROR and msg.channel == "GUILD" and settleRetry(msg) then return end
     -- ChatThrottleLib re-queues AddonMessageThrottle on its own path; a message sent now retries it here.
     local throttled = result == CHANNEL_THROTTLE or (msg.now and result == ADDON_THROTTLE)
     -- A BULK message on a custom channel (the alliance map, the family's hello) is never retried: the next tick says
@@ -2948,8 +3005,9 @@ local function onResult(msg, didSend, result)
     record(msg, result)
 end
 
-send = function(msg)
-    if inLockdown() or #Compat._held > 0 then return hold(msg) end
+-- `flushing`: a held message going out of FlushHeldMessages, ahead of the ones still behind it.
+send = function(msg, flushing)
+    if gated() or (not flushing and #Compat._held > 0) then return hold(msg) end
     if ChatThrottleLib and not msg.now then
         ChatThrottleLib:SendAddonMessage(msg.prio, msg.prefix, msg.text, msg.channel, msg.target, msg.queue,
             function(_, didSend, result) onResult(msg, didSend, result) end)
@@ -3713,21 +3771,44 @@ function Compat.CalendarApplyEdit(spec)
     return true
 end
 
--- Sends what a lockdown held, in order, one at a time: a message that raises is recorded and the
--- rest still go. While the lockdown lasts, send() holds each one again.
+-- Sends what a lockdown or a settle window held, in order, one at a time: a message that raises is recorded and
+-- the rest still go. While the lockdown or the window lasts nothing goes, and the flush waits for its end. Around a
+-- loading screen (#478), and until that queue is empty, HELD_BATCH go every HELD_PACE seconds, not all in one frame.
 function Compat.FlushHeldMessages()
-    local pending = Compat._held
-    Compat._held = {}
-    for _, msg in ipairs(pending) do
-        local ok = pcall(send, msg)
-        if not ok then record(msg, "error") end
+    local held = Compat._held
+    if #held == 0 then Compat._pacing = false; return end
+    if gated() then return armPoll() end
+    local paced = Compat._pacing or settleRecent()
+    local n = paced and math.min(#held, Compat.HELD_BATCH) or #held
+    for _ = 1, n do
+        if gated() then return armPoll() end
+        local msg = table.remove(held, 1)
+        if not msg then break end
+        local ok = pcall(send, msg, true)
+        if not ok and not settleRetry(msg) then record(msg, "error") end
+    end
+    if paced and #held > 0 then
+        Compat._pacing = true
+        armPoll(Compat.HELD_PACE)
+    else
+        Compat._pacing = false
     end
 end
 
 local flusher = CreateFrame("Frame")
 Compat.RegisterEvent(flusher, "PLAYER_REGEN_ENABLED")
 Compat.RegisterEvent(flusher, "ZONE_CHANGED_NEW_AREA")
-flusher:SetScript("OnEvent", function() Compat.FlushHeldMessages() end)
+Compat.RegisterEvent(flusher, "PLAYER_ENTERING_WORLD")
+flusher:SetScript("OnEvent", function(_, event, isInitialLogin, isReloadingUi)
+    local t = settleClock()
+    if event == "PLAYER_ENTERING_WORLD" then
+        if isInitialLogin or isReloadingUi then Compat._loginAt = t else Compat.StartSettle(t) end
+    elseif event == "ZONE_CHANGED_NEW_AREA" then
+        local login = Compat._loginAt
+        if not (login and t >= login and t - login < Compat.ZONE_SETTLE) then Compat.StartSettle(t) end
+    end
+    Compat.FlushHeldMessages()
+end)
 
 ----------------------------------------------------------------------
 -- Names the site keeps (review of #347), and the cut that keeps them whole: here, beside the client's

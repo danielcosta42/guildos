@@ -238,11 +238,18 @@ reset()
 run(120, 0.002)
 check(count("MP") == 0, "nobody watching: no position goes, however the player moves")
 
--- One line on a zone change, cheap and throttled.
+-- One line on a zone change, cheap and throttled, once the loading screen's settle window is over (#478).
+local SETTLE = GuildOS.Compat.ZONE_SETTLE
+check(SETTLE == 8 and GM.WHERE_AFTER == 2, "the zone line waits Compat.ZONE_SETTLE (8) + WHERE_AFTER (2) seconds")
 GM:OnZoneEvent()
-run(3)
-check(count("MP") == 1 and GM:DecodePos(last("MP").data).flags == GM.F_WHERE, "a zone change sends one 'where' line")
+run(SETTLE + 1)
+check(count("MP") == 0, "nothing goes inside the settle window after a zone change")
+run(1)
+check(count("MP") == 1 and GM:DecodePos(last("MP").data).flags == GM.F_WHERE,
+  "a zone change sends one 'where' line, ZONE_SETTLE + 2 seconds after it")
+reset()
 GM:OnZoneEvent(); run(3)
+GM:OnZoneEvent(); run(SETTLE + 3)
 check(count("MP") == 1, "and a second within WHERE_GAP on the same map does not")
 
 -- ── 3. A watch on my zone: the fast pace ────────────────────────────────
@@ -387,7 +394,7 @@ check(count("MP") == 1 and last("MP").data == "-", "turning it off sends one ret
 check(GuildOS.db.guildMapPrefs.share == false, "and is kept")
 lines = watched(function() end)
 check(#lines == 0, "off: nothing goes, even watched")
-GM:OnZoneEvent(); run(5)
+GM:OnZoneEvent(); run(GuildOS.Compat.ZONE_SETTLE + 3)
 check(count("MP") == 0, "nor on a zone change")
 GM:SetSharing(true)
 check(count("MP") == 0, "turning it back on sends nothing by itself")

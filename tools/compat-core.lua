@@ -45,7 +45,8 @@ function CreateFrame()
   return f
 end
 function GetServerTime() return 1757800000 end
-function GetTime() return 1000 end
+local clock = 1000
+function GetTime() return clock end
 function time() return 1757800000 end
 function IsInGuild() return true end
 function IsInRaid() return true end
@@ -81,7 +82,7 @@ function strsplit(sep, s)
   return unpack(out)
 end
 tinsert, strlower = table.insert, string.lower
-C_Timer = { After = function(d, fn) timers[#timers + 1] = { d, fn } end }
+C_Timer = { After = function(d, fn) timers[#timers + 1] = { d, fn, GetTime() } end }
 -- Read once when Compat.lua loads. Codes other than the fallbacks, so the names are proven to be read.
 Enum = { SendAddonMessageResult = { Success = 0, AddonMessageThrottle = 13, ChannelThrottle = 18, GeneralError = 9,
                                     AddOnMessageLockdown = 21 } }
@@ -256,8 +257,12 @@ Compat.SendAddonMessage("GuildOS", "d", "GUILD")
 check(#sent == 4 and #Compat._held == 1, "already in lockdown: held without trying")
 LOCK = false
 flusher.scripts.OnEvent(flusher, "ZONE_CHANGED_NEW_AREA")
-check(#sent == 5 and last().text == "d", "and sent on a zone change")
+check(#sent == 4 and #Compat._held == 1, "a zone change flushes, but inside its settle window nothing goes yet (#478)")
+clock = clock + Compat.ZONE_SETTLE + 0.1
+flusher.scripts.OnEvent(flusher, "PLAYER_REGEN_ENABLED")
+check(#sent == 5 and last().text == "d", "and sent once the window is over")
 last().cb(nil, true, 0)
+clock, Compat._settleUntil = 1000, nil
 
 runPolls()
 timers = {}
@@ -289,6 +294,92 @@ LOCK = false
 timers[2][2]()
 check(#Compat._held == 0 and polls() == 2 and last().text == "s5", "once it lifts, all five go out and the poll stops")
 for i = #sent - 4, #sent do sent[i].cb(nil, true, 0) end
+
+-- ── 2b. A loading screen's settle window (#478) ───────────────────────
+-- WoW: Forever answered GUILD lines sent during and just after the Deeprun Tram -> Ironforge load with
+-- GeneralError (9) and "You are doing that too fast": for ZONE_SETTLE seconds after one, nothing goes.
+do
+  check(Compat.ZONE_SETTLE == 8, "the settle window is 8 seconds")
+  local function fire()   -- the one armed timer, run and removed when it is due
+    check(#timers == 1, "exactly one flush is armed (" .. #timers .. ")")
+    local t = table.remove(timers, 1)
+    clock = t[3] + t[1]
+    t[2]()
+  end
+  local function ok(from) for i = from, #sent do sent[i].cb(nil, true, 0) end end
+  timers, clock = {}, 2000
+  local base = #sent
+  flusher.scripts.OnEvent(flusher, "ZONE_CHANGED_NEW_AREA")
+  local kinds = { "GUILD", "PARTY", "RAID", "CHANNEL", "WHISPER" }
+  for i = 1, 10 do Compat.SendAddonMessage("GuildOS", "z" .. i, kinds[(i - 1) % #kinds + 1], i % 5 == 0 and "Bob" or nil) end
+  check(#sent == base and #Compat._held == 10, "after a zone change: GUILD, PARTY, RAID, CHANNEL and WHISPER all held")
+  check(#timers == 1 and timers[1][1] > Compat.ZONE_SETTLE and timers[1][1] < Compat.ZONE_SETTLE + 1,
+    "and one flush armed for the end of the window")
+  clock = clock + 4
+  flusher.scripts.OnEvent(flusher, "PLAYER_REGEN_ENABLED")
+  check(#sent == base and #Compat._held == 10, "combat ending inside the window sends nothing either")
+  fire()
+  check(#sent == base + Compat.HELD_BATCH and sent[base + 1].text == "z1" and last().text == "z" .. Compat.HELD_BATCH,
+    "after the window, the first HELD_BATCH go, in order")
+  check(#timers == 1 and timers[1][1] == Compat.HELD_PACE, "the rest wait HELD_PACE")
+  Compat.SendAddonMessage("GuildOS", "late", "GUILD")
+  check(#sent == base + Compat.HELD_BATCH and Compat._held[#Compat._held].text == "late",
+    "a line sent while the held ones drain waits behind them")
+  fire()
+  check(#sent == base + 2 * Compat.HELD_BATCH and last().text == "z8", "one second later, the next batch")
+  fire()
+  check(#sent == base + 11 and last().text == "late" and #Compat._held == 0 and #timers == 0,
+    "and the last, then the flush stops")
+  ok(base + 1)
+
+  -- A reload and the login: no window (the login's own stagger covers it), nor for a zone change heard with it.
+  clock, Compat._settleUntil = 3000, nil
+  base = #sent
+  flusher.scripts.OnEvent(flusher, "PLAYER_ENTERING_WORLD", true, false)
+  Compat.SendAddonMessage("GuildOS", "login", "GUILD")
+  clock = clock + 1
+  flusher.scripts.OnEvent(flusher, "ZONE_CHANGED_NEW_AREA")
+  Compat.SendAddonMessage("GuildOS", "login2", "GUILD")
+  flusher.scripts.OnEvent(flusher, "PLAYER_ENTERING_WORLD", false, true)
+  Compat.SendAddonMessage("GuildOS", "reload", "GUILD")
+  check(#sent == base + 3 and last().text == "reload" and #Compat._held == 0 and #timers == 0,
+    "the login, a zone change within ZONE_SETTLE of it, and a /reload: sent at once")
+  ok(base + 1)
+  -- Any other entering of the world (an instance, a boat, a tram) opens the window.
+  clock = clock + Compat.ZONE_SETTLE + 1
+  flusher.scripts.OnEvent(flusher, "PLAYER_ENTERING_WORLD", false, false)
+  Compat.SendAddonMessage("GuildOS", "pew", "GUILD")
+  check(#sent == base + 3 and #Compat._held == 1, "a loading screen that is not the login or a reload holds")
+  fire()
+  check(#sent == base + 4 and last().text == "pew" and #timers == 0, "and sends after the window")
+  ok(base + 4)
+
+  -- Outside any window a GeneralError on GUILD is still recorded once and dropped.
+  local errBase = #errors
+  clock = clock + Compat.ZONE_SETTLE + Compat.SETTLE_GRACE + 1
+  Compat.SendAddonMessage("GuildOS", "out", "GUILD")
+  last().cb(nil, false, 9)
+  check(#errors == errBase + 1 and errors[#errors]:find("result 9", 1, true) and #Compat._held == 0 and #timers == 0,
+    "outside the window, result 9 is recorded once, not retried")
+  Compat._reported = {}
+
+  -- Inside it, a GeneralError (a line ChatThrottleLib still had queued from before the load) is tried once more after it.
+  base = #sent
+  Compat.SendAddonMessage("GuildOS", "q", "GUILD")
+  clock = clock + 0.5
+  flusher.scripts.OnEvent(flusher, "ZONE_CHANGED_NEW_AREA")
+  sent[base + 1].cb(nil, false, 9)
+  check(#errors == errBase + 1 and #Compat._held == 1 and Compat._held[1].text == "q",
+    "inside the window, result 9 on GUILD is held, not recorded")
+  fire()
+  check(#sent == base + 2 and last().text == "q", "and retried after the window")
+  last().cb(nil, false, 9)
+  check(#errors == errBase + 2 and errors[#errors]:find("result 9", 1, true) and #Compat._held == 0 and #timers == 0,
+    "a second result 9 on the retry is recorded: retried once, not forever")
+
+  for i = #errors, errBase + 1, -1 do errors[i] = nil end
+  timers, clock, Compat._settleUntil, Compat._reported = {}, 1000, nil, {}
+end
 
 timers = {}
 Compat.SendAddonMessage("GuildOS", "e", "GUILD")
