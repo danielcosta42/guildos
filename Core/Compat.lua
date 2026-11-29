@@ -2113,13 +2113,29 @@ function Compat.RemoveChannelFromFrames(name)
     return n
 end
 
+-- When the player (a chat box, a macro) or an addon last sent a chat line (Compat.OwnChannelThrottle, #466): the
+-- game's "too fast" after one of those is never taken for ours.
+local function clockNowTyped() return (GetTime and GetTime()) or 0 end
+local chatLinesWatched = false
+function Compat.WatchChatLines()
+    if chatLinesWatched or not hooksecurefunc then return end
+    chatLinesWatched = true
+    local function mark() Compat._typedAt = clockNowTyped() end
+    if type(SendChatMessage) == "function" then pcall(hooksecurefunc, "SendChatMessage", mark) end
+    if type(C_ChatInfo) == "table" and type(C_ChatInfo.SendChatMessage) == "function" then
+        pcall(hooksecurefunc, C_ChatInfo, "SendChatMessage", mark)
+    end
+end
+
 -- `fn(chatType, text)` for every line the player sends from a chat box, called inside the key press that
 -- sends it (a post-hook of the box's ParseText), which is what lets `fn` post to a channel. Patch 1.15.9 and
 -- retail 11 moved ParseText onto each box; older clients have the global (issue #348).
 function Compat.HookChatSend(fn)
+    Compat.WatchChatLines()
     local function onParse(box, send)
         -- 1 from the game's own SendText; a client that passes true sends too (issue #431).
         if (send ~= 1 and send ~= true) or not box or not box.GetAttribute then return end
+        Compat._typedAt = clockNowTyped()
         local chatType, text = box:GetAttribute("chatType"), box:GetText()
         if Compat.IsSecret(chatType, text) then return end
         if type(text) == "string" and text:match("%S") then fn(chatType, text) end
@@ -2728,7 +2744,8 @@ end
 --     and by a 2-second poll while anything waits, since a restriction can lift
 --     with neither event;
 --   - a channel throttle, and an addon-message throttle on a message sent now,
---     is retried after 1, 2, 4 and 8 seconds;
+--     is retried after 1, 2, 4 and 8 seconds, except a BULK message on a custom
+--     channel (#466): recorded and dropped, the next tick says it again;
 --   - anything else, or a message the client would refuse outright, is recorded
 --     once per reason for /guildos errors and dropped: never silent, never
 --     retried forever.
@@ -2784,6 +2801,9 @@ local function onResult(msg, didSend, result)
     if result == LOCKDOWN then return hold(msg) end
     -- ChatThrottleLib re-queues AddonMessageThrottle on its own path; a message sent now retries it here.
     local throttled = result == CHANNEL_THROTTLE or (msg.now and result == ADDON_THROTTLE)
+    -- A BULK message on a custom channel (the alliance map, the family's hello) is never retried: the next tick says
+    -- it again, and each retry would be one more line the server counts against the player (#466).
+    if throttled and msg.channel == "CHANNEL" and msg.prio == "BULK" then return record(msg, result) end
     if throttled and msg.tries <= #RETRY_DELAYS then
         local delay = RETRY_DELAYS[msg.tries]
         msg.tries = msg.tries + 1
@@ -3145,9 +3165,79 @@ function Compat.OfficerAddonChannel()
 end
 
 -- Send an addon message through ChatThrottleLib; prio is its "BULK" (default), "NORMAL" or "ALERT".
-function Compat.SendAddonMessage(prefix, text, channel, target, prio, queueName)
+-- `onSent`, optional, runs once the message has really gone out (ChatThrottleLib's callback, or the client's result).
+function Compat.SendAddonMessage(prefix, text, channel, target, prio, queueName, onSent)
     queue({ prefix = prefix, text = text, channel = channel, target = target,
-            prio = prio or "BULK", queue = queueName, tries = 1 })
+            prio = prio or "BULK", queue = queueName, tries = 1, onSent = onSent })
+end
+
+----------------------------------------------------------------------
+-- Addon messages from a timer on our hidden channels (the alliance's, the family's), issue #466. WoW: Forever
+-- refuses addon messages on custom channels, and each refusal is a line in the player's chat ("That operation is
+-- not permitted in this channel.", "The number of messages that can be sent to this channel is limited...").
+----------------------------------------------------------------------
+-- Whether a timer's addon message may go on a custom channel. On WoW: Forever only once /gos debug probe channel,
+-- on this very build, heard one come back through the channel: `timer` alone only says the client took it, and the
+-- server's refusal comes after that. Elsewhere unless the probe measured one refused.
+function Compat.ChannelAddonOK()
+    local probe = type(GuildOSDB) == "table" and GuildOSDB.probeChannel
+    local c = GuildOS.Client
+    if not (c and (c.isAnniversary or c.isRetail)) then
+        return type(probe) == "table" and probe.timer == true and type(probe.heard) == "table"
+            and probe.heard.timer == true and probe.build ~= nil and tostring(probe.build) == tostring(c and c.build)
+    end
+    return not (type(probe) == "table" and probe.timer == false)
+end
+
+-- A refusal of one of our channels holds its timer sends: CHANNEL_HOLD_MIN seconds, doubled by each refusal that
+-- follows the end of a hold, up to CHANNEL_HOLD_MAX; CHANNEL_HOLD_RESET seconds past a hold with no refusal starts
+-- it again at CHANNEL_HOLD_MIN. A refusal heard while held changes nothing (one send, several notices). Keyed by
+-- the channel's name, any capitals. The player's own lines are never held.
+Compat.CHANNEL_HOLD_MIN, Compat.CHANNEL_HOLD_MAX, Compat.CHANNEL_HOLD_RESET = 60, 900, 900
+Compat._channelHolds = {}
+local function clockNow() return (GetTime and GetTime()) or 0 end
+
+-- The hold now in force (seconds), after the refusal of `name` at `t`.
+function Compat.HoldChannel(name, t)
+    if type(name) ~= "string" or name == "" then return nil end
+    t = t or clockNow()
+    local key = name:lower()
+    local h = Compat._channelHolds[key]
+    if h and t < h.untilT then return h.step end
+    local step = Compat.CHANNEL_HOLD_MIN
+    if h and t - h.untilT < Compat.CHANNEL_HOLD_RESET then step = math.min(h.step * 2, Compat.CHANNEL_HOLD_MAX) end
+    Compat._channelHolds[key] = { step = step, untilT = t + step }
+    return step
+end
+
+-- Whether `name`'s timer sends are held at `t`, and the seconds left.
+function Compat.ChannelHeld(name, t)
+    if type(name) ~= "string" then return false end
+    local h = Compat._channelHolds[name:lower()]
+    t = t or clockNow()
+    if h and t < h.untilT then return true, h.untilT - t end
+    return false
+end
+
+-- The server's "too fast" line (ERR_CHAT_THROTTLED, a system line) answering one of our timer sends is hidden for
+-- OWN_SEND_WINDOW seconds after it, unless the player typed a line in that window (theirs is never hidden).
+Compat.OWN_SEND_WINDOW = 3
+Compat._ownSend, Compat._typedAt = nil, nil
+
+-- One of our timer sends went on the channel `name` at `t`.
+function Compat.NoteChannelSend(name, t)
+    Compat._ownSend = { name = name, t = t or clockNow() }
+end
+
+-- The channel whose timer send `msg` (a CHAT_MSG_SYSTEM line) answers, or nil: the player's own, or not ERR_CHAT_THROTTLED.
+function Compat.OwnChannelThrottle(msg, t)
+    local text, own = _G.ERR_CHAT_THROTTLED, Compat._ownSend
+    if type(text) ~= "string" or msg ~= text or not own then return nil end
+    t = t or clockNow()
+    local w = Compat.OWN_SEND_WINDOW
+    if t - own.t > w or t < own.t then return nil end
+    if Compat._typedAt and t - Compat._typedAt <= w then return nil end
+    return own.name
 end
 
 -- Send an addon message now, past ChatThrottleLib's queue, with the same results: loot, whose timers start at send.

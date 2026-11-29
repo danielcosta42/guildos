@@ -594,7 +594,7 @@ end
 -- beacon would use to reach past the zone and the layer that YELL stops at. The probe joins a temporary
 -- channel of its own, sends one message from the command (the Enter behind it is the key press) and one
 -- from a timer, listens for its own text coming back, leaves, and keeps the result in
--- GuildOSDB.probeChannel = { timer, click, timerSkipped, clickSkipped, heard = { timer, click }, joined, left, at }:
+-- GuildOSDB.probeChannel = { timer, click, timerSkipped, clickSkipped, heard = { timer, click }, joined, left, at, build }:
 -- timer and click are true (the game took the message), false (it was tried and the game did not) or nil
 -- (never tried, and <how>Skipped says why: the channel had no number yet), and heard says it came back through
 -- the channel. The channel always ends, whatever went wrong, and nothing is said in any chat but the player's
@@ -760,7 +760,9 @@ function Probe:FinishChannel(run)
     end
     local result = { timer = outcomeOf("timer"), click = outcomeOf("click"),
                      timerSkipped = run.timerSkipped, clickSkipped = run.clickSkipped,
-                     heard = run.heard, joined = run.joined, left = left, at = (clockOk and now) or 0 }
+                     heard = run.heard, joined = run.joined, left = left, at = (clockOk and now) or 0,
+                     -- The build it was measured on: Compat.ChannelAddonOK trusts a success on this build only (#466).
+                     build = GuildOS.Client and GuildOS.Client.build }
     if not GuildOSDB then GuildOSDB = {} end
     GuildOSDB.probeChannel = result
 

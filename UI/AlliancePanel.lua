@@ -741,6 +741,9 @@ local function BuildSetup(panel)
         if chatState == "failed" and chatErr then
             status:SetText((status:GetText() or "") .. "\n|cff" .. hex(P.red) .. link.JoinErrorText(chatErr) .. "|r")
         end
+        -- WoW: Forever: the hidden channel's background messages (the allies' map) are off until probed (#466).
+        local off = cfg and link.ChannelOffNote and link.ChannelOffNote()
+        if off then status:SetText((status:GetText() or "") .. "\n|cff" .. hex(P.textDim) .. off .. "|r") end
         local shared = shareText(link)
         state.share = shared ~= nil
         shareLine:SetText(shared or "")

@@ -3208,3 +3208,7 @@ L["Raids from the site show on your calendar, read-only. Your rank can't read of
 
 -- The Post to channel popup's channel line, capped (#464; Modules/RecruitmentSystem.lua)
 L["Channels"] = "Channels"
+
+-- The hidden channels' background messages, off on WoW: Forever until probed (#466; Modules/AllianceLink.lua)
+L["Background messages on the hidden channels (the allies' map, the family's hello and invite requests) are off on WoW: Forever. To turn them on, type /gos debug probe channel: they go on if its timer message comes back."] = "Background messages on the hidden channels (the allies' map, the family's hello and invite requests) are off on WoW: Forever. To turn them on, type /gos debug probe channel: they go on if its timer message comes back."
+L["Background messages on the hidden channels are off: /gos debug probe channel measured them refused."] = "Background messages on the hidden channels are off: /gos debug probe channel measured them refused."

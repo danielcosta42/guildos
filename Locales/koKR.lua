@@ -5278,3 +5278,7 @@ L["Raids from the site show on your calendar, read-only. Your rank can't read of
 -- The Post to channel popup's channel line, capped (#464; Modules/RecruitmentSystem.lua)
 L["Channels"] = "채널"
 L["+%d more (channels)"] = "외 %d개"
+
+-- The hidden channels' background messages, off on WoW: Forever until probed (#466; Modules/AllianceLink.lua)
+L["Background messages on the hidden channels (the allies' map, the family's hello and invite requests) are off on WoW: Forever. To turn them on, type /gos debug probe channel: they go on if its timer message comes back."] = "숨겨진 채널의 백그라운드 메시지(동맹 지도, 패밀리의 인사와 초대 요청)는 WoW: Forever에서 꺼져 있습니다. 켜려면 /gos debug probe channel 을 입력하세요: 타이머 메시지가 돌아오면 켜집니다."
+L["Background messages on the hidden channels are off: /gos debug probe channel measured them refused."] = "숨겨진 채널의 백그라운드 메시지가 꺼져 있습니다: /gos debug probe channel 이 거부된 것으로 측정했습니다."

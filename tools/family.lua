@@ -789,6 +789,28 @@ env.roster = { { "Ana", 0 } }
 fire("PLAYER_ENTERING_WORLD")
 runTimers(130)
 check(F:Active(), "the family on WoW: Forever")
+-- #466: WoW: Forever refuses addon messages on custom channels, and each refusal is a line in the player's chat. With
+-- no /gos debug probe channel measuring one through, nothing goes on the channel: not the hello at HI_DELAY, not the
+-- watchdog's, not a job's.
+local function onChannel()
+  local n = 0
+  for _, m in ipairs(env.addon) do if m.channel == "CHANNEL" then n = n + 1 end end
+  return n
+end
+check(onChannel() == 0 and not F._hiSaid, "WoW: Forever, no channel probe: no hello went on the channel")
+check(not F:SayHi() and not F:Send("hi", { "-" }) and onChannel() == 0, "nor any other addon message")
+GuildOSDB.probeChannel = { timer = false, click = true }
+check(not F:Send("hi", { "-" }) and onChannel() == 0, "nor once the probe measured a timer's refused")
+GuildOSDB.probeChannel = { timer = true, click = true, heard = { timer = false }, build = GuildOS.Client.build }
+check(not F:Send("hi", { "-" }) and onChannel() == 0, "nor when the probe's timer message never came back")
+local off = false
+for _, line in ipairs(F:StatusReport()) do if line:find("/gos debug probe channel", 1, true) then off = true end end
+check(off, "/gos family status says the channel's messages are off on WoW: Forever, and how to turn them on")
+GuildOSDB.probeChannel = { timer = true, click = true, heard = { timer = true }, build = GuildOS.Client.build }
+check(F:Send("hi", { "-" }) and onChannel() == 1, "the probe heard one come back on this build (the player's opt-in): it goes")
+off = false
+for _, line in ipairs(F:StatusReport()) do if line:find("/gos debug probe channel", 1, true) then off = true end end
+check(not off, "and the status no longer says it")
 addonLine(F:ChannelName(), F.EncodeMsg("inv", 3, 1, 0, { "Recruta" }), "Chefe-Sobrenome")
 local AQ = GuildOS.ActionQueue
 check(AQ:NextTyped() == "Recruta" and AQ:TypedNote("Recruta"):find("asks you to invite Recruta: " .. MAIN .. " is full", 1, true)
@@ -810,5 +832,80 @@ check(AQ:NextTyped() == "Outra", "a member's 'took' changes nothing")
 addonLine(F:ChannelName(), F.EncodeMsg("took", 3, 2, 0, { "Outra" }), "Ofi")
 check(AQ:NextTyped() == nil, "another officer of ours took it: the line goes")
 check(AQ:TypedNote("Recruta") == nil, "the note goes with its line")
+
+-- ════════════════════════════════════════════════════════════════════════
+-- 6. A refusal of the channel holds its addon messages, longer each time (#466)
+-- ════════════════════════════════════════════════════════════════════════
+load("tbc", BRANCH, 0)
+F = GuildOS.Family
+env.block = { guild = BRANCH, at = 1790999000, family = contract() }
+env.roster = { { "Ana", 0 } }
+fire("PLAYER_ENTERING_WORLD")
+runTimers(130)
+local chan = F:ChannelName()
+check(F:Active() and F:ChannelIndex() and F:Send("hi", { "-" }), "TBC Anniversary, no probe: the family's messages go")
+-- The notice as WoW: Forever hands it: a kind we do not know, no base name, the channel only in arg4.
+local function refuse(kind)
+  fire("CHAT_MSG_CHANNEL_NOTICE", kind or "NOT_PERMITTED", "", "", "7. " .. chan, "", "", 0, 7, "")
+end
+local function hidden(event, ...)
+  for _, fn in ipairs(env.filters[event] or {}) do if fn(nil, event, ...) then return true end end
+  return false
+end
+check(hidden("CHAT_MSG_CHANNEL_NOTICE", "NOT_PERMITTED", "", "", "7. " .. chan, "", "", 0, 7, ""),
+  "a notice of our channel with an empty base name is hidden all the same (arg4)")
+check(not hidden("CHAT_MSG_CHANNEL_NOTICE", "NOT_PERMITTED", "", "", "2. Trade - City", "", "", 0, 2, ""),
+  "another channel's is not")
+local t0 = env.clock
+refuse()
+check(not F:Send("hi", { "-" }), "a refusal: the channel's messages wait")
+env.clock = t0 + 59
+check(not F:Send("hi", { "-" }), "for a minute")
+env.clock = t0 + 61
+check(F:Send("hi", { "-" }), "then go again")
+refuse()
+env.clock = t0 + 61 + 119
+check(not F:Send("hi", { "-" }), "refused again after the hold: two minutes now")
+env.clock = t0 + 61 + 121
+check(F:Send("hi", { "-" }), "and then it goes")
+local t1 = env.clock
+refuse("THROTTLED")
+env.clock = t1 + 239
+check(not F:Send("hi", { "-" }), "\"throttled\" holds it too, doubled again: four minutes")
+for _ = 1, 6 do env.clock = env.clock + 2000; refuse(); env.clock = env.clock + 1 end
+env.clock = env.clock + 61
+check(F:Send("hi", { "-" }), "a quiet quarter of an hour past a hold starts it again at a minute")
+for _ = 1, 8 do refuse(); env.clock = env.clock + GuildOS.Compat.CHANNEL_HOLD_MAX + 1 end
+refuse()
+local held, left = GuildOS.Compat.ChannelHeld(chan, env.clock)
+check(held and left == GuildOS.Compat.CHANNEL_HOLD_MAX and GuildOS.Compat.CHANNEL_HOLD_MAX == 900,
+  "refused time after time: never held past a quarter of an hour")
+env.clock = env.clock + GuildOS.Compat.CHANNEL_HOLD_MAX + 1
+refuse("YOU_JOINED")
+check(F:Send("hi", { "-" }), "a join notice holds nothing")
+-- A channel throttle on the client's result: the hello (BULK, said again by the next tick) is dropped; a job ("inv",
+-- "took": one-shot, NORMAL) is retried after 1, 2, 4 and 8 seconds (#466 review).
+GuildOS.Compat._channelHolds = {}
+local realSend, results = C_ChatInfo.SendAddonMessage, {}
+C_ChatInfo.SendAddonMessage = function(...)
+  realSend(...)
+  return table.remove(results, 1) or true
+end
+local function lastKind() return env.addon[#env.addon].text:match("^%d+\t(%a+)\t") end
+local n0, nT = #env.addon, #env.timers
+results = { 8 }
+check(F:Send("hi", { "-" }) and #env.addon == n0 + 1 and #env.timers == nT, "a throttled hello: no retry")
+for _, kind in ipairs({ "inv", "took" }) do
+  results = { 8, 8 }
+  local n = #env.addon
+  check(F:Send(kind, { "Recruta" }, "NORMAL") and #env.addon == n + 1, "a job (" .. kind .. ") goes")
+  runTimers(env.clock + 1)
+  check(#env.addon == n + 2 and lastKind() == kind, "throttled: retried after a second (" .. kind .. ")")
+  runTimers(env.clock + 2)
+  check(#env.addon == n + 3 and lastKind() == kind, "and again after two (" .. kind .. ")")
+  runTimers(env.clock + 10)
+  check(#env.addon == n + 3, "then it went: no more (" .. kind .. ")")
+end
+C_ChatInfo.SendAddonMessage = realSend
 
 print(("family: %d checks passed"):format(checks))

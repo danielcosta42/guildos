@@ -233,6 +233,56 @@ GuildOSDB = { probeChannel = { timer = false, click = true } }
 run(60, 0.01)
 check(#out == 0, "the channel probe measured a timer's addon message refused: nothing goes")
 GuildOSDB = nil
+-- #466: WoW: Forever refuses addon messages on custom channels, a line in the player's chat each time. There only
+-- the probe's measured success (the player's opt-in) lets a position go.
+reset()
+GuildOS.Client.isAnniversary = false   -- WoW: Forever: neither Anniversary nor retail
+run(120, 0.01)
+check(#out == 0, "WoW: Forever, no channel probe: nothing goes on the channel")
+GuildOSDB = { probeChannel = { timer = false, click = true } }
+run(60, 0.01)
+check(#out == 0, "nor with the probe measuring it refused")
+GuildOSDB = { probeChannel = { timer = true, click = true, heard = { timer = false } , build = GuildOS.Client.build } }
+run(60, 0.01)
+check(#out == 0, "nor with the probe's timer message taken by the client but never coming back")
+GuildOSDB = { probeChannel = { timer = true, click = true, heard = { timer = true }, build = "1" } }
+run(60, 0.01)
+check(#out == 0, "nor with a probe from another build")
+GuildOSDB = { probeChannel = { timer = true, click = true, heard = { timer = true }, build = GuildOS.Client.build } }
+AM:Tick(clock)
+check(#out == 1, "the probe heard a timer's addon message come back on this build: the position goes")
+GuildOSDB = nil
+GuildOS.Client.isAnniversary = true
+-- A refusal of the channel (Link:_OnNotice or the "too fast" line answering our send: tools/alliance-link.lua) holds
+-- the positions a minute, then twice as long each time it comes back, a quarter of an hour at most.
+local Compat = GuildOS.Compat
+reset()
+AM:Tick(clock)
+check(#out == 1 and Compat.ChannelHeld("GOSAPACTOabc123") == false, "before any refusal the position goes")
+local t0 = clock
+check(Compat.HoldChannel("gosapactoABC123") == 60, "a refusal (any capitals): a minute's hold")
+check(Compat.HoldChannel("GOSAPACTOabc123") == 60, "a second notice inside the hold changes nothing")
+out, AM.sent = {}, nil
+run(59, 0.01)
+check(#out == 0, "held: nothing goes for a minute")
+run(AM.TICK, 0.01)
+check(#out == 1 and out[1].t > t0 + 60, "then the position goes again")
+check(Compat.HoldChannel("GOSAPACTOabc123") == 120, "refused again: the hold doubles")
+out, AM.sent = {}, nil
+run(119, 0.01)
+check(#out == 0, "nothing for two minutes")
+run(AM.TICK, 0.01)
+check(#out == 1, "then it goes")
+check(Compat.HoldChannel("GOSAPACTOabc123") == 240, "and doubles again")
+run(240 + Compat.CHANNEL_HOLD_RESET, 0.01)
+check(Compat.HoldChannel("GOSAPACTOabc123") == 60, "a quiet quarter of an hour past the hold: a minute again")
+run(61)
+-- The "too fast" system line answering our own send is ours: hidden by tools/alliance-link.lua's filter; the
+-- send leaves its trace for it.
+reset()
+AM:Tick(clock)
+check(Compat._ownSend and Compat._ownSend.name == "GOSAPACTOabc123" and Compat._ownSend.t == clock,
+  "a position sent is noted as our own channel send")
 reset()
 active = false
 run(60, 0.01)
