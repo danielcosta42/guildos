@@ -5409,3 +5409,8 @@ L["+%d more (channels)"] = "+%d weitere"
 -- The hidden channels' background messages, off on WoW: Forever until probed (#466; Modules/AllianceLink.lua)
 L["Background messages on the hidden channels (the allies' map, the family's hello and invite requests) are off on WoW: Forever. To turn them on, type /gos debug probe channel: they go on if its timer message comes back."] = "Hintergrundnachrichten in den versteckten Kanälen (die Karte der Verbündeten, das Hallo und die Einladungsanfragen der Familie) sind in WoW: Forever aus. Zum Einschalten gib /gos debug probe channel ein: Sie gehen an, wenn seine Timer-Nachricht zurückkommt."
 L["Background messages on the hidden channels are off: /gos debug probe channel measured them refused."] = "Hintergrundnachrichten in den versteckten Kanälen sind aus: /gos debug probe channel hat sie als abgelehnt gemessen."
+
+L["Copy name"] = "Namen kopieren"
+L["Ctrl+C copies the name"] = "Strg+C kopiert den Namen"
+L["Promote one rank"] = "Einen Rang befördern"
+L["Demote one rank"] = "Einen Rang degradieren"
