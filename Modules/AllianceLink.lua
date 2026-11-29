@@ -769,7 +769,19 @@ function Link:Movers(tag)
     GuildOS.db.allianceLinkMovers = type(GuildOS.db.allianceLinkMovers) == "table" and GuildOS.db.allianceLinkMovers or {}
     local all = GuildOS.db.allianceLinkMovers
     if type(all[tag]) ~= "table" then all[tag] = {} end
-    return all[tag]
+    local t, now, n = all[tag], GetServerTime(), 0
+    for g, seen in pairs(t) do
+        if now - (tonumber(seen) or 0) > Link.LEARN_TTL then t[g] = nil else n = n + 1 end
+    end
+    while n > 64 do
+        local oldest, at
+        for g, seen in pairs(t) do
+            if not at or (tonumber(seen) or 0) < at then oldest, at = g, tonumber(seen) or 0 end
+        end
+        t[oldest] = nil
+        n = n - 1
+    end
+    return t
 end
 
 -- The pact the rest of the alliance reads (Alliance:Get), or nil: only while
@@ -1229,6 +1241,8 @@ function Link:GuildOfLine(code, author, kind, said, quiet)
         end
     end
     local of = listBlock and self:ListedGuildOf(listBlock, author)
+    -- An old line names no guild: the list's own guild for the speaker stands when its code is the line's.
+    if not guild and of and Link.Code(of) == code then guild = of end
     if of and not (guild and guild ~= L["Allied guild"] and GuildOS.SameGuildName(of, guild)) then
         if guild and guild ~= L["Allied guild"] and not quiet and not self:IsListed(guild) then
             local movers = self:Movers(pact.tag)

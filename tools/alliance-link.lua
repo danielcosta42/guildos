@@ -1374,6 +1374,19 @@ do
   check(#replayed[1] == 0, "nor when the guild claimed is another listed one")
   hear(Link.Encode("G", Link.Code("Guilda B"), "sou da B", "Guilda B"), "Bob-Realm")
   check(#replayed[1] == 1, "under the guild it names, shown")
+  -- An old line names no guild: the list's guild for the speaker stands when the code is that guild's.
+  reset()
+  hear(Link.Encode("G", Link.Code("Guilda B"), "linha antiga"), "Bob-Realm")
+  check(#replayed[1] == 1 and replayed[1][1].args[1]:find("[Guilda B]", 1, true),
+    "a protocol-1 line of a listed member under their own guild's code is shown under that guild")
+  -- Movers are pruned: old entries go, and the table never grows past 64.
+  local mv = Link:Movers("CAP")
+  mv.Velha = NOW - Link.LEARN_TTL - 1
+  for i = 1, 70 do mv["G" .. i] = NOW - 70 + i end
+  mv = Link:Movers("CAP")
+  local nmv = 0
+  for _ in pairs(mv) do nmv = nmv + 1 end
+  check(nmv == 64 and mv.Velha == nil and mv.G1 == nil and mv.G70, "the movers table drops expired and oldest entries, capped at 64")
   -- By the whole key: Bob of another realm is somebody else (retail and Anniversary namesakes).
   reset()
   hear(Link.Encode("G", Link.Code("Guilda C"), "outro Bob", "Guilda C"), "Bob-Outro")
