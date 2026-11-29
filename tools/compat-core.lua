@@ -314,16 +314,29 @@ timers[5][2]()
 check(#sent == nSent + 2 and last().text == "pos", "and resent")
 last().cb(nil, true, 0)
 table.remove(timers, 5)
+-- The send's own trace (Compat.NoteChannelSend, #466) starts when the message really goes, at ChatThrottleLib's callback.
+local wentAt = 0
+Compat.SendAddonMessage("GuildOSAM", "pos", "CHANNEL", 5, "BULK", nil, function() wentAt = wentAt + 1 end)
+check(wentAt == 0, "queued in ChatThrottleLib: not out yet")
+last().cb(nil, true, 0)
+check(wentAt == 1, "out: onSent runs once")
 -- Whether a timer's addon message may go on a custom channel: on WoW: Forever only the probe's measured success.
 do
   local c, keepA, keepR, keepDB = GuildOS.Client, GuildOS.Client.isAnniversary, GuildOS.Client.isRetail, GuildOSDB
-  local function ok(anniv, retail, timer)
+  local function ok(anniv, retail, timer, heard, build)
     c.isAnniversary, c.isRetail = anniv, retail
-    GuildOSDB = timer ~= "none" and { probeChannel = { timer = timer } } or nil
+    GuildOSDB = timer ~= "none" and { probeChannel = { timer = timer, heard = { timer = heard ~= false },
+      build = build or c.build } } or nil
     return Compat.ChannelAddonOK()
   end
   check(ok(false, false, "none") == false and ok(false, false, nil) == false and ok(false, false, false) == false
     and ok(false, false, true) == true, "WoW: Forever: a channel addon message from a timer only once the probe measured one through")
+  check(ok(false, false, true, false) == false,
+    "WoW: Forever: the client took the probe's timer message but it never came back (the server refused it): still off")
+  check(ok(false, false, true, true, "not-" .. tostring(c.build)) == false,
+    "WoW: Forever: a probe measured on another build: still off")
+  GuildOSDB = { probeChannel = { timer = true, heard = { timer = true } } }
+  check(Compat.ChannelAddonOK() == false, "WoW: Forever: a probe from before builds were kept: still off")
   check(ok(true, false, "none") and ok(true, false, nil) and not ok(true, false, false) and ok(true, false, true)
     and ok(false, true, "none") and not ok(false, true, false), "Anniversary and retail: unless the probe measured one refused")
   c.isAnniversary, c.isRetail, GuildOSDB = keepA, keepR, keepDB

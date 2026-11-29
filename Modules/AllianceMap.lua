@@ -152,8 +152,9 @@ end
 function AM:_Say(line)
     local index = self:_Channel()
     if not index or not line then return false end
-    GuildOS.Compat.SendAddonMessage(self.PREFIX, line, "CHANNEL", index, "BULK")
-    GuildOS.Compat.NoteChannelSend(link():ChannelName())
+    local name = link():ChannelName()
+    GuildOS.Compat.SendAddonMessage(self.PREFIX, line, "CHANNEL", index, "BULK", nil,
+        function() GuildOS.Compat.NoteChannelSend(name) end)
     return true
 end
 

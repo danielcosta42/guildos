@@ -927,8 +927,8 @@ end
 -- "You have joined too many channels" comes as a system line, not a channel notice: it refuses the join in progress.
 function Link:_OnSystem(msg)
     -- "Too fast" answering one of our timer sends (the map's, the family's): that channel's timer sends wait.
-    local own = GuildOS.Compat.OwnChannelThrottle(msg)
-    if own then GuildOS.Compat.HoldChannel(own) end
+    local own, ours = GuildOS.Compat.OwnChannelThrottle(msg), self:ChannelName()
+    if own and ours and own:lower() == ours:lower() then GuildOS.Compat.HoldChannel(own) end
     if type(_G.ERR_CHAT_THROTTLED) == "string" and msg == _G.ERR_CHAT_THROTTLED then
         if self:ChannelIndex() then self:_MarkThrottled() end
         return
@@ -937,6 +937,16 @@ function Link:_OnSystem(msg)
     if type(text) ~= "string" or msg ~= text then return end
     local name = self:ChannelName()
     if name and not self:ChannelIndex() and self._joinFor == name then self:_Refuse(name, "TOO_MANY_CHANNELS") end
+end
+
+-- WoW: Forever without a probe that heard a timer's channel message come back (Compat.ChannelAddonOK): what is off,
+-- and how to turn it on, one localized line; nil where the channel's background messages go (#466).
+function Link.ChannelOffNote()
+    if GuildOS.Compat.ChannelAddonOK() then return nil end
+    if GuildOS.Client and (GuildOS.Client.isAnniversary or GuildOS.Client.isRetail) then
+        return L["Background messages on the hidden channels are off: /gos debug probe channel measured them refused."]
+    end
+    return L["Background messages on the hidden channels (the allies' map, the family's hello and invite requests) are off on WoW: Forever. To turn them on, type /gos debug probe channel: they go on if its timer message comes back."]
 end
 
 -- What a join error means to the player, and what fixes it: one localized line.
@@ -1541,9 +1551,13 @@ function Link:StatusReport(at)
     local err = self:JoinError()
     out[#out + 1] = string.format("alliance: %s [%s] · source: %s · key version: %s · protocol %d",
         tostring(cfg.name or cfg.tag), cfg.tag, tostring(self:Source()), tostring(cfg.version or "-"), Link.PROTO)
-    out[#out + 1] = string.format("channel: %s · joined: %s%s", tostring(self:ChannelName() or "-"),
+    local held, left = GuildOS.Compat.ChannelHeld(self:ChannelName())
+    out[#out + 1] = string.format("channel: %s · joined: %s%s%s", tostring(self:ChannelName() or "-"),
         index and ("yes (#" .. index .. ")") or "no", err and (" · refused: " .. err.reason
-        .. (Link.JOIN_REFUSED[err.reason] and " (not retried: /gos ally join)" or "")) or "")
+        .. (Link.JOIN_REFUSED[err.reason] and " (not retried: /gos ally join)" or "")) or "",
+        held and string.format(" · map messages held %ds", math.ceil(left)) or "")
+    local off = Link.ChannelOffNote()
+    if off then out[#out + 1] = off end
     local key = Link.ShareKey(self:Share())
     local parts = {}
     for i, item in ipairs(Link.SHARE_ITEMS) do parts[i] = item .. " " .. key:sub(2 * i - 1, 2 * i) end
@@ -1603,7 +1617,7 @@ function Link:Initialize()
     local function hide(_, _, _, _, _, chanString, _, _, _, _, chanBaseName)
         if (chanBaseName == nil or chanBaseName == "") and type(chanString) == "string"
             and not GuildOS.Compat.IsSecret(chanString) then
-            chanBaseName = chanString:match("^%d+%.%s*(.+)$")
+            chanBaseName = chanString:match("^%d+%.%s*(.+)$") or chanString
         end
         return Link:_Filter(chanBaseName)
     end

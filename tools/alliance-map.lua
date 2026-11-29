@@ -242,9 +242,15 @@ check(#out == 0, "WoW: Forever, no channel probe: nothing goes on the channel")
 GuildOSDB = { probeChannel = { timer = false, click = true } }
 run(60, 0.01)
 check(#out == 0, "nor with the probe measuring it refused")
-GuildOSDB = { probeChannel = { timer = true, click = true } }
+GuildOSDB = { probeChannel = { timer = true, click = true, heard = { timer = false } , build = GuildOS.Client.build } }
+run(60, 0.01)
+check(#out == 0, "nor with the probe's timer message taken by the client but never coming back")
+GuildOSDB = { probeChannel = { timer = true, click = true, heard = { timer = true }, build = "1" } }
+run(60, 0.01)
+check(#out == 0, "nor with a probe from another build")
+GuildOSDB = { probeChannel = { timer = true, click = true, heard = { timer = true }, build = GuildOS.Client.build } }
 AM:Tick(clock)
-check(#out == 1, "the probe measured a timer's addon message through: the position goes")
+check(#out == 1, "the probe heard a timer's addon message come back on this build: the position goes")
 GuildOSDB = nil
 GuildOS.Client.isAnniversary = true
 -- A refusal of the channel (Link:_OnNotice or the "too fast" line answering our send: tools/alliance-link.lua) holds

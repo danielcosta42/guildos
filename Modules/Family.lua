@@ -791,6 +791,9 @@ function Family:_Refuse(name, reason)
 end
 
 function Family:_OnSystem(msg)
+    -- "Too fast" answering one of our own timer sends on the family's channel: its timer sends wait (#466).
+    local own, ours = GuildOS.Compat.OwnChannelThrottle(msg), self:ChannelName()
+    if own and ours and own:lower() == ours:lower() then GuildOS.Compat.HoldChannel(own) end
     if type(_G.ERR_CHAT_THROTTLED) == "string" and msg == _G.ERR_CHAT_THROTTLED then
         if self:ChannelIndex() then self._throttledAt = clock() end
         return
@@ -941,8 +944,9 @@ end
 
 -- Says a message of `kind` on the channel (an addon message: it may go from a timer). Whether it went. Never on
 -- WoW: Forever unless /gos debug probe channel measured it working (Compat.ChannelAddonOK), nor while a refusal of
--- the channel holds it (Compat.ChannelHeld, #466).
-function Family:Send(kind, fields)
+-- the channel holds it (Compat.ChannelHeld, #466). `prio`: BULK by default, a message the next tick says again and
+-- that is never retried; a one-shot job ("inv", "took") goes NORMAL, retried after a channel throttle.
+function Family:Send(kind, fields, prio)
     local fam, mine = self:Get(), self:Mine()
     local index = mine and self:ChannelIndex()
     if not index or self:Throttled() then return false end
@@ -953,8 +957,7 @@ function Family:Send(kind, fields)
     local _, gi = Family.GuildOf(fam, mine)
     local _, _, rank = GetGuildInfo("player")
     GuildOS.Compat.SendAddonMessage(Family.PREFIX, Family.EncodeMsg(kind, fam.version, gi, rank, fields),
-                                    "CHANNEL", index, "BULK")
-    Compat.NoteChannelSend(name)
+                                    "CHANNEL", index, prio or "BULK", nil, function() Compat.NoteChannelSend(name) end)
     self.stats.msgs = self.stats.msgs + 1
     return true
 end
@@ -1206,7 +1209,7 @@ function Family:HandOff(sender, author)
     if Q and Q.Push then Q:Push(author or sender, reply, "high") else GuildOS.Compat.SendWhisper(reply, author or sender) end
     -- The whole name, realm and all (a cross-realm whisper's), as the branch's officer must type it.
     local full = Family.InviteName(author) or Family.InviteName(sender)
-    local sent = full and self:Send("inv", { full }) or false
+    local sent = full and self:Send("inv", { full }, "NORMAL") or false
     local officers = self:OfficersHeard(branch, 3)
     if not sent then
         GuildOS:Print(string.format(L["%s is full: %s goes to %s. Ask an officer of %s to invite them."], main, sender,
@@ -1260,7 +1263,7 @@ function Family:_OnInvite(sender, guild, _rank, fields)
     if not (R and R.FamilyInvite) then return end
     local asker = link().Speaker(sender)
     if self:KnownMainOfficer(sender) then asker = asker .. " (" .. main .. ")" end
-    R:FamilyInvite(GuildOS:SenderName(name) or name, main, asker, function() Family:Send("took", { name }) end)
+    R:FamilyInvite(GuildOS:SenderName(name) or name, main, asker, function() Family:Send("took", { name }, "NORMAL") end)
 end
 
 -- Another officer of ours took a job: off this client's queue. Only from our own roster (Family:Sender) at an
@@ -1294,8 +1297,12 @@ function Family:StatusReport(at)
         fam.relayed and "relay" or "site", fam.version,
         fam.full and (" · full, recruits to " .. tostring(fam.recruitTo or "-")) or "")
     local index, e = self:ChannelIndex(), self._joinError
-    out[#out + 1] = string.format("channel: %s · joined: %s%s", tostring(self:ChannelName()), index and ("yes (#"
-        .. index .. ")") or "no", e and (" · refused: " .. e.reason) or "")
+    local held, left = GuildOS.Compat.ChannelHeld(self:ChannelName())
+    out[#out + 1] = string.format("channel: %s · joined: %s%s%s", tostring(self:ChannelName()), index and ("yes (#"
+        .. index .. ")") or "no", e and (" · refused: " .. e.reason) or "",
+        held and string.format(" · messages held %ds", math.ceil(left)) or "")
+    local off = link() and link().ChannelOffNote and link().ChannelOffNote()
+    if off then out[#out + 1] = off end
     local s = self.stats
     if link().SharedPress and link().SharedPress() then
         out[#out + 1] = "one channel line a key press (probed): each /g goes on the family's channel or the alliance's, in turn"
@@ -1346,7 +1353,7 @@ function Family:Initialize()
     local function hide(_, _, _, _, _, chanString, _, _, _, _, chanBaseName)
         if (chanBaseName == nil or chanBaseName == "") and type(chanString) == "string"
             and not GuildOS.Compat.IsSecret(chanString) then
-            chanBaseName = chanString:match("^%d+%.%s*(.+)$")
+            chanBaseName = chanString:match("^%d+%.%s*(.+)$") or chanString
         end
         return Family:_Filter(chanBaseName)
     end

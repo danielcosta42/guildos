@@ -801,8 +801,16 @@ check(onChannel() == 0 and not F._hiSaid, "WoW: Forever, no channel probe: no he
 check(not F:SayHi() and not F:Send("hi", { "-" }) and onChannel() == 0, "nor any other addon message")
 GuildOSDB.probeChannel = { timer = false, click = true }
 check(not F:Send("hi", { "-" }) and onChannel() == 0, "nor once the probe measured a timer's refused")
-GuildOSDB.probeChannel = { timer = true, click = true }
-check(F:Send("hi", { "-" }) and onChannel() == 1, "the probe measured one through (the player's opt-in): it goes")
+GuildOSDB.probeChannel = { timer = true, click = true, heard = { timer = false }, build = GuildOS.Client.build }
+check(not F:Send("hi", { "-" }) and onChannel() == 0, "nor when the probe's timer message never came back")
+local off = false
+for _, line in ipairs(F:StatusReport()) do if line:find("/gos debug probe channel", 1, true) then off = true end end
+check(off, "/gos family status says the channel's messages are off on WoW: Forever, and how to turn them on")
+GuildOSDB.probeChannel = { timer = true, click = true, heard = { timer = true }, build = GuildOS.Client.build }
+check(F:Send("hi", { "-" }) and onChannel() == 1, "the probe heard one come back on this build (the player's opt-in): it goes")
+off = false
+for _, line in ipairs(F:StatusReport()) do if line:find("/gos debug probe channel", 1, true) then off = true end end
+check(not off, "and the status no longer says it")
 addonLine(F:ChannelName(), F.EncodeMsg("inv", 3, 1, 0, { "Recruta" }), "Chefe-Sobrenome")
 local AQ = GuildOS.ActionQueue
 check(AQ:NextTyped() == "Recruta" and AQ:TypedNote("Recruta"):find("asks you to invite Recruta: " .. MAIN .. " is full", 1, true)
@@ -875,5 +883,29 @@ check(held and left == GuildOS.Compat.CHANNEL_HOLD_MAX and GuildOS.Compat.CHANNE
 env.clock = env.clock + GuildOS.Compat.CHANNEL_HOLD_MAX + 1
 refuse("YOU_JOINED")
 check(F:Send("hi", { "-" }), "a join notice holds nothing")
+-- A channel throttle on the client's result: the hello (BULK, said again by the next tick) is dropped; a job ("inv",
+-- "took": one-shot, NORMAL) is retried after 1, 2, 4 and 8 seconds (#466 review).
+GuildOS.Compat._channelHolds = {}
+local realSend, results = C_ChatInfo.SendAddonMessage, {}
+C_ChatInfo.SendAddonMessage = function(...)
+  realSend(...)
+  return table.remove(results, 1) or true
+end
+local function lastKind() return env.addon[#env.addon].text:match("^%d+\t(%a+)\t") end
+local n0, nT = #env.addon, #env.timers
+results = { 8 }
+check(F:Send("hi", { "-" }) and #env.addon == n0 + 1 and #env.timers == nT, "a throttled hello: no retry")
+for _, kind in ipairs({ "inv", "took" }) do
+  results = { 8, 8 }
+  local n = #env.addon
+  check(F:Send(kind, { "Recruta" }, "NORMAL") and #env.addon == n + 1, "a job (" .. kind .. ") goes")
+  runTimers(env.clock + 1)
+  check(#env.addon == n + 2 and lastKind() == kind, "throttled: retried after a second (" .. kind .. ")")
+  runTimers(env.clock + 2)
+  check(#env.addon == n + 3 and lastKind() == kind, "and again after two (" .. kind .. ")")
+  runTimers(env.clock + 10)
+  check(#env.addon == n + 3, "then it went: no more (" .. kind .. ")")
+end
+C_ChatInfo.SendAddonMessage = realSend
 
 print(("family: %d checks passed"):format(checks))

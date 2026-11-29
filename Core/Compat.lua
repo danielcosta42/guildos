@@ -2113,19 +2113,31 @@ function Compat.RemoveChannelFromFrames(name)
     return n
 end
 
--- When the player last sent a line from a chat box (Compat.OwnChannelThrottle, #466).
+-- When the player (a chat box, a macro) or an addon last sent a chat line (Compat.OwnChannelThrottle, #466): the
+-- game's "too fast" after one of those is never taken for ours.
 local function clockNowTyped() return (GetTime and GetTime()) or 0 end
+local chatLinesWatched = false
+function Compat.WatchChatLines()
+    if chatLinesWatched or not hooksecurefunc then return end
+    chatLinesWatched = true
+    local function mark() Compat._typedAt = clockNowTyped() end
+    if type(SendChatMessage) == "function" then pcall(hooksecurefunc, "SendChatMessage", mark) end
+    if type(C_ChatInfo) == "table" and type(C_ChatInfo.SendChatMessage) == "function" then
+        pcall(hooksecurefunc, C_ChatInfo, "SendChatMessage", mark)
+    end
+end
 
 -- `fn(chatType, text)` for every line the player sends from a chat box, called inside the key press that
 -- sends it (a post-hook of the box's ParseText), which is what lets `fn` post to a channel. Patch 1.15.9 and
 -- retail 11 moved ParseText onto each box; older clients have the global (issue #348).
 function Compat.HookChatSend(fn)
+    Compat.WatchChatLines()
     local function onParse(box, send)
         -- 1 from the game's own SendText; a client that passes true sends too (issue #431).
         if (send ~= 1 and send ~= true) or not box or not box.GetAttribute then return end
+        Compat._typedAt = clockNowTyped()
         local chatType, text = box:GetAttribute("chatType"), box:GetText()
         if Compat.IsSecret(chatType, text) then return end
-        Compat._typedAt = clockNowTyped()
         if type(text) == "string" and text:match("%S") then fn(chatType, text) end
     end
     if ChatFrame1EditBox and ChatFrame1EditBox.ParseText then
@@ -3153,9 +3165,10 @@ function Compat.OfficerAddonChannel()
 end
 
 -- Send an addon message through ChatThrottleLib; prio is its "BULK" (default), "NORMAL" or "ALERT".
-function Compat.SendAddonMessage(prefix, text, channel, target, prio, queueName)
+-- `onSent`, optional, runs once the message has really gone out (ChatThrottleLib's callback, or the client's result).
+function Compat.SendAddonMessage(prefix, text, channel, target, prio, queueName, onSent)
     queue({ prefix = prefix, text = text, channel = channel, target = target,
-            prio = prio or "BULK", queue = queueName, tries = 1 })
+            prio = prio or "BULK", queue = queueName, tries = 1, onSent = onSent })
 end
 
 ----------------------------------------------------------------------
@@ -3163,15 +3176,17 @@ end
 -- refuses addon messages on custom channels, and each refusal is a line in the player's chat ("That operation is
 -- not permitted in this channel.", "The number of messages that can be sent to this channel is limited...").
 ----------------------------------------------------------------------
--- Whether a timer's addon message may go on a custom channel. On WoW: Forever only once /gos debug probe channel
--- measured one getting through (GuildOSDB.probeChannel.timer == true); elsewhere unless it measured one refused.
+-- Whether a timer's addon message may go on a custom channel. On WoW: Forever only once /gos debug probe channel,
+-- on this very build, heard one come back through the channel: `timer` alone only says the client took it, and the
+-- server's refusal comes after that. Elsewhere unless the probe measured one refused.
 function Compat.ChannelAddonOK()
     local probe = type(GuildOSDB) == "table" and GuildOSDB.probeChannel
-    local timer
-    if type(probe) == "table" then timer = probe.timer end
     local c = GuildOS.Client
-    if not (c and (c.isAnniversary or c.isRetail)) then return timer == true end
-    return timer ~= false
+    if not (c and (c.isAnniversary or c.isRetail)) then
+        return type(probe) == "table" and probe.timer == true and type(probe.heard) == "table"
+            and probe.heard.timer == true and probe.build ~= nil and tostring(probe.build) == tostring(c and c.build)
+    end
+    return not (type(probe) == "table" and probe.timer == false)
 end
 
 -- A refusal of one of our channels holds its timer sends: CHANNEL_HOLD_MIN seconds, doubled by each refusal that

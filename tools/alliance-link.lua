@@ -113,6 +113,9 @@ function hooksecurefunc(a, b, c)
   if type(a) == "table" then
     local orig = a[b]
     a[b] = function(...) local r = orig(...); c(...); return r end
+  elseif type(a) == "string" then
+    local orig = _G[a]
+    _G[a] = function(...) local r = orig(...); b(...); return r end
   end
 end
 
@@ -481,8 +484,14 @@ do
   held, left = Compat.ChannelHeld(CH)
   check(held and left == 120, "refused again: two minutes")
   NOW = NOW + 121
+  check(not Compat.ChannelHeld(CH), "past the hold the channel is free")
   recv.fn(recv, "CHAT_MSG_CHANNEL_NOTICE", "YOU_JOINED", "", "", "5. " .. CH, "", "", 0, 5, CH)
-  check(not Compat.ChannelHeld(CH) and not Link:JoinError(), "a join holds nothing, and clears the refusal")
+  check(not Compat.ChannelHeld(CH) and not Link:JoinError(), "a join notice puts no hold on, and clears the refusal")
+  recv.fn(recv, "CHAT_MSG_CHANNEL_NOTICE", "SUSPENDED", "", "", "5. " .. CH, "", "", 0, 5, "")
+  recv.fn(recv, "CHAT_MSG_CHANNEL_NOTICE", "YOU_CHANGED", "", "", "5. " .. CH, "", "", 0, 5, CH)
+  check(not Compat.ChannelHeld(CH), "nor a change or a suspension")
+  recv.fn(recv, "CHAT_MSG_CHANNEL_NOTICE", "NOT_PERMITTED", "", "", "5. Other", "", "", 0, 6, "")
+  check(not Compat.ChannelHeld(CH) and not Compat.ChannelHeld("Other"), "another channel's refusal holds nothing of ours")
   -- The "too fast" system line: hidden only right after our own timer send, never after the player's own line.
   ERR_CHAT_THROTTLED = "The number of messages that can be sent to this channel is limited."
   NOW = NOW + 100
@@ -501,6 +510,20 @@ do
   box:ParseText(1)
   NOW = NOW + 1
   check(not hiddenBy("CHAT_MSG_SYSTEM", ERR_CHAT_THROTTLED), "the player typed a line meanwhile: it prints, theirs")
+  NOW = NOW + 10
+  Compat.NoteChannelSend(CH)
+  SendChatMessage("/dance", "SAY")   -- a macro's line, or another addon's: SendChatMessage, no chat box
+  NOW = NOW + 1
+  check(not hiddenBy("CHAT_MSG_SYSTEM", ERR_CHAT_THROTTLED), "a macro's or an addon's line meanwhile: it prints too")
+  NOW = NOW + 10
+  Compat.NoteChannelSend(CH)
+  NOW = NOW + 1
+  check(hiddenBy("CHAT_MSG_SYSTEM", ERR_CHAT_THROTTLED), "and with nothing sent meanwhile, ours is hidden again")
+  -- /gos ally status names the hold.
+  local said = false
+  Compat.HoldChannel(CH)
+  for _, line in ipairs(Link:StatusReport()) do if line:find("map messages held", 1, true) then said = true end end
+  check(said, "/gos ally status says the channel's map messages are held")
   ERR_CHAT_THROTTLED = nil
   -- Back to the hour the checks below were written for.
   Compat._channelHolds, Compat._ownSend, Compat._typedAt = {}, nil, nil
