@@ -375,14 +375,40 @@ function Compat.AddOnCPU(addon)
     return out
 end
 
+-- Every /who the client sends, through here or not (#467: the player's own, the Who list's, another addon's): a
+-- count and the last one's time. The recruit sweep reads them: its gap runs from any /who, and another /who while
+-- its own is out makes the answer ambiguous.
+local whoSeq, whoLastAt = 0, nil
+local function onAnyWho()
+    whoSeq = whoSeq + 1
+    whoLastAt = GetTime and GetTime() or 0
+end
+local whoHookDone
+local function hookWho()
+    if whoHookDone or not hooksecurefunc then return end
+    whoHookDone = true
+    if C_FriendList and C_FriendList.SendWho then
+        pcall(hooksecurefunc, C_FriendList, "SendWho", onAnyWho)
+    elseif SendWho then
+        pcall(hooksecurefunc, "SendWho", onAnyWho)
+    end
+end
+hookWho()
+
 -- Send a /who query (C_FriendList on BCC/modern; legacy global fallback)
 function Compat.SendWho(filter)
+    hookWho()
+    local before = whoSeq
     if C_FriendList and C_FriendList.SendWho then
         C_FriendList.SendWho(filter)
     elseif SendWho then
         SendWho(filter)
     end
+    if whoSeq == before then onAnyWho() end   -- a client the hook could not reach: counted here
 end
+
+-- The /who count now, and when the last /who went (nil: none yet).
+function Compat.WhoSeq() return whoSeq, whoLastAt end
 
 -- Route /who results to the API (true) or the Social frame (false). The function is
 -- C_FriendList.SetWhoToUi, lower-case i, on every client: the old spelling found nothing on
@@ -554,8 +580,9 @@ local WHO_RACES = {
 }
 Compat.WHO_RACES = WHO_RACES
 
--- The race names a /who slice may ask for, in this client's language (C_CreatureInfo.GetRaceInfo where it has
--- it, else the English), for this faction; both factions' for a faction not known yet.
+-- The race names a /who slice may ask for, in this client's language, for this faction; both factions' for a faction
+-- not known yet. The names come from C_CreatureInfo.GetRaceInfo; without it only an English client gets the table's
+-- English names, and another gets none (a /who for an English race name finds nobody there).
 function Compat.WhoRaces(faction)
     local c = GuildOS.Client
     local set = WHO_RACES[c.isRetail and "retail" or c.isAnniversary and "tbc" or "classic"]
@@ -563,6 +590,8 @@ function Compat.WhoRaces(faction)
     local lists = set[faction] and { set[faction] } or { set.Alliance, set.Horde }
     local out, seen = {}, {}
     local info = _G.C_CreatureInfo and _G.C_CreatureInfo.GetRaceInfo
+    local loc = GetLocale and GetLocale() or "enUS"
+    local english = loc == "enUS" or loc == "enGB"
     for _, list in ipairs(lists) do
         for _, r in ipairs(list) do
             local name
@@ -570,8 +599,8 @@ function Compat.WhoRaces(faction)
                 local ok, ri = pcall(info, r[1])
                 name = ok and type(ri) == "table" and type(ri.raceName) == "string" and ri.raceName ~= "" and ri.raceName or nil
             end
-            name = name or r[2]
-            if not seen[name] then seen[name] = true; out[#out + 1] = name end
+            if not name and type(info) ~= "function" and english then name = r[2] end
+            if name and not seen[name] then seen[name] = true; out[#out + 1] = name end
         end
     end
     return out

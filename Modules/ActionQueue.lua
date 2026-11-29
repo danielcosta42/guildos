@@ -77,7 +77,8 @@ local VERBS = {
 --- Adds one action. item: { kind ("guildInvite", "groupInvite", "who", "whisper", "chat", "channel": a line in a
 --- chat channel, the recruitment ad's channels after the first, #449), key (one per person
 --- and purpose: a second Add with it replaces the first in its place), name (who it is for), run (does it;
---- returns false when nothing went), valid (optional: false when it no longer applies; then it is skipped),
+--- returns false when nothing went), valid (optional: false when it no longer applies; then it is skipped), retry
+--- (optional: true when a run that did nothing should stay queued for the next key press),
 --- verb (optional: what the toast says), ownWindow (optional: a window of its own asks for it, the toast stays
 --- out) }. `fromClick`: the caller runs inside a key press or click already, and the action goes now.
 --- Returns "ran", "queued" or false (malformed, or it did nothing).
@@ -148,7 +149,9 @@ function AQ:Next(shown)
         else
             table.remove(S.items, i)
             if not (item.valid and item.valid() == false) then
-                runItem(item)
+                -- `retry`: an action that did nothing because something else holds what it needs (a /who out, #467)
+                -- stays first in the queue for the next key press.
+                if not runItem(item) and item.retry and item.retry() then table.insert(S.items, i, item) end
                 changed()
                 return item
             end

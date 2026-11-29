@@ -46,7 +46,9 @@ local function runTimers(upto)
     if not t or t.at > upto then break end
     table.remove(env.timers, 1)
     env.clock = math.max(env.clock, t.at)
+    env.inTimer = true
     t.fn()
+    env.inTimer = false
   end
   env.clock = math.max(env.clock, upto)
 end
@@ -56,8 +58,14 @@ local function load(game, faction)
   frames = {}
   DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) env.printed[#env.printed + 1] = m end }
   CreateFrame = newFrame
-  function hooksecurefunc() end
+  -- The game's post-hook, on a table's function or a global.
+  function hooksecurefunc(t, k, fn)
+    if type(t) == "string" then t, k, fn = _G, t, k end
+    local orig = t[k]
+    t[k] = function(...) local r = { orig(...) }; fn(...); return unpack(r) end
+  end
   function GetRealmName() return "Realm" end
+  function GetLocale() return env.locale or "enUS" end
   function GetServerTime() return 1790000000 end
   function GetTime() return env.clock end
   function UnitFactionGroup() return faction or "Horde" end
@@ -83,7 +91,10 @@ local function load(game, faction)
   end
   -- The /who: each query kept, the answer the test set handed back by GetNumWhoResults/GetWhoInfo.
   C_FriendList = {
-    SendWho = function(q) env.who[#env.who + 1] = q end,
+    SendWho = function(q)
+      env.who[#env.who + 1] = q
+      if env.inTimer then env.timerSends = (env.timerSends or 0) + 1 end
+    end,
     SetWhoToUi = function(v) env.toUi[#env.toUi + 1] = v end,
     GetNumWhoResults = function()
       local a = env.answer or {}
@@ -199,8 +210,12 @@ do
   check(#C.WhoRaces("Alliance") == 4 and C.WhoRaces("Alliance")[3] == "Night Elf", "Forever: Classic's races")
   check(#C.WhoRaces("Bogus") == 8, "a faction not known yet: both")
   C_CreatureInfo = { GetRaceInfo = function(id) return id == 1 and { raceName = "Humain" } or nil end }
-  check(C.WhoRaces("Alliance")[1] == "Humain", "the client's own race name where it has one")
+  check(C.WhoRaces("Alliance")[1] == "Humain" and #C.WhoRaces("Alliance") == 1,
+    "the client's own race names where it has them, never the English beside them")
   C_CreatureInfo = nil
+  env.locale = "frFR"
+  check(#C.WhoRaces("Alliance") == 0, "a French client that cannot name a race gets none: no English race is asked")
+  env.locale = nil
   B = load("anniversary", "Horde")
   C = B.Compat
   check(#C.WhoClasses("Horde") == 9, "TBC: every class on both sides")
@@ -261,6 +276,24 @@ do
   fire("WHO_LIST_UPDATE")
   check(R._scanBusy and B.Compat._QuietWhoActive() and #R:GetResults() == 50, "a stray answer is ignored, ours still out")
 
+  -- The player's own /who, inside the band, while ours is out: its answer is not taken for ours, and ours is asked again.
+  C_FriendList.SendWho("60-60")
+  env.answer = players("Manual", 3, 60)
+  fire("WHO_LIST_UPDATE")
+  check(#R:GetResults() == 50 and not R._scanBusy and not B.Compat._QuietWhoActive(),
+    "a manual /who inside the band is not absorbed; the window shut")
+  check(R._sweep.queue[1].lmin == 60 and R._sweep.queue[1].lmax == 60 and R:SweepStatus().k == 2, "the slice comes again")
+  check(select(2, R:Scan()) == "gap", "and the gap runs from the player's /who too")
+  runTimers(env.clock + 6)
+  check(R:Scan() == true and env.who[#env.who] == "60-60", "asked again")
+  -- Another addon's /who through Compat (the roster's Who) is someone else's too.
+  B.Compat.SendWho("x-Bob")
+  env.answer = players("Bob", 1, 60)
+  fire("WHO_LIST_UPDATE")
+  check(#R:GetResults() == 50 and not R._scanBusy and R._sweep.queue[1].lmin == 60, "the roster's Who is not absorbed either")
+  runTimers(env.clock + 6)
+  check(R:Scan() == true and env.who[#env.who] == "60-60", "asked again")
+
   -- The server's "too fast": the gap doubles and the same slice comes next.
   fire("UI_ERROR_MESSAGE", 3, ERR_GENERIC_THROTTLE)
   check(not R._scanBusy and not B.Compat._QuietWhoActive(), "the refused /who is over, the window shut")
@@ -268,13 +301,43 @@ do
   runTimers(env.clock + 7)
   check(select(2, R:Scan()) == "gap", "6 s is not enough any more")
   runTimers(env.clock + 5)
-  check(R:Scan() == true and env.who[3] == "60-60", "the same slice again, after 12 s")
-  -- Answered full again (60 at the cap, the total says more): split by class, depth first.
+  check(R:Scan() == true and env.who[#env.who] == "60-60", "the same slice again, after 12 s")
+  -- Answered full again: a seed's children go behind the other seeds, so every seed is asked once.
   env.answer = players("C", 49, 60, { zone = "Thunder Bluff" })
+  for _, w in ipairs(env.answer) do w.raceStr = "Tauren" end
   fire("WHO_LIST_UPDATE")
+  check(R._whoGap == 6, "an answer halves the gap back")
   local q = R._sweep.queue
-  check(q[1].lmin == 60 and q[1].class == "WARRIOR" and q[2].class == "HUNTER", "one level full: its classes go first")
+  check(#q == 16 and q[1].lmin == 59 and q[1].seed and q[9].lmin == 60 and q[9].class == "WARRIOR"
+    and q[10].class == "HUNTER", "the seed's classes wait behind the eight seeds left")
   check(#R:GetResults() == 50 + 49, "merged")
+
+  -- Under a seed, depth first: a class full at one level splits by race, at the front; the races seen first.
+  for i, sl in ipairs(q) do
+    if sl.class == "MAGE" then table.insert(q, 1, table.remove(q, i)); break end   -- the mage child to the front
+  end
+  check(q[1].class == "MAGE", "the mage slice is next")
+  runTimers(env.clock + 6)
+  check(R:Scan() == true and env.who[#env.who] == '60-60 c-"Mage"', "asked by class")
+  env.answer = players("M", 50, 60, { class = "MAGE" })
+  for _, w in ipairs(env.answer) do w.raceStr = "Undead" end
+  fire("WHO_LIST_UPDATE")
+  check(q[1].race == "Tauren" and q[2].race == "Undead" and q[3].race == "Orc" and q[4].race == "Troll" and q[5].seed,
+    "its races go first, the ones the answers named first, then the seeds")
+  -- A race slice: an answer of another race is someone else's; /who's part match is ours.
+  runTimers(env.clock + 6)
+  check(R:Scan() == true and env.who[#env.who] == '60-60 c-"Mage" r-"Tauren"', "asked by race")
+  env.answer = players("T", 3, 60, { class = "MAGE" })
+  for _, w in ipairs(env.answer) do w.raceStr = "Troll" end
+  fire("WHO_LIST_UPDATE")
+  check(R._scanBusy, "another race's answer is a stray")
+  for _, w in ipairs(env.answer) do w.raceStr = "Tauren" end
+  fire("WHO_LIST_UPDATE")
+  check(not R._scanBusy, "the race's is ours")
+  check(R:_IsStray({ { level = 70, class = "MAGE", race = "Mag'har Orc" } }, { lmin = 70, lmax = 70, race = "Orc" }) == false
+    and R:_IsStray({ { level = 70, zone = "Shattrath" } }, { lmin = 70, lmax = 70, zone = "Nagrand" }) == true,
+    "race and zone match by a part, as /who does")
+
   -- The throttle doubling stops at 30.
   for _ = 1, 5 do
     runTimers(env.clock + 31)
@@ -283,70 +346,84 @@ do
   end
   check(R._whoGap == 30, "the gap stops at 30 s")
   -- The timeout: no answer at all.
+  local k = R:SweepStatus().k
   runTimers(env.clock + 31)
   check(R:Scan() == true and B.Compat._QuietWhoActive(), "sent")
   runTimers(env.clock + 6)
   check(not R._scanBusy and not B.Compat._QuietWhoActive(), "the timeout shuts the quiet window")
-  check(R:SweepStatus().k == 4, "and counts the slice")
+  check(R:SweepStatus().k == k + 1, "and counts the slice")
+  -- A new sweep does not wait out the old doubled gap.
+  R:StopSweep("restart")
+  check(R:SweepStatus().done == "restart" and R._whoGap == 6, "ended: the gap is back to 6")
+  runTimers(env.clock + 6)
+  check(R:Scan() == true and env.who[#env.who] == "1-60", "a new sweep's first click after 6 s")
+  check(not env.timerSends, "no timer ever sent a /who")
   _G.LFGWhoListFrame = nil
 end
 
 -- ── The budget ──────────────────────────────────────────────────────────
 do
   local _, R = load("anniversary")
-  R.SWEEP.maxQueries = 3
   local n = 0
+  -- One click, answered by `answer` (its class set to the slice's), or full when no answer is given.
   local function step(answer)
     runTimers(env.clock + 30)
     local ok = R:Scan()
     if ok then
       n = n + 1
-      local cls = R._sweep.inFlight.class
-      if cls then for _, w in ipairs(answer) do w.filename = cls end end
+      local sl = R._sweep.inFlight
+      answer = answer or players("F" .. n .. "x", 50, sl.lmax, { total = 500 })
+      if sl.class then for _, w in ipairs(answer) do w.filename = sl.class end end
       env.answer = answer
       fire("WHO_LIST_UPDATE")
     end
     return ok
   end
-  step(players("A", 50, 70, { total = 500 }))
-  step(players("B", 50, 70))
-  step(players("C", 50, 70))
-  check(n == 3 and R:SweepStatus().done == "queries", "maxQueries stops the sweep")
-  check(env.printed[#env.printed]:find("150", 1, true), "and says what it found")
+  -- Every slice full, a budget of 13: the whole range and every one of the ten seeds are asked before any goes deeper.
+  R.SWEEP.maxQueries, R.SWEEP.targetUnguilded = 13, 10000
+  for _ = 1, 13 do step() end
+  check(R:SweepStatus().done == "queries", "maxQueries stops the sweep")
+  local asked = {}
+  for _, q in ipairs(env.who) do asked[q] = true end
+  for _, s in ipairs(R:_SeedSlices(1, 70, 70)) do
+    check(asked[s.lmin .. "-" .. s.lmax], "the seed " .. s.lmin .. "-" .. s.lmax .. " was asked")
+  end
+  check(env.printed[#env.printed]:find("slices not asked", 1, true), "and the end says how many slices were not asked")
+  check(R:SweepStatus().notAsked > 0, "the panel can say it too")
   -- A click then starts a new sweep.
   check(step(players("D", 2, 70)) and #R:GetResults() == 2, "the next click starts over")
   check(R:SweepStatus().done == "done", "a whole range that is not full is one click, as before")
+  check(env.printed[#env.printed]:find("Scan finished", 1, true), "it says so")
 
   _, R = load("anniversary")
   R.SWEEP.targetUnguilded = 60
-  step(players("A", 50, 70, { total = 500 }))
-  step(players("B", 50, 70))
+  step()
+  step()
   check(R:SweepStatus().done == "target", "enough candidates stops it")
 
   _, R = load("anniversary")
-  step(players("A", 50, 70, { total = 500 }))
+  step()
   env.clock = env.clock + 601
   check(select(2, R:Scan()) == "time" and R:SweepStatus().done == "time", "so does the time")
 
+  -- Closing the panel pauses: its time stops, and the next click goes on with the same sweep.
   _, R = load("anniversary")
-  step(players("A", 50, 70, { total = 500 }))
-  R:StopSweep("closed")
-  check(R:SweepStatus().done == "closed", "and the panel closing")
-  check(step(players("B", 2, 70)) and #R:GetResults() == 2, "after which a click starts a new one")
-
-  -- The panel closing with one out: its answer still comes, then nothing more.
-  _, R = load("anniversary")
-  runTimers(env.clock + 30)
-  R:Scan()
-  R:StopSweep("closed")
-  check(R._scanBusy and not R:SweepStatus().done, "the one out still waits for its answer")
-  env.answer = players("A", 50, 70, { total = 500 })
-  fire("WHO_LIST_UPDATE")
-  check(R:SweepStatus().done == "closed" and not R._scanBusy, "then the sweep is over")
+  step()
+  R:PauseSweep()
+  check(R:SweepStatus().paused and not R:SweepStatus().done, "the panel closed: paused, not ended")
+  env.clock = env.clock + 3600
+  R:ResumeSweep()
+  local before = #env.who
+  check(step() and #env.who == before + 1 and env.who[#env.who] == "70-70" and #R:GetResults() == 100,
+    "reopened, the click goes on with the next slice, the hour shut away not counted")
+  -- A changed filter starts over.
+  GuildOS.db.recruitScanner.maxLevel = 65
+  R:FiltersChanged()
+  check(R:SweepStatus().done == "filters", "a changed filter ends the sweep")
+  check(step(players("E", 2, 65)) and env.who[#env.who] == "1-65" and #R:GetResults() == 2, "the next click starts over")
 
   -- A slice still full at the deepest split is truncated.
   _, R = load("anniversary")
-  R._sweep = nil
   GuildOS.db.recruitScanner.minLevel, GuildOS.db.recruitScanner.maxLevel = 70, 70
   GuildOS.db.recruitScanner.classes = { MAGE = true }
   runTimers(env.clock + 30)
@@ -357,12 +434,12 @@ do
   env.answer = players("M", 50, 70, { zone = "Shattrath" })
   fire("WHO_LIST_UPDATE")
   check(R:SweepStatus().truncated == 1, "full with nothing left to split by: truncated")
+  check(not env.timerSends, "no timer ever sent a /who")
 end
 
 -- ── The source ──────────────────────────────────────────────────────────
 local src = assert(io.open(ADDON .. "/Modules/RecruitScanner.lua", "rb")):read("*a")
 check(not src:find("GetNumWhoResults()", 1, true), "the scanner reads both counts through Compat.NumWhoResults")
-check(src:find('HookScript("OnHide"', 1, true), "the panel closing stops the sweep")
 check(src:find("Next slice (%d/%d)", 1, true) and src:find("Wait %ds", 1, true), "the button says the slice and the wait")
 
 print(("recruit-scanner-slices: %d checks passed"):format(checks))

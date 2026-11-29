@@ -76,25 +76,46 @@ for game, cap in pairs({ anniversary = 70, forever = 60 }) do
 end
 
 -- A scan whose /who came back with nobody says, on WoW: Forever, that the client may block it (audit B13, #45).
+-- Driven through the sweep (#467): the click, then the answer's WHO_LIST_UPDATE or the 6 s timeout.
 for game, said in pairs({ anniversary = false, forever = true }) do
   local B = load(game)
   dofile(ADDON .. "/Core/Utils.lua")
   local R = B.RecruitScanner
-  B.db.recruitScanner = {}
+  B.db.recruitScanner = { classes = {} }
+  B.IsOfficer = function() return true end
+  local now, timers, onEvent = 0, {}, nil
+  function GetTime() return now end
+  C_Timer = { After = function(d, fn) timers[#timers + 1] = { at = now + d, fn = fn } end }
+  local function wait(sec)
+    now = now + sec
+    for i = #timers, 1, -1 do
+      local t = timers[i]
+      if t.at <= now then table.remove(timers, i); t.fn() end
+    end
+  end
+  R._whoFrame = { RegisterEvent = function() end, UnregisterEvent = function() end,
+                  SetScript = function(_, _, fn) onEvent = fn end }
+  onEvent = function() R:_OnWhoEvent() end
   local whoN = 0
-  C_FriendList = { GetNumWhoResults = function() return whoN end,
+  C_FriendList = { GetNumWhoResults = function() return whoN end, SendWho = function() end,
                    GetWhoInfo = function() return { fullName = "Guilded", level = 10, filename = "MAGE", fullGuildName = "G" } end }
   check(not R:WhoMaybeBlocked(), game .. ": before any scan, nothing is said")
-  R:_OnWhoResult()
+  check(R:Scan() == true, game .. ": the click sends the /who")
+  onEvent(nil, "WHO_LIST_UPDATE")
   check(R:WhoMaybeBlocked() == said, game .. ": an empty /who " .. (said and "says it may be blocked" or "says nothing more"))
-  R._whoRaw, R._scanDone = nil, nil
-  R:_FinishScan()   -- the 6 s timeout, no WHO_LIST_UPDATE at all
+  R._sweep, R._whoRaw, R._scanDone = nil, nil, nil
+  wait(7)
+  check(R:Scan() == true, game .. ": another")
+  wait(7)   -- the 6 s timeout, no WHO_LIST_UPDATE at all
   check(R:WhoMaybeBlocked() == said, game .. ": so does a /who that never answered")
+  R._sweep, R._whoRaw, R._scanDone = nil, nil, nil
   whoN = 3
   R._CandidateOK = function() return false end   -- every one filtered out: the /who did answer
-  R:_OnWhoResult()
+  wait(7)
+  R:Scan()
+  onEvent(nil, "WHO_LIST_UPDATE")
   check(not R:WhoMaybeBlocked(), game .. ": a /who that answered, every one filtered out, is not blocked")
-  C_FriendList = nil
+  C_FriendList, C_Timer, GetTime = nil, nil, nil
 end
 local scannerSrc = assert(io.open(ADDON .. "/Modules/RecruitScanner.lua", "rb")):read("*a")
 check(scannerSrc:find("RecruitScanner:WhoMaybeBlocked()\n", 1, true), "the results list asks before it says \"No candidates.\"")

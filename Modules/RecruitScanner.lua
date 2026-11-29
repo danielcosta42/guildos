@@ -75,21 +75,23 @@ end
 -- /who sweep (fail-safe, #467)
 --
 -- One /who answers about 50 players, so one query for the whole level range missed most of a busy realm. The scan
--- is a sweep of slices instead, as Ultimate Guild Invite does: the first is the whole range, as before; a slice the
--- server cut short (full) is split, deepest first, by level, then class, then race, then the zones earlier answers
--- named; one still full at the end is truncated. Each /who needs a click (C_FriendList.SendWho is a hardware event
--- on every client, Compat.NeedsHardware("who")), so Scan sends the first slice and the button then reads "Next
--- slice (k/N)". The server's "You are doing that too fast" is never risked: one /who out at a time, the next only
--- after an answer or the timeout and at least `gap` after the last, and ERR_GENERIC_THROTTLE doubles the gap and
--- sends the same slice again. On WoW: Forever the quiet window (Compat.SetWhoToUI) is open only while a /who is out.
+-- is a sweep of slices instead, as Ultimate Guild Invite does: the first is the whole range, as before; when the
+-- server cut it short (full), the level seeds follow, every one asked once, and a full slice under a seed is split
+-- deepest first, by level, then class, then race, then the zones earlier answers named; one still full at the end
+-- is truncated. Each /who needs a click (C_FriendList.SendWho is a hardware event on every client), so Scan sends
+-- the first slice and the button then reads "Next slice (k/N)"; no timer ever sends one. The server's "You are
+-- doing that too fast" is never risked: one /who out at a time (the recruitment's own check waits for it), the next
+-- only after an answer or the timeout and at least `gap` after the last /who anyone sent, and ERR_GENERIC_THROTTLE
+-- doubles the gap and asks the same slice again. On WoW: Forever the quiet window (Compat.SetWhoToUI) is open only
+-- while a /who is out. Closing the panel pauses the sweep; Scan again (New scan) or a changed filter starts over.
 ----------------------------------------------------------------------
 RecruitScanner.SWEEP = {
     gap             = 6,     -- seconds between two /who
-    maxGap          = 30,    -- the gap doubles on the server's "too fast", up to this
+    maxGap          = 30,    -- the gap doubles on the server's "too fast", up to this; halves back on each answer
     timeout         = 6,     -- a /who unanswered this long is given up
     fullAt          = 49,    -- an answer this long is the server's cut, not everyone
     maxQueries      = 60,    -- the sweep stops at this many /who,
-    maxSeconds      = 600,   -- or after this long,
+    maxSeconds      = 600,   -- or after this long on screen,
     targetUnguilded = 200,   -- or once it has this many candidates
 }
 
@@ -112,7 +114,7 @@ function RecruitScanner:_SeedSlices(lo, hi, cap, class)
     local out = {}
     for i = #bands, 1, -1 do
         local a, b = math.max(lo, bands[i][1]), math.min(hi, bands[i][2])
-        if a <= b then out[#out + 1] = { lmin = a, lmax = b, class = class } end
+        if a <= b then out[#out + 1] = { lmin = a, lmax = b, class = class, seed = true } end
     end
     return out
 end
@@ -155,6 +157,16 @@ function RecruitScanner:_SplitSlice(slice, ctx)
     return nil
 end
 
+-- Where a full slice's children go: a seed's and the whole range's at the back, so every seed is asked once before
+-- any goes deeper; any other's at the front, so a seed is finished depth first. `queue` is changed in place.
+function RecruitScanner:_Enqueue(queue, slice, kids)
+    if slice.root or slice.seed then
+        for _, k in ipairs(kids) do queue[#queue + 1] = k end
+    else
+        for i = #kids, 1, -1 do table.insert(queue, 1, kids[i]) end
+    end
+end
+
 -- Adds an answer's candidates to `into`, once each by contactKey (a player in two slices is one), those the
 -- scanner's filters take. Returns how many were new.
 function RecruitScanner:_Merge(into, index, cands, filters, isBannedFn)
@@ -180,7 +192,7 @@ function RecruitScanner:_ReadWho()
             if w and w.fullName then
                 list[#list + 1] = {
                     name = w.fullName:match("^([^-]+)") or w.fullName, full = w.fullName, level = w.level,
-                    class = w.filename, zone = w.area,
+                    class = w.filename, zone = w.area, race = w.raceStr,
                     guilded = (w.fullGuildName ~= nil and w.fullGuildName ~= ""),
                 }
             end
@@ -189,12 +201,20 @@ function RecruitScanner:_ReadWho()
     return list, n, total
 end
 
+-- /who matches a race or a zone by a part of it, in any case ("Orc" finds a Mag'har Orc).
+local function contains(have, want)
+    if type(have) ~= "string" or have == "" then return true end   -- nothing to tell by
+    return have:lower():find(want:lower(), 1, true) ~= nil
+end
+
 -- An answer that is not the slice's: the player's own /who, or another addon's, came back while ours was out.
 function RecruitScanner:_IsStray(list, slice)
     for _, c in ipairs(list) do
         local lv = tonumber(c.level)
         if lv and (lv < slice.lmin or lv > slice.lmax) then return true end
         if slice.class and c.class and c.class ~= slice.class then return true end
+        if slice.race and not contains(c.race, slice.race) then return true end
+        if slice.zone and not contains(c.zone, slice.zone) then return true end
     end
     return false
 end
@@ -208,6 +228,12 @@ local function pickedClass(cfg)
     return nil
 end
 
+-- The filters a sweep was started with: a change starts the next click over.
+local function filterKey(cfg)
+    return tostring(cfg.minLevel or 0) .. ":" .. tostring(cfg.maxLevel or "") .. ":" .. tostring(pickedClass(cfg) or
+        (next(cfg.classes or {}) and "many" or ""))
+end
+
 function RecruitScanner:_NewSweep()
     local cfg = GuildOS.db.recruitScanner
     -- Capped at the game's top: a Forever client saved 70 here before it knew its cap (issue #53).
@@ -216,9 +242,9 @@ function RecruitScanner:_NewSweep()
     local hi = math.max(lo, math.min(cfg.maxLevel or cap, cap))
     local sw = {
         queue = { { lmin = lo, lmax = hi, class = pickedClass(cfg), root = true } },
-        index = {}, zones = {}, zoneSeen = {},
+        index = {}, zones = {}, zoneSeen = {}, races = {}, raceSeen = {},
         sent = 0, answered = 0, truncated = 0, token = 0,
-        started = clock(),
+        started = clock(), filters = filterKey(cfg),
     }
     self._sweep = sw
     self._results = {}
@@ -229,11 +255,22 @@ function RecruitScanner:_NewSweep()
     return sw
 end
 
--- Seconds before the next /who may go: 0 when it may.
+local function sweepActive(sw) return sw ~= nil and not sw.done end
+
+-- Seconds before the next /who may go: 0 when it may. The gap runs from the last /who anyone sent (Compat counts
+-- the player's and other addons' too); a doubled gap holds only within its sweep.
 function RecruitScanner:SweepWait()
-    local last = self._lastWhoAt
-    if not last then return 0 end
-    return math.max(0, last + (self._whoGap or self.SWEEP.gap) - clock())
+    local _, anyAt = GuildOS.Compat.WhoSeq()
+    local last = math.max(self._lastWhoAt or -math.huge, anyAt or -math.huge)
+    if last == -math.huge then return 0 end
+    local gap = sweepActive(self._sweep) and (self._whoGap or self.SWEEP.gap) or self.SWEEP.gap
+    return math.max(0, last + gap - clock())
+end
+
+-- The time the sweep has run on screen: a pause does not count.
+local function activeTime(sw)
+    local paused = sw.pausedAt and (clock() - sw.pausedAt) or 0
+    return clock() - sw.started - paused
 end
 
 -- Why the sweep stops now, or nil while it goes on.
@@ -242,12 +279,13 @@ function RecruitScanner:_SweepOver(sw)
     if sw.stopped then return sw.stopped end
     if #(self._results or {}) >= P.targetUnguilded then return "target" end
     if sw.sent >= P.maxQueries then return "queries" end
-    if clock() - sw.started >= P.maxSeconds then return "time" end
+    if activeTime(sw) >= P.maxSeconds then return "time" end
     if #sw.queue == 0 then return "done" end
     return nil
 end
 
--- The sweep's state for the panel: nil before any scan; else { k, n, found, truncated, inFlight, wait, done }.
+-- The sweep's state for the panel: nil before any scan; else { k, n, found, truncated, inFlight, wait, done,
+-- paused, notAsked }.
 function RecruitScanner:SweepStatus()
     local sw = self._sweep
     if not sw then return nil end
@@ -255,20 +293,53 @@ function RecruitScanner:SweepStatus()
     return {
         k = sw.answered + 1, n = sw.answered + math.min(#sw.queue, left), found = #(self._results or {}),
         truncated = sw.truncated, inFlight = sw.inFlight ~= nil, wait = self:SweepWait(), done = sw.done or false,
-        reason = sw.done,
+        paused = sw.pausedAt ~= nil, notAsked = sw.done and #sw.queue or 0,
     }
 end
 
--- The panel closed, or something else ends the sweep: no slice more (one out still gets its answer or timeout).
+-- The panel closed: the sweep waits, its time stopped, and the next click goes on with it.
+function RecruitScanner:PauseSweep()
+    local sw = self._sweep
+    if sweepActive(sw) and not sw.pausedAt then sw.pausedAt = clock() end
+end
+
+local function resume(sw)
+    if sw.pausedAt then
+        sw.started = sw.started + (clock() - sw.pausedAt)
+        sw.pausedAt = nil
+    end
+end
+
+-- The panel open again: its time runs again, and the button counts down what is left of the gap.
+function RecruitScanner:ResumeSweep()
+    local sw = self._sweep
+    if not sweepActive(sw) then return end
+    resume(sw)
+    self:_StartTick(sw)
+end
+
+-- Ends the sweep (a new scan asked for, a filter changed): no slice more; one out still gets its answer or timeout.
 function RecruitScanner:StopSweep(reason)
     local sw = self._sweep
-    if not sw or sw.done then return end
+    if not sweepActive(sw) then return end
     sw.stopped = reason or "stopped"
-    if not sw.inFlight then sw.done = sw.stopped end
+    if not sw.inFlight then self:_EndSweep(sw, sw.stopped) end
+end
+
+-- A filter box or the class changed: the sweep it was for is over.
+function RecruitScanner:FiltersChanged()
+    local sw = self._sweep
+    if sweepActive(sw) and sw.filters ~= filterKey(GuildOS.db.recruitScanner) then self:StopSweep("filters") end
+end
+
+-- New scan: the sweep there was ends, and this click starts the next.
+function RecruitScanner:NewScan(onDone)
+    self:StopSweep("restart")
+    return self:Scan(onDone)
 end
 
 -- The click: the first slice of a new sweep, or the next one of this. false and why when nothing went
--- ("officer", "busy" while one is out, "gap" while the gap runs, or the reason the sweep ended).
+-- ("officer", "busy" while a /who is out, "gap" while the gap runs, or the reason the sweep ended).
 function RecruitScanner:Scan(onDone)
     if not GuildOS:IsOfficer() then return false, "officer" end
     if onDone then self._onScanDone = onDone end
@@ -276,8 +347,10 @@ function RecruitScanner:Scan(onDone)
     if sw and sw.inFlight then return false, "busy" end
     local R = GuildOS.Recruitment
     if R and R._whoBusy then return false, "busy" end    -- the recruitment's own /who is out: one at a time
+    if sweepActive(sw) and sw.filters ~= filterKey(GuildOS.db.recruitScanner) then self:StopSweep("filters") end
     if self:SweepWait() > 0 then return false, "gap" end
-    if not sw or sw.done then sw = self:_NewSweep() end
+    if not sweepActive(sw) then sw = self:_NewSweep() end
+    resume(sw)
     local over = self:_SweepOver(sw)
     if over then
         self:_EndSweep(sw, over)
@@ -303,6 +376,7 @@ function RecruitScanner:_SendSlice(sw, slice)
     GuildOS.Compat.RegisterEvent(self._whoFrame, "UI_ERROR_MESSAGE")
     GuildOS.Compat.SetWhoToUI(true)      -- the quiet window, right before the /who (Forever)
     GuildOS.Compat.SendWho(GuildOS.Compat.WhoFilter(slice))
+    sw.seq = GuildOS.Compat.WhoSeq()     -- ours: another /who after it makes the answer ambiguous
     local token = sw.token
     GuildOS.Compat.After(self.SWEEP.timeout, function()
         if RecruitScanner._sweep == sw and sw.inFlight and sw.token == token then RecruitScanner:_SliceAnswered(sw, nil) end
@@ -313,19 +387,34 @@ end
 function RecruitScanner:_CloseQuery(sw)
     if self._whoFrame then
         self._whoFrame:UnregisterEvent("WHO_LIST_UPDATE")
-        if self._whoFrame.UnregisterEvent then self._whoFrame:UnregisterEvent("UI_ERROR_MESSAGE") end
+        self._whoFrame:UnregisterEvent("UI_ERROR_MESSAGE")
     end
     GuildOS.Compat.SetWhoToUI(false)
-    local slice = sw and sw.inFlight
-    if sw then sw.inFlight = nil end
+    local slice = sw.inFlight
+    sw.inFlight = nil
     self._scanBusy = nil
     return slice
 end
 
--- WHO_LIST_UPDATE: ours only while a slice is out, and only when the answer fits it.
+-- The slice that was out goes back to the front of the queue, unanswered, to be asked again on the next click.
+function RecruitScanner:_Requeue(sw)
+    local slice = self:_CloseQuery(sw)
+    table.insert(sw.queue, 1, slice)
+    self._lastWhoAt = clock()
+end
+
+-- WHO_LIST_UPDATE: ours only while a slice is out, only when no other /who went after ours, and only when the
+-- answer fits the slice.
 function RecruitScanner:_OnWhoEvent()
     local sw = self._sweep
     if not (sw and sw.inFlight) then return end
+    if GuildOS.Compat.WhoSeq() > (sw.seq or 0) then
+        -- Another /who went while ours was out (the player's own, the Who list's, the roster's Who, another addon's):
+        -- which answer this is, nobody can tell.
+        self:_Requeue(sw)
+        self:_AfterSlice(sw)
+        return
+    end
     local list, n, total = self:_ReadWho()
     if self:_IsStray(list, sw.inFlight) then return end
     self:_SliceAnswered(sw, list, n, total)
@@ -344,12 +433,28 @@ function RecruitScanner:_OnWhoError(...)
         end
     end
     if not throttled then return end
-    local slice = self:_CloseQuery(sw)
-    table.insert(sw.queue, 1, slice)
+    self:_Requeue(sw)
     self._whoGap = math.min(self.SWEEP.maxGap, (self._whoGap or self.SWEEP.gap) * 2)
-    self._lastWhoAt = clock()
     GuildOS:Print(string.format(L["The server says too fast: the next slice waits %ds."], self._whoGap))
     self:_AfterSlice(sw)
+end
+
+-- The split's lists: the classes this client and faction have, the races seen in answers (in the client's own
+-- words) and then the client's own names for the rest, and the zones seen.
+function RecruitScanner:_SplitContext(sw)
+    local races, seen = {}, {}
+    for _, r in ipairs(sw.races) do races[#races + 1] = r; seen[r:lower()] = true end
+    for _, r in ipairs(GuildOS.Compat.WhoRaces()) do
+        if not seen[r:lower()] then races[#races + 1] = r; seen[r:lower()] = true end
+    end
+    return { cap = GuildOS.Client.maxLevel, zones = sw.zones, classes = GuildOS.Compat.WhoClasses(), races = races }
+end
+
+local function remember(list, set, v)
+    if type(v) == "string" and v ~= "" and not set[v] then
+        set[v] = true
+        list[#list + 1] = v
+    end
 end
 
 -- A slice's answer (list nil: the timeout): merged, split when full, the sweep ended when its budget is spent.
@@ -359,71 +464,55 @@ function RecruitScanner:_SliceAnswered(sw, list, n, total)
     self._scanDone = true
     self._whoRaw = (self._whoRaw or 0) + (list and (n or #list) or 0)
     if list and slice then
+        self._whoGap = math.max(self.SWEEP.gap, (self._whoGap or self.SWEEP.gap) / 2)
         for _, c in ipairs(list) do
-            if c.zone and c.zone ~= "" and not sw.zoneSeen[c.zone] then
-                sw.zoneSeen[c.zone] = true
-                sw.zones[#sw.zones + 1] = c.zone
-            end
+            remember(sw.zones, sw.zoneSeen, c.zone)
+            remember(sw.races, sw.raceSeen, c.race)
         end
         self:_Merge(self._results, sw.index, list, GuildOS.db.recruitScanner, isBanned)
         if self:_SliceFull(n or #list, total) then
-            local kids = self:_SplitSlice(slice, {
-                cap = GuildOS.Client.maxLevel, zones = sw.zones,
-                classes = GuildOS.Compat.WhoClasses(), races = GuildOS.Compat.WhoRaces(),
-            })
-            if kids then
-                for i = #kids, 1, -1 do table.insert(sw.queue, 1, kids[i]) end   -- depth first
-            else
-                sw.truncated = sw.truncated + 1
-            end
+            local kids = self:_SplitSlice(slice, self:_SplitContext(sw))
+            if kids then self:_Enqueue(sw.queue, slice, kids) else sw.truncated = sw.truncated + 1 end
         end
     end
-    if sw.stopped then sw.done = sw.stopped end
     self:_AfterSlice(sw)
 end
 
 function RecruitScanner:_EndSweep(sw, reason)
     if sw.done then return end
     sw.done = reason
-    GuildOS:Print(string.format(L["Scan finished: %d found in %d queries."], #(self._results or {}), sw.sent))
+    sw.pausedAt = nil
+    self._whoGap = self.SWEEP.gap
+    local notAsked = #sw.queue
+    if notAsked > 0 then
+        GuildOS:Print(string.format(L["Scan finished: %d found in %d queries, %d slices not asked."],
+            #(self._results or {}), sw.sent, notAsked))
+    else
+        GuildOS:Print(string.format(L["Scan finished: %d found in %d queries."], #(self._results or {}), sw.sent))
+    end
 end
 
--- After a slice: end the sweep if its budget is spent, repaint, and count the gap down on the button.
+-- After a slice: end the sweep if its budget is spent, repaint, and count the gap down on the button. The timer
+-- only repaints: the next /who is the player's click.
 function RecruitScanner:_AfterSlice(sw)
     if not sw.done then
         local over = self:_SweepOver(sw)
         if over then self:_EndSweep(sw, over) end
     end
     if self._onScanDone then GuildOS:SafeCall(self._onScanDone) end
-    if sw.done or sw.ticking or not self._onScanDone then return end
+    self:_StartTick(sw)
+end
+
+-- The button's countdown: a repaint a second while the gap runs, on screen only.
+function RecruitScanner:_StartTick(sw)
+    if not sw or sw.done or sw.ticking or sw.pausedAt or not self._onScanDone then return end
     sw.ticking = true
     local function tick()
-        if RecruitScanner._sweep ~= sw or sw.done or sw.inFlight then sw.ticking = nil; return end
+        if RecruitScanner._sweep ~= sw or sw.done or sw.inFlight or sw.pausedAt then sw.ticking = nil; return end
         if RecruitScanner._onScanDone then GuildOS:SafeCall(RecruitScanner._onScanDone) end
         if RecruitScanner:SweepWait() > 0 then GuildOS.Compat.After(1, tick) else sw.ticking = nil end
     end
     GuildOS.Compat.After(1, tick)
-end
-
--- One /who's answer read outside a sweep: the whole list, as the single scan read it.
-function RecruitScanner:_OnWhoResult()
-    local sw = self._sweep
-    if sw and sw.inFlight then return self:_OnWhoEvent() end
-    local list, n = self:_ReadWho()
-    self._whoRaw = n
-    local out = {}
-    self:_Merge(out, {}, list, GuildOS.db.recruitScanner, isBanned)
-    self._results = out
-    self:_FinishScan()
-end
-
--- The timeout outside a sweep, or the end of the one out.
-function RecruitScanner:_FinishScan()
-    local sw = self._sweep
-    if sw and sw.inFlight then return self:_SliceAnswered(sw, nil) end
-    self:_CloseQuery(nil)
-    self._scanDone = true
-    if self._onScanDone then GuildOS:SafeCall(self._onScanDone) end
 end
 
 function RecruitScanner:GetResults() return self._results or {} end
@@ -708,6 +797,8 @@ function RecruitScanner:BuildInto(container)
             cfg.minLevel = math.max(0, math.min(GuildOS.Client.maxLevel, tonumber(s:GetText()) or 0))
             s:SetText(tostring(cfg.minLevel))
             s:ClearFocus()
+            RecruitScanner:FiltersChanged()   -- another range: the next click starts over (#467)
+            GuildOS:SafeCall(refresh)
         end
         minBox:SetScript("OnEnterPressed", commitMin)
         minBox:HookScript("OnEditFocusLost", commitMin)
@@ -719,6 +810,8 @@ function RecruitScanner:BuildInto(container)
             cfg.maxLevel = math.max(0, math.min(cap, tonumber(s:GetText()) or cap))
             s:SetText(tostring(cfg.maxLevel))
             s:ClearFocus()
+            RecruitScanner:FiltersChanged()
+            GuildOS:SafeCall(refresh)
         end
         maxBox:SetScript("OnEnterPressed", commitMax)
         maxBox:HookScript("OnEditFocusLost", commitMax)
@@ -740,6 +833,8 @@ function RecruitScanner:BuildInto(container)
         classBtn.onSelect = function(_, v)
             cfg.classes = (v and v ~= "any") and { [v] = true } or {}
             paintClassBtn()
+            RecruitScanner:FiltersChanged()
+            GuildOS:SafeCall(refresh)
         end
         paintClassBtn()
         f.classBtn = classBtn
@@ -755,6 +850,13 @@ function RecruitScanner:BuildInto(container)
             GuildOS:SafeCall(refresh) -- immediate busy-state repaint
         end)
         f.scanBtn = scanBtn
+        -- While a sweep goes on: end it and start another with this click.
+        local newScanBtn = Forms:SmallButton(card, L["New scan"])
+        newScanBtn:SetScript("OnClick", function()
+            RecruitScanner:NewScan(function() GuildOS:SafeCall(refresh) end)
+            GuildOS:SafeCall(refresh)
+        end)
+        f.newScanBtn = newScanBtn
         local foundText = UI:CreateText(card, string.format(L["%d found"], 0), 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
         foundText:SetSize(170, BTN_H)
         foundText:SetJustifyH("LEFT")
@@ -762,7 +864,7 @@ function RecruitScanner:BuildInto(container)
         local minF = Forms:MakeField(card, L["Min level"], minBox); minF.fw = 90
         local maxF = Forms:MakeField(card, L["Max level"], maxBox); maxF.fw = 90
         local classF = Forms:MakeField(card, L["Class"], classBtn); classF.fw = 170
-        card:Inline({ minF, maxF, classF, scanBtn, foundText })
+        card:Inline({ minF, maxF, classF, scanBtn, newScanBtn, foundText })
 
         -- Results / Inbox as pills; Clear on the inbox; select all and the count at the right.
         local resultsTab = Forms:Pill(card, L["Results"])
@@ -878,6 +980,8 @@ function RecruitScanner:BuildInto(container)
         end
         for view, tab in pairs(f.tabs) do GuildOS.Forms:SetOn(tab, view == self._view) end
 
+        f.newScanBtn:SetShown(sweep ~= nil and not sweep.done)
+        if RecruitScanner._scanBusy or wait > 0 then f.newScanBtn:Disable() else f.newScanBtn:Enable() end
         local results = RecruitScanner:GetResults()
         local found = string.format(L["%d found"], #results)
         if sweep and sweep.truncated > 0 then found = found .. " · " .. string.format(L["%d truncated"], sweep.truncated) end
@@ -1017,9 +1121,12 @@ function RecruitScanner:BuildInto(container)
     end
 
     container._scannerRefresh = refresh
-    f:SetScript("OnShow", refresh)
-    -- The panel closed: the sweep asks no more (#467).
-    if f.HookScript then f:HookScript("OnHide", function() RecruitScanner:StopSweep("closed") end) end
+    f:SetScript("OnShow", function()
+        RecruitScanner:ResumeSweep()
+        refresh()
+    end)
+    -- The panel closed: the sweep waits for it to open again (#467).
+    if f.HookScript then f:HookScript("OnHide", function() RecruitScanner:PauseSweep() end) end
     refresh()
     return refresh
 end

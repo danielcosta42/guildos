@@ -909,6 +909,15 @@ do
       refresh()
       check(shownText(host, "Recruit1"), "the scanner lists the candidates")
       steady("Recruit scanner", refresh)
+      -- Closing the panel pauses the sweep (#467), opening it goes on: the button still says the next slice.
+      local sw = RS:_NewSweep()
+      host:Hide()
+      check(sw.pausedAt ~= nil and not sw.done and RS._sweep == sw, "the scanner's panel closed: its sweep paused, not ended")
+      host:Show()
+      check(sw.pausedAt == nil and not sw.done, "opened again: the sweep goes on")
+      check(host.scanBtn.label:GetText() == string.format(GuildOS.L["Next slice (%d/%d)"], 1, 1), "and the button offers its next slice (" ..
+        tostring(host.scanBtn.label:GetText()) .. ")")
+      RS:StopSweep("test")
     end
     host:Hide()
   end

@@ -208,10 +208,12 @@ check(not S:_CandidateOK({ name = "Zed", full = "Zed-Gallywix" }, {}, banned)
 B:RemoveKey("zed-gallywix")
 B:Add("Zed", "this realm's")
 local WHO = { { fullName = "Zed", level = 80, filename = "MAGE" }, { fullName = "Zed-Gallywix", level = 80, filename = "MAGE" } }
-C_FriendList = { GetNumWhoResults = function() return #WHO end, GetWhoInfo = function(i) return WHO[i] end }
-GuildOS.db.recruitScanner = { template = "hi [player]", batchMax = 10, cooldownSec = 1800, inbox = {} }
+C_FriendList = { GetNumWhoResults = function() return #WHO end, GetWhoInfo = function(i) return WHO[i] end,
+                 SendWho = function() end, SetWhoToUi = function() end }
+GuildOS.db.recruitScanner = { template = "hi [player]", batchMax = 10, cooldownSec = 1800, inbox = {}, classes = {} }
 S._contactCd = {}
-S:_OnWhoResult()
+check(S:Scan() == true, "the scan's click sends its first slice")
+handlers[#handlers](nil, "WHO_LIST_UPDATE")   -- the sweep's /who frame: its answer
 local res = S:GetResults()
 check(#res == 1 and res[1].name == "Zed" and S:Addr(res[1]) == "Zed-Gallywix",
   "the scan keeps Zed-Gallywix, under his whole name, and leaves this realm's banned Zed out")
