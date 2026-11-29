@@ -3,9 +3,8 @@
 -- What's new opens with them at the first login with this version (Modules/Onboarding.lua).
 ----------------------------------------------------------------------
 GuildOS.RELEASE_NOTES = {
-    version = "2.9.2",
+    version = "2.9.3",
     lines = {
-        "Fixed: stutter in big guilds. Checking whether a guild sync message comes from an officer no longer reads the whole roster for every message.",
-        "Fixed: fewer roster reads while idle. With nothing on the group board, the roster is refreshed every 5 minutes instead of every minute."
+        "Fixed: whispering the invite keyword twice in a row no longer sends two /who back to back (\"You are doing that too fast\"). GuildOS now waits 6 seconds after any /who, yours, another addon's or its own."
     },
 }
