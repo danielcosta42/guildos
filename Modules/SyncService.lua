@@ -177,6 +177,10 @@ function SyncService:Initialize()
             if GuildOS.Calendar then GuildOS.Calendar:OnMemberKindsSync(env) end
             return
         end
+        -- The officers from the game (#464): the Guild Master's reading, and an officer's reset to it. Neither
+        -- carries `max`, so a client before 2.8 drops both in OnOfficerMaxRankSync.
+        if env.act == "offauto" then return GuildOS:OnOfficerAutoSync(env, sender) end
+        if env.act == "offreset" then return GuildOS:OnOfficerResetSync(env) end
         GuildOS:OnOfficerMaxRankSync(env)
     end)
 end

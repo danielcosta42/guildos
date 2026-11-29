@@ -3119,20 +3119,17 @@ end
 
 -- Whether guild rank `rankIndex` (0-based, as the roster's; 0 is the Guild Master) may listen to officer chat
 -- (#464). The rank flags, in the game's order: 1 guild chat listen, 2 guild chat speak, 3 officer chat listen,
--- 4 officer chat speak, 5 promote, 6 demote, 7 invite, 8 remove, then the rest. C_GuildInfo.GuildControlGetRankFlags
--- (rankOrder) gives them as a table, the older GuildControlGetRankFlags(rankOrder) one by one; rankOrder is 1-based.
--- Nil when the client answers neither (WoW: Forever may keep another rank's flags to itself): nobody knows then.
+-- 4 officer chat speak, 5 promote, 6 demote, 7 invite, 8 remove, then the rest, as the table
+-- C_GuildInfo.GuildControlGetRankFlags(rankOrder) gives them; rankOrder is 1-based. Nil when the client has no
+-- such call, or does not answer for that rank (WoW: Forever may keep another rank's flags to itself): nobody
+-- knows then. The older global GuildControlGetRankFlags takes no rank: it reads whichever rank
+-- GuildControlSetRank selected last, so asking it rank by rank would give every rank the same flags, and
+-- selecting each rank in turn would disturb an open guild control panel. It is never used here.
 function Compat.RankCanListenOfficerChat(rankIndex)
     if type(rankIndex) ~= "number" or rankIndex < 0 or rankIndex ~= math.floor(rankIndex) then return nil end
-    local order = rankIndex + 1
-    if C_GuildInfo and C_GuildInfo.GuildControlGetRankFlags then
-        local ok, flags = pcall(C_GuildInfo.GuildControlGetRankFlags, order)
-        if ok and type(flags) == "table" and flags[3] ~= nil then return flags[3] and true or false end
-    end
-    if GuildControlGetRankFlags then
-        local ok, _, _, listen = pcall(GuildControlGetRankFlags, order)
-        if ok and listen ~= nil then return listen and true or false end
-    end
+    if not (C_GuildInfo and C_GuildInfo.GuildControlGetRankFlags) then return nil end
+    local ok, flags = pcall(C_GuildInfo.GuildControlGetRankFlags, rankIndex + 1)
+    if ok and type(flags) == "table" and flags[3] ~= nil then return flags[3] and true or false end
     return nil
 end
 

@@ -904,7 +904,8 @@ PAGES.rules = function(F, isOfficer)
     -- What the game says (#464): the ranks from 0, without a gap, that may read officer chat. Read when the
     -- page draws and on each refresh: ten flag reads at most.
     local function detectedLine()
-        local n = GuildOS:DetectOfficerMaxRank()
+        local n = GuildOS:GameOfficerMaxRank()
+        if n == nil then n = GuildOS:DetectOfficerMaxRank() end
         if n == nil then return L["The game doesn't say here which ranks can read officer chat: choose them below."] end
         return string.format(L["Detected from the game: ranks 0–%d can read officer chat."], n)
     end
@@ -928,18 +929,18 @@ PAGES.rules = function(F, isOfficer)
             GuildOS:Print(L["Officer threshold: ranks 0-"] .. S.officerMaxRank .. " (" .. rankName(S.officerMaxRank) .. L[" and above are officers)."])
             F:Refresh()
         end, w = 280 } }, { gap = 6, shown = function()
-            return GuildOS:IsOfficerMaxRankManual() and GuildOS:DetectOfficerMaxRank() ~= nil
+            return GuildOS:IsOfficerMaxRankManual() and (GuildOS:GameOfficerMaxRank() or GuildOS:DetectOfficerMaxRank()) ~= nil
         end })
         -- Set before the threshold was the guild's, a choice was never stamped, so nobody sends it:
         -- one click shares it as it is. Only a choice, not the default: an officer who never ticked
         -- anything and has not heard the guild's yet would otherwise overwrite it.
-        if not S.officerMaxRankAt and (S.officerMaxRank or 1) ~= 1 then
+        if GuildOS:IsOfficerMaxRankManual() and not S.officerMaxRankAt then
             local share
             share = F:Buttons({ { L["Share these ranks with the guild"], function(self)
                 GuildOS:SetOfficerMaxRank(S.officerMaxRank or 1)
                 self:Hide()
                 F:Refresh()
-            end, w = 220 } }, { shown = function() return not S.officerMaxRankAt and share[1]:IsShown() end })
+            end, w = 220 } }, { shown = function() return GuildOS:IsOfficerMaxRankManual() and not S.officerMaxRankAt and share[1]:IsShown() end })
         end
         for i = 0, numRanks - 1 do
             local isGM = i == 0

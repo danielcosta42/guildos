@@ -1,10 +1,15 @@
 -- Officers from the game (#464): until somebody sets the guild's officer threshold by hand, it is
--- rank 0 and every rank after it, without a gap, whose flags let it read officer chat. An officer's
--- client stamps and publishes what it reads, once, through the guildcfg "officers" sync, so every
--- client agrees; a hand-set threshold (also one stamped before 2.8) is never overwritten by a
--- detection; a client that cannot read the flags (WoW: Forever) keeps what it has and tells its
--- Guild Master once. Run against the real Core/Core.lua, Core/Compat.lua, Core/Utils.lua,
--- Modules/CommSystem.lua and Modules/SyncService.lua.
+-- rank 0 and every rank after it, without a gap, whose flags let it read officer chat. Run against
+-- the real Core/Core.lua, Core/Compat.lua, Core/Utils.lua, Modules/CommSystem.lua and
+-- Modules/SyncService.lua:
+--   * only C_GuildInfo's per-rank call is read: the older global takes no rank (it reads the one
+--     GuildControlSetRank selected), so with only that, nobody knows and nothing changes;
+--   * only the Guild Master's client publishes the reading, once, on "offauto" with `top`: never on
+--     "officers" nor with a `max` a 2.7 client would take, so whatever arrives on "officers" (also a
+--     2.7 relay) is a hand-set threshold;
+--   * hand-set beats the reading; hand-set against hand-set and reading against reading, newest wins;
+--     the reset to the game's permission voids the hand-set thresholds stamped before it;
+--   * other clients use their own reading only until the Guild Master's arrives, and never send it.
 --
 --   luajit -e 'ADDON="."' tools/officer-chat-detect.lua
 --
@@ -43,7 +48,7 @@ Enum = { SendAddonMessageResult = {} }
 StaticPopupDialogs = {}
 
 -- The guild: five ranks, and the officer chat flag (the third) of each, which a test changes.
-local ROSTER = { { "Gm", 0 }, { "Off", 1 }, { "Two", 2 }, { "Mem", 4 } }
+local ROSTER = { { "Gm", 0 }, { "Off", 1 }, { "Off2", 1 }, { "Two", 2 }, { "Mem", 4 } }
 local me = "Gm"
 local LISTEN = { [1] = true, [2] = true, [3] = true, [4] = false, [5] = false }   -- by rankOrder (1-based)
 local numRanks = 5
@@ -60,8 +65,9 @@ C_GuildInfo = { GuildControlGetRankFlags = function(order)
   if not tableApi then return nil end
   return { true, true, LISTEN[order], LISTEN[order] }
 end }
--- The older call, flags one by one: what a client without the table answers.
-function GuildControlGetRankFlags(order) return true, true, LISTEN[order], LISTEN[order], false end
+-- The older global takes no rank: it answers for the rank GuildControlSetRank selected, whatever it is
+-- handed. Here that is rank 0's, every flag on: read rank by rank, every rank would look like an officer's.
+function GuildControlGetRankFlags() return true, true, true, true, true end
 
 local registry, store, n = {}, {}, 0
 LibStub = setmetatable({ NewLibrary = function(_, k) registry[k] = registry[k] or {}; return registry[k] end,
@@ -92,32 +98,60 @@ end
 local function deliver(msg, sender)
   CS:OnMessageReceived("S:" .. msg.t .. ":" .. msg.data, "GUILD", sender)
 end
-local function officersSent()
+local S = function() return GuildOS.db.settings end
+
+
+local function sentActs()
   local out = {}
   for _, m in ipairs(sent) do
     local env = m.t == "SV" and store[m.data]
-    if env and env.dom == "guildcfg" and env.act == "officers" then out[#out + 1] = m end
+    if env and env.dom == "guildcfg" then out[#out + 1] = env end
   end
   return out
 end
-local S = function() return GuildOS.db.settings end
+local function count(act)
+  local c = 0
+  for _, env in ipairs(sentActs()) do if env.act == act then c = c + 1 end end
+  return c
+end
+local function last(act)
+  local acts = sentActs()
+  for i = #acts, 1, -1 do if acts[i].act == act then return acts[i] end end
+end
+local function deliverEnv(env, sender)
+  n = n + 1
+  store["e" .. n] = env
+  CS:OnMessageReceived("S:SV:" .. "e" .. n, "GUILD", sender)
+end
+-- A message as a 2.7 client sends it: only "officers", with `max`.
+local function plain(max, rev)
+  return { v = 2, id = "p" .. max .. "-" .. rev .. "-" .. math.random(1, 1e9), dom = "guildcfg", act = "officers",
+           rev = rev, data = { max = max } }
+end
 
--- ── 1. The flag: officer chat listen is the third, read both ways ────────
+-- ── 1. The flag: officer chat listen is the third, from C_GuildInfo only ─
 check(Compat.RankCanListenOfficerChat(2) == true and Compat.RankCanListenOfficerChat(3) == false,
   "the table's third flag says whether a rank reads officer chat")
-tableApi = false
-check(Compat.RankCanListenOfficerChat(2) == true and Compat.RankCanListenOfficerChat(3) == false,
-  "and so does the older call's third value")
-tableApi = true
-check(Compat.RankCanListenOfficerChat(nil) == nil and Compat.RankCanListenOfficerChat(-1) == nil,
-  "no rank, no answer")
+check(Compat.RankCanListenOfficerChat(nil) == nil and Compat.RankCanListenOfficerChat(-1) == nil, "no rank, no answer")
+local cgi = C_GuildInfo
+C_GuildInfo = nil
+check(Compat.RankCanListenOfficerChat(3) == nil and Compat.RankCanListenOfficerChat(4) == nil,
+  "only the global that ignores its rank: no answer, never its selected rank's flags for every rank")
+client("Gm")
+check(GuildOS:DetectOfficerMaxRank() == nil, "so no threshold either, never 'every rank is an officer'")
+check(GuildOS:RunOfficerDetection() == false and S().officerMaxRank == 1 and S().officerMaxRankAt == nil
+  and #sentActs() == 0, "and nothing changes, nothing is sent")
+check(#printed == 1 and S().officerRanksHintShown, "the Guild Master is told once to choose the ranks")
+GuildOS:RunOfficerDetection()
+check(#printed == 1, "only once")
+C_GuildInfo = cgi
 
 -- ── 2. Detection: contiguous from 0, rank 0 always counts ───────────────
 client("Gm")
 check(GuildOS:DetectOfficerMaxRank() == 2, "ranks 0-2 read officer chat: the threshold is 2")
-LISTEN[4] = true   -- rank 3 reads it, rank 4 does not
+LISTEN[4] = true
 check(GuildOS:DetectOfficerMaxRank() == 3, "a rank more that reads it, a rank more")
-LISTEN[3] = false  -- 0, 1 read it; 2 does not; 3 does again
+LISTEN[3] = false
 check(GuildOS:DetectOfficerMaxRank() == 1, "a gap ends it: the rank after a gap is not an officer's")
 LISTEN[1], LISTEN[2] = false, false
 check(GuildOS:DetectOfficerMaxRank() == 0, "rank 0 always counts, whatever its flags")
@@ -127,120 +161,109 @@ numRanks = 0
 check(GuildOS:DetectOfficerMaxRank() == nil, "no ranks known yet: no answer")
 numRanks = 5
 LISTEN = { [1] = true, [2] = true, [3] = true, [4] = false, [5] = false }
+C_GuildInfo.GuildControlGetRankFlags = function(order) if order == 1 then return { true, true, true, true } end end
+check(GuildOS:DetectOfficerMaxRank() == nil, "WoW: Forever giving only rank 0's flags: no answer")
+C_GuildInfo.GuildControlGetRankFlags = function(order) return { true, true, LISTEN[order], LISTEN[order] } end
 
--- ── 3. An officer's client stamps and publishes it, once ─────────────────
+-- ── 3. Only the Guild Master publishes, once, and never as `max` ─────────
 client("Gm")
-check(not GuildOS:IsOfficerMaxRankManual(), "a threshold nobody set is not manual")
-check(GuildOS:RunOfficerDetection() == true, "the GM's client takes what the game says")
-check(S().officerMaxRank == 2 and S().officerMaxRankAt == now and S().officerMaxRankAuto == true,
-  "stamped, and marked as the game's")
-check(#officersSent() == 1, "and publishes it")
-local detected = officersSent()[1]
-check(store[detected.data].data.max == 2 and store[detected.data].data.auto == true,
-  "the change says it follows the game")
-check(GuildOS:RunOfficerDetection() == false and #officersSent() == 1, "a second read of the same flags sends nothing")
-now = now + 10
-check(GuildOS:RunOfficerDetection() == false and #officersSent() == 1, "nor later, while nothing changed")
+check(GuildOS:RunOfficerDetection() == true, "the GM's client publishes its reading")
+check(S().officerMaxRank == 2 and S().officerMaxRankAuto and S().officerMaxRankAt == nil and not GuildOS:IsOfficerMaxRankManual(),
+  "and takes it, as the game's, with no hand-set stamp")
+check(count("offauto") == 1 and count("officers") == 0, "on its own action, never on 'officers'")
+local auto = last("offauto")
+check(auto.data.max == nil and auto.data.top == 2, "carrying `top`, never a `max`")
+local before = GuildOS.db
+GuildOS.db = { settings = { officerMaxRank = 1 } }
+GuildOS:OnOfficerMaxRankSync(auto)          -- where a 2.7 client hands an action it does not know
+check(GuildOS.db.settings.officerMaxRank == 1 and GuildOS.db.settings.officerMaxRankAt == nil,
+  "the officer threshold's handler (2.7's check: a `max`) drops it")
+GuildOS.db = before
+check(GuildOS:RunOfficerDetection() == false and count("offauto") == 1, "a second read of the same flags sends nothing")
+GuildOS:PublishOfficerMaxRank()
+check(count("offauto") == 2 and count("officers") == 0, "the GM re-sends it on the 5-minute sync, still not on 'officers'")
 LISTEN[4] = true
-check(GuildOS:RunOfficerDetection() == true and S().officerMaxRank == 3 and #officersSent() == 2,
+check(GuildOS:RunOfficerDetection() == true and S().officerMaxRank == 3 and count("offauto") == 3,
   "a rank given officer chat in the game goes out once more")
+local auto3 = last("offauto")
 LISTEN[4] = false
 
--- A member's client takes it, and does not publish its own read.
+client("Off")
+check(GuildOS:RunOfficerDetection() == false and #sentActs() == 0, "an officer who is not the GM never publishes")
+check(S().officerMaxRank == 2 and S().officerMaxRankAuto, "but uses its own reading while nothing came")
+GuildOS:PublishOfficerMaxRank()
+check(#sentActs() == 0, "and has nothing to re-send")
+deliverEnv(auto3, "Gm")
+check(S().officerMaxRank == 3 and S().officerAutoMax == 3, "the GM's reading replaces its own")
+LISTEN[4] = false   -- this officer's client reads it differently
+for _ = 1, 5 do GuildOS:RunOfficerDetection() end
+check(S().officerMaxRank == 3 and #sentActs() == 0, "and a different reading here neither applies nor ping-pongs")
+local other = { v = 2, id = "fake1", dom = "guildcfg", act = "offauto", rev = auto3.rev + 50, data = { top = 4 } }
+deliverEnv(other, "Off")
+check(S().officerMaxRank == 3, "a reading from an officer who is not the GM is not taken")
+deliverEnv({ v = 2, id = "old1", dom = "guildcfg", act = "offauto", rev = auto3.rev - 50, data = { top = 1 } }, "Gm")
+check(S().officerMaxRank == 3, "an older reading of the GM's arriving late does not undo a newer one")
+
 client("Mem")
-deliver(detected, "Gm")
-check(S().officerMaxRank == 2 and S().officerMaxRankAuto == true, "a member's client takes the GM's read")
-check(GuildOS:IsOfficerByName("Two") and not GuildOS:IsOfficerByName("Mem"), "and rank 2 is an officer there")
+deliverEnv(auto, "Gm")
+check(S().officerMaxRank == 2 and GuildOS:IsOfficerByName("Two") and not GuildOS:IsOfficerByName("Mem"),
+  "a member's client takes the GM's reading: rank 2 is an officer there")
+check(GuildOS:RunOfficerDetection() == false and #sentActs() == 0, "and never publishes")
+
+-- ── 4. Hand-set wins; everything on 'officers' is hand-set ──────────────
+-- A 2.7 officer relays the guild's hand-set value on its 5-minute sync, with the stamp it holds.
 client("Mem")
-check(GuildOS:RunOfficerDetection() == false and #officersSent() == 0, "a member's client never publishes")
-check(GuildOS.State.officerDetected == 2, "but keeps what the game says, for the panels")
-
--- The default already matches: nothing to send.
-LISTEN[3] = false
-client("Gm")
-check(GuildOS:RunOfficerDetection() == false and #officersSent() == 0 and S().officerMaxRankAt == nil,
-  "the game saying what the default says sends nothing")
-LISTEN[3] = true
-
--- ── 4. A threshold set by hand wins ────────────────────────────────────
-client("Gm")
-GuildOS:SetOfficerMaxRank(1)
-local manual = officersSent()[1]
-check(GuildOS:IsOfficerMaxRankManual() and store[manual.data].data.auto == nil, "an officer's click is manual")
-sent = {}
-check(GuildOS:RunOfficerDetection() == false and S().officerMaxRank == 1 and #officersSent() == 0,
-  "the game's read does not fight it")
-
-client("Off", { officerMaxRank = 1, officerMaxRankAt = now - 5000 })   -- stamped by a 2.7 client
-check(GuildOS:IsOfficerMaxRankManual(), "a threshold stamped before 2.8 counts as set by hand")
-check(GuildOS:RunOfficerDetection() == false and #officersSent() == 0, "so the read leaves it alone")
-client("Off", { officerMaxRank = 3 })                                  -- ticked before #81, never shared
-check(GuildOS:IsOfficerMaxRankManual() and GuildOS:RunOfficerDetection() == false, "as does one ticked on this account")
-
--- Over the wire: an officer's read arriving after a hand-set threshold, even newer, is not taken...
-client("Off", { officerMaxRank = 1, officerMaxRankAt = now - 5000 })
-now = now + 100
-SS:Publish("guildcfg", "officers", { max = 2, auto = true }, { rev = now })
-local lateRead = sent[1]
-client("Mem", { officerMaxRank = 1, officerMaxRankAt = now - 5000 })
-deliver(lateRead, "Off")
-check(S().officerMaxRank == 1 and not S().officerMaxRankAuto, "a newer read never replaces a hand-set threshold")
--- ...and a hand-set one replaces a read, even an older one: a human said so.
+deliverEnv(plain(1, now - 5000), "Off")
+deliverEnv(auto, "Gm")
+check(S().officerMaxRank == 1 and GuildOS:IsOfficerMaxRankManual(), "a hand-set value holds against the GM's reading")
+deliverEnv(plain(1, now - 5000), "Off")
+check(S().officerMaxRank == 1 and S().officerAutoMax == 2, "the relay at the same stamp changes nothing; the reading waits")
 client("Mem")
-deliver(detected, "Gm")
-check(S().officerMaxRankAuto == true, "a member holding the game's read")
-deliver(manual, "Gm")
-check(S().officerMaxRank == 1 and not S().officerMaxRankAuto, "takes the hand-set threshold over it")
-client("Mem", { officerMaxRank = 2, officerMaxRankAt = now + 50, officerMaxRankAuto = true })
-SS:Publish("guildcfg", "officers", { max = 3 }, { rev = now })
-local olderManual = sent[1]
-deliver(olderManual, "Gm")
-check(S().officerMaxRank == 3 and not S().officerMaxRankAuto, "even one stamped before the read it replaces")
+deliverEnv(auto, "Gm")
+deliverEnv(plain(4, now + 10), "Off")
+check(S().officerMaxRank == 4 and GuildOS:IsOfficerMaxRankManual(), "a 2.7 client's newer plain value is hand-set: it wins")
+deliverEnv(plain(3, now + 5), "Off")
+check(S().officerMaxRank == 4, "hand-set against hand-set: newest wins, as in 2.7")
 
--- ── 5. "Use the game's officer chat permission" puts it back ─────────────
-client("Gm", { officerMaxRank = 1, officerMaxRankAt = now - 5000 })
-check(GuildOS:UseGameOfficerRanks() == true and S().officerMaxRank == 2 and S().officerMaxRankAuto == true,
-  "the reset takes the game's read")
-check(not GuildOS:IsOfficerMaxRankManual() and S().officerMaxRankHumanAt == S().officerMaxRankAt,
-  "and is no longer manual, stamped as somebody's choice")
-local reset = officersSent()[1]
-check(store[reset.data].data.h == store[reset.data].rev, "the change carries that choice's stamp")
-client("Mem", { officerMaxRank = 1, officerMaxRankAt = now - 5000 })
-deliver(reset, "Gm")
-check(S().officerMaxRank == 2 and S().officerMaxRankAuto == true, "a member holding the hand-set threshold takes the reset")
-deliver(manual, "Gm")
-check(S().officerMaxRank == 2, "and an older hand-set one arriving late does not undo it")
-client("Mem")
-check(GuildOS:UseGameOfficerRanks() == false and #officersSent() == 0, "a member cannot reset it")
-
--- ── 6. A client that cannot read the flags keeps what it has ────────────
-tableApi = false
-local oldCall = GuildControlGetRankFlags
-GuildControlGetRankFlags = nil
-check(Compat.RankCanListenOfficerChat(1) == nil, "no flags readable: no answer")
-client("Gm")
-check(GuildOS:DetectOfficerMaxRank() == nil, "nor a threshold")
-check(GuildOS:RunOfficerDetection() == false and S().officerMaxRank == 1 and S().officerMaxRankAt == nil
-  and #officersSent() == 0, "and nothing changes: rank 1 stays the officers'")
-check(#printed == 1 and S().officerRanksHintShown == true, "the Guild Master is told once to set the ranks")
-GuildOS:RunOfficerDetection()
-check(#printed == 1, "only once")
-check(GuildOS:UseGameOfficerRanks() == false, "and there is no game's permission to go back to")
+-- A fresh 2.8 officer cannot override the guild's hand-set value, at any stamp.
 client("Off")
 GuildOS:RunOfficerDetection()
-check(#printed == 0, "an officer who is not the Guild Master is not told")
-client("Gm", { officerMaxRank = 2, officerMaxRankAt = now })
+check(S().officerMaxRank == 2 and #sentActs() == 0, "a fresh officer's client reads 2 for itself, sends nothing")
+deliverEnv(plain(1, now - 9000), "Off2")
+check(S().officerMaxRank == 1 and GuildOS:IsOfficerMaxRankManual(), "and takes the guild's older hand-set value")
 GuildOS:RunOfficerDetection()
-check(#printed == 0, "nor a Guild Master whose ranks are already set")
--- WoW: Forever giving this rank's flags only: still no answer for the others.
-C_GuildInfo.GuildControlGetRankFlags = function(order) if order == 1 then return { true, true, true, true } end end
-tableApi = true
-client("Gm")
-check(GuildOS:DetectOfficerMaxRank() == nil, "only the player's own rank readable: no threshold")
-C_GuildInfo.GuildControlGetRankFlags = function(order) return { true, true, LISTEN[order], LISTEN[order] } end
-GuildControlGetRankFlags = oldCall
+GuildOS:PublishOfficerMaxRank()
+check(S().officerMaxRank == 1 and count("offauto") == 0 and last("officers").data.max == 1,
+  "it re-sends the hand-set value, never its reading")
+client("Gm", { officerMaxRank = 1, officerMaxRankAt = now - 9000 })   -- the GM itself, fresh on 2.8
+GuildOS:RunOfficerDetection()
+check(S().officerMaxRank == 1 and count("officers") == 0 and count("offauto") == 1,
+  "even the GM's reading leaves the hand-set value in force and goes out on its own action only")
 
--- ── 7. When it runs: after the roster or the ranks, on one timer, out of combat ──
+-- ── 5. "Use the game's officer chat permission" voids the hand-set value ─
+client("Gm", { officerMaxRank = 1, officerMaxRankAt = now - 5000 })
+check(GuildOS:UseGameOfficerRanks() == true and S().officerMaxRank == 2 and S().officerMaxRankAuto
+  and S().officerMaxRankAt == nil and not GuildOS:IsOfficerMaxRankManual(), "the reset puts the game's reading in force")
+local reset = last("offreset")
+check(reset and reset.data.max == nil and count("officers") == 0, "it goes out on its own action, with no `max`")
+client("Mem")
+deliverEnv(plain(1, now - 5000), "Off")
+deliverEnv(auto, "Gm")
+deliverEnv(reset, "Off")
+check(S().officerMaxRank == 2 and not GuildOS:IsOfficerMaxRankManual(), "a member holding the old hand-set value follows the reset")
+deliverEnv(plain(1, now - 5000), "Off")
+check(S().officerMaxRank == 2, "and a 2.7 client's relay of the voided value, at its old stamp, does not bring it back")
+now = now + 100
+deliverEnv(plain(3, now), "Off")
+check(S().officerMaxRank == 3 and GuildOS:IsOfficerMaxRankManual(), "a hand-set change made after the reset wins again")
+client("Mem")
+check(GuildOS:UseGameOfficerRanks() == false and #sentActs() == 0, "a member cannot reset it")
+client("Mem", { officerMaxRank = 3 })        -- ticked on this account before #81
+check(GuildOS:IsOfficerMaxRankManual(), "a local choice from before #81 counts as hand-set")
+GuildOS:RunOfficerDetection()
+check(S().officerMaxRank == 3, "and the reading leaves it alone")
+
+-- ── 6. When it runs: after the roster or the ranks, on one timer, out of combat ──
 local function runDue()
   local due = afters
   afters = {}
@@ -251,24 +274,24 @@ GuildOS.State.officerDetectHeld, GuildOS.State.officerDetectSettled = nil, nil
 afters = {}
 for _ = 1, 20 do GuildOS:ScheduleOfficerDetection() end
 check(#afters == 1, "a burst of roster and rank events holds one timer, never one each")
-check(S().officerMaxRankAt == nil, "nothing read at the event itself")
+check(count("offauto") == 0, "nothing read at the event itself")
 clock = clock + GuildOS.OFFICER_DETECT_SETTLE - 1
 runDue()
-check(S().officerMaxRankAt == nil, "not before the settle: the guild's own threshold may still be on its way")
+check(count("offauto") == 0, "not before the settle: the guild's own threshold may still be on its way")
 clock = clock + 1
 combat = true
 runDue()
-check(S().officerMaxRankAt == nil and #afters == 1, "not in combat: it waits for the next window")
+check(count("offauto") == 0 and #afters == 1, "not in combat: it waits for the next window")
 combat = false
 clock = clock + GuildOS.OFFICER_DETECT_GAP
 runDue()
-check(S().officerMaxRank == 2 and #officersSent() == 1 and #afters == 0, "out of combat, after the settle, once")
+check(S().officerMaxRank == 2 and count("offauto") == 1 and #afters == 0, "out of combat, after the settle, once")
 for _ = 1, 4 do
   GuildOS:ScheduleOfficerDetection()
   check(afters[1] and afters[1].at == clock + GuildOS.OFFICER_DETECT_GAP, "a later read waits the gap, not the settle")
   clock = clock + GuildOS.OFFICER_DETECT_GAP
   runDue()
 end
-check(#officersSent() == 1, "and the reads after it send nothing more")
+check(count("offauto") == 1, "and the reads after it send nothing more")
 
 print(("officer-chat-detect: %d checks passed"):format(checks))

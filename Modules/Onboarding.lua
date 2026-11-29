@@ -843,7 +843,7 @@ end
 
 function P.offranks()
     local s = GuildOS.db and GuildOS.db.settings
-    return type(s) == "table" and s.officerMaxRankAt ~= nil
+    return type(s) == "table" and (s.officerMaxRankAt ~= nil or s.officerAutoAt ~= nil)
 end
 
 function P.tax()
