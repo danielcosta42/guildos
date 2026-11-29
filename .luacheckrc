@@ -226,6 +226,7 @@ read_globals = {
     -- WoW API: Dropdown menus
     "UIDropDownMenu_CreateInfo",
     "UIDropDownMenu_AddButton",
+    "UIDropDownMenu_AddSeparator",
     "UIDropDownMenu_Initialize",
     "ToggleDropDownMenu",
     "CloseDropDownMenus",
