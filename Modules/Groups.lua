@@ -479,6 +479,8 @@ function Groups:_GuildLine(g)
     return line
 end
 
+local ROSTER_KEEPALIVE = 300   -- an empty board still asks for the roster this often (#473)
+
 -- Once a minute: a group listed with "also post in guild chat" says it again every ANNOUNCE_EVERY,
 -- with the spots it has by then. A line the cooldown or the game held back is tried next minute.
 function Groups:Tick(now)
@@ -488,9 +490,14 @@ function Groups:Tick(now)
     local dropped = self:Prune(now) + board():Prune(now)
     if dropped > 0 then board():Refresh() end
     -- Who went offline is read from a fresh roster: asked for here, swept when it lands (OnGuildRoster).
-    -- An empty board has nobody to sweep, and asks the server for nothing (#473).
+    -- An empty board has nobody to sweep, and asks only every ROSTER_KEEPALIVE (#473): ranks and who left
+    -- stay at most that old for the officer checks, at a fifth of the old once-a-minute traffic.
     if self:HasAnythingToSweep() then
         self.sweepPending = true
+        self.rosterAskedAt = now
+        GuildOS.Compat.GuildRoster()
+    elseif now - (self.rosterAskedAt or 0) >= ROSTER_KEEPALIVE then
+        self.rosterAskedAt = now
         GuildOS.Compat.GuildRoster()
     end
     self:_WarnExpiring(now)

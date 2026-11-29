@@ -845,14 +845,20 @@ check(Groups:OnGuildRoster(NOW + 62) == 0, "and a roster update nobody asked for
 -- An empty board has nobody to sweep: the tick asks the server for no roster (#473), and asks again once a
 -- listing or a request is there.
 asked = 0
+Groups.rosterAskedAt = NOW + 60
 Groups:Tick(NOW + 120)
 Groups:Tick(NOW + 180)
-check(asked == 0 and not Groups.sweepPending, "with an empty board the tick never calls GuildRoster (" .. asked .. ")")
+check(asked == 0 and not Groups.sweepPending, "with an empty board the tick does not call GuildRoster every minute (" .. asked .. ")")
+Groups:Tick(NOW + 360)
+check(asked == 1 and not Groups.sweepPending, "but still every 5 minutes, so ranks never go stale for long, without a sweep")
+asked = 0
+Groups.rosterAskedAt = NOW + 180
 GuildOS.db.lfgBoard[key("Cid")] = Board:_BuildEntry({ roles = "H", ttl = 3600 }, NOW + 180)
 Groups:Tick(NOW + 240)
 check(asked == 1 and Groups.sweepPending, "a player listed on the board: the tick asks for the roster again")
 Groups:OnGuildRoster(NOW + 241)
 asked = 0
+Groups.rosterAskedAt = NOW + 180 + 3601 - 60
 Groups:Tick(NOW + 180 + 3601)
 check(asked == 0 and GuildOS.db.lfgBoard[key("Cid")] == nil, "once the board is empty again the tick stops asking")
 Board._BuildOnlineRoster, GuildOS.Compat.GuildRoster = oldBuild, oldRoster
