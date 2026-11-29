@@ -376,7 +376,7 @@ local function login(c, keepChannels)
   G.State.coalesce = G.State.coalesce or { at = {}, waiting = {} }
   G.isGuilded = true
   -- The db is the guild's the character logs in with (Core's ResolveGuildDB): a guild change keeps it to the next.
-  G.guildKey = c.guild .. "-" .. G:GuildRealm()
+  G.guildKey, G.dbGuildName = c.guild .. "-" .. G:GuildRealm(), c.guild
   c.db.settings = c.db.settings or {}
   c.db.settings.companion = c.companion and true or nil
   c.db.members = c.db.members or {}
@@ -956,19 +956,29 @@ end
 
 -- Somebody of Unbroken holds the key anyway (it is readable by every member, the honest limit): the clients that read
 -- the site's list drop the line and never call Unbroken an ally; they hear the listed guilds as before.
-local rogue = newClient({ id = "rogue", name = "Rook", guild = UB, rank = 4 })
+-- Bob of Ordem do Dragão (on the site's list there, A's block names him) now of Unbroken: identified, dropped where the
+-- list is read. An Unbroken speaker the list does not name is heard as before (the list may predate a guild's join).
+local rogue = newClient({ id = "rogue", name = "Bob", realm = "Outro", guild = UB, rank = 4 })
 ghost(rogue)
 serverJoin(rogue, CH1, KEY1)
 local ridx
 for i, n in pairs(rogue.chans) do if n:lower() == CH1:lower() then ridx = i end end
 m3 = marks()
 channelSay(rogue, G(uGM3).AllianceLink.Encode("G", G(uGM3).AllianceLink.Code(UB), "infiltrado", UB), ridx)
-for _, c in ipairs({ uGM3, bOff3 }) do
-  check(#gsince(c, m3[c]) == 0, "(u) " .. c.id .. " (with the site's list) drops a line of a guild not on it")
+for _, c in ipairs({ uGM3 }) do
+  check(#gsince(c, m3[c]) == 0, "(u) " .. c.id .. " (with the site's list) drops a listed member speaking for another guild")
   local names = {}
   for _, g in ipairs(G(c).Alliance:Guilds()) do names[g.name] = true end
   check(not names[UB], "(u) " .. c.id .. " never lists Unbroken among the alliance's guilds")
 end
+local rook = newClient({ id = "rook", name = "Rook", guild = UB, rank = 4 })
+ghost(rook)
+serverJoin(rook, CH1, KEY1)
+local kidx
+for i, n in pairs(rook.chans) do if n:lower() == CH1:lower() then kidx = i end end
+m3 = marks()
+channelSay(rook, G(uGM3).AllianceLink.Encode("G", G(uGM3).AllianceLink.Code(UB), "somos novos", UB), kidx)
+check(#gsince(uGM3, m3[uGM3]) == 1, "(u) a speaker the list does not name is heard as before: the list may be old")
 m3 = marks()
 typeGuild(bMem3, "oi filhos")
 check(#gsince(uGM3, m3[uGM3]) == 1 and #gsince(uMem3, m3[uMem3]) == 1, "(u) a listed guild's /g still crosses")

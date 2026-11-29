@@ -916,12 +916,14 @@ load("forever", BRANCH, 4)
 F, Link = GuildOS.Family, GuildOS.AllianceLink
 env.officer = false
 env.block = { guild = BRANCH, at = 1791000000 - 60, family = contract() }
-GuildOS.guildKey = BRANCH .. "-" .. GuildOS:GuildRealm()
+GuildOS.guildKey, GuildOS.dbGuildName = BRANCH .. "-" .. GuildOS:GuildRealm(), BRANCH
 fire("PLAYER_ENTERING_WORLD")
 runTimers(env.clock + 30)
 local FCH = F.ChannelNameFor(KEY)
 check(F:Active() and env.joined[FCH] ~= nil, "(7) the family's channel is joined on WoW: Forever")
-check(FCH:match(F.CHANNEL_SHAPE), "(7) the family's channels have the shape")
+check(F.IsChannelShape(FCH) and F.IsChannelShape(F.ChannelNameFor(KEY2)), "(7) the family's channels have the shape")
+check(not F.IsChannelShape("GOSFriendsofmine") and not F.IsChannelShape("GOSFabc123") and not F.IsChannelShape("GOSFABCDEF123456"),
+  "(7) a player's channel has not: length, charset, a digit")
 env.sent = {}
 pressEnter("GUILD", "oi filhos")
 local toFam = 0
@@ -969,13 +971,15 @@ F:EnsureJoined()
 local OLDF = F.ChannelNameFor(KEY2)
 env.joined[OLDF] = "x"
 env.joined["GOSAFDHabc123"] = "x"
+env.joined["GOSFriendsofmine"] = "x"
 function GetChannelList()
   local out, n = {}, 0
   for name in pairs(env.joined) do n = n + 1; out[#out + 1] = n; out[#out + 1] = name; out[#out + 1] = false end
   return unpack(out)
 end
 check(F:LeaveForeign() == 1 and env.joined[OLDF] == nil, "(7) a family channel with no record is left at login")
-check(env.joined[FCH] ~= nil and env.joined["GOSAFDHabc123"] ~= nil, "(7) never the one in force, nor the alliance's")
+check(env.joined[FCH] ~= nil and env.joined["GOSAFDHabc123"] ~= nil and env.joined["GOSFriendsofmine"] ~= nil,
+  "(7) never the one in force, the alliance's, nor a player's own")
 GetChannelList = nil
 GuildOS.guildKey = nil
 print(("family: %d checks passed"):format(checks))

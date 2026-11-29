@@ -724,6 +724,7 @@ function Family:LeaveStale()
     local fam, name = self:Get(), self:ChannelName()
     if fam and name and j.name:lower() == name:lower() and j.key == fam.key then return false end
     self:_Joined(true, nil)
+    GuildOS:NoteHiddenChannel(j.name, false)
     if GuildOS.Compat.ChannelId(j.name) > 0 then
         GuildOS.Compat.LeaveChannel(j.name)
         return true
@@ -734,21 +735,22 @@ end
 -- A family channel this character is in and holds no record of (#471), as AllianceLink:LeaveForeign: the game rejoins
 -- a character's channels at login, and one that changed guild has the record in its old guild's db. Left once a
 -- login: every channel of the family's shape ("GOSF" .. twelve base-36 characters) that is not the one in force.
-Family.CHANNEL_SHAPE = "^GOSF" .. string.rep("[%l%d]", 2 * Family.CHANNEL_HASH_LEN) .. "$"
+-- Pure. Whether `name` is exactly a family's channel: "GOSF" and twelve base-36 characters (a-z, 0-9) with a digit
+-- among them, as nearly every key's are; a player's own channel ("GOSFriendsofmine") is not. One this character
+-- joined is left whatever its shape (GuildOS:HiddenChannels).
+function Family.IsChannelShape(name)
+    if type(name) ~= "string" or #name ~= 4 + 2 * Family.CHANNEL_HASH_LEN then return false end
+    local hash = name:match("^GOSF([a-z0-9]+)$")
+    return hash ~= nil and hash:find("%d") ~= nil
+end
 function Family:LeaveForeign()
     if not GuildOS.db then return 0 end
-    local current = (self:ChannelName() or ""):lower()
-    local left = 0
-    for _, ch in ipairs(GuildOS.Compat.JoinedChannels and GuildOS.Compat.JoinedChannels() or {}) do
-        local name = ch.name
-        if type(name) == "string" and name:match(Family.CHANNEL_SHAPE) and name:lower() ~= current then
-            GuildOS.Compat.LeaveChannel(name)
-            left = left + 1
-            local j = self:_Joined()
-            if type(j) == "table" and type(j.name) == "string" and j.name:lower() == name:lower() then
-                self:_Joined(true, nil)
-            end
-        end
+    local left = GuildOS:LeaveForeignChannels("GOSF", function(n)
+        return Family.IsChannelShape(n)
+    end, self:ChannelName())
+    local j = self:_Joined()
+    if left > 0 and type(j) == "table" and type(j.name) == "string" and GuildOS.Compat.ChannelId(j.name) == 0 then
+        self:_Joined(true, nil)
     end
     return left
 end
@@ -777,6 +779,7 @@ function Family:EnsureJoined()
         if not (type(j) == "table" and j.name == name and j.key == fam.key) then
             self:_Joined(true, { name = name, key = fam.key })
         end
+        GuildOS:NoteHiddenChannel(name, true)
     end
     return ok
 end

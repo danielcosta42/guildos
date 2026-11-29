@@ -143,6 +143,8 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
     elseif event == "GUILD_ROSTER_UPDATE" then
         GuildOS:OnGuildRosterUpdate()
     elseif event == "PLAYER_GUILD_UPDATE" then
+        -- Joined, left or changed guild: asked again (StillOnGuildDB, #471).
+        GuildOS:ForgetOnGuildDB()
         GuildOS:OnGuildRosterUpdate()
     elseif event == "GUILD_RANKS_UPDATE" then
         if GuildOS.db then GuildOS:ScheduleOfficerDetection() end
@@ -179,9 +181,9 @@ local function guildDBKey(guildName) return guildName .. "-" .. dbRealm() end
 
 function GuildOS:ResolveGuildDB()
     local realmName = dbRealm()
-    local dbKey, guilded
+    local dbKey, guilded, guildName
     if IsInGuild() then
-        local guildName = GetGuildInfo("player")
+        guildName = GetGuildInfo("player")
         if not guildName then return false end  -- in a guild but name not ready; caller retries
         dbKey = guildDBKey(guildName)
         guilded = true
@@ -196,6 +198,7 @@ function GuildOS:ResolveGuildDB()
     -- Already resolved to this key
     if self.guildKey == dbKey and self.db then
         self.isGuilded = guilded
+        self.dbGuildName = guildName
         return true
     end
 
@@ -258,6 +261,9 @@ function GuildOS:ResolveGuildDB()
     self.db = guildDB
     self.guildKey = dbKey
     self.isGuilded = guilded
+    -- The guild's name as the game gave it when the db was chosen: StillOnGuildDB compares the guild against it (#471).
+    self.dbGuildName = guildName
+    self._onDB, self._onDBName = nil, nil
     -- When each of the account's databases was last opened (Settings › Data and support, memoria.md).
     if self.StampGuildDBs then self:SafeCall(self.StampGuildDBs, self) end
     return true
@@ -272,28 +278,90 @@ function GuildOS:IsOnGuildDB()
     return name ~= nil and guildDBKey(name) == self.guildKey
 end
 
--- IsOnGuildDB for the hidden channels (#471), asked on every channel line: answered again only when the guild's
--- name or the db changes. The game answers no guild for a moment during a reload or a zone change: the last answer
--- stands for GUILD_SETTLE seconds, then no guild is no guild. True with no db resolved (a test's db), as nothing
--- then says it is another guild's.
+-- Whether the character is still in the guild whose db is loaded, for the hidden channels (#471), asked on every
+-- channel line: its guild's name against the one the db was chosen with (SameGuildName, whatever the realm's spelling),
+-- answered again whenever the game's name changes and on every PLAYER_GUILD_UPDATE (ForgetOnGuildDB). The game
+-- answers no guild for a moment during a reload, a zone change or a login while IsInGuild() still says yes: the last
+-- answer stands then. Only IsInGuild() false that lasts GUILD_SETTLE seconds is no guild (a /gquit, a removal).
+-- True with no db resolved (a harness's db), as nothing then says it is another guild's.
 GuildOS.GUILD_SETTLE = 60
+function GuildOS:ForgetOnGuildDB()
+    self._onDB, self._onDBName = nil, nil
+end
 function GuildOS:StillOnGuildDB()
-    local key = self.guildKey
-    if key == nil then return true end
+    if self.guildKey == nil then return true end
     local name = GetGuildInfo and GetGuildInfo("player")
     if self.Compat and self.Compat.IsSecret and self.Compat.IsSecret(name) then return self._onDB ~= false end
     if type(name) ~= "string" or name == "" then
+        if IsInGuild and IsInGuild() then
+            self._onDBGone = nil
+            return self._onDB ~= false
+        end
         local t = (GetTime and GetTime()) or 0
-        self._onDBUnknown = self._onDBUnknown or t
-        if t - self._onDBUnknown < self.GUILD_SETTLE then return self._onDB ~= false end
+        self._onDBGone = self._onDBGone or t
+        if t - self._onDBGone < self.GUILD_SETTLE then return self._onDB ~= false end
         name = false
     else
-        self._onDBUnknown = nil
+        self._onDBGone = nil
     end
-    if self._onDB ~= nil and name == self._onDBName and key == self._onDBKey then return self._onDB end
-    self._onDBName, self._onDBKey = name, key
-    self._onDB = (name and self:IsOnGuildDB()) and true or false
+    if self._onDB ~= nil and name == self._onDBName then return self._onDB end
+    local on
+    if not name then
+        on = false
+    elseif self.dbGuildName then
+        on = self.isGuilded ~= false and self.SameGuildName ~= nil and self.SameGuildName(name, self.dbGuildName)
+    else
+        on = self:IsOnGuildDB()
+    end
+    self._onDBName, self._onDB = name, on and true or false
     return self._onDB
+end
+
+-- The hidden channels (the alliance's, the family's) each of the account's characters joined, at the account's root
+-- (#471): { [character] = { [lower-case name] = true } }. A guild's db holds its own record, and a character that
+-- changed guild logs in with another db and the game rejoining the old channel; this one it still holds.
+function GuildOS:HiddenChannels()
+    if type(GuildOSDB) ~= "table" then return nil end
+    GuildOSDB._hiddenChannels = type(GuildOSDB._hiddenChannels) == "table" and GuildOSDB._hiddenChannels or {}
+    local me = self:GetPlayerKey((self.Compat and self.Compat.PlayerName and self.Compat.PlayerName()) or "?", GetRealmName and GetRealmName())
+    local mine = GuildOSDB._hiddenChannels[me]
+    if type(mine) ~= "table" then
+        mine = {}
+        GuildOSDB._hiddenChannels[me] = mine
+    end
+    return mine
+end
+
+function GuildOS:NoteHiddenChannel(name, joined)
+    local mine = type(name) == "string" and self:HiddenChannels()
+    if mine then mine[name:lower()] = joined and true or nil end
+end
+
+-- Leaves every channel this character is in that starts with `prefix` ("GOSA", "GOSF"), is one of ours (recorded
+-- here, or of the exact shape `isShape` says) and is not `current`, the one in force. Of `prefix`'s names, the record
+-- keeps only what is still joined. How many it left.
+function GuildOS:LeaveForeignChannels(prefix, isShape, current)
+    current = type(current) == "string" and current:lower() or ""
+    prefix = prefix:lower()
+    local mine = self:HiddenChannels() or {}
+    local joined, left = {}, 0
+    for _, ch in ipairs(self.Compat.JoinedChannels and self.Compat.JoinedChannels() or {}) do
+        local name = ch.name
+        local low = type(name) == "string" and name:lower()
+        if low and low:sub(1, #prefix) == prefix then
+            if low ~= current and (mine[low] or isShape(name)) then
+                self.Compat.LeaveChannel(name)
+                mine[low] = nil
+                left = left + 1
+            else
+                joined[low] = true
+            end
+        end
+    end
+    for low in pairs(mine) do
+        if low:sub(1, #prefix) == prefix and not joined[low] and low ~= current then mine[low] = nil end
+    end
+    return left
 end
 
 function GuildOS:OnLogin()

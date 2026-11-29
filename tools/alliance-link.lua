@@ -1229,7 +1229,7 @@ do
   GuildOS.db.allianceLinkSite, GuildOS.db.allianceLinkSiteGone, GuildOS.db.allianceLinkSiteGoneOwn = nil, nil, nil
   GuildOS.db.allianceLinkLearned, GuildOS.db.allianceLinkBlocked = nil, nil
   setCode(short, (GuildOS.db.allianceLink and GuildOS.db.allianceLink.rev or 0) + 100)
-  GuildOS.guildKey = "Guilda A-Realm"
+  GuildOS.guildKey, GuildOS.dbGuildName = "Guilda A-Realm", "Guilda A"
   Link._pact = nil
   check(GuildOS:IsOnGuildDB() and GuildOS:StillOnGuildDB(), "on the guild the db was loaded for")
   Link:Rejoin(); Link:EnsureJoined()
@@ -1280,15 +1280,28 @@ do
   guildNow = "Guilda A"
   GetGuildInfo = function() return guildNow, "Officer", 1, nil end
   check(GuildOS:StillOnGuildDB() and Link:Config() ~= nil, "back in the db's guild, its code is in force again")
-  -- The game answers no guild for a moment (a zone change): the channel stays, until it has stayed none.
+  -- Transient answers: the game says no guild while IsInGuild() still says yes (a login, a zone change), for as long
+  -- as it likes: still the db's guild. The name the game spells otherwise (capitals, a realm's form): the same guild.
   Link:Rejoin(); Link:EnsureJoined()
   check(chanTable[CH] ~= nil, "joined again")
   GetGuildInfo = function() return nil end
-  check(GuildOS:StillOnGuildDB(), "no guild for a moment: still the db's guild")
+  NOW = NOW + GuildOS.GUILD_SETTLE * 10
+  check(GuildOS:StillOnGuildDB(), "no guild's name while IsInGuild() says yes: still the db's guild")
+  GetGuildInfo = function() return "guilda a", "Officer", 1, nil end
+  check(GuildOS:StillOnGuildDB(), "the same guild spelled with other capitals is the same guild")
+  -- A /gquit: no guild at all, for a moment first (the last answer stands), then for good.
+  GetGuildInfo = function() return nil end
+  IsInGuild = function() return false end
+  check(GuildOS:StillOnGuildDB(), "out of any guild for a moment: the last answer stands")
   NOW = NOW + GuildOS.GUILD_SETTLE + 1
-  check(not GuildOS:StillOnGuildDB() and Link:Config() == nil, "no guild for GUILD_SETTLE seconds is no guild")
+  check(not GuildOS:StillOnGuildDB() and Link:Config() == nil, "out of any guild for GUILD_SETTLE seconds is out")
+  IsInGuild = function() return true end
   GetGuildInfo = function() return guildNow, "Officer", 1, nil end
-  check(GuildOS:StillOnGuildDB(), "and its guild back is its guild")
+  check(GuildOS:StillOnGuildDB(), "and its guild back is its guild: a false answer is never kept for the session")
+  -- A false answer is asked again on PLAYER_GUILD_UPDATE too.
+  GuildOS._onDB, GuildOS._onDBName = false, guildNow
+  GuildOS:ForgetOnGuildDB()
+  check(GuildOS:StillOnGuildDB(), "forgotten on PLAYER_GUILD_UPDATE")
 
   -- The relog: the game rejoins the old channel, and the new guild's db holds no record of it.
   Link:Rejoin(); Link:EnsureJoined()
@@ -1296,23 +1309,35 @@ do
   chanTable[OLD] = "Ab12Cd34Ef"
   chanTable["GOSFabcdef123456"] = "x"
   chanTable["GOSAPACTO"] = "x"   -- the 1.27-1.43 naming has no hash: not this shape (LeaveUnhashed's)
+  chanTable["GOSAlliance"] = "x"   -- a player's own channel
+  chanTable["GOSAFDHxyz12AB"] = "x"
   GetChannelList = function()
     local out = {}
     local n = 0
     for name in pairs(chanTable) do n = n + 1; out[#out + 1] = n; out[#out + 1] = name; out[#out + 1] = false end
     return unpack(out)
   end
-  check(OLD:match(Link.CHANNEL_SHAPE) and CH:match(Link.CHANNEL_SHAPE), "the code's channels have the shape")
+  check(Link.IsChannelShape(OLD) and Link.IsChannelShape(CH), "the code's channels have the shape")
+  check(not Link.IsChannelShape("GOSAlliance") and not Link.IsChannelShape("GOSAPACTO")
+    and not Link.IsChannelShape("GOSAFDHxyz12AB") and not Link.IsChannelShape("GOSA123456abcdef")
+    and not Link.IsChannelShape("GOSA" .. string.rep("A", 13) .. "abcdef"), "and nothing else has: length, charset, a letter in the tag")
   check(Link:LeaveForeign() == 1 and chanTable[OLD] == nil, "an alliance channel with no record here is left at login")
-  check(chanTable[CH] ~= nil and chanTable["GOSFabcdef123456"] ~= nil and chanTable["GOSAPACTO"] ~= nil,
-    "never the one in force, the family's, nor another shape")
+  check(chanTable[CH] ~= nil and chanTable["GOSFabcdef123456"] ~= nil and chanTable["GOSAPACTO"] ~= nil
+    and chanTable["GOSAlliance"] ~= nil and chanTable["GOSAFDHxyz12AB"] ~= nil,
+    "never the one in force, the family's, a player's, nor another shape")
+  -- One this character joined is left whatever its name (the record at the account's root).
+  GuildOSDB = GuildOSDB or {}
+  GuildOS:NoteHiddenChannel("GOSAOdd", true)
+  chanTable["GOSAOdd"] = "x"
+  check(Link:LeaveForeign() == 1 and chanTable["GOSAOdd"] == nil, "a channel recorded as joined here is left")
   GetChannelList = nil
-  chanTable["GOSFabcdef123456"], chanTable["GOSAPACTO"] = nil, nil
+  chanTable["GOSFabcdef123456"], chanTable["GOSAPACTO"], chanTable["GOSAlliance"], chanTable["GOSAFDHxyz12AB"] = nil, nil, nil, nil
 
   -- ── 10. The site's list is the alliance (#471) ─────────────────────────
   local SITE10 = "GOS=NUCLEO:Kx7Pq2Lm9Z"
   local listed = { { name = "Guilda A", self = true, members = {} },
-                   { name = "Guilda B", members = { { key = "Bob-Realm", name = "Bob", class = "MAGE", level = 70 } } },
+                   { name = "Guilda B", members = { { key = "Bob-Realm", name = "Bob", class = "MAGE", level = 70 },
+                                                    { key = "Aerius-Realm", name = "Aerius", class = "MAGE", level = 70 } } },
                    { name = "Guilda C", members = {} } }
   local ally10 = { guild = "Guilda A", at = NOW, alliance = { name = "Pacto", tag = "NUCLEO", version = 1 }, guilds = listed, raids = {} }
   local read10 = false
@@ -1329,31 +1354,40 @@ do
   read10 = true
   GuildOS.db.allianceLinkLearned = { NUCLEO = { Unbroken = NOW, ["Guilda B"] = NOW } }
   Link._pact = nil
-  check(A:Get().guilds["Guilda B"] and not A:Get().guilds["Unbroken"], "a guild heard and not on the list is no ally")
+  check(A:Get().guilds["Guilda B"] and A:Get().guilds["Unbroken"], "a guild heard and not on the list stays heard: the list may be old")
+  reset()
+  -- A guild that joined under the same key version, after the list was written: its unknown speakers are heard.
+  hear(Link.Encode("G", Link.Code("Guilda D"), "chegamos", "Guilda D"), "Dani-Realm")
+  check(#replayed[1] == 1 and replayed[1][1].args[1]:find("[Guilda D]", 1, true),
+    "a guild newer than the site's list is still heard")
+  reset()
+  -- A member the list names under Guilda B, now saying they are of Unbroken: changed guild and kept the key.
+  hear(Link.Encode("G", Link.Code("Unbroken"), "oi", "Unbroken"), "Aerius-Realm")
+  check(#replayed[1] == 0, "a member the list names under another guild is not believed")
+  hear(Link.Encode("G", Link.Code("Unbroken"), "oi"), "Aerius-Realm")
+  check(#replayed[1] == 0, "even with no name (protocol 1): never 'Allied guild'")
+  check(not A:Get().guilds["Unbroken"], "and the guild only a mover named is no ally")
   local names10 = {}
   for _, g in ipairs(A:Guilds()) do names10[g.name] = true end
   check(names10["Guilda B"] and names10["Guilda C"] and not names10["Unbroken"], "nor among the alliance's guilds")
-  reset()
-  hear(Link.Encode("G", Link.Code("Unbroken"), "oi", "Unbroken"), "Aerius-Realm")
-  check(#replayed[1] == 0, "a line of a guild not on the site's list is dropped")
-  hear(Link.Encode("G", Link.Code("Unbroken"), "oi"), "Aerius-Realm")
-  check(#replayed[1] == 0, "even with no name (protocol 1): never 'Allied guild'")
-  hear(Link.Encode("G", Link.Code("Guilda C"), "ola", "Guilda C"), "Caio-Realm")
-  check(#replayed[1] == 1 and replayed[1][1].args[1]:find("[Guilda C]", 1, true), "a listed guild's line is shown")
-  reset()
   hear(Link.Encode("G", Link.Code("Guilda C"), "sou da C", "Guilda C"), "Bob-Realm")
-  check(#replayed[1] == 0, "a speaker the list names under another of its guilds is not believed")
+  check(#replayed[1] == 0, "nor when the guild claimed is another listed one")
   hear(Link.Encode("G", Link.Code("Guilda B"), "sou da B", "Guilda B"), "Bob-Realm")
   check(#replayed[1] == 1, "under the guild it names, shown")
-  -- Ours must be on the list for our /g to go there.
+  -- By the whole key: Bob of another realm is somebody else (retail and Anniversary namesakes).
+  reset()
+  hear(Link.Encode("G", Link.Code("Guilda C"), "outro Bob", "Guilda C"), "Bob-Outro")
+  check(#replayed[1] == 1, "a namesake of another realm is not the listed member")
+  -- Somebody of Unbroken the list does not name: heard as before, and Unbroken is heard again.
+  reset()
+  hear(Link.Encode("G", Link.Code("Unbroken"), "somos novos", "Unbroken"), "Uma-Realm")
+  check(#replayed[1] == 1 and A:Get().guilds["Unbroken"], "an unknown speaker of an unlisted guild is heard as before")
+  -- Our own /g goes whatever the list says: the guild change is what stops a mover (Config), not a list.
+  table.remove(listed, 1)
   sent = {}
   box.attrs.chatType, box.text = "GUILD", "oi aliados"
   box:ParseText(1)
-  check(#sent == 1, "our guild is on the list: our /g goes")
-  table.remove(listed, 1)
-  sent = {}
-  box:ParseText(1)
-  check(#sent == 0, "a guild not on the list never carries its /g there")
+  check(#sent == 1, "a list that does not name us never mutes our /g")
   GuildOS.CompanionImport = realCI9
   GuildOS.guildKey = nil
   GuildOS._onDB = nil
