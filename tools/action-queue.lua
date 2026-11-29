@@ -258,6 +258,53 @@ whisper("ginv", "Iris-Realm")
 check(#env.who == 2 and AQ:Pending() == 0, "where the probe says a /who goes from an event, it goes")
 GuildOSDB.probeInvite = nil
 
+-- The recruit scanner's sweep and the recruitment's /who together (#467): one /who out at a time, neither reads the
+-- other's answer, and the recruitment's check waits for the scanner's (kept in the queue, or tried again).
+do
+  local S = B.RecruitScanner
+  B.db.recruitScanner.classes = {}
+  S._results, S._contactCd = {}, {}
+  runTimers(env.clock + 7)   -- the last check's /who timed out, and its gap ran
+  local whos = #env.who
+  env.hardware = true
+  check(S:Scan() == true, "the scanner's click sends its slice")
+  env.hardware = false
+  check(#env.who == whos + 1 and env.who[#env.who].q == "1-70" and S._scanBusy, "the sweep's /who is out")
+  whisper("ginv", "Juno-Realm")
+  check(AQ:Pending() == 1 and AQ:Peek().kind == "who", "the whisper's check waits in the queue")
+  press(AQ)
+  check(#env.who == whos + 1 and AQ:Pending() == 1, "its key press sends nothing while the sweep's is out, and keeps the job")
+  env.whoResults = { { fullName = "Mira", level = 70, filename = "MAGE" }, { fullName = "Juno", level = 70, filename = "MAGE" } }
+  local invited = #env.invited
+  fire("WHO_LIST_UPDATE")
+  check(not S._scanBusy and #S:GetResults() == 2 and #env.invited == invited,
+    "the sweep's answer is the scanner's: the recruitment does not invite from it")
+  press(AQ)
+  check(#env.who == whos + 2 and env.who[#env.who].q:find("Juno", 1, true) and AQ:Pending() == 0, "then the press sends the check")
+  env.hardware = true
+  check(select(2, S:Scan()) == "busy", "and the scanner waits for it")
+  env.hardware = false
+  env.whoResults = { { fullName = "Juno", level = 62, filename = "MAGE" } }
+  fire("WHO_LIST_UPDATE")
+  check(#env.invited == invited + 1 and env.invited[#env.invited].name == "Juno", "the check's answer invites Juno")
+  check(#S:GetResults() == 2 and not S._scanBusy, "and the scanner, with nothing out, ignores it")
+  -- Where a /who needs no key press, a whisper while the sweep's /who is out is checked again a little later.
+  GuildOSDB.probeInvite = { build = B.Client.build, results = { who = { click = true, timer = true } } }
+  runTimers(env.clock + 7)
+  env.hardware = true
+  check(S:Scan() == true, "the next slice")
+  env.hardware = false
+  whos = #env.who
+  whisper("ginv", "Kiri-Realm")
+  check(#env.who == whos, "the whisper's check does not go beside the sweep's")
+  env.whoResults = { { fullName = "Mira", level = 70, filename = "MAGE" } }
+  fire("WHO_LIST_UPDATE")
+  runTimers(env.clock + 7)
+  check(#env.who == whos + 1 and env.who[#env.who].q:find("Kiri", 1, true), "it goes once the sweep's is answered")
+  GuildOSDB.probeInvite = nil
+  S:StopSweep("test")
+end
+
 -- ── Forever: the line to copy, never an invite ─────────────────────────
 B = load("forever")
 Compat, AQ, R = B.Compat, B.ActionQueue, B.Recruitment

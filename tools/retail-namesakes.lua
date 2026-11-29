@@ -208,13 +208,23 @@ check(not S:_CandidateOK({ name = "Zed", full = "Zed-Gallywix" }, {}, banned)
 B:RemoveKey("zed-gallywix")
 B:Add("Zed", "this realm's")
 local WHO = { { fullName = "Zed", level = 80, filename = "MAGE" }, { fullName = "Zed-Gallywix", level = 80, filename = "MAGE" } }
-C_FriendList = { GetNumWhoResults = function() return #WHO end, GetWhoInfo = function(i) return WHO[i] end }
-GuildOS.db.recruitScanner = { template = "hi [player]", batchMax = 10, cooldownSec = 1800, inbox = {} }
+C_FriendList = { GetNumWhoResults = function() return #WHO end, GetWhoInfo = function(i) return WHO[i] end,
+                 SendWho = function() end, SetWhoToUi = function() end }
+GuildOS.db.recruitScanner = { template = "hi [player]", batchMax = 10, cooldownSec = 1800, inbox = {}, classes = {} }
 S._contactCd = {}
-S:_OnWhoResult()
+check(S:Scan() == true, "the scan's click sends its first slice")
+handlers[#handlers](nil, "WHO_LIST_UPDATE")   -- the sweep's /who frame: its answer
 local res = S:GetResults()
 check(#res == 1 and res[1].name == "Zed" and S:Addr(res[1]) == "Zed-Gallywix",
   "the scan keeps Zed-Gallywix, under his whole name, and leaves this realm's banned Zed out")
+-- The sweep (#467): one realm's Zed in two slices is one candidate, and the two namesakes stay two.
+do
+  local into, index = {}, {}
+  S:_Merge(into, index, { { name = "Zed", full = "Zed-Gallywix", level = 80 }, { name = "Zed", full = "Zed-Kazzak", level = 80 } }, {}, banned)
+  S:_Merge(into, index, { { name = "Zed", full = "Zed-Gallywix", level = 80 }, { name = "Zed", full = "Zed", level = 80 }, { name = "Zed", full = "Zed-Azralon", level = 80 } }, {}, banned)
+  check(#into == 2 and into[1].full == "Zed-Gallywix" and into[2].full == "Zed-Kazzak",
+    "the sweep merges by the whole name: Zed-Gallywix once, Zed-Kazzak too, this realm's banned Zed never")
+end
 local whispered = {}
 SendChatMessage = function(msg, kind, _, target) whispered[#whispered + 1] = { msg = msg, kind = kind, target = target } end
 S:WhisperSelected({ S:Addr(res[1]) })

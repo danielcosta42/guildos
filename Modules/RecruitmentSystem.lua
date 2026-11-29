@@ -471,6 +471,7 @@ function Recruitment:FamilyInvite(full, main, asker, onDone)
         -- The /who's own job: _FinishWho takes it for this /who only, and drops it whatever the answer.
         AQ:Add({ kind = "who", key = "who:" .. name, name = opts.label, force = true,
                  valid = function() return not self:_OnInviteCooldown(name, GetServerTime()) end,
+                 retry = function() return self:_WhoWaits() end,
                  run = function()
                      if self._whoBusy then return false end
                      self._whoJob = { name = name, opts = opts }
@@ -539,10 +540,29 @@ function Recruitment:_HandleKeywordWhisper(sender, author)
     elseif GuildOS.Compat.NeedsHardware("who") and AQ then
         AQ:Add({ kind = "who", key = "who:" .. sender, name = sender,
                  valid = function() return not self:_OnInviteCooldown(sender, GetServerTime()) end,
+                 retry = function() return self:_WhoWaits() end,
                  run = function() return self:_QualifyAndInvite(sender) ~= false end })
     else
-        self:_QualifyAndInvite(sender)
+        self:_QualifyLater(sender, 0)
     end
+end
+
+-- Whether a /who of the recruitment's would wait now: its own or the recruit scanner's is out (#467).
+function Recruitment:_WhoWaits()
+    local RS = GuildOS.RecruitScanner
+    return (self._whoBusy or (RS and RS._scanBusy)) and true or false
+end
+
+-- Where a /who needs no key press: the check, or, while the scanner's /who is out, again a little later (a few
+-- tries; the scanner's answer or timeout comes within its 6 s).
+Recruitment.WHO_RETRY_SEC, Recruitment.WHO_RETRIES = 7, 3
+function Recruitment:_QualifyLater(sender, tries)
+    if self:_QualifyAndInvite(sender) ~= false then return end
+    local RS = GuildOS.RecruitScanner
+    if not (RS and RS._scanBusy) or tries >= self.WHO_RETRIES then return end
+    GuildOS.Compat.After(self.WHO_RETRY_SEC, function()
+        if not self:_OnInviteCooldown(sender, GetServerTime()) then self:_QualifyLater(sender, tries + 1) end
+    end)
 end
 
 ----------------------------------------------------------------------
@@ -1135,6 +1155,10 @@ end
 -- Async /who lookup, one query at a time. Fail-safe: on timeout / no result,
 -- apply whoFallback ("skip" = do NOT invite).
 function Recruitment:_QualifyAndInvite(sender)
+    -- The recruit scanner's sweep has a /who out (#467): the quiet window does not nest, each would read the other's
+    -- answer, and two at once is the server's "too fast". This one waits (the callers keep it).
+    local RS = GuildOS.RecruitScanner
+    if RS and RS._scanBusy then return false end
     if self._whoBusy then
         -- one lookup at a time; drop extra concurrent triggers (cooldown will let them retry)
         return false
