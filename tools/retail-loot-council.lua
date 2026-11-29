@@ -658,7 +658,9 @@ TC:Answer("65A1B2C30070", "N")
 check(#rolls == nr and #addon == na, "an answer held behind another message has not gone out, and has not rolled")
 NOW = NOW + 30   -- held longer than the roll's wait
 C.FlushHeldMessages()
-check(addon[#addon].text == "A|65A1B2C30070|N|" and #rolls == nr + 1, "once it goes out, the roll follows it")
+-- The answer is sent now (SendAddonMessageNow): it goes ahead of the held sync (#478), then the sync.
+check(#addon == na + 2 and addon[na + 1].text == "A|65A1B2C30070|N|" and addon[na + 2].text == "some sync"
+  and #rolls == nr + 1, "once it goes out (ahead of the held sync line), the roll follows it")
 rolled("Chehul", 42)
 check(TC:Get("65A1B2C30070").answers["Chehul-TolBarad"].roll == 42, "and my own roll still binds: the wait starts when the answer went out")
 NOW = NOW - 30

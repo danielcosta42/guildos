@@ -31,6 +31,7 @@ GuildMap.SLOW_MAX    = 25     -- and at least this often (under STALE_FADE, so a
 GuildMap.CROWD_RATE  = 5      -- messages a second one map may cost the guild, however many are on it
 GuildMap.MOVE_EPS    = 0.0015 -- of the map's width: under this a guildmate "did not move"
 GuildMap.WHERE_GAP   = 10     -- the zone-change line, at most this often
+GuildMap.WHERE_AFTER = 2      -- and this many seconds after the change, or after the loading screen's settle window (#478)
 GuildMap.STALE_FADE  = 30     -- a pin starts fading this many seconds after its last update
 GuildMap.STALE_GONE  = 120    -- and is gone after this many
 GuildMap.PING_GAP    = 2      -- a watcher never pings more often than this
@@ -1103,11 +1104,15 @@ function GuildMap:Tick()
     if next(self.watchers) then self:_MaybeSend(t) end
 end
 
--- A zone change: the one line that goes unwatched (at most every WHERE_GAP seconds).
+-- A zone change: the one line that goes unwatched (at most every WHERE_GAP seconds), once the settle window after
+-- the loading screen is over (#478: WoW: Forever refused GUILD lines sent just after one).
 function GuildMap:OnZoneEvent()
     chains, infos, zones, yards = {}, {}, {}, {}
     nInfos, nZones = 0, 0
-    GuildOS.Compat.After(2, function() GuildMap:_MaybeSend(now(), true) end)
+    local Compat = GuildOS.Compat
+    local settling, left = false, 0
+    if Compat.Settling then settling, left = Compat.Settling() end
+    Compat.After((settling and left or 0) + self.WHERE_AFTER, function() GuildMap:_MaybeSend(now(), true) end)
     if self.uiRefresh then self.uiRefresh() end
 end
 
