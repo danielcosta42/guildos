@@ -500,6 +500,105 @@ function Compat.WhoExact(name)
     return 'n-"' .. name .. '"'
 end
 
+-- How many a /who answered and how many matched (#467): GetNumWhoResults gives both, and the second is more than
+-- the first when the server cut the list short (about 50). A client that gives one answers it twice.
+function Compat.NumWhoResults()
+    local fn = (C_FriendList and C_FriendList.GetNumWhoResults) or _G.GetNumWhoResults
+    if type(fn) ~= "function" then return 0, 0 end
+    local n, total = fn()
+    n = tonumber(n) or 0
+    return n, tonumber(total) or n
+end
+
+-- The player's faction, "Alliance" or "Horde" (nil before the game knows it).
+function Compat.PlayerFaction()
+    return UnitFactionGroup and UnitFactionGroup("player") or nil
+end
+
+-- The classes a /who slice may ask for on this client and faction (#467): every class on TBC Anniversary and
+-- retail; on WoW: Forever, the 1.x rule, no Alliance shaman and no Horde paladin.
+function Compat.WhoClasses(faction)
+    local c = GuildOS.Client
+    faction = faction or Compat.PlayerFaction()
+    local out = {}
+    for _, cls in ipairs(c.classes or {}) do
+        local skip = not (c.isAnniversary or c.isRetail)
+            and ((faction == "Alliance" and cls == "SHAMAN") or (faction == "Horde" and cls == "PALADIN"))
+        if not skip then out[#out + 1] = cls end
+    end
+    return out
+end
+
+-- The races a faction has on each client (#467), by race id, with the English name for a client that cannot name
+-- one. Classic's eight on WoW: Forever; TBC adds the Draenei and the Blood Elves; retail the allied races,
+-- the Pandaren, the Dracthyr and the Earthen on both sides.
+local WHO_RACES = {
+    classic = {
+        Alliance = { { 1, "Human" }, { 3, "Dwarf" }, { 4, "Night Elf" }, { 7, "Gnome" } },
+        Horde    = { { 2, "Orc" }, { 5, "Undead" }, { 6, "Tauren" }, { 8, "Troll" } },
+    },
+    tbc = {
+        Alliance = { { 1, "Human" }, { 3, "Dwarf" }, { 4, "Night Elf" }, { 7, "Gnome" }, { 11, "Draenei" } },
+        Horde    = { { 2, "Orc" }, { 5, "Undead" }, { 6, "Tauren" }, { 8, "Troll" }, { 10, "Blood Elf" } },
+    },
+    retail = {
+        Alliance = { { 1, "Human" }, { 3, "Dwarf" }, { 4, "Night Elf" }, { 7, "Gnome" }, { 11, "Draenei" },
+                     { 22, "Worgen" }, { 25, "Pandaren" }, { 29, "Void Elf" }, { 30, "Lightforged Draenei" },
+                     { 32, "Kul Tiran" }, { 34, "Dark Iron Dwarf" }, { 37, "Mechagnome" }, { 52, "Dracthyr" },
+                     { 85, "Earthen" } },
+        Horde    = { { 2, "Orc" }, { 5, "Undead" }, { 6, "Tauren" }, { 8, "Troll" }, { 9, "Goblin" },
+                     { 10, "Blood Elf" }, { 26, "Pandaren" }, { 27, "Nightborne" }, { 28, "Highmountain Tauren" },
+                     { 31, "Zandalari Troll" }, { 35, "Vulpera" }, { 36, "Mag'har Orc" }, { 70, "Dracthyr" },
+                     { 84, "Earthen" } },
+    },
+}
+Compat.WHO_RACES = WHO_RACES
+
+-- The race names a /who slice may ask for, in this client's language (C_CreatureInfo.GetRaceInfo where it has
+-- it, else the English), for this faction; both factions' for a faction not known yet.
+function Compat.WhoRaces(faction)
+    local c = GuildOS.Client
+    local set = WHO_RACES[c.isRetail and "retail" or c.isAnniversary and "tbc" or "classic"]
+    faction = faction or Compat.PlayerFaction()
+    local lists = set[faction] and { set[faction] } or { set.Alliance, set.Horde }
+    local out, seen = {}, {}
+    local info = _G.C_CreatureInfo and _G.C_CreatureInfo.GetRaceInfo
+    for _, list in ipairs(lists) do
+        for _, r in ipairs(list) do
+            local name
+            if type(info) == "function" then
+                local ok, ri = pcall(info, r[1])
+                name = ok and type(ri) == "table" and type(ri.raceName) == "string" and ri.raceName ~= "" and ri.raceName or nil
+            end
+            name = name or r[2]
+            if not seen[name] then seen[name] = true; out[#out + 1] = name end
+        end
+    end
+    return out
+end
+
+-- The /who filter for one slice of the recruit scan (#467): "lmin-lmax", then c-"Class" (the client's own class
+-- name), r-"Race" and z-"Zone" when the slice has them. A quote in a name would end the filter's, so it goes.
+function Compat.WhoFilter(slice)
+    slice = slice or {}
+    local cap = GuildOS.Client.maxLevel
+    local lo = math.max(1, math.floor(tonumber(slice.lmin) or 1))
+    local hi = math.min(cap, math.floor(tonumber(slice.lmax) or cap))
+    local q = string.format("%d-%d", lo, math.max(lo, hi))
+    local function quoted(tag, v)
+        v = tostring(v):gsub('"', "")
+        if v == "" then return "" end
+        return " " .. tag .. '-"' .. v .. '"'
+    end
+    if slice.class then
+        local names = LOCALIZED_CLASS_NAMES_MALE
+        q = q .. quoted("c", (type(names) == "table" and names[slice.class]) or slice.class)
+    end
+    if slice.race then q = q .. quoted("r", slice.race) end
+    if slice.zone then q = q .. quoted("z", slice.zone) end
+    return q
+end
+
 -- Best map ID for a unit (C_Map on BCC/modern). Returns nil when the API is
 -- unavailable or the unit has no map (e.g. mid-loading-screen).
 -- A secret answer (WoW: Forever's restricted units) reads as no map (issue #449, the guild map).

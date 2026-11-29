@@ -71,6 +71,14 @@ C.SetWhoToUI(false)
 check(calls[#calls][2] == true, "and while Forever's only Who list, LFGWhoListFrame, is open")
 LFGWhoListFrame = nil
 
+-- The recruit sweep's slices (#467): the level band, then the client's own class name, race and zone, quoted.
+LOCALIZED_CLASS_NAMES_MALE = { MAGE = "Magier" }
+check(C.WhoFilter({ lmin = 68, lmax = 70 }) == "68-70", "a slice is its level band")
+check(C.WhoFilter({ lmin = 70, lmax = 70, class = "MAGE", race = "Blood Elf", zone = "Shattrath City" })
+      == '70-70 c-"Magier" r-"Blood Elf" z-"Shattrath City"', "with the localized class, the race and the zone")
+LOCALIZED_CLASS_NAMES_MALE = nil
+check(C.WhoFilter({ lmin = 70, lmax = 70, class = "MAGE" }) == '70-70 c-"MAGE"', "a client without the names asks the token")
+
 -- The roster's Who goes through it.
 local f = assert(io.open(ADDON .. "/UI/RosterFrame.lua", "rb"))
 local src = f:read("*a")

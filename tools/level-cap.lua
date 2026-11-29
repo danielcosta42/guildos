@@ -69,6 +69,10 @@ for game, cap in pairs({ anniversary = 70, forever = 60 }) do
 
   -- The recruit scan stops at the cap.
   check(B.RecruitScanner.DEFAULTS.maxLevel == cap, game .. ": the scan's default top level is the cap")
+  -- The sweep's slices stop at the cap too (#467): its seeds start there, and a filter never asks above it.
+  local seeds = B.RecruitScanner:_SeedSlices(1, cap + 10, cap)
+  check(seeds[1].lmin == cap and seeds[1].lmax == cap and seeds[2].lmax == cap - 1, game .. ": the sweep asks the cap first")
+  check(B.Compat.WhoFilter({ lmin = 1, lmax = 70 }) == "1-" .. cap, game .. ": a /who slice stops at the cap")
 end
 
 -- A scan whose /who came back with nobody says, on WoW: Forever, that the client may block it (audit B13, #45).
