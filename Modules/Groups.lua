@@ -203,6 +203,13 @@ function Groups:Prune(now, store)
     return removed
 end
 
+-- Whether SweepOffline has anything it could drop: a listing on the board, or a request either way.
+function Groups:HasAnythingToSweep()
+    local db, s = GuildOS.db, state()
+    if db and ((db.lfgGroups and next(db.lfgGroups)) or (db.lfgBoard and next(db.lfgBoard))) then return true end
+    return next(s.asked) ~= nil or next(s.requests) ~= nil
+end
+
 -- Whoever is not online any more (logged off, or left the guild) leaves the board, on every client
 -- (#449): a leader offline invites nobody, a player offline joins nothing, and what I asked of a
 -- leader who left, or who asked me, goes with them. Nothing is said on the wire: when they come back
@@ -472,6 +479,8 @@ function Groups:_GuildLine(g)
     return line
 end
 
+local ROSTER_KEEPALIVE = 300   -- an empty board still asks for the roster this often (#473)
+
 -- Once a minute: a group listed with "also post in guild chat" says it again every ANNOUNCE_EVERY,
 -- with the spots it has by then. A line the cooldown or the game held back is tried next minute.
 function Groups:Tick(now)
@@ -481,8 +490,16 @@ function Groups:Tick(now)
     local dropped = self:Prune(now) + board():Prune(now)
     if dropped > 0 then board():Refresh() end
     -- Who went offline is read from a fresh roster: asked for here, swept when it lands (OnGuildRoster).
-    self.sweepPending = true
-    GuildOS.Compat.GuildRoster()
+    -- An empty board has nobody to sweep, and asks only every ROSTER_KEEPALIVE (#473): ranks and who left
+    -- stay at most that old for the officer checks, at a fifth of the old once-a-minute traffic.
+    if self:HasAnythingToSweep() then
+        self.sweepPending = true
+        self.rosterAskedAt = now
+        GuildOS.Compat.GuildRoster()
+    elseif now - (self.rosterAskedAt or 0) >= ROSTER_KEEPALIVE then
+        self.rosterAskedAt = now
+        GuildOS.Compat.GuildRoster()
+    end
     self:_WarnExpiring(now)
     local g = self:Mine()
     if not g or not g.announce or self:OpenSpots(g.need) == 0 then return false end

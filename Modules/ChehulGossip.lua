@@ -609,18 +609,13 @@ local function Bare(name)
     return (name:lower():gsub("[%s%-]+", " "))
 end
 
--- Whether `sender` is on the roster at an officer's rank, by the whole name.
+-- Whether `sender` is on the roster at an officer's rank, by the whole name: the first line of that name, off the
+-- roster's map (GuildOS:RosterRanks, issue #473), not a read of the whole roster each time.
 local function OnRosterAsOfficer(sender)
     if not IsInGuild() then return false end
-    local wanted = Bare(sender)
     local maxRank = (GuildOS.db and GuildOS.db.settings and GuildOS.db.settings.officerMaxRank) or 1
-    for i = 1, GetNumGuildMembers() or 0 do
-        local name, _, rankIndex = GetGuildRosterInfo(i)
-        if name and not Compat.IsSecret(name, rankIndex) and Bare(name) == wanted then
-            return rankIndex ~= nil and rankIndex <= maxRank
-        end
-    end
-    return false
+    local rankIndex = GuildOS:RosterRanks(Bare)[Bare(sender)]
+    return type(rankIndex) == "number" and rankIndex <= maxRank
 end
 
 -- Whether `sender` is an officer, for what only an officer may say over GUILD: the guild's own ad and a

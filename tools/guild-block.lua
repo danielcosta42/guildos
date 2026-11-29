@@ -302,8 +302,14 @@ GuildOS:RecordFirstSeen()
 check(next(GuildOS.db.firstSeen) ~= nil and not newcomers(), "a first install does not list the guild as new members")
 NOW = NOW + 60
 ROSTER[4] = "Dan"
-GuildOS:RecordFirstSeen()
+check(GuildOS:RecordFirstSeen() == true, "a pass that read the roster says so")
 check(newcomers(), "whoever joins after it is new")
+-- The roster event's pass reads who is new when the member count moved, else once a minute (#473).
+local dan = GuildOS.db.firstSeen[GuildOS:GetPlayerKey("Dan", GetRealmName())]
+ROSTER[5] = "Eve"
+GuildOS:OnGuildRosterUpdate()
+local eveKey = GuildOS:GetPlayerKey("Eve", GetRealmName())
+check(GuildOS.db.firstSeen[eveKey] == NOW and dan ~= nil, "a roster event with one more member records the new one at once")
 GetNumGuildMembers, GetGuildRosterInfo = function() return 0 end, function() end
 
 -- ── The alliance's blocks: GOSGILD1 `alliance` and GOSALLY1 (alianca.md §3.2; the site's specs/123) ──────────
