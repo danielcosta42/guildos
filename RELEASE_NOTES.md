@@ -1,4 +1,4 @@
-## [2.9.3] - 2026-11-29
+## [2.9.4] - 2026-11-29
 
 ### Other
-- Fixed: whispering the invite keyword twice in a row no longer sends two /who back to back ("You are doing that too fast"). GuildOS now waits 6 seconds after any /who, yours, another addon's or its own.
+- Fixed: on WoW: Forever, "You are doing that too fast" after a loading screen (like the Deeprun Tram into Ironforge). GuildOS now waits a few seconds after each loading screen before sending its guild sync, and loot messages still go first.
