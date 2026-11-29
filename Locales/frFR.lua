@@ -5409,3 +5409,6 @@ L["+%d more (channels)"] = "+%d autres"
 -- The hidden channels' background messages, off on WoW: Forever until probed (#466; Modules/AllianceLink.lua)
 L["Background messages on the hidden channels (the allies' map, the family's hello and invite requests) are off on WoW: Forever. To turn them on, type /gos debug probe channel: they go on if its timer message comes back."] = "Les messages en arrière-plan des canaux cachés (la carte des alliés, le bonjour et les demandes d'invitation de la famille) sont désactivés sur WoW: Forever. Pour les activer, tapez /gos debug probe channel : ils s'activent si son message de minuterie revient."
 L["Background messages on the hidden channels are off: /gos debug probe channel measured them refused."] = "Les messages en arrière-plan des canaux cachés sont désactivés : /gos debug probe channel les a mesurés refusés."
+
+-- A character that changed guild mid-session holds the old guild's db until a reload (#471; Modules/AllianceLink.lua)
+L["This character changed guild: type /reload first."] = "Ce personnage a changé de guilde : tapez d'abord /reload."

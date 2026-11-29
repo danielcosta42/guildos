@@ -1235,6 +1235,13 @@ function Import:WarmAlliance()
     warmer:SetScript("OnUpdate", onUpdate)
 end
 
+-- AllianceBlock once the block has been read this session (the read ahead, or anything that asked), else nil: never
+-- the read itself, for the hidden channel's checks of each line (#471), which must not pay its 420 ms.
+function Import:AllianceBlockIfRead()
+    if self._allyRaw == nil then return nil end
+    return self:AllianceBlock()
+end
+
 function Import:AllianceBlock()
     local v = allyString()
     if v then
