@@ -893,6 +893,8 @@ function Link:_OnNotice(notice, channel)
     if not name or type(notice) ~= "string" or type(channel) ~= "string" then return end
     local base = channel:match("^%d+%.%s*(.+)$") or channel
     if base:lower() ~= name:lower() then return end
+    -- Anything but a join, a change or a leave refuses what we send: the timer sends wait (#466).
+    if notice == "THROTTLED" or not Link.NOTICE_OK[notice] then GuildOS.Compat.HoldChannel(name) end
     if notice == "THROTTLED" then self:_MarkThrottled() end
     if Link.NOTICE_OK[notice] then
         if notice ~= "YOU_LEFT" and self._joinError then
@@ -924,6 +926,9 @@ end
 
 -- "You have joined too many channels" comes as a system line, not a channel notice: it refuses the join in progress.
 function Link:_OnSystem(msg)
+    -- "Too fast" answering one of our timer sends (the map's, the family's): that channel's timer sends wait.
+    local own = GuildOS.Compat.OwnChannelThrottle(msg)
+    if own then GuildOS.Compat.HoldChannel(own) end
     if type(_G.ERR_CHAT_THROTTLED) == "string" and msg == _G.ERR_CHAT_THROTTLED then
         if self:ChannelIndex() then self:_MarkThrottled() end
         return
@@ -1594,13 +1599,23 @@ function Link:Initialize()
     GuildOS.Compat.HookChatSend(function(chatType, text)
         GuildOS:SafeCall(function() Link:OnPlayerChat(chatType, text) end)
     end)
-    local function hide(_, _, _, _, _, _, _, _, _, _, chanBaseName)
+    -- A notice may come with no base name (arg9 empty, #466): then the "5. Name" of arg4 says whose it is.
+    local function hide(_, _, _, _, _, chanString, _, _, _, _, chanBaseName)
+        if (chanBaseName == nil or chanBaseName == "") and type(chanString) == "string"
+            and not GuildOS.Compat.IsSecret(chanString) then
+            chanBaseName = chanString:match("^%d+%.%s*(.+)$")
+        end
         return Link:_Filter(chanBaseName)
     end
     for _, event in ipairs({ "CHAT_MSG_CHANNEL", "CHAT_MSG_CHANNEL_JOIN", "CHAT_MSG_CHANNEL_LEAVE",
                               "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER" }) do
         GuildOS.Compat.AddChatFilter(event, hide)
     end
+    -- The server's "too fast" answering one of our own timer sends, never the player's own line (#466).
+    GuildOS.Compat.AddChatFilter("CHAT_MSG_SYSTEM", function(_, _, msg)
+        if GuildOS.Compat.IsSecret(msg) then return false end
+        return GuildOS.Compat.OwnChannelThrottle(msg) ~= nil
+    end)
     local f = CreateFrame("Frame")
     GuildOS.Compat.RegisterEvent(f, "CHAT_MSG_CHANNEL")
     GuildOS.Compat.RegisterEvent(f, "CHAT_MSG_CHANNEL_NOTICE")

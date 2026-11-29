@@ -789,6 +789,20 @@ env.roster = { { "Ana", 0 } }
 fire("PLAYER_ENTERING_WORLD")
 runTimers(130)
 check(F:Active(), "the family on WoW: Forever")
+-- #466: WoW: Forever refuses addon messages on custom channels, and each refusal is a line in the player's chat. With
+-- no /gos debug probe channel measuring one through, nothing goes on the channel: not the hello at HI_DELAY, not the
+-- watchdog's, not a job's.
+local function onChannel()
+  local n = 0
+  for _, m in ipairs(env.addon) do if m.channel == "CHANNEL" then n = n + 1 end end
+  return n
+end
+check(onChannel() == 0 and not F._hiSaid, "WoW: Forever, no channel probe: no hello went on the channel")
+check(not F:SayHi() and not F:Send("hi", { "-" }) and onChannel() == 0, "nor any other addon message")
+GuildOSDB.probeChannel = { timer = false, click = true }
+check(not F:Send("hi", { "-" }) and onChannel() == 0, "nor once the probe measured a timer's refused")
+GuildOSDB.probeChannel = { timer = true, click = true }
+check(F:Send("hi", { "-" }) and onChannel() == 1, "the probe measured one through (the player's opt-in): it goes")
 addonLine(F:ChannelName(), F.EncodeMsg("inv", 3, 1, 0, { "Recruta" }), "Chefe-Sobrenome")
 local AQ = GuildOS.ActionQueue
 check(AQ:NextTyped() == "Recruta" and AQ:TypedNote("Recruta"):find("asks you to invite Recruta: " .. MAIN .. " is full", 1, true)
@@ -810,5 +824,56 @@ check(AQ:NextTyped() == "Outra", "a member's 'took' changes nothing")
 addonLine(F:ChannelName(), F.EncodeMsg("took", 3, 2, 0, { "Outra" }), "Ofi")
 check(AQ:NextTyped() == nil, "another officer of ours took it: the line goes")
 check(AQ:TypedNote("Recruta") == nil, "the note goes with its line")
+
+-- ════════════════════════════════════════════════════════════════════════
+-- 6. A refusal of the channel holds its addon messages, longer each time (#466)
+-- ════════════════════════════════════════════════════════════════════════
+load("tbc", BRANCH, 0)
+F = GuildOS.Family
+env.block = { guild = BRANCH, at = 1790999000, family = contract() }
+env.roster = { { "Ana", 0 } }
+fire("PLAYER_ENTERING_WORLD")
+runTimers(130)
+local chan = F:ChannelName()
+check(F:Active() and F:ChannelIndex() and F:Send("hi", { "-" }), "TBC Anniversary, no probe: the family's messages go")
+-- The notice as WoW: Forever hands it: a kind we do not know, no base name, the channel only in arg4.
+local function refuse(kind)
+  fire("CHAT_MSG_CHANNEL_NOTICE", kind or "NOT_PERMITTED", "", "", "7. " .. chan, "", "", 0, 7, "")
+end
+local function hidden(event, ...)
+  for _, fn in ipairs(env.filters[event] or {}) do if fn(nil, event, ...) then return true end end
+  return false
+end
+check(hidden("CHAT_MSG_CHANNEL_NOTICE", "NOT_PERMITTED", "", "", "7. " .. chan, "", "", 0, 7, ""),
+  "a notice of our channel with an empty base name is hidden all the same (arg4)")
+check(not hidden("CHAT_MSG_CHANNEL_NOTICE", "NOT_PERMITTED", "", "", "2. Trade - City", "", "", 0, 2, ""),
+  "another channel's is not")
+local t0 = env.clock
+refuse()
+check(not F:Send("hi", { "-" }), "a refusal: the channel's messages wait")
+env.clock = t0 + 59
+check(not F:Send("hi", { "-" }), "for a minute")
+env.clock = t0 + 61
+check(F:Send("hi", { "-" }), "then go again")
+refuse()
+env.clock = t0 + 61 + 119
+check(not F:Send("hi", { "-" }), "refused again after the hold: two minutes now")
+env.clock = t0 + 61 + 121
+check(F:Send("hi", { "-" }), "and then it goes")
+local t1 = env.clock
+refuse("THROTTLED")
+env.clock = t1 + 239
+check(not F:Send("hi", { "-" }), "\"throttled\" holds it too, doubled again: four minutes")
+for _ = 1, 6 do env.clock = env.clock + 2000; refuse(); env.clock = env.clock + 1 end
+env.clock = env.clock + 61
+check(F:Send("hi", { "-" }), "a quiet quarter of an hour past a hold starts it again at a minute")
+for _ = 1, 8 do refuse(); env.clock = env.clock + GuildOS.Compat.CHANNEL_HOLD_MAX + 1 end
+refuse()
+local held, left = GuildOS.Compat.ChannelHeld(chan, env.clock)
+check(held and left == GuildOS.Compat.CHANNEL_HOLD_MAX and GuildOS.Compat.CHANNEL_HOLD_MAX == 900,
+  "refused time after time: never held past a quarter of an hour")
+env.clock = env.clock + GuildOS.Compat.CHANNEL_HOLD_MAX + 1
+refuse("YOU_JOINED")
+check(F:Send("hi", { "-" }), "a join notice holds nothing")
 
 print(("family: %d checks passed"):format(checks))

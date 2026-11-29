@@ -86,6 +86,7 @@ Family.DUP_WINDOW = 10      -- seconds a /g line drawn from one channel keeps it
 Family.DUP_MAX    = 200
 Family.HI_REPLY_GAP = 30    -- seconds between two hellos sent back to somebody new
 Family.HI_REPLY_MAX = 5     -- seconds an officer waits, at random, before answering one
+Family.NOTICE_OK = { YOU_JOINED = true, YOU_CHANGED = true, YOU_LEFT = true, SUSPENDED = true, THROTTLED = true }
 Family.JOIN_REFUSED = { WRONG_PASSWORD = true, BANNED = true, INVALID_NAME = true, TOO_MANY_CHANNELS = true }
 
 Family.stats = { sent = 0, unsent = 0, heard = 0, shown = 0, dropped = 0, withheld = 0, msgs = 0, msgDropped = 0 }
@@ -770,6 +771,8 @@ function Family:_OnNotice(notice, channel)
     if not name or type(notice) ~= "string" or type(channel) ~= "string" then return end
     local base = channel:match("^%d+%.%s*(.+)$") or channel
     if base:lower() ~= name:lower() then return end
+    -- Anything but a join, a change or a leave refuses what we send: our timer sends wait (#466).
+    if notice == "THROTTLED" or not Family.NOTICE_OK[notice] then GuildOS.Compat.HoldChannel(name, clock()) end
     if notice == "THROTTLED" then self._throttledAt = clock() return end
     if notice == "YOU_JOINED" or notice == "YOU_CHANGED" or notice == "SUSPENDED" then self._joinError = nil return end
     if notice == "YOU_LEFT" then return end
@@ -936,18 +939,22 @@ function Family:OnMessage(kind, fn)
     if type(kind) == "string" and type(fn) == "function" then self.handlers[kind] = fn end
 end
 
--- Says a message of `kind` on the channel (an addon message: it may go from a timer). Whether it went.
+-- Says a message of `kind` on the channel (an addon message: it may go from a timer). Whether it went. Never on
+-- WoW: Forever unless /gos debug probe channel measured it working (Compat.ChannelAddonOK), nor while a refusal of
+-- the channel holds it (Compat.ChannelHeld, #466).
 function Family:Send(kind, fields)
     local fam, mine = self:Get(), self:Mine()
     local index = mine and self:ChannelIndex()
     if not index or self:Throttled() then return false end
-    local probe = type(GuildOSDB) == "table" and GuildOSDB.probeChannel
-    if type(probe) == "table" and probe.timer == false then return false end
-    if GuildOS.Compat.InChatLockdown and GuildOS.Compat.InChatLockdown() then return false end
+    local Compat = GuildOS.Compat
+    local name = self:ChannelName()
+    if not Compat.ChannelAddonOK() or Compat.ChannelHeld(name) then return false end
+    if Compat.InChatLockdown and Compat.InChatLockdown() then return false end
     local _, gi = Family.GuildOf(fam, mine)
     local _, _, rank = GetGuildInfo("player")
     GuildOS.Compat.SendAddonMessage(Family.PREFIX, Family.EncodeMsg(kind, fam.version, gi, rank, fields),
                                     "CHANNEL", index, "BULK")
+    Compat.NoteChannelSend(name)
     self.stats.msgs = self.stats.msgs + 1
     return true
 end
@@ -1335,7 +1342,12 @@ function Family:Initialize()
     self:OnMessage("hi", function(...) Family:_OnHi(...) end)
     self:OnMessage("inv", function(...) Family:_OnInvite(...) end)
     self:OnMessage("took", function(...) Family:_OnTook(...) end)
-    local function hide(_, _, _, _, _, _, _, _, _, _, chanBaseName)
+    -- A notice may come with no base name (arg9 empty, #466): then the "5. Name" of arg4 says whose it is.
+    local function hide(_, _, _, _, _, chanString, _, _, _, _, chanBaseName)
+        if (chanBaseName == nil or chanBaseName == "") and type(chanString) == "string"
+            and not GuildOS.Compat.IsSecret(chanString) then
+            chanBaseName = chanString:match("^%d+%.%s*(.+)$")
+        end
         return Family:_Filter(chanBaseName)
     end
     for _, event in ipairs({ "CHAT_MSG_CHANNEL", "CHAT_MSG_CHANNEL_JOIN", "CHAT_MSG_CHANNEL_LEAVE",

@@ -300,6 +300,34 @@ for attempt, delay in ipairs({ 1, 2, 4, 8 }) do
 end
 last().cb(nil, false, 18)
 check(#timers == 4 and #errors == 1 and errors[1]:find("result 18", 1, true), "after four retries it is recorded and dropped")
+-- #466: a BULK message on a custom channel (the alliance map, the family's hello) is never retried: the next tick says
+-- it again, and each retry is one more line the server holds against the player.
+Compat.SendAddonMessage("GuildOSAM", "pos", "CHANNEL", 5, "BULK")
+check(last().chattype == "CHANNEL" and last().prio == "BULK", "a BULK channel message goes through ChatThrottleLib")
+last().cb(nil, false, 18)
+check(#timers == 4 and #errors == 1, "a channel throttle on it: dropped, no retry (recorded once, as result 18 is)")
+local nSent = #sent
+Compat.SendAddonMessage("GuildOSAM", "pos", "CHANNEL", 5, "NORMAL")
+last().cb(nil, false, 18)
+check(#timers == 5 and timers[5][1] == 1, "a NORMAL one on a channel is still retried")
+timers[5][2]()
+check(#sent == nSent + 2 and last().text == "pos", "and resent")
+last().cb(nil, true, 0)
+table.remove(timers, 5)
+-- Whether a timer's addon message may go on a custom channel: on WoW: Forever only the probe's measured success.
+do
+  local c, keepA, keepR, keepDB = GuildOS.Client, GuildOS.Client.isAnniversary, GuildOS.Client.isRetail, GuildOSDB
+  local function ok(anniv, retail, timer)
+    c.isAnniversary, c.isRetail = anniv, retail
+    GuildOSDB = timer ~= "none" and { probeChannel = { timer = timer } } or nil
+    return Compat.ChannelAddonOK()
+  end
+  check(ok(false, false, "none") == false and ok(false, false, nil) == false and ok(false, false, false) == false
+    and ok(false, false, true) == true, "WoW: Forever: a channel addon message from a timer only once the probe measured one through")
+  check(ok(true, false, "none") and ok(true, false, nil) and not ok(true, false, false) and ok(true, false, true)
+    and ok(false, true, "none") and not ok(false, true, false), "Anniversary and retail: unless the probe measured one refused")
+  c.isAnniversary, c.isRetail, GuildOSDB = keepA, keepR, keepDB
+end
 
 Compat.SendAddonMessage("GuildOS", "f", "GUILD"); last().cb(nil, false, 9)
 Compat.SendAddonMessage("GuildOS", "g", "GUILD"); last().cb(nil, false, 9)

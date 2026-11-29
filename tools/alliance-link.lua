@@ -453,6 +453,60 @@ do
   ERR_CHAT_THROTTLED = nil
 end
 
+-- #466: WoW: Forever answers addon messages on the channel with notices of kinds we do not know, with no base name
+-- (arg9 empty): hidden all the same, by the "5. Name" of arg4, and the channel's timer sends wait.
+do
+  local Compat = GuildOS.Compat
+  local function hiddenBy(event, ...)
+    for _, fn in ipairs(filters[event] or {}) do if fn(nil, event, ...) then return true end end
+    return false
+  end
+  check(hiddenBy("CHAT_MSG_CHANNEL_NOTICE", "NOT_PERMITTED", "", "", "5. " .. CH, "", "", 0, 5, ""),
+    "a notice of an unknown kind with an empty base name is hidden (arg4)")
+  check(hiddenBy("CHAT_MSG_CHANNEL_NOTICE", "NOT_PERMITTED", "", "", "5. " .. CH, "", "", 0, 5, nil),
+    "and with none at all")
+  check(not hiddenBy("CHAT_MSG_CHANNEL_NOTICE", "NOT_PERMITTED", "", "", "2. Trade - City", "", "", 0, 2, ""),
+    "another channel's notice still prints")
+  check(not hiddenBy("CHAT_MSG_CHANNEL", "oi", "Bob", "", "1. General - City", "", "", 0, 1, "General"),
+    "and General's lines")
+  local NOW0, throttledAt = NOW, Link._throttledAt
+  Compat._channelHolds = {}
+  NOW = NOW + 1000
+  recv.fn(recv, "CHAT_MSG_CHANNEL_NOTICE", "NOT_PERMITTED", "", "", "5. " .. CH, "", "", 0, 5, "")
+  local held, left = Compat.ChannelHeld(CH)
+  check(held and left == 60, "the refusal holds the channel's timer sends a minute")
+  check(Link:JoinError() and Link:JoinError().reason == "NOT_PERMITTED", "and is kept as before")
+  NOW = NOW + 61
+  recv.fn(recv, "CHAT_MSG_CHANNEL_NOTICE", "NOT_PERMITTED", "", "", "5. " .. CH, "", "", 0, 5, "")
+  held, left = Compat.ChannelHeld(CH)
+  check(held and left == 120, "refused again: two minutes")
+  NOW = NOW + 121
+  recv.fn(recv, "CHAT_MSG_CHANNEL_NOTICE", "YOU_JOINED", "", "", "5. " .. CH, "", "", 0, 5, CH)
+  check(not Compat.ChannelHeld(CH) and not Link:JoinError(), "a join holds nothing, and clears the refusal")
+  -- The "too fast" system line: hidden only right after our own timer send, never after the player's own line.
+  ERR_CHAT_THROTTLED = "The number of messages that can be sent to this channel is limited."
+  NOW = NOW + 100
+  Compat._channelHolds = {}
+  check(not hiddenBy("CHAT_MSG_SYSTEM", ERR_CHAT_THROTTLED), "no send of ours: the line prints")
+  Compat.NoteChannelSend(CH)
+  NOW = NOW + 1
+  check(hiddenBy("CHAT_MSG_SYSTEM", ERR_CHAT_THROTTLED), "a second after our timer send: hidden")
+  check(not hiddenBy("CHAT_MSG_SYSTEM", "You are in a group."), "never another system line")
+  recv.fn(recv, "CHAT_MSG_SYSTEM", ERR_CHAT_THROTTLED)
+  check(Compat.ChannelHeld(CH), "and that channel's timer sends wait")
+  NOW = NOW + 3
+  check(not hiddenBy("CHAT_MSG_SYSTEM", ERR_CHAT_THROTTLED), "past OWN_SEND_WINDOW it prints again")
+  Compat.NoteChannelSend(CH)
+  box.attrs.chatType, box.text = "SAY", "oi"
+  box:ParseText(1)
+  NOW = NOW + 1
+  check(not hiddenBy("CHAT_MSG_SYSTEM", ERR_CHAT_THROTTLED), "the player typed a line meanwhile: it prints, theirs")
+  ERR_CHAT_THROTTLED = nil
+  -- Back to the hour the checks below were written for.
+  Compat._channelHolds, Compat._ownSend, Compat._typedAt = {}, nil, nil
+  NOW, Link._throttledAt = NOW0, throttledAt
+end
+
 -- A frame without a handler to replay through gets the line as /g reads.
 local plain = Link.FormatPlain("Guilda B", "Bob-Realm", "oi")
 check(plain:find("|Hchannel:GUILD|h[Guild]|h", 1, true) and plain:find("|Hplayer:Bob-Realm|h", 1, true), "the plain line reads as /g")

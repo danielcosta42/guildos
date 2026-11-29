@@ -134,8 +134,9 @@ function AM:_ReadSelf()
 end
 
 -- The channel's number when a line may go on it now, or nil: joined, the server not saying "too fast" lately (the
--- channel's notice, or the whisper queue's backoff after ERR_GENERIC_THROTTLE), and the probe not having measured
--- a channel addon message from a timer refused here.
+-- channel's notice, or the whisper queue's backoff after ERR_GENERIC_THROTTLE), a timer's addon message allowed on a
+-- custom channel here (Compat.ChannelAddonOK: on WoW: Forever only once the probe measured it), and no refusal of
+-- the channel holding it (Compat.ChannelHeld, #466).
 function AM:_Channel()
     local L = link()
     local index = L and L:ChannelIndex()
@@ -143,8 +144,8 @@ function AM:_Channel()
     if L.Throttled and L:Throttled() then return nil end
     local Q = GuildOS.WhisperQueue
     if Q and Q.Interval and Q.INTERVAL and Q:Interval() > Q.INTERVAL then return nil end
-    local probe = type(GuildOSDB) == "table" and GuildOSDB.probeChannel
-    if type(probe) == "table" and probe.timer == false then return nil end
+    local Compat = GuildOS.Compat
+    if not Compat.ChannelAddonOK() or Compat.ChannelHeld(L:ChannelName()) then return nil end
     return index
 end
 
@@ -152,6 +153,7 @@ function AM:_Say(line)
     local index = self:_Channel()
     if not index or not line then return false end
     GuildOS.Compat.SendAddonMessage(self.PREFIX, line, "CHANNEL", index, "BULK")
+    GuildOS.Compat.NoteChannelSend(link():ChannelName())
     return true
 end
 
