@@ -98,7 +98,7 @@ local TWO_BOBS = {
 -- WoW: Forever forbids C_GuildInfo.SetNote to addons: no Add note, no !note, and the write never calls it.
 GuildOS.Client.isAnniversary = false
 client({ roster = ANA, setNote = true, global = true })
-check(Compat.CanEditPublicNote() == false, "off Anniversary Guild OS may not write a public note")
+check(Compat.CanEditPublicNote() == false, "off Anniversary GuildOS may not write a public note")
 local ok, why = Compat.SetGuildPublicNote("Ana", "LFG Kara", "Firemaw")
 check(ok == false and why == "no-permission" and #writes == 0, "and the write never reaches the game")
 -- What follows is the write itself, which only Anniversary has.
@@ -238,7 +238,7 @@ check(#printed == 0 and #timers == 0 and #writes == 0,
 
 client({ roster = ANA, setNote = true, canEdit = false })
 onEvent(nil, "CHAT_MSG_GUILD", "!note LFG Kara", "Ana-Firemaw")
-check(#printed == 1 and said("«You cannot edit public notes. Only an officer who is online now and running Guild OS can apply !note; if none is, type it again later.»")
+check(#printed == 1 and said("«You cannot edit public notes. Only an officer who is online now and running GuildOS can apply !note; if none is, type it again later.»")
   and #timers == 0 and #writes == 0,
   "the member who typed a !note their character cannot apply is told, once, on their own client, that only an officer online now can")
 
@@ -303,7 +303,7 @@ do
   local C = GuildOS.Compat
   local keepCan, keepRank = C.CanEditPublicNote, C.RankEditsNote
   C.CanEditPublicNote, C.RankEditsNote = function() return true end, function() return true end
-  check(NoteCommand:EditMode() == "write", "Anniversary with the permission: written by Guild OS")
+  check(NoteCommand:EditMode() == "write", "Anniversary with the permission: written by GuildOS")
   C.CanEditPublicNote = function() return false end
   check(NoteCommand:EditMode() == "game", "Forever or retail, the rank may: the game's roster")
   C.RankEditsNote = function() return false end

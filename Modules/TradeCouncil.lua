@@ -379,7 +379,7 @@ end
 -- Offer a tradeable item from my bags to the raid. Returns the offer, or nil and says why.
 function TradeCouncil:Offer(link)
     if not GuildOS:LootSystemActive() then
-        GuildOS:Print(L["Your guild hands out loot outside Guild OS (External / Off)."])
+        GuildOS:Print(L["Your guild hands out loot outside GuildOS (External / Off)."])
         return nil
     end
     if not IsInRaid() then

@@ -112,7 +112,7 @@ S:Initialize()
 -- ── Nothing from the site ───────────────────────────────────────────────
 check(A:Renown() == nil, "no block: no renown")
 check(#A:Earned() == 0 and #A:Next() == 0, "and nothing to list")
-check(#D:Build(NOW - DAY) == 1 and has(D:Build(NOW - DAY), "Set up Guild OS"), "the digest: only the officers' reminder")
+check(#D:Build(NOW - DAY) == 1 and has(D:Build(NOW - DAY), "Set up GuildOS"), "the digest: only the officers' reminder")
 
 -- ── Achievements ────────────────────────────────────────────────────────
 inbox(HEAD .. [[,"achievements":{"renown":135,"level":2,"earned":[

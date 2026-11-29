@@ -555,7 +555,7 @@ check(byKey["Guild-"].copy and not byKey["Guild-"].merged and not byKey["Guild-R
 check(not byKey["Guild-FarRealm"].copy and byKey["Guild-FarRealm"].protected and GuildOS:MergeGuildDB("Guild-FarRealm") == nil,
   "another realm's key of the same name: never a copy, never merged, still protected")
 local eraseText = GuildOS:EraseGuildDataText()
-check(eraseText:find("Guild (Realm), the Guild OS data in use", 1, true) and eraseText:find("Guild (?)", 1, true)
+check(eraseText:find("Guild (Realm), the GuildOS data in use", 1, true) and eraseText:find("Guild (?)", 1, true)
   and eraseText:find("Merge", 1, true), "Erase names the database in use and its size, and points to Merge: " .. eraseText)
 shown = nil
 GuildOS:AskEraseGuildData()
@@ -639,7 +639,7 @@ local keepPrint = GuildOS.Print
 GuildOS.Print = function(_, m) said[#said + 1] = tostring(m) end
 local T0 = 1800000000
 check(BK:KeepBeforeUpgrade(old, "Old-Realm", T0), "an older version's database: its old shapes are kept before converting")
-check(said[1] == "Guild OS updated its saved data format. A backup was kept: /gos backup to manage it.", "and one line says so")
+check(said[1] == "GuildOS updated its saved data format. A backup was kept: /gos backup to manage it.", "and one line says so")
 local slot = GuildOSDB._prevVersion["Old-Realm"]
 check(slot.recipes == old.recipes and slot.gear[ME] == oldGear and slot.gear[BOB] == nil and slot.at == T0,
   "by reference: the old recipe lists and each old gear table, nothing copied")
@@ -679,7 +679,7 @@ GuildOS.ShowExportPopup = function(_, title, text) exported = { title, text } en
 BK:Command("")
 check(exported and said[#said] and said[#said]:find("/gos backup previous", 1, true), "/gos backup: the backup, and the kept one said")
 BK:Command("previous")
-check(exported[1] == "Guild OS Backup (previous version)" and exported[2] == str, "/gos backup previous shows its string")
+check(exported[1] == "GuildOS Backup (previous version)" and exported[2] == str, "/gos backup previous shows its string")
 -- Seven days on, it goes by itself; never cumulative: one slot per guild.
 check(BK:PrunePrevious(T0 + 6 * 86400) == 0 and BK:Previous(), "six days on: still kept")
 check(BK:PrunePrevious(T0 + 7 * 86400) == 1 and BK:Previous() == nil and GuildOSDB._prevVersion == nil, "seven days on: gone")

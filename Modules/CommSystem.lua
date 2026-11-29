@@ -841,7 +841,7 @@ function CommSystem:HandleVersionCheck(_sender, ver)
     C_Timer.After(self.NOTICE_WAIT, function()
         self.noticeDue = nil
         self.noticesSaid = (self.noticesSaid or 0) + 1
-        GuildOS:Print(string.format(L["Guild OS %s is out, you have %s. Update it on CurseForge."], self.newestSeen, cur))
+        GuildOS:Print(string.format(L["GuildOS %s is out, you have %s. Update it on CurseForge."], self.newestSeen, cur))
     end)
 end
 
@@ -979,10 +979,10 @@ function CommSystem:ReportSync(window)
     local arrived = 0
     for _ in pairs(window or {}) do arrived = arrived + 1 end
     local _, withAddon = self:GetSyncHealth()
-    GuildOS:Print(string.format(L["Sync: data from %d member(s) arrived; %d member(s) have Guild OS."],
+    GuildOS:Print(string.format(L["Sync: data from %d member(s) arrived; %d member(s) have GuildOS."],
         arrived, withAddon or 0))
     if arrived == 0 then
-        GuildOS:Print(L["No member data arrived. Check that guildmates with Guild OS are online, then type /guildos errors to see what failed."])
+        GuildOS:Print(L["No member data arrived. Check that guildmates with GuildOS are online, then type /guildos errors to see what failed."])
     end
     return arrived, withAddon
 end

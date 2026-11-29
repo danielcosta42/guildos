@@ -1269,7 +1269,7 @@ function GuildOS:ShowProfessionReminder(staleProfessions)
     GuildOS:ApplyFont(titleFS, 11)
     titleFS:SetPoint("TOPLEFT", icon, "TOPRIGHT", 8, -2)
     titleFS:SetTextColor(C.gold.r, C.gold.g, C.gold.b)
-    titleFS:SetText(L["Guild OS — Profession Sync Required"])
+    titleFS:SetText(L["GuildOS — Profession Sync Required"])
 
     -- Description
     -- Kept in English as keys; shown in the reader's language (issue #114).
@@ -1924,12 +1924,12 @@ end
 function GuildOS:AskDeleteGuildDB(key, after)
     if self:IsProtectedGuildDB(key) or not GuildOS.IsGuildDBKey(key, GuildOSDB and GuildOSDB[key]) then return false end
     GuildOS.Dialogs["GUILDOS_DELETE_GUILD_DB"] = GuildOS.Dialogs["GUILDOS_DELETE_GUILD_DB"] or {
-        text = L["Delete every Guild OS record of %s on this account? This cannot be undone."],
+        text = L["Delete every GuildOS record of %s on this account? This cannot be undone."],
         button1 = L["Delete"], button2 = L["Cancel"],
         OnAccept = function(dialog)
             local d = dialog and dialog.data
             if d and GuildOS:DeleteGuildDB(d.key) then
-                GuildOS:Print(string.format(L["Deleted the Guild OS data of %s."], d.label))
+                GuildOS:Print(string.format(L["Deleted the GuildOS data of %s."], d.label))
                 if d.after then d.after() end
             end
         end,

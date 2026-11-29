@@ -397,7 +397,7 @@ local BIRTHDAY_MARK = MARK .. "birthday"
 function GameCalendar.BirthdaySpec(b)
     local title = firstLetters(string.format(L["Birthday: %s"], tostring(b.name or "")), GameCalendar.TITLE_MAX)
     local room = GameCalendar.DESC_MAX - letters(BIRTHDAY_MARK) - 1
-    local text = firstLetters(L["A birthday shared in Guild OS."], math.max(room, 0))
+    local text = firstLetters(L["A birthday shared in GuildOS."], math.max(room, 0))
     local hour = GuildOS.Birthdays and GuildOS.Birthdays.GAME_HOUR or 12
     local clock = { year = b.year, month = b.month, day = b.day, hour = hour, minute = 0 }
     return { title = title, description = text .. "\n" .. BIRTHDAY_MARK, clock = clock,

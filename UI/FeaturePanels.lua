@@ -1314,7 +1314,7 @@ function GuildOS:RefreshTrialsPanel(parent)
             end
         end
 
-        put(row.sponsorText, data.sponsor or "?", P.silver)
+        put(row.sponsorText, GuildOS.TrialTracker.SponsorLabel(data.sponsor), P.silver)
         row.sponsorText:SetShown(not narrow)
 
         local daysRem = GuildOS.TrialTracker:GetDaysRemaining(trial.key)
@@ -1413,7 +1413,7 @@ function GuildOS:RefreshTrialsPanel(parent)
             local infoFS = detailFrame.infoFS
             infoFS:ClearAllPoints()
             infoFS:SetPoint("TOPLEFT", 10, dY)
-            infoFS:SetText(format(L["Started: %s  |  Day %d  |  Sponsor: %s"], startStr, daysSince or 0, data.sponsor or "?"))
+            infoFS:SetText(format(L["Started: %s  |  Day %d  |  Sponsor: %s"], startStr, daysSince or 0, GuildOS.TrialTracker.SponsorLabel(data.sponsor)))
             infoFS:Show()
             dY = dY - 16
 

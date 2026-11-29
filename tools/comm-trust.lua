@@ -228,12 +228,12 @@ check(CS:SyncCounters().senders[MEMBER].reasons.chunks == 1, "a message whose ch
 
 -- Ten seconds after the sync, one line says what came in.
 runTimers(CS.SYNC_REPORT_DELAY)
-check(printedHas("Sync: data from 1 member(s) arrived; 1 member(s) have Guild OS."), "the sync reports what arrived")
+check(printedHas("Sync: data from 1 member(s) arrived; 1 member(s) have GuildOS."), "the sync reports what arrived")
 check(not printedHas("No member data arrived."), "with data in, no hint")
 printed = {}
 CS:FullSync()
 runTimers(CS.SYNC_REPORT_DELAY)
-check(printedHas("Sync: data from 0 member(s) arrived; 1 member(s) have Guild OS.")
+check(printedHas("Sync: data from 0 member(s) arrived; 1 member(s) have GuildOS.")
   and printedHas("/guildos errors"), "a sync nothing answered says so, and points at /guildos errors")
 
 -- Bounded: past MAX_STAT_SENDERS only the totals grow.

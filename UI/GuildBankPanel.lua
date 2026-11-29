@@ -647,7 +647,7 @@ local function blurb(card, text, opts)
 end
 
 local function emptyBankText()
-    return L["Nobody with Guild OS has opened the guild bank yet. Open it once and every member sees it here."]
+    return L["Nobody with GuildOS has opened the guild bank yet. Open it once and every member sees it here."]
 end
 
 -- A sub-screen's board (UI:CreateBoard) on `p`, its cards' layout redone with board:Layout().
@@ -1328,7 +1328,7 @@ local function buildLedger(p)
             return order[a] < order[b]
         end)
         list:SetData(rows)
-        list:ShowEmpty(#rows == 0 and L["No ledger lines yet. They are read each time someone with Guild OS opens the bank."] or nil)
+        list:ShowEmpty(#rows == 0 and L["No ledger lines yet. They are read each time someone with GuildOS opens the bank."] or nil)
 
         local db = B:Store()
         goldValue:SetText(db.moneyNow and paperMoney(db.moneyNow) or "—")
@@ -2232,7 +2232,7 @@ local function buildDrawer()
     list:SetPoint("BOTTOMRIGHT", foot, "TOPRIGHT", -3, 4)
     local steps = stepper(foot, { L["Take out"], L["Sell"], L["Gold back"] }, {
         L["Takes the marked stacks out of the bank into your bags."],
-        L["At any vendor, the Guild OS window there sells only what came out of the bank."],
+        L["At any vendor, the GuildOS window there sells only what came out of the bank."],
         L["Back at the bank, deposit the gold the sale made."],
     })
     steps:SetPoint("TOPLEFT", foot, "TOPLEFT", Kit.PAD - 3, -10)
@@ -2310,7 +2310,7 @@ local function buildDrawer()
         local step = (done and 1) or (owed > 0 and 3) or (out > 0 and takeable == 0 and 2) or 1
         steps:Set(step)
         steps:Layout(INNER)
-        hint:SetText(out > 0 and string.format(L["%d stacks taken out. Sell them at any vendor with the Guild OS button."], out) or "")
+        hint:SetText(out > 0 and string.format(L["%d stacks taken out. Sell them at any vendor with the GuildOS button."], out) or "")
         hint:SetShown(out > 0)
 
         stop:SetShown(done ~= nil)
@@ -2375,7 +2375,7 @@ local function buildBar()
     local mark = strip:CreateFontString(nil, "OVERLAY")
     GuildOS:ApplyFont(mark, 14, "windowTitle")
     mark:SetTextColor(C.gold.r, C.gold.g, C.gold.b)
-    mark:SetText("Guild OS")
+    mark:SetText("GuildOS")
     mark:SetWordWrap(false)
     local function button(text, variant)
         local b = UI:CreateButton(strip, text, 60, BAR_BTN_H)
@@ -2396,7 +2396,7 @@ local function buildBar()
     -- The cleanup (officers): opens the drawer beside the bank, where all of it happens.
     local take = button(L["Cleanup"])
     take:SetScript("OnClick", function() showDrawer(not (drawer and drawer:IsShown())) end)
-    local open = button(L["Open in Guild OS"])
+    local open = button(L["Open in GuildOS"])
     open:SetScript("OnClick", function() if UI.OpenWindow then UI:OpenWindow("bank", "tabs") end end)
     local sep = strip:CreateTexture(nil, "ARTWORK")
     sep:SetTexture(WHITE)
@@ -2419,7 +2419,7 @@ local function buildBar()
     end)
     explain(all, L["Organize all"], { L["Every tab your rank may organize, one after the other."] })
     explain(take, L["Cleanup"], { L["What the bank holds that nobody takes. Mark what goes; at the bank the bar takes it out, at a vendor it sells only that, and the gold goes back in."] })
-    explain(open, L["Open in Guild OS"], { L["The bank's inventory, tabs, ledger, needs and requests in the Guild OS window."] })
+    explain(open, L["Open in GuildOS"], { L["The bank's inventory, tabs, ledger, needs and requests in the GuildOS window."] })
 
     -- Where the bar sits: where the player dragged it, or over the top of the game's bank, outside
     -- it (under it, it covered the bank's own log tabs).
@@ -2457,7 +2457,7 @@ local function buildBar()
         GuildOS:SetSetting("gbankBarPos", nil)
         bar:Place()
     end)
-    explain(grip, "Guild OS", { L["Drag to move the bar. Right-click to put it back over the bank."] })
+    explain(grip, "GuildOS", { L["Drag to move the bar. Right-click to put it back over the bank."] })
 
     -- Lay what shows from the left, each at its own width, and size the bar to it: bar.laid lists
     -- { frame, x, w } (x from the strip's left), bar.contentW the strip's width.

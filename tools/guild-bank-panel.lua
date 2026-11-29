@@ -244,9 +244,9 @@ for _, sub in ipairs({ "inventory", "tabs", "ledger", "needs", "requests", "clea
 end
 panel.SelectSub("inventory")
 lay(panel)
-check(shows(panel, "Nobody with Guild OS has opened the guild bank yet."), "an empty bank says how to fill it")
+check(shows(panel, "Nobody with GuildOS has opened the guild bank yet."), "an empty bank says how to fill it")
 panel.SelectSub("tabs")
-check(shows(panel, "Nobody with Guild OS has opened the guild bank yet."), "and so does the tab grid")
+check(shows(panel, "Nobody with GuildOS has opened the guild bank yet."), "and so does the tab grid")
 
 -- ── With a bank ─────────────────────────────────────────────────────────
 Bank:ApplySnapshot({ tabs = {
@@ -464,7 +464,7 @@ do
   for _, code in ipairs(codes) do
     local T = localeTable(code)
     B.one.label:SetText(T["Organize tab"]); B.all.label:SetText(T["Organize all"])
-    B.take.label:SetText(string.format(T["Cleanup (%d)"], 128)); B.open.label:SetText(T["Open in Guild OS"])
+    B.take.label:SetText(string.format(T["Cleanup (%d)"], 128)); B.open.label:SetText(T["Open in GuildOS"])
     barFrame:Layout()
     barFits(code)
     -- A run: Pause and Stop, and how far it got.
@@ -510,7 +510,7 @@ do
   check(not B.one.enabled and nOne >= 3, "and, disabled, says why")
   check(tipOf(B.all):find("Every tab your rank may organize", 1, true), "Organize all explains itself")
   check(tipOf(B.take):find("What the bank holds that nobody takes", 1, true), "the cleanup explains itself")
-  check(tipOf(B.open):find("ledger, needs and requests", 1, true), "Open in Guild OS says what it opens")
+  check(tipOf(B.open):find("ledger, needs and requests", 1, true), "Open in GuildOS says what it opens")
   check(not shows(barFrame, "Merges stacks"), "and the bar draws no explanation of its own")
   check(tipOf(drawer.steps.parts[2]):find("vendor", 1, true), "a step says what it is")
   drawer:Show(); drawer:Draw()

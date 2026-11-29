@@ -79,7 +79,7 @@ end
 -- One line in the login digest, every three days at most.
 function Activation:GetDigestLine(now)
     if not self:ShouldShow(now) or now - (GuildOS.db.activation.remindedAt or 0) < REMIND_S then return nil end
-    return string.format(L["Set up Guild OS for your guild: %d of %d steps done"], self:Read(now).done, #self.STEPS)
+    return string.format(L["Set up GuildOS for your guild: %d of %d steps done"], self:Read(now).done, #self.STEPS)
 end
 
 function Activation:Reminded(now)
@@ -93,6 +93,6 @@ function Activation:Celebrate()
     local a = fromSite()
     if a and tonumber(a.activatedAt) then
         db.celebrated = true
-        GuildOS:Print(L["Guild OS is set up for your guild. Well done!"])
+        GuildOS:Print(L["GuildOS is set up for your guild. Well done!"])
     end
 end

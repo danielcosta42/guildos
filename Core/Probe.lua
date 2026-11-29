@@ -356,7 +356,7 @@ function Probe.DungeonReportText(seen, version, build)
 end
 
 GuildOS.Dialogs["GUILDOS_PROBE_DUNGEONS"] = {
-    text = L["The dungeons and bosses this client saw. Copy it (Ctrl+C) and paste it in Guild OS's Discord."],
+    text = L["The dungeons and bosses this client saw. Copy it (Ctrl+C) and paste it in GuildOS's Discord."],
     button1 = L["Close"], hasEditBox = true, maxLetters = 0,
     timeout = 0, whileDead = true, hideOnEscape = true,
 }
@@ -490,7 +490,7 @@ function Probe:RunChat()
     end
 
     -- English on purpose: it is matched against its own echo, and the guild reads it as a test.
-    local tag = "[Guild OS probe " .. math.random(1000, 9999) .. "]"
+    local tag = "[GuildOS probe " .. math.random(1000, 9999) .. "]"
     local clockOk, now = pcall(GetServerTime)
     local b = capture(GetBuildInfo)
     local run = {
@@ -582,7 +582,7 @@ function Probe:FinishChat()
             or not fromCommand.echoed and L["Could not tell: not even the line from the command came back."]
             or L["Could not tell: the verdict came before the line from the timer went out."])
     else
-        GuildOS:Print(string.format(L["Chat needs a click: %s. Guild OS assumes: %s."],
+        GuildOS:Print(string.format(L["Chat needs a click: %s. GuildOS assumes: %s."],
             answer(run.needsClick), answer(run.assumesClick)))
     end
     GuildOS:Print(L["Saved in GuildOSDB.probeChat. Type /reload to write it to disk."])
@@ -851,7 +851,7 @@ function Probe:InviteAttempt(run, how)
     end)
     try("whisper", function(step)
         local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-        send("Guild OS probe", "WHISPER", nil, step.name)
+        send("GuildOS probe", "WHISPER", nil, step.name)
     end)
     local ch = run.raw.channel[how]
     if not ch.skipped then

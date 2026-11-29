@@ -848,7 +848,7 @@ function PopulateDetail(frame, data)
             GuildOS:ApplyFont(noData, 11)
             noData:SetPoint("TOPLEFT", PADX, yOff)
             ink(noData, C.paperSoft)
-            noData:SetText(L["No gear data available. Player needs Guild OS addon."])
+            noData:SetText(L["No gear data available. Player needs GuildOS addon."])
             noData:Show()
             yOff = yOff - 25
         end
@@ -1034,7 +1034,7 @@ function PopulateDetail(frame, data)
             GuildOS:ApplyFont(infoStr, UI.SP.META)
             infoStr:SetPoint("TOPLEFT", PADX, yOff - 5)
             ink(infoStr, C.paperSoft)
-            infoStr:SetText(L["Sponsor: "] .. (trial.sponsor or "?") .. L["  |  Day "] .. (daysSince or 0))
+            infoStr:SetText(L["Sponsor: "] .. GuildOS.TrialTracker.SponsorLabel(trial.sponsor) .. L["  |  Day "] .. (daysSince or 0))
             infoStr:Show()
             yOff = yOff - 20
 

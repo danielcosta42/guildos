@@ -135,7 +135,7 @@ function NoteCommand:_SetupHook()
             -- ponytail: short-name match; a same-named member on another realm would see the
             -- hint too, which is local and harmless. Compare the realm if that ever matters.
             if sender == GuildOS.Compat.PlayerName() then
-                GuildOS:Print(L["You cannot edit public notes. Only an officer who is online now and running Guild OS can apply !note; if none is, type it again later."])
+                GuildOS:Print(L["You cannot edit public notes. Only an officer who is online now and running GuildOS can apply !note; if none is, type it again later."])
             end
             return
         end

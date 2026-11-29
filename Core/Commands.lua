@@ -36,11 +36,11 @@ function GuildOS:PrintMemoryReport()
     collectgarbage("collect")
     local after = GuildOS.Compat.AddonMemoryKB("GuildOS")
     if before and after then
-        GuildOS:Print(string.format(L["Guild OS memory: %.1f MB, %.1f MB after a full garbage collection."], before / 1024, after / 1024))
+        GuildOS:Print(string.format(L["GuildOS memory: %.1f MB, %.1f MB after a full garbage collection."], before / 1024, after / 1024))
     else
         GuildOS:Print(L["The game does not report addon memory on this client."])
     end
-    GuildOS:Print(string.format(L["Frames Guild OS made this session: %d (the game never frees a frame)."], GuildOS.framesMade or 0))
+    GuildOS:Print(string.format(L["Frames GuildOS made this session: %d (the game never frees a frame)."], GuildOS.framesMade or 0))
     local db = GuildOS.db or {}
     local raids = db.raidTracker and db.raidTracker.sessions
     local log = db.rosterLog and db.rosterLog.events
@@ -79,7 +79,7 @@ function GuildOS:PrintMemoryRate(seconds)
     end
     local st = { last = first, grown = 0, n = 0, t0 = GetTime() }
     self._memRate = st
-    GuildOS:Print(string.format(L["Measuring Guild OS's allocation for %d seconds, without a garbage collection..."], seconds))
+    GuildOS:Print(string.format(L["Measuring GuildOS's allocation for %d seconds, without a garbage collection..."], seconds))
     Compat.NewTicker(1, function()
         local kb = Compat.AddonMemoryKB("GuildOS")
         if kb then
@@ -90,7 +90,7 @@ function GuildOS:PrintMemoryRate(seconds)
         if st.n < seconds then return end
         self._memRate = nil
         local rate = st.grown / math.max(1, GetTime() - st.t0)
-        GuildOS:Print(string.format(L["Guild OS allocated about %.1f KB/s (%.1f MB a minute) over %d s; it holds %.1f MB now."],
+        GuildOS:Print(string.format(L["GuildOS allocated about %.1f KB/s (%.1f MB a minute) over %d s; it holds %.1f MB now."],
             rate, rate * 60 / 1024, seconds, st.last / 1024))
     end, seconds)
 end
@@ -146,10 +146,10 @@ end
 -- A short list (audit B22): every tab opens with /gos open, and the window holds the rest. The other
 -- verbs still work; the diagnostics are under /gos debug.
 local function printHelp()
-    GuildOS:Print(HELP_CMD_COLOR .. L["Guild OS commands (/gos or /guildos):"] .. "|r")
+    GuildOS:Print(HELP_CMD_COLOR .. L["GuildOS commands (/gos or /guildos):"] .. "|r")
 
     helpHeader(L["General"])
-    helpLine("/gos",             L["Open Guild OS"])
+    helpLine("/gos",             L["Open GuildOS"])
     helpLine("/gos open <feature>", L["Open a tab (roster, raids, loot, guild...)"])
     helpLine("/gos find <text>", L["Search members by name, class, level or note"])
     helpLine("/gos sync",        L["Force a full data sync"])
@@ -215,7 +215,7 @@ function GuildOS:MergeRaidSessions()
     if not GuildOS.RaidTracker then return end
     GuildOS:Print(L["Merging duplicate raid sessions\226\128\166"])
     if GuildOS.RaidTracker:MergeDuplicateSessions() == 0 then
-        GuildOS:Print(L["|cffAAAAAA[Guild OS] No duplicates found.|r"])
+        GuildOS:Print(L["|cffAAAAAA[GuildOS] No duplicates found.|r"])
     end
 end
 
@@ -278,14 +278,14 @@ end
 -- What the Erase dialog says: the exact database it erases (the one in use, by name and size), and, when an older
 -- copy of this guild is also on the account (#460), that Merge in Settings is what joins the two, not this.
 function GuildOS:EraseGuildDataText()
-    local text = L["Erase all Guild OS data for this guild and reload the interface? This cannot be undone."]
+    local text = L["Erase all GuildOS data for this guild and reload the interface? This cannot be undone."]
     if not (self.guildKey and self.GuildDatabases) then return text end
     local current, copy
     for _, e in ipairs(self:GuildDatabases()) do
         if e.current then current = e elseif e.copy and not e.merged and not copy then copy = e end
     end
     if current then
-        text = string.format(L["Erase %s, the Guild OS data in use (%s), and reload the interface? This cannot be undone."],
+        text = string.format(L["Erase %s, the GuildOS data in use (%s), and reload the interface? This cannot be undone."],
             self:GuildDBLabel(current), self.GuildDBSizeText(current.bytes))
     end
     if copy then
@@ -577,8 +577,8 @@ local function handleCommand(msg)
         -- guild UI. Lets people keep the modern guild UI and reach Guild OS elsewhere.
         local on = not GuildOS:IsGuildButtonHijacked()
         GuildOS:SetSetting("hijackGuildButton", on)
-        GuildOS:Print(on and L["Guild button now opens Guild OS."]
-            or L["Guild button now opens the Blizzard guild UI. Open Guild OS from the minimap button."])
+        GuildOS:Print(on and L["Guild button now opens GuildOS."]
+            or L["Guild button now opens the Blizzard guild UI. Open GuildOS from the minimap button."])
     elseif msg == "debug" then
         GuildOS.Logger.debug = not GuildOS.Logger.debug
         GuildOS:Print(GuildOS.Logger.debug and L["Debug mode ON."] or L["Debug mode OFF."])

@@ -21,7 +21,7 @@ local function build()
     f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
     UI:StylePopup(f, { shadowSize = 18 })
 
-    local title = UI:CreateTitle(f, L["Found your guild on Guild OS"], 18)
+    local title = UI:CreateTitle(f, L["Found your guild on GuildOS"], 18)
     title:SetPoint("TOP", 0, -18)
 
     local body = UI:CreateText(f, L["Your guild was born with WoW: Forever. Record its founding date and everyone who joins in the next 14 days becomes a founding member — forever in your guild's book."], 12, C.text.r, C.text.g, C.text.b)

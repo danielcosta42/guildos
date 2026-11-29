@@ -707,11 +707,11 @@ local function BuildSyncSub(panel)
         ClearContent(content)
 
         local rows, withAddon, outdated = GuildOS.CommSystem:GetSyncHealth()
-        summary:SetText(string.format(L["%d/%d have Guild OS  |  %d outdated"], withAddon, #rows, outdated))
+        summary:SetText(string.format(L["%d/%d have GuildOS  |  %d outdated"], withAddon, #rows, outdated))
 
         if GuildOS.Mesh then
             meshLine:SetText(string.format(
-                L["Chehul mesh: %s  |  %d peers  |  %d on Guild OS"],
+                L["Chehul mesh: %s  |  %d peers  |  %d on GuildOS"],
                 GuildOS.Mesh:HealthLine(), GuildOS.Mesh:PeerCount(), GuildOS.Mesh:PeerCount("gos")))
         end
 
@@ -724,7 +724,7 @@ local function BuildSyncSub(panel)
         local cs = GuildOS.CommSystem
         if cs.SyncCounters then
             local n = cs:SyncCounters()
-            local line = string.format(L["Guild OS messages this session: received %d  -  stored %d  -  dropped %d"],
+            local line = string.format(L["GuildOS messages this session: received %d  -  stored %d  -  dropped %d"],
                 n.received, n.stored, n.dropped)
             if n.topReason then
                 line = line .. "  -  " .. string.format(L["top drop reason: %s"],

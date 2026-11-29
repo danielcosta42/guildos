@@ -267,7 +267,7 @@ function O:Cards(kind, role, client)
     local forever, retail = client == "forever", client == "retail"
     if kind == "welcome" then
         return {
-            { id = "welcome", ill = "salao", title = L["Welcome to Guild OS"],
+            { id = "welcome", ill = "salao", title = L["Welcome to GuildOS"],
               body = L["Your guild in one window: who is online, the raids and their sign-ups, loot, crafts and the guild's story, synced between everyone who runs it."] },
             O.LookCard(),
             { id = "open", ill = "compact", title = L["Open it anytime"], extra = "guildbutton",
@@ -275,20 +275,20 @@ function O:Cards(kind, role, client)
             { id = "roles", ill = "raids", title = L["Your raid roles"], extra = "roles",
               body = L["Which roles can you play? Raiders and Groups pick this up, so officers don't have to set it."] },
             { id = "privacy", ill = "shield", title = L["Data & privacy"],
-              body = retail and L["Guild OS shares your gear, professions, spec and wishlist with guildmates who run it. Officer notes and trials stay officer-only."]
-                  or L["Guild OS shares your gear, professions, spec, attunements and wishlist with guildmates who run it. Officer notes and trials stay officer-only."] },
+              body = retail and L["GuildOS shares your gear, professions, spec and wishlist with guildmates who run it. Officer notes and trials stay officer-only."]
+                  or L["GuildOS shares your gear, professions, spec, attunements and wishlist with guildmates who run it. Officer notes and trials stay officer-only."] },
         }
     end
     local c = {
         O.LookCard(),
         { id = "salao", ill = "salao", title = L["Welcome to the Salão"],
-          body = L["Guild OS was redrawn from top to bottom: wood, parchment and rooms instead of tabs. The Hall is your home: notices, who is by the fire, the guild wall."] },
+          body = L["GuildOS was redrawn from top to bottom: wood, parchment and rooms instead of tabs. The Hall is your home: notices, who is by the fire, the guild wall."] },
         { id = "search", ill = "search", title = L["Rooms, a search and a bar"],
           body = L["Rooms across the top. The search finds people, items, recipes and even settings by what they do (\"flood\", \"font\"). Fold the window to the compact bar when you play."] },
         off and { id = "officers", ill = "officers", title = L["The Officers' Room"], tag = L["Officers"],
               body = L["Recruitment that posts to every channel in one click, roster care (data audit, alt-aware inactivity, former members), moderation in plain language and an audit log filled from the game's own."] }
             or { id = "members", ill = "members", title = L["Members, redrawn"],
-              body = L["Big numbers on top, filters on the side, class crests and marks for who runs Guild OS. Click anyone for their window: equipment, history and alts."] },
+              body = L["Big numbers on top, filters on the side, class crests and marks for who runs GuildOS. Click anyone for their window: equipment, history and alts."] },
         { id = "raids", ill = "raids", title = L["Raids & Groups"],
           body = off and L["Sign up from the calendar, find a group on the cards (who fits shows in green), and Raid Tools for leaders: invite the site's list, announce, assignments, a small combat HUD."]
               or L["Sign up from the calendar, and find a group on the cards: who fits shows in green."] },
@@ -325,7 +325,7 @@ end
 -- What's new (dark mode in 2.1, the skins in 2.4).
 function O.LookCard()
     return { id = "look", ill = "looks", title = L["Which look?"], extra = "look",
-        body = L["Guild OS comes in two looks: the Hall, in wood and parchment, and the Gizmo, the goblins' vault in graphite and copper. Each has light or dark cards. Change it any time in Settings › Interface."] }
+        body = L["GuildOS comes in two looks: the Hall, in wood and parchment, and the Gizmo, the goblins' vault in graphite and copper. Each has light or dark cards. Change it any time in Settings › Interface."] }
 end
 
 -- Whether a card list is a release's notes (the look card may lead it): "Done" ends it, no tour after.
@@ -488,8 +488,8 @@ O.TRACKS = {
                 body = L["Who doesn't run the addon (an alt counts when the main does), with a polite reminder."] },
             step{ id = "marks", ch = "records", room = "officers", entry = "marks", anchor = { "side.marks" },
                 title = L["Notes and marks"],
-                body = { anniversary = L["Write the game's public and officer notes from here, and add Guild OS marks."],
-                         default = L["The game won't let addons write notes here: Guild OS keeps its own, shared with officers, and tells you what to type."] },
+                body = { anniversary = L["Write the game's public and officer notes from here, and add GuildOS marks."],
+                         default = L["The game won't let addons write notes here: GuildOS keeps its own, shared with officers, and tells you what to type."] },
                 note = function(c) if c == "anniversary" then return nil end
                     return string.format(L["No note writes from addons on %s."], O.ClientName(c)) end },
             step{ id = "audit", ch = "records", room = "officers", entry = "audit", anchor = { "side.audit" },
@@ -687,7 +687,7 @@ O.GUIDES = {
     { id = "groups",   ill = "raids",    title = L["Groups & LFG"], track = "member", ch = "raids",
       body = L["Post what you look for; cards show who fits. Whisper from the card."] },
     { id = "alts",     ill = "members",  title = L["Alts"], track = "member", ch = "people",
-      body = L["Add alt in your member window lists your guild characters as you type. Alts share Guild OS status and inactivity."] },
+      body = L["Add alt in your member window lists your guild characters as you type. Alts share GuildOS status and inactivity."] },
     { id = "loot",     ill = "bank",     title = L["Loot & wishlist"], track = "member", ch = "people",
       body = { retail = L["Your wishlist tells the loot council what you want, in order."],
                default = L["Your wishlist tells the loot master what you want, in order."] } },

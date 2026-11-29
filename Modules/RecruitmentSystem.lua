@@ -1770,7 +1770,7 @@ function Recruitment:CreatePopupFrame()
     f:Hide()
     local top
     if Kit then
-        Kit:Dress(f, L["Recruitment"], { sub = "Guild OS" })
+        Kit:Dress(f, L["Recruitment"], { sub = "GuildOS" })
         Kit:Footer(f)
         top = Kit.HEADER_H + 10
     else
@@ -1786,7 +1786,7 @@ function Recruitment:CreatePopupFrame()
         GuildOS:ApplyFont(title, 13)
         title:SetPoint("TOPLEFT", PAD, -12)
         title:SetTextColor(C.text.r, C.text.g, C.text.b)
-        title:SetText("Guild OS  " .. L["Recruitment"])
+        title:SetText("GuildOS  " .. L["Recruitment"])
         local close = UI:CreateCloseButton(f)
         close:SetPoint("TOPRIGHT", -6, -6)
         close:SetScript("OnClick", function() f:Hide() end)
@@ -1879,7 +1879,7 @@ local function ActionPopup(title, y, okText, laterText)
     -- A floating window as the recruit popup (the mockup's .fw): the title in its header, the answers in its footer.
     local top
     if Kit then
-        Kit:Dress(f, title, { sub = "Guild OS" })
+        Kit:Dress(f, title, { sub = "GuildOS" })
         Kit:Footer(f)
         top = Kit.HEADER_H + 10
     else
@@ -1894,7 +1894,7 @@ local function ActionPopup(title, y, okText, laterText)
         GuildOS:ApplyFont(t, 13)
         t:SetPoint("TOPLEFT", PAD, -12)
         t:SetTextColor(C.text.r, C.text.g, C.text.b)
-        t:SetText("Guild OS  " .. title)
+        t:SetText("GuildOS  " .. title)
         top = 38
     end
 

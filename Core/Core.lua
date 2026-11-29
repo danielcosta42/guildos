@@ -819,7 +819,7 @@ local function AttachGuildOSButton(parent, point, xOff, yOff)
         return
     end
     btn:SetSize(84, 22)
-    btn:SetText("Guild OS")
+    btn:SetText("GuildOS")
     btn:SetFrameLevel((parent:GetFrameLevel() or 0) + 10)
     -- Anchor is per-frame: the classic GuildFrame and the modern CommunitiesFrame have
     -- different top-bar layouts (the classic "Show Offline Members" checkbox and the
@@ -915,7 +915,7 @@ end
 -- Utility — print
 ----------------------------------------------------------------------
 function GuildOS:Print(msg)
-    DEFAULT_CHAT_FRAME:AddMessage("|cffFFD700[Guild OS]|r " .. tostring(msg))
+    DEFAULT_CHAT_FRAME:AddMessage("|cffFFD700[GuildOS]|r " .. tostring(msg))
 end
 
 ----------------------------------------------------------------------
@@ -1034,13 +1034,13 @@ end
 function Perf:Lines()
     local st = GuildOS.State.perf
     local mins = math.max(1, math.floor((GetTime() - (st.since or GetTime())) / 60 + 0.5))
-    local lines = { string.format(L["Guild OS performance, last %d min:"], mins) }
+    local lines = { string.format(L["GuildOS performance, last %d min:"], mins) }
     local cpu = GuildOS.Compat.AddOnCPU("GuildOS")
     if cpu then
-        lines[#lines + 1] = string.format(L["Game profiler: Guild OS %.2f ms a frame now, %.2f this session, peak %.1f ms; every addon %.2f ms a frame."],
+        lines[#lines + 1] = string.format(L["Game profiler: GuildOS %.2f ms a frame now, %.2f this session, peak %.1f ms; every addon %.2f ms a frame."],
             cpu.recent or 0, cpu.session or 0, cpu.peak or 0, cpu.all or 0)
     else
-        lines[#lines + 1] = L["This client has no addon profiler; the times below are Guild OS's own."]
+        lines[#lines + 1] = L["This client has no addon profiler; the times below are GuildOS's own."]
     end
     local rows = {}
     for label, row in pairs(st.rows) do rows[#rows + 1] = { label = label, row = row } end

@@ -35,7 +35,15 @@ TrialTracker.SETTLE_SECONDS = 60
 
 -- Who a trial started for a newcomer names as its sponsor: no officer vouched for them, and the same
 -- name on every client lets two officers' copies of one join meet as one (Merge).
+-- Stored on the trial and synced as it was before the addon was spelled "GuildOS" (2.8): 2.7 clients compare
+-- against it, and so do the trials already saved. Shown through SponsorLabel.
 TrialTracker.AUTO_SPONSOR = "Guild OS"
+
+-- A trial's sponsor as a player reads it: the addon's own name for a trial it opened itself.
+function TrialTracker.SponsorLabel(sponsor)
+    if sponsor == TrialTracker.AUTO_SPONSOR then return "GuildOS" end
+    return sponsor or "?"
+end
 
 -- Session state (Rule 6): `settled`, whether this login's settle window is over (nil until Arm's timer fires).
 local function session()

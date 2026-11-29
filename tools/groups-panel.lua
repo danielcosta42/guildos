@@ -435,7 +435,7 @@ check(shows(fg, "Guild chat:") and fg.preview.line.text:find("Group for Karazhan
   and fg.preview.line.text:find("first night", 1, true) and fg.preview.line.text:find("inv", 1, true),
   "posting to chat shows the line it will say: " .. tostring(fg.preview.line.text))
 tick(fg, "Also post in guild chat", false)
-check(not shows(fg, "Guild chat:") and shows(fg, "Only guildmates with Guild OS will see it (in this list and as a tile)."),
+check(not shows(fg, "Guild chat:") and shows(fg, "Only guildmates with GuildOS will see it (in this list and as a tile)."),
   "and not posting says who sees it")
 tick(fg, "Also post in guild chat", true)
 check(Board:Pref("autoInvite") == false and Board:Pref("postToGuild") == false, "the boxes are not saved before Publish")

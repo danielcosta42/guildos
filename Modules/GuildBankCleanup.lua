@@ -477,7 +477,7 @@ function Cleanup:WithdrawStep()
     end
     local nextOne = table.remove(run.queue, 1)
     if not nextOne then
-        return self:StopWithdraw(string.format(L["%d stacks taken out. Sell them at any vendor with the Guild OS button."], run.done))
+        return self:StopWithdraw(string.format(L["%d stacks taken out. Sell them at any vendor with the GuildOS button."], run.done))
     end
     if freeBagSlots() == 0 then return self:StopWithdraw(L["Stopped: your bags are full."]) end
     -- Still the marked item, in the same amount: the bank may have changed since the queue was made.

@@ -47,7 +47,7 @@ Search.SETTINGS_SECTIONS = {
     { sub = "chat",      label = L["Groups"], cond = function() return GuildOS.db and GuildOS.db.lfgPrefs ~= nil end,
       words = L["lfg, looking for group, dungeon"] },
     { sub = "modules",   label = L["Window tabs"], words = L["module, tab, turn off, disable, enable"] },
-    { sub = "rules",     label = L["Who is an officer in Guild OS"], words = L["rank, officer, permission"] },
+    { sub = "rules",     label = L["Who is an officer in GuildOS"], words = L["rank, officer, permission"] },
     { sub = "rules",     label = L["Calendar events"], words = L["event, raid, signup, invite"] },
     { sub = "rules",     label = L["Attendance"], cond = function() return GuildOS.RaidTracker ~= nil end,
       words = L["late, left early, penalty"] },

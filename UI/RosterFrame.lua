@@ -220,11 +220,11 @@ end
 -- A mark's tooltip: its title and its lines, each { text, colour }.
 function Marks.Tooltip(kind, version, latest)
     if kind == "cur" then
-        return L["Guild OS up to date"], {
+        return L["GuildOS up to date"], {
             { string.format(L["Version %s. Syncs everything: attendance, loot, professions, alerts."], version or "?"), C.text },
         }
     elseif kind == "old" then
-        return L["Guild OS out of date"], {
+        return L["GuildOS out of date"], {
             { string.format(L["Version %s; the latest seen in the guild is %s. Some things may not sync until they update."],
                 version or "?", latest or "?"), C.text },
             { string.format(L["Officers can send a reminder from %s."], L["Officers' Room"] .. " › " .. L["Without GuildOS"]), C.textSoft },
@@ -406,7 +406,7 @@ local COLUMNS = {
     -- Guild OS on the member (#449): the version in green, an older one in amber with "· update", or "not
     -- installed" in the dim ink (`empty`: what a member with no value reads). By the version; on by default for
     -- officers (Modules/RosterColumns.lua).
-    { key = "version",     label = L["GUILD OS"],    name = L["Guild OS"],    min = 84,  weight = 0, align = "LEFT",
+    { key = "version",     label = L["GUILDOS"],    name = L["GuildOS"],    min = 84,  weight = 0, align = "LEFT",
       value = function(d)
           if d.addonStatus ~= "cur" and d.addonStatus ~= "old" then return nil end
           return d.addonVersion and versionNumber(d.addonVersion) or 0
@@ -496,7 +496,7 @@ local COLUMNS = {
           return days
       end,
       text = function(v, d) return (d.rankEst and "~" or "") .. string.format(L["%dd"], v), C.silver end },
-    { key = "gosNote",     label = L["GOS NOTE"],     name = L["Guild OS officer note"], min = 140, weight = 2, align = "LEFT", asc = true,
+    { key = "gosNote",     label = L["GOS NOTE"],     name = L["GuildOS officer note"], min = 140, weight = 2, align = "LEFT", asc = true,
       offered = function() return GuildOS.OfficerNotes ~= nil and enabled("officerNotes") and officer() end,
       value = function(d)
           local newest = GuildOS.OfficerNotes:GetNotes(d.key)[1]   -- AddNote inserts at the front
@@ -816,7 +816,7 @@ function GuildOS:CreateRosterPanel(parent, host)
     host.kpiIlvl    = MakeKpiCard("ilvl",    L["average iLvl"],       C.gold2)
     host.kpiAtt     = MakeKpiCard("att",     L["average attendance"], C.gold2)
     host.kpiAddon, host.kpiAddonSub =
-                      MakeKpiCard("addon",   L["with Guild OS"],      C.gold2, "")
+                      MakeKpiCard("addon",   L["with GuildOS"],      C.gold2, "")
     local KPI_ORDER = { "members", "players", "online", "ilvl", "att", "addon" }
 
     -- Lays the tiles out in `w`; returns the band's height with the gap under it.
@@ -860,7 +860,7 @@ function GuildOS:CreateRosterPanel(parent, host)
         fs:SetWordWrap(false)
         return fs
     end
-    local heads = { view = head(L["View"]), addon = head(L["Guild OS"]), ranks = head(L["Ranks"]), classes = head(L["Classes"]) }
+    local heads = { view = head(L["View"]), addon = head(L["GuildOS"]), ranks = head(L["Ranks"]), classes = head(L["Classes"]) }
     host.railHeads = heads
 
     -- A line of the rail (the mockup's .ri): its label on the left, its count on the right, nothing behind it at
@@ -1253,9 +1253,9 @@ function GuildOS:CreateRosterPanel(parent, host)
     noMarkRing:SetAllPoints()
     noMarkRing:SetVertexColor(C.labelDim.r, C.labelDim.g, C.labelDim.b, 1)
     host.legendItems = {
-        { key = "cur", mark = Marks.Create(legend), text = legendText(L["Guild OS up to date"], C.textSoft) },
-        { key = "old", mark = Marks.Create(legend), text = legendText(L["Guild OS out of date"], C.textSoft) },
-        { key = "none", mark = noMark, text = legendText(L["No mark: no Guild OS"], C.textSoft) },
+        { key = "cur", mark = Marks.Create(legend), text = legendText(L["GuildOS up to date"], C.textSoft) },
+        { key = "old", mark = Marks.Create(legend), text = legendText(L["GuildOS out of date"], C.textSoft) },
+        { key = "none", mark = noMark, text = legendText(L["No mark: no GuildOS"], C.textSoft) },
         { key = "founder", mark = Marks.Create(legend), text = legendText(L["Founder"], C.textSoft), founder = true },
         { key = "hint", text = legendText(L["Hover a mark for details"], C.labelDim) },
     }
@@ -2580,7 +2580,7 @@ local function MemberDropdown_Initialize(self, level)
     -- View detail
     info = UIDropDownMenu_CreateInfo()
     info.notCheckable = true
-    info.text = L["Guild OS Detail"]
+    info.text = L["GuildOS Detail"]
     info.func = function()
         GuildOS:ShowMemberDetail(data)
     end
@@ -2791,13 +2791,13 @@ function ShowRowTooltip(row, tip, locked)
 
     if not data.hasAddonData then
         tip:AddLine(" ")
-        tip:AddLine(L["Player does not have Guild OS installed"], C.red.r, C.red.g, C.red.b)
+        tip:AddLine(L["Player does not have GuildOS installed"], C.red.r, C.red.g, C.red.b)
     elseif data.addonVersion and data.addonVersion ~= GuildOS.VERSION then
         tip:AddLine(" ")
         if CompareVersions(data.addonVersion, GuildOS.VERSION) < 0 then
-            tip:AddLine(string.format(L["Guild OS v%s (outdated)"], data.addonVersion), C.red.r, C.red.g, C.red.b)
+            tip:AddLine(string.format(L["GuildOS v%s (outdated)"], data.addonVersion), C.red.r, C.red.g, C.red.b)
         else
-            tip:AddLine(string.format("Guild OS v%s", data.addonVersion), C.label.r, C.label.g, C.label.b)
+            tip:AddLine(string.format("GuildOS v%s", data.addonVersion), C.label.r, C.label.g, C.label.b)
         end
     end
 
@@ -4125,12 +4125,12 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     -- Where each invite wants a key press (C_GuildInfo.Invite is #hwevent), the card says which key.
     local canInvite = GuildOS.Client.isAnniversary or GuildOS.Client.isRetail
     if not canInvite then
-        aiCard:Note(L["This game does not let an addon invite: when someone whispers the keyword, Guild OS shows the /ginvite line for you to copy and send."],
+        aiCard:Note(L["This game does not let an addon invite: when someone whispers the keyword, GuildOS shows the /ginvite line for you to copy and send."],
             { ink = P.warn })
     elseif GuildOS.Compat.NeedsHardware("guildInvite") and GuildOS.ActionQueue then
         local key = GuildOS.ActionQueue:KeyText()
         aiCard:Note(key and string.format(L["Each invite waits for a key press: %s, or a click on the queue's window."], key)
-            or L["Each invite waits for a key press: bind Guild OS: next in the queue under Key Bindings, AddOns, or click the queue's window."])
+            or L["Each invite waits for a key press: bind GuildOS: next in the queue under Key Bindings, AddOns, or click the queue's window."])
     end
     local aiChk = aiCard:Check(L["Invite players who whisper the keyword"])
     aiChk.checkbox.onChanged = function(_, checked)

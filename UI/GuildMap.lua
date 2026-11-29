@@ -444,7 +444,7 @@ RefreshList = function()
         notes[#notes + 1] = L["This client's map gives no positions: guildmates are listed, not drawn."]
     end
     if not GM():IsSharing() then notes[#notes + 1] = L["You are not sharing your position (Settings > Privacy)."] end
-    notes[#notes + 1] = L["Only guildmates who share their position (with Guild OS, or OpenMap's sharing), and your group, show here."]
+    notes[#notes + 1] = L["Only guildmates who share their position (with GuildOS, or OpenMap's sharing), and your group, show here."]
     -- WoW: Forever without Warmth: guildmates' campfires are drawn here; Warmth draws them with their circle.
     if GM().CampsOn and GM():CampsOn() then
         notes[#notes + 1] = L["Install Warmth to see the circle and build your own"]

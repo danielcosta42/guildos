@@ -144,7 +144,7 @@ check(listening("CHAT_MSG_GUILD"), "Forever: the probe listens for its lines com
 advance(clock + 1)
 check(#sent == 2 and not sent[2].hardware and sent[2].chatType == "GUILD",
   "Forever: the second line goes to guild chat from a timer a second later")
-check(sent[1].text ~= sent[2].text and sent[1].text:find("Guild OS probe", 1, true),
+check(sent[1].text ~= sent[2].text and sent[1].text:find("GuildOS probe", 1, true),
   "Forever: the two lines say what they are and can be told apart")
 check(GuildOSDB == nil or GuildOSDB.probeChat == nil, "Forever: nothing is saved before the verdict")
 advance(clock + 10)
@@ -161,7 +161,7 @@ check(type(r.restrictions) == "table" and #r.restrictions == 1 and r.restriction
 check(r.steps[2].restrictions and r.steps[2].restrictions[1] == "Chat",
   "Forever: each line keeps the restrictions active as it went")
 check(not listening("CHAT_MSG_GUILD"), "Forever: the probe stops listening to guild chat when it is done")
-check(said("GuildOS tried SendChatMessage") and said("Chat needs a click: yes. Guild OS assumes: yes.")
+check(said("GuildOS tried SendChatMessage") and said("Chat needs a click: yes. GuildOS assumes: yes.")
   and said("Addon restrictions: Chat.") and said("1.60.1.70205") and said("GuildOSDB.probeChat"),
   "Forever: the verdict names the block, the restrictions and the build, and says where it was saved")
 check(not said("The game reported no blocked action."), "Forever: it does not also say nothing was blocked")

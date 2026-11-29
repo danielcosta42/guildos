@@ -171,7 +171,7 @@ check(full and full:find("self:RequestAllData(true)", 1, true), "FullSync asks w
 GuildOS.Perf:Reset()
 check(#GuildOS.Perf:Lines() == 3 and GuildOS.Perf:Lines()[3] == "Nothing measured yet.",
   "after a reset nothing is measured")
-check(GuildOS.Perf:Lines()[2] == "This client has no addon profiler; the times below are Guild OS's own.",
+check(GuildOS.Perf:Lines()[2] == "This client has no addon profiler; the times below are GuildOS's own.",
   "a client with no profiler says so")
 local ms = 0
 debugprofilestop = function() return ms end

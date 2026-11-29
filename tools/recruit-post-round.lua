@@ -107,7 +107,7 @@ local function nums()
   for i, s in ipairs(env.sent) do out[i] = tostring(s.num) end
   return table.concat(out, ",")
 end
-local function last() return ((env.printed[#env.printed] or ""):gsub("^|cff%x+%[Guild OS%]|r ", "")) end
+local function last() return ((env.printed[#env.printed] or ""):gsub("^|cff%x+%[GuildOS%]|r ", "")) end
 local function has(s, part) return s:find(part, 1, true) ~= nil end
 
 local MAINTAINER = { { 3, "LookingForGroup" }, { 4, "Trade" }, { 5, "LookingForGuild" } }

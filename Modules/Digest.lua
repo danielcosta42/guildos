@@ -439,7 +439,7 @@ function Digest:Show(lines)
         f.body:SetPoint("TOPLEFT", 16, -f.top)
         f.body:SetPoint("BOTTOMRIGHT", -16, f.bottom)
 
-        f.openBtn = UI:CreateButton(f.foot or f, L["Open Guild OS"], 140, 24)
+        f.openBtn = UI:CreateButton(f.foot or f, L["Open GuildOS"], 140, 24)
         UI:SetButtonVariant(f.openBtn, "primary")
         if f.foot then f.foot:Lay(f.openBtn) else f.openBtn:SetPoint("BOTTOM", 0, 14) end
         f.openBtn:SetScript("OnClick", function()
