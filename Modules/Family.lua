@@ -350,6 +350,9 @@ end
 -- The family in force: this client's block's, or an officer's relay of it; nil with none. Never one that does not
 -- name this client's guild (a guild renamed, a db carried over).
 function Family:Get()
+    -- The db is the guild's the character logged in with (#471): after a guild change mid-session it holds another
+    -- guild's family, not in force here (and the channel is left: LeaveStale). Nothing is wiped.
+    if not GuildOS:StillOnGuildDB() then return nil end
     local db = GuildOS.db
     local fam = db and type(db.familySite) == "table" and db.familySite or nil
     if not fam or type(fam.guilds) ~= "table" or type(fam.key) ~= "string" then return nil end
@@ -521,7 +524,7 @@ end
 -- Brings the family held up to this client's block. True when it changed.
 function Family:SyncSite()
     local db = GuildOS.db
-    if not db then return false end
+    if not db or not GuildOS:StillOnGuildDB() then return false end
     local site = self:SiteFamily()
     if site == nil then return false end
     local held = db.familySite
@@ -548,7 +551,7 @@ end
 -- An officer whose own block reads it tells the guild: the family, or its end (only one its own block saw end).
 function Family:PublishSite()
     local SS = GuildOS.SyncService
-    if not (SS and GuildOS:IsOfficer()) then return false end
+    if not (SS and GuildOS:IsOfficer() and GuildOS:StillOnGuildDB()) then return false end
     local site = self:SiteFamily()
     if site == nil then return false end
     if site then
@@ -571,7 +574,7 @@ end
 function Family:_TakeSite(d, sender)
     self._siteHeard = clock()
     local db = GuildOS.db
-    if type(d) ~= "table" or not db then return false end
+    if type(d) ~= "table" or not db or not GuildOS:StillOnGuildDB() then return false end
     if type(sender) ~= "string" or not GuildOS:IsOfficerByName(sender) then return false end
     if self:SiteFamily() ~= nil then return false end
     local held = type(db.familySite) == "table" and db.familySite or nil
@@ -609,7 +612,7 @@ end
 -- A member asked at login with the version and block time it holds: an officer whose own block says otherwise
 -- answers after a moment, unless another officer did first.
 function Family:_Answer(version, at, key)
-    if not (GuildOS.SyncService and GuildOS:IsOfficer()) then return end
+    if not (GuildOS.SyncService and GuildOS:IsOfficer() and GuildOS:StillOnGuildDB()) then return end
     local site = self:SiteFamily()
     if site == nil then return end
     version, at = tonumber(version) or 0, tonumber(at) or 0
@@ -630,7 +633,7 @@ end
 function Family:Ask()
     local t = clock()
     if self._askedAt and t - self._askedAt < Family.ASK_GAP then return end
-    if not (GuildOS.SyncService and IsInGuild and IsInGuild()) then return end
+    if not (GuildOS.SyncService and IsInGuild and IsInGuild() and GuildOS:StillOnGuildDB()) then return end
     self._askedAt = t
     local held = GuildOS.db.familySite
     GuildOS.SyncService:Publish("family", "ask", { version = type(held) == "table" and held.version or 0,
@@ -644,7 +647,7 @@ end
 
 function Family:OnSync(env, sender)
     local d = env and env.data
-    if type(d) ~= "table" then return end
+    if type(d) ~= "table" or not GuildOS:StillOnGuildDB() then return end
     if env.act == "site" then
         self:_TakeSite(d, sender)
     elseif env.act == "ask" then
@@ -726,6 +729,28 @@ function Family:LeaveStale()
         return true
     end
     return false
+end
+
+-- A family channel this character is in and holds no record of (#471), as AllianceLink:LeaveForeign: the game rejoins
+-- a character's channels at login, and one that changed guild has the record in its old guild's db. Left once a
+-- login: every channel of the family's shape ("GOSF" .. twelve base-36 characters) that is not the one in force.
+Family.CHANNEL_SHAPE = "^GOSF" .. string.rep("[%l%d]", 2 * Family.CHANNEL_HASH_LEN) .. "$"
+function Family:LeaveForeign()
+    if not GuildOS.db then return 0 end
+    local current = (self:ChannelName() or ""):lower()
+    local left = 0
+    for _, ch in ipairs(GuildOS.Compat.JoinedChannels and GuildOS.Compat.JoinedChannels() or {}) do
+        local name = ch.name
+        if type(name) == "string" and name:match(Family.CHANNEL_SHAPE) and name:lower() ~= current then
+            GuildOS.Compat.LeaveChannel(name)
+            left = left + 1
+            local j = self:_Joined()
+            if type(j) == "table" and type(j.name) == "string" and j.name:lower() == name:lower() then
+                self:_Joined(true, nil)
+            end
+        end
+    end
+    return left
 end
 
 -- Idempotent: the watchdog, the channel list's events and a login come here. A refusal stands until the key
@@ -1284,8 +1309,25 @@ function Family:StatusReport(at)
     local fam = self:Get()
     if not fam then
         local site = self:SiteFamily()
-        return { "family: none · companion block: " .. (site == nil and "none" or (site and "names another guild's"
-            or "names none")) .. (goneOf(GuildOS.db) and (" · ended at v" .. goneOf(GuildOS.db).version) or "") }
+        local I = GuildOS.CompanionImport
+        local block = I and I.GuildBlock and I:GuildBlock()
+        local what
+        if site then
+            what = "names another guild's"
+        elseif site == false then
+            what = "names none"
+        elseif type(block) == "table" and block.family ~= nil then
+            -- There and refused (Family.Read): say what the addon needs, never the key.
+            local f = type(block.family) == "table" and block.family or nil
+            local n = f and type(f.guilds) == "table" and #f.guilds or 0
+            what = string.format("family refused (%d guild%s listed; needs the main and 1 to %d confirmed branches, "
+                .. "each branch's ranks, and this guild among them)", n, n == 1 and "" or "s", Family.MAX_GUILDS - 1)
+        else
+            what = "none (the companion is off, or brought no block for this guild this week)"
+        end
+        local off = not GuildOS:StillOnGuildDB() and " · this character changed guild: /reload" or ""
+        return { "family: none · companion block: " .. what .. off
+            .. (goneOf(GuildOS.db) and (" · ended at v" .. goneOf(GuildOS.db).version) or "") }
     end
     local out = {}
     local names = {}
@@ -1363,7 +1405,7 @@ function Family:Initialize()
     end
     local f = CreateFrame("Frame")
     for _, event in ipairs({ "CHAT_MSG_CHANNEL", "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_LEAVE", "CHAT_MSG_ADDON",
-                              "CHAT_MSG_SYSTEM", "CHANNEL_UI_UPDATE", "PLAYER_ENTERING_WORLD" }) do
+                              "CHAT_MSG_SYSTEM", "CHANNEL_UI_UPDATE", "PLAYER_ENTERING_WORLD", "PLAYER_GUILD_UPDATE" }) do
         GuildOS.Compat.RegisterEvent(f, event)
     end
     f:SetScript("OnEvent", function(_, event, ...)
@@ -1394,6 +1436,12 @@ function Family:Initialize()
             local msg = ...
             if GuildOS.Compat.IsSecret(msg) or not Family._chan then return end
             GuildOS:SafeCall(function() Family:_OnSystem(msg) end)
+        elseif event == "PLAYER_GUILD_UPDATE" then
+            -- Another guild now (#471): the old one's family is not in force (Get), and its channel goes at once.
+            if GuildOS.db and not GuildOS:StillOnGuildDB() then
+                Family._mineOf, Family._chanFor = nil, nil
+                GuildOS:SafeCall(Family.LeaveStale, Family)
+            end
         elseif event == "CHANNEL_UI_UPDATE" then
             GuildOS:Coalesce("family.join", Family.UI_GAP, function() GuildOS:SafeCall(Family.EnsureJoined, Family) end)
         elseif not Family._started then
@@ -1401,7 +1449,10 @@ function Family:Initialize()
             for _, delay in ipairs({ 4, 10, 20 }) do
                 GuildOS.Compat.After(delay, function() GuildOS:SafeCall(Family.EnsureJoined, Family) end)
             end
-            GuildOS.Compat.After(Family.ASK_DELAY, function() GuildOS:SafeCall(Family.Ask, Family) end)
+            GuildOS.Compat.After(Family.ASK_DELAY, function()
+                GuildOS:SafeCall(Family.LeaveForeign, Family)
+                GuildOS:SafeCall(Family.Ask, Family)
+            end)
             GuildOS.Compat.After(Family.HI_DELAY, function() GuildOS:SafeCall(Family.SayHi, Family) end)
         end
     end)

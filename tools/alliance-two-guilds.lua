@@ -375,6 +375,8 @@ local function login(c, keepChannels)
   G.State.errors = G.State.errors or {}
   G.State.coalesce = G.State.coalesce or { at = {}, waiting = {} }
   G.isGuilded = true
+  -- The db is the guild's the character logs in with (Core's ResolveGuildDB): a guild change keeps it to the next.
+  G.guildKey = c.guild .. "-" .. G:GuildRealm()
   c.db.settings = c.db.settings or {}
   c.db.settings.companion = c.companion and true or nil
   c.db.members = c.db.members or {}
@@ -888,4 +890,87 @@ G(gMem).AllianceChat:EnsureJoined()
 check(inChannel(gMem, OLDCH), "(g) once per character: a channel the player joins again by hand stays")
 for _, c in ipairs({ fOff, fMem, gOff, gMem }) do noErrors(c, "(g)") end
 
+
+-- ════════════════════════════════════════════════════════════════════════
+-- III. A member leaves for "Unbroken", which never joined (#471)
+-- ════════════════════════════════════════════════════════════════════════
+newWorld("anniversary")
+local UB = "Unbroken"
+local site3 = { code = CODE1, name = ALLY_NAME, version = 1, share = ALL_ON }
+local uGM3 = newClient({ id = "uGM3", name = "Ana", guild = GA, rank = 0, companion = true,
+                         inbox = { gild(GA, site3), ally(GA, 1, MEMBERS, {}) } })
+local uMem3 = newClient({ id = "uMem3", name = "Duda", guild = GA, rank = 4 })
+local aer = newClient({ id = "aer", name = "Aerius", guild = GA, rank = 4 })
+local aer2 = newClient({ id = "aer2", name = "Ulric", guild = GA, rank = 4 })
+local bOff3 = newClient({ id = "bOff3", name = "Bia", guild = GB, rank = 1, companion = true,
+                          inbox = { gild(GB, site3), ally(GB, 1, MEMBERS, {}) } })
+local bMem3 = newClient({ id = "bMem3", name = "Caio", guild = GB, rank = 4 })
+local ubGM = newClient({ id = "ubGM", name = "Ugo", guild = UB, rank = 0 })
+local ubMem = newClient({ id = "ubMem", name = "Vera", guild = UB, rank = 4 })
+for _, c in ipairs({ uGM3, uMem3, aer, aer2, bOff3, bMem3, ubGM, ubMem }) do login(c) end
+run(60)
+for _, c in ipairs({ uGM3, uMem3, aer, aer2, bOff3, bMem3 }) do
+  check(inChannel(c, CH1), "(u) " .. c.id .. " is in the alliance channel")
+end
+check(not inChannel(ubGM, CH1) and not inChannel(ubMem, CH1), "(u) Unbroken was never in it")
+
+-- Mid-session: Aerius leaves Guilda A and founds... joins Unbroken as its guild master, same session.
+local function move(c, to, rank)
+  local from = W.guilds[c.guild].roster
+  for i, m in ipairs(from) do if m == c then table.remove(from, i) break end end
+  table.insert(W.guilds[to].roster, c)
+  c.guild, c.rank = to, rank
+end
+move(aer, UB, 0)
+fire(aer, "PLAYER_GUILD_UPDATE")
+fire(aer, "GUILD_ROSTER_UPDATE")
+run(30)
+check(not inChannel(aer, CH1), "(u) the member who left is out of the alliance channel at once")
+local m3 = marks()
+typeGuild(aer, "oi do unbroken")
+for _, c in ipairs({ uGM3, uMem3, aer2, bOff3, bMem3 }) do
+  check(#gsince(c, m3[c]) == 0, "(u) " .. c.id .. " sees nothing of Unbroken's /g")
+end
+check(not (W.guilds[UB].notes[aer.full] or ""):find("GOS=", 1, true)
+  and not (W.guilds[UB].notes[ubGM.full] or ""):find("GOS=", 1, true), "(u) the old code is never written into Unbroken's notes")
+G(ubMem).AllianceLink._askedAt = nil
+G(ubMem).AllianceLink:Ask()
+run(30)
+for _, c in ipairs({ ubGM, ubMem }) do
+  check(not inChannel(c, CH1) and not G(c).AllianceLink:Config(), "(u) " .. c.id .. " of Unbroken got no code: nobody answered with the old one")
+end
+check(aer.db.allianceLinkSite ~= nil, "(u) the old guild's data stays in its db (other characters of the account)")
+
+-- The relog: the old client keeps its channels (the game rejoins them), the db is the new guild's, with no record.
+move(aer2, UB, 4)
+aer2.db = {}
+reload(aer2)
+check(inChannel(aer2, CH1), "(u) back from the relog in the old channel, with no record of it")
+run(30)
+check(not inChannel(aer2, CH1), "(u) left once at login: no record here, not the channel in force")
+m3 = marks()
+typeGuild(aer2, "oi de novo")
+for _, c in ipairs({ uGM3, uMem3, bOff3, bMem3 }) do
+  check(#gsince(c, m3[c]) == 0, "(u) " .. c.id .. " sees nothing after the relog either")
+end
+
+-- Somebody of Unbroken holds the key anyway (it is readable by every member, the honest limit): the clients that read
+-- the site's list drop the line and never call Unbroken an ally; they hear the listed guilds as before.
+local rogue = newClient({ id = "rogue", name = "Rook", guild = UB, rank = 4 })
+ghost(rogue)
+serverJoin(rogue, CH1, KEY1)
+local ridx
+for i, n in pairs(rogue.chans) do if n:lower() == CH1:lower() then ridx = i end end
+m3 = marks()
+channelSay(rogue, G(uGM3).AllianceLink.Encode("G", G(uGM3).AllianceLink.Code(UB), "infiltrado", UB), ridx)
+for _, c in ipairs({ uGM3, bOff3 }) do
+  check(#gsince(c, m3[c]) == 0, "(u) " .. c.id .. " (with the site's list) drops a line of a guild not on it")
+  local names = {}
+  for _, g in ipairs(G(c).Alliance:Guilds()) do names[g.name] = true end
+  check(not names[UB], "(u) " .. c.id .. " never lists Unbroken among the alliance's guilds")
+end
+m3 = marks()
+typeGuild(bMem3, "oi filhos")
+check(#gsince(uGM3, m3[uGM3]) == 1 and #gsince(uMem3, m3[uMem3]) == 1, "(u) a listed guild's /g still crosses")
+for _, c in ipairs({ uGM3, uMem3, aer, aer2, bOff3, bMem3, ubGM, ubMem }) do noErrors(c, "(u)") end
 print(string.format("alliance-two-guilds: %d checks passed", checks))

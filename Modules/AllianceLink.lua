@@ -472,7 +472,7 @@ end
 
 -- Brings the remembered site code up to the block's. True when it changed (and _Changed ran).
 function Link:SyncSite()
-    if not GuildOS.db then return false end
+    if not GuildOS.db or not GuildOS:StillOnGuildDB() then return false end
     local site = self:SiteCode()
     if site == nil then return false end
     local held = GuildOS.db.allianceLinkSite
@@ -517,7 +517,7 @@ end
 -- (the sync takes "site" from officers only).
 Link.GONE_TELL = 30 * 86400
 function Link:PublishSite()
-    if not (GuildOS.SyncService and GuildOS:IsOfficer()) then return false end
+    if not (GuildOS.SyncService and GuildOS:IsOfficer() and GuildOS:StillOnGuildDB()) then return false end
     local site = self:SiteCode()
     if site == nil then return false end
     if site then
@@ -543,7 +543,7 @@ end
 function Link:_TakeSite(d, sender)
     self._siteHeard = (GetTime and GetTime()) or 0
     local db = GuildOS.db
-    if type(d) ~= "table" or not db then return false end
+    if type(d) ~= "table" or not db or not GuildOS:StillOnGuildDB() then return false end
     if type(sender) ~= "string" or not GuildOS:IsOfficerByName(sender) then return false end
     if self:SiteCode() ~= nil then return false end   -- this client reads the site itself
     local held = db.allianceLinkSite
@@ -587,7 +587,7 @@ end
 -- alone is compared for it, as before). The same code under other switches is answered too: a member without the
 -- companion would keep the old ones (the shared /g still on) until the code itself changed.
 function Link:_AnswerSite(held, heldShare)
-    if not (GuildOS.SyncService and GuildOS:IsOfficer()) then return end
+    if not (GuildOS.SyncService and GuildOS:IsOfficer() and GuildOS:StillOnGuildDB()) then return end
     local site = self:SiteCode()
     if site == nil then return end
     held = type(held) == "string" and held or ""
@@ -614,6 +614,9 @@ function Link:FromSite()
 end
 
 function Link:Config()
+    -- The db is the guild's the character logged in with: one that changed guild since holds another guild's code,
+    -- which is not in force here (#471). Nothing is wiped: it is still that guild's, for the account's other characters.
+    if not GuildOS:StillOnGuildDB() then return nil end
     local db = GuildOS.db
     local site = db and type(db.allianceLinkSite) == "table" and db.allianceLinkSite or nil
     local line, name, version
@@ -685,6 +688,49 @@ function Link:GuildOfCode(code)
     return nil
 end
 
+-- The site's guilds of the alliance in force (GOSALLY1 `guilds`, ours among them), when this client has read a block
+-- of that very alliance (its tag and key version): (list, block), or nil with none, a pasted code, or no block read
+-- yet (never read here: AllianceBlockIfRead). The list is who is in the alliance (#471): a guild that holds the key
+-- and is not on it is not an ally, whatever it says.
+function Link:SiteList(cfg)
+    cfg = cfg or self:Config()
+    if not (cfg and cfg.site) then return nil end
+    local I = GuildOS.CompanionImport
+    local block = I and I.AllianceBlockIfRead and I:AllianceBlockIfRead()
+    local a = type(block) == "table" and block.alliance
+    if not a or a.tag ~= cfg.tag or (cfg.version and a.version ~= cfg.version) then return nil end
+    if type(block.guilds) ~= "table" or #block.guilds == 0 then return nil end
+    return block.guilds, block
+end
+
+-- Pure. The entry of a site list that is `name` (SameGuildName), or nil.
+function Link.Listed(list, name)
+    if type(list) ~= "table" or type(name) ~= "string" then return nil end
+    for _, g in ipairs(list) do
+        if type(g) == "table" and GuildOS.SameGuildName(g.name, name) then return g end
+    end
+    return nil
+end
+
+-- The guild the site's list names `speaker` a member of, or nil (a soft check: the lists are a few hours old, so a
+-- speaker it does not name is not refused, only one it names under ANOTHER guild than the line claims).
+function Link:ListedGuildOf(block, speaker)
+    if type(block) ~= "table" or type(speaker) ~= "string" then return nil end
+    if self._membersOf ~= block then
+        local idx = {}
+        for _, g in ipairs(block.guilds or {}) do
+            for _, m in ipairs(type(g.members) == "table" and g.members or {}) do
+                local k = type(m) == "table" and type(m.name) == "string" and shortName(m.name):lower()
+                if k and k ~= "" then
+                    if idx[k] == nil then idx[k] = g.name elseif idx[k] ~= g.name then idx[k] = false end
+                end
+            end
+        end
+        self._membersOf, self._members = block, idx
+    end
+    return self._members[shortName(speaker):lower()] or nil
+end
+
 -- The pact the rest of the alliance reads (Alliance:Get), or nil: only while
 -- the guild holds a code, and a listed one names this guild.
 function Link:Pact()
@@ -700,12 +746,14 @@ function Link:Pact()
         for _, name in ipairs(cfg.order) do
             guilds[name] = { ambassadors = {}, joinedAt = 0 }
         end
+        -- With the site's list in hand, a guild heard on the channel and not on it is no ally (#471).
+        local list, listBlock = self:SiteList(cfg)
         if cfg.open then
             local learned, now = self:Learned(cfg.tag), GetServerTime()
             for name, seen in pairs(learned) do
                 if now - (tonumber(seen) or 0) > Link.LEARN_TTL then
                     learned[name] = nil
-                else
+                elseif not list or Link.Listed(list, name) then
                     guilds[name] = { ambassadors = {}, joinedAt = 0 }
                 end
             end
@@ -714,7 +762,7 @@ function Link:Pact()
             source = "link", line = cfg.line, open = cfg.open, mine = mine,
             learnRev = self._learnRev or 0,
             tag = cfg.tag, name = cfg.name or cfg.tag, owner = cfg.order[1] or mine, revision = 0,
-            guilds = guilds, key = cfg.key, site = cfg.site, version = cfg.version,
+            guilds = guilds, key = cfg.key, site = cfg.site, version = cfg.version, listBlock = listBlock or false,
         }
         self._pact = p
     end
@@ -772,6 +820,42 @@ function Link:LeaveStale()
         return name ~= nil and j.name:lower() == name:lower()
     end
     return false
+end
+
+-- The character changed guild mid-session (#471): the db is still the old guild's, and so is its code. Nothing of it
+-- is in force any more (Config), so the channel this character joined with it is left now, not at the next login.
+-- The old guild's data stays where it is: it is that guild's, for the account's other characters in it.
+function Link:_GuildChanged()
+    if not GuildOS.db or GuildOS:StillOnGuildDB() then return false end
+    self._pact, self._config, self._text, self._textName, self._textVersion = nil, nil, nil, nil, nil
+    self._joinError, self._tries, self._triedAt, self._joinAt = nil, 0, nil, nil
+    self:LeaveStale()
+    if GuildOS.AllianceChat then GuildOS.AllianceChat:_Notify() end
+    return true
+end
+
+-- An alliance channel this character is in and holds no record of (#471): the game rejoins a character's channels
+-- at login, and the record of the one it joined is in the db of the guild it joined it with, so a character that
+-- changed guild came back to the old guild's channel with nothing here to leave it. Left once a login: every channel
+-- of the code's shape ("GOSA" .. TAG .. six base-36 characters) that is not the one in force. An old pact's channel
+-- of that shape is left too: nothing reads those any more (audit #448).
+Link.CHANNEL_SHAPE = "^GOSA[%u%d]+[%l%d][%l%d][%l%d][%l%d][%l%d][%l%d]$"
+function Link:LeaveForeign()
+    if not GuildOS.db then return 0 end
+    local current = (self:ChannelName() or ""):lower()
+    local left = 0
+    for _, ch in ipairs(GuildOS.Compat.JoinedChannels and GuildOS.Compat.JoinedChannels() or {}) do
+        local name = ch.name
+        if type(name) == "string" and #name <= 31 and name:match(Link.CHANNEL_SHAPE) and name:lower() ~= current then
+            GuildOS.Compat.LeaveChannel(name)
+            left = left + 1
+            local j = self:_Joined()
+            if type(j) == "table" and type(j.name) == "string" and j.name:lower() == name:lower() then
+                self:_Joined(true, nil)
+            end
+        end
+    end
+    return left
 end
 
 -- The hidden channel as 1.27 to 1.43 named it, "GOSA" .. TAG with no hash of the key, is the client's own
@@ -1003,6 +1087,12 @@ function Link:Say(kind, text, budget)
     if not pact or not index or not mine then
         return false
     end
+    -- Only a guild of the alliance carries its /g there (#471): with the site's list in hand, ours must be on it.
+    local list = self:SiteList()
+    if list and not Link.Listed(list, mine) then
+        self.stats.withheld = (self.stats.withheld or 0) + 1
+        return false
+    end
     local ok = false
     -- What one key press may carry: the parts of the line, one where the probe heard a second channel line from the
     -- same key press refused, and one while the server's "throttled" notice is fresh (the rest would be dropped,
@@ -1067,6 +1157,14 @@ function Link:GuildOfLine(code, author, kind, said, quiet)
     if not pact then
         return nil
     end
+    -- The site's list, when this client has read it (#471): the guilds on it are the alliance, and a line of any
+    -- other is dropped and learns nothing, however it came by the key (a member who changed guild, a stale note).
+    local list, listBlock = self:SiteList()
+    if (listBlock or false) ~= pact.listBlock then
+        self._pact = nil   -- read since the pact was built: the learned guilds are filtered again
+        pact = self:Pact()
+        if not pact then return nil end
+    end
     local A = GuildOS.Alliance
     local mine = A:MyGuildName()
     local guild
@@ -1095,7 +1193,14 @@ function Link:GuildOfLine(code, author, kind, said, quiet)
             if type(dg) == "string" and Link.Code(dg) == code then guild = dg end
         end
     end
-    if not guild and pact.open then
+    if list then
+        local g = guild and guild ~= L["Allied guild"] and Link.Listed(list, guild)
+        if not g then return nil end
+        guild = (mine and GuildOS.SameGuildName(g.name, mine)) and mine or guild
+        -- A speaker the list names under another of its guilds than the line claims is not believed.
+        local of = self:ListedGuildOf(listBlock, Link.Speaker(author))
+        if of and not GuildOS.SameGuildName(of, guild) then return nil end
+    elseif not guild and pact.open then
         -- A guild we have not met: the speaker's own presence names it.
         local mesh = GuildOS.Mesh
         local fromMesh = mesh and mesh.GetPeerGuild and mesh:GetPeerGuild(shortName(author))
@@ -1281,6 +1386,9 @@ function Link:SetCode(line)
     if not GuildOS:IsOfficer() then
         return false, L["Only officers can do that."]
     end
+    if not GuildOS:StillOnGuildDB() then
+        return false, L["This character changed guild: type /reload first."]
+    end
     if line then
         line = trim(line)
         local cfg = Link.Parse(line)
@@ -1333,6 +1441,7 @@ end
 -- the officer pastes it there by hand and the sync carries it meanwhile.
 -- The listed form never goes in a note: it does not fit.
 function Link:_WriteNote(line)
+    if not GuildOS:StillOnGuildDB() then return false end
     local cfg = line and Link.Parse(line)
     if line and not (cfg and cfg.open) then
         return false
@@ -1361,6 +1470,8 @@ end
 -- gone is a removal; a new guild master whose note holds none is not, until an
 -- officer writes it there.
 function Link:ReadGuildMasterNote()
+    -- Another guild's roster against this db (#471): its note is not this code's, nor this code for its note.
+    if not GuildOS:StillOnGuildDB() then return false end
     local gm, note = Link.GuildMaster()
     if not gm then
         return false
@@ -1397,6 +1508,7 @@ end
 -- officer's: the guild's open code goes in the guild master's note when that
 -- note holds no code at all. Never over another code, never the listed form.
 function Link:_RepairNote()
+    if not GuildOS:StillOnGuildDB() then return false end
     local held = self:Store()
     local cfg = held.line and Link.Parse(held.line)
     if not cfg or not cfg.open or not GuildOS:IsOfficer() or not GuildOS.Compat.CanEditPublicNote() then
@@ -1417,7 +1529,7 @@ end
 -- A copy from the guild. `trusted` is an officer's own "set"; a relayed
 -- "have" counts only when the officer it names is one on the roster.
 function Link:_Take(d, sender, trusted)
-    if type(d) ~= "table" or not Link.Newer(self:Store(), d.rev) then
+    if type(d) ~= "table" or not GuildOS:StillOnGuildDB() or not Link.Newer(self:Store(), d.rev) then
         return false
     end
     local by = type(d.by) == "string" and d.by or nil
@@ -1459,7 +1571,8 @@ end
 
 function Link:OnSync(env, sender)
     local d = env and env.data
-    if type(d) ~= "table" then return end
+    -- The guild that speaks is not the db's (#471): nothing taken into it, nothing of it answered.
+    if type(d) ~= "table" or not GuildOS:StillOnGuildDB() then return end
     if env.act == "set" then
         self:_Take(d, sender, true)
     elseif env.act == "have" then
@@ -1494,7 +1607,7 @@ function Link:Ask()
     if self._askedAt and now - self._askedAt < Link.ASK_GAP then
         return
     end
-    if GuildOS.SyncService and IsInGuild and IsInGuild() then
+    if GuildOS.SyncService and IsInGuild and IsInGuild() and GuildOS:StillOnGuildDB() then
         self._askedAt = now
         local site = GuildOS.db.allianceLinkSite
         local holds = type(site) == "table" and type(site.line) == "string"
@@ -1658,13 +1771,18 @@ function Link:Initialize()
             if GuildOS.Compat.IsSecret(notice, channelString, base) then return end
             GuildOS:SafeCall(function() Link:_OnNotice(notice, (base ~= nil and base ~= "") and base or channelString) end)
         elseif event == "GUILD_ROSTER_UPDATE" or event == "PLAYER_GUILD_UPDATE" then
+            -- Another guild now (#471): its channel is left at once, before anything reads this guild's roster.
+            if event == "PLAYER_GUILD_UPDATE" then GuildOS:SafeCall(function() Link:_GuildChanged() end) end
             -- The guild master's row is a pass over the roster: at most one per ROSTER_GAP (audit D2).
             GuildOS:Coalesce("allylink.roster", Link.ROSTER_GAP, rosterRead)
         elseif not Link._asked then
             -- Once a session: whatever the guild has newer than ours (a code saved
             -- while we were away, or ours lost with a reinstall) comes now.
             Link._asked = true
-            GuildOS.Compat.After(Link.ASK_DELAY, function() GuildOS:SafeCall(function() Link:Ask() end) end)
+            GuildOS.Compat.After(Link.ASK_DELAY, function()
+                GuildOS:SafeCall(function() Link:LeaveForeign() end)
+                GuildOS:SafeCall(function() Link:Ask() end)
+            end)
         end
     end)
     if GuildOS.SyncService then

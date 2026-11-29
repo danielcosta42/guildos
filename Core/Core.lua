@@ -272,6 +272,30 @@ function GuildOS:IsOnGuildDB()
     return name ~= nil and guildDBKey(name) == self.guildKey
 end
 
+-- IsOnGuildDB for the hidden channels (#471), asked on every channel line: answered again only when the guild's
+-- name or the db changes. The game answers no guild for a moment during a reload or a zone change: the last answer
+-- stands for GUILD_SETTLE seconds, then no guild is no guild. True with no db resolved (a test's db), as nothing
+-- then says it is another guild's.
+GuildOS.GUILD_SETTLE = 60
+function GuildOS:StillOnGuildDB()
+    local key = self.guildKey
+    if key == nil then return true end
+    local name = GetGuildInfo and GetGuildInfo("player")
+    if self.Compat and self.Compat.IsSecret and self.Compat.IsSecret(name) then return self._onDB ~= false end
+    if type(name) ~= "string" or name == "" then
+        local t = (GetTime and GetTime()) or 0
+        self._onDBUnknown = self._onDBUnknown or t
+        if t - self._onDBUnknown < self.GUILD_SETTLE then return self._onDB ~= false end
+        name = false
+    else
+        self._onDBUnknown = nil
+    end
+    if self._onDB ~= nil and name == self._onDBName and key == self._onDBKey then return self._onDB end
+    self._onDBName, self._onDBKey = name, key
+    self._onDB = (name and self:IsOnGuildDB()) and true or false
+    return self._onDB
+end
+
 function GuildOS:OnLogin()
     -- Boots whether or not we're in a guild: ResolveGuildDB falls back to a
     -- guildless DB so the mesh + recruitment finder + minimap still work.
