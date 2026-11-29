@@ -2910,7 +2910,7 @@ L["group of %s · points in its pool"] = "%s의 그룹 · 점수는 그쪽 풀�
 L["split into %d groups"] = "%d개 그룹으로 나뉨"
 L["The companion is working, but none of its guild links sends this guild's raids here. Link the guild at %s"] = "컴패니언은 작동 중이지만, 이 길드의 공격대를 여기로 보내는 길드 연결이 없습니다. %s에서 길드를 연결하세요"
 L["No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"] = "아직 컴패니언 소식이 없습니다. 실행 중이라면 몇 분 기다리고, 아니라면 %s에서 내려받으세요"
-L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."] = "사이트의 공격대는 내 달력에 읽기 전용으로 표시됩니다. 내 등급은 길드의 장교 등급이 아니므로, 장교의 클라이언트만 모두를 위해 길드 달력에 올립니다."
+L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone. Ask your Guild Master to add your rank in Settings › Guild rules."] = "사이트의 공격대는 내 달력에 읽기 전용으로 표시됩니다. 내 등급은 길드의 장교 등급이 아니므로, 장교의 클라이언트만 모두를 위해 길드 달력에 올립니다. 길드장에게 설정 › 길드 규칙에서 내 등급을 추가해 달라고 요청하세요."
 L["Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."] = "여기서 만든 일정은 게임 안에만 남습니다. Discord에서 신청을 받으려면 guildos.me 또는 /raid create로 공격대를 만드세요."
 L["Every year on %s"] = "매년 %s"
 
@@ -5265,3 +5265,12 @@ L["The welcome message was not changed."] = "환영 메시지가 바뀌지 않�
 
 -- The site's raids on everyone's calendar, read-only (Modules/Calendar.lua, UI/CalendarPanel.lua)
 L["From guildos.me, read-only: sign up in Discord or on the website."] = "guildos.me에서 온 읽기 전용 일정: Discord나 웹사이트에서 신청하세요."
+
+-- Officers from the game's officer chat permission (#464; Core/Core.lua, UI/SettingsPanel.lua, UI/WebPanel.lua)
+L["The game doesn't tell GuildOS which ranks can read officer chat here. Choose your officer ranks in Settings › Guild rules."] = "이 클라이언트에서는 게임이 GuildOS에 어떤 등급이 관리자 대화를 읽을 수 있는지 알려 주지 않습니다. 설정 › 길드 규칙에서 관리자 등급을 선택하세요."
+L["The game doesn't say here which ranks can read officer chat: choose them below."] = "이 클라이언트에서는 게임이 어떤 등급이 관리자 대화를 읽을 수 있는지 알려 주지 않습니다: 아래에서 선택하세요."
+L["Detected from the game: ranks 0–%d can read officer chat."] = "게임에서 감지됨: 0–%d 등급이 관리자 대화를 읽을 수 있습니다."
+L["Set by hand, so the game's officer chat permission is not used."] = "직접 설정되어 게임의 관리자 대화 권한을 사용하지 않습니다."
+L["Follows the game's officer chat permission until an officer sets the ranks by hand."] = "관리자가 등급을 직접 설정할 때까지 게임의 관리자 대화 권한을 따릅니다."
+L["Use the game's officer chat permission"] = "게임의 관리자 대화 권한 사용"
+L["Raids from the site show on your calendar, read-only. Your rank can't read officer chat, so it isn't an officer rank: only an officer's client puts them on the guild's calendar for everyone."] = "사이트의 공격대는 읽기 전용으로 내 달력에 표시됩니다. 내 등급은 관리자 대화를 읽을 수 없으므로 관리자 등급이 아닙니다: 관리자의 클라이언트만 모두를 위해 길드 달력에 올립니다."

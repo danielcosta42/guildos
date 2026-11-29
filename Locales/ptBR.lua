@@ -3095,7 +3095,7 @@ L["group of %s · points in its pool"] = "grupo de %s · pontos no pool dele"
 L["split into %d groups"] = "dividido em %d grupos"
 L["The companion is working, but none of its guild links sends this guild's raids here. Link the guild at %s"] = "O companion está funcionando, mas nenhum vínculo de guilda dele manda as raides desta guilda para cá. Vincule a guilda em %s"
 L["No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"] = "Nada do companion ainda. Se ele está aberto, espere alguns minutos; se não, baixe em %s"
-L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."] = "As raides do site aparecem no seu calendário, só para leitura. Sua patente não é uma das patentes de oficial da guilda, então só o cliente de um oficial as coloca no calendário da guilda para todos."
+L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone. Ask your Guild Master to add your rank in Settings › Guild rules."] = "As raides do site aparecem no seu calendário, só para leitura. Sua patente não é uma das patentes de oficial da guilda, então só o cliente de um oficial as coloca no calendário da guilda para todos. Peça ao Mestre da Guilda para adicionar seu cargo em Configurações › Regras da guilda."
 L["Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."] = "Eventos criados aqui ficam no jogo. Para inscrições no Discord, crie a raide em guildos.me ou com /raid create."
 L["Every year on %s"] = "Todo ano em %s"
 
@@ -5450,3 +5450,12 @@ L["The welcome message was not changed."] = "A mensagem de boas-vindas não foi 
 
 -- The site's raids on everyone's calendar, read-only (Modules/Calendar.lua, UI/CalendarPanel.lua)
 L["From guildos.me, read-only: sign up in Discord or on the website."] = "Do guildos.me, só para leitura: inscreva-se no Discord ou no site."
+
+-- Officers from the game's officer chat permission (#464; Core/Core.lua, UI/SettingsPanel.lua, UI/WebPanel.lua)
+L["The game doesn't tell GuildOS which ranks can read officer chat here. Choose your officer ranks in Settings › Guild rules."] = "O jogo não diz ao GuildOS quais cargos podem ler o chat dos oficiais aqui. Escolha os cargos de oficial em Configurações › Regras da guilda."
+L["The game doesn't say here which ranks can read officer chat: choose them below."] = "O jogo não diz aqui quais cargos podem ler o chat dos oficiais: escolha-os abaixo."
+L["Detected from the game: ranks 0–%d can read officer chat."] = "Detectado no jogo: os cargos 0–%d podem ler o chat dos oficiais."
+L["Set by hand, so the game's officer chat permission is not used."] = "Definido à mão, então a permissão do chat dos oficiais do jogo não é usada."
+L["Follows the game's officer chat permission until an officer sets the ranks by hand."] = "Segue a permissão do chat dos oficiais do jogo até um oficial definir os cargos à mão."
+L["Use the game's officer chat permission"] = "Usar a permissão do chat dos oficiais do jogo"
+L["Raids from the site show on your calendar, read-only. Your rank can't read officer chat, so it isn't an officer rank: only an officer's client puts them on the guild's calendar for everyone."] = "As raides do site aparecem no seu calendário, só para leitura. Seu cargo não pode ler o chat dos oficiais, então não é um cargo de oficial: só o cliente de um oficial as coloca no calendário da guilda para todos."

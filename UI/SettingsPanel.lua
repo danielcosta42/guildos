@@ -901,9 +901,35 @@ PAGES.rules = function(F, isOfficer)
     -- Who is an officer (issue #81): the guild's threshold, rank 0 (the guild master) always in.
     local officerCard = F:Section(L["Who is an officer in Guild OS"])
     if UI.RegisterTourAnchor then UI:RegisterTourAnchor("settings.officerRanks", officerCard) end
+    -- What the game says (#464): the ranks from 0, without a gap, that may read officer chat. Read when the
+    -- page draws and on each refresh: ten flag reads at most.
+    local function detectedLine()
+        local n = GuildOS:DetectOfficerMaxRank()
+        if n == nil then return L["The game doesn't say here which ranks can read officer chat: choose them below."] end
+        return string.format(L["Detected from the game: ranks 0–%d can read officer chat."], n)
+    end
+    local function modeLine()
+        if GuildOS:IsOfficerMaxRankManual() then return L["Set by hand, so the game's officer chat permission is not used."] end
+        return L["Follows the game's officer chat permission until an officer sets the ranks by hand."]
+    end
+    if numRanks > 0 then
+        local det = F:Note(detectedLine(), { gap = 0 })
+        local mode = F:Note(modeLine(), { gap = 2 })
+        F:Sync(function() det:SetText(detectedLine()); mode:SetText(modeLine()) end)
+    end
     if numRanks == 0 then
         F:Note(L["Guild rank info not available. Open the Guild panel first."])
     elseif isOfficer then
+        -- Back to the game's permission: an officer's click, so it replaces the hand-set ranks everywhere.
+        F:Buttons({ { L["Use the game's officer chat permission"], function()
+            local wasOfficer = GuildOS:IsOfficer()
+            if not GuildOS:UseGameOfficerRanks() then return end
+            if GuildOS:IsOfficer() ~= wasOfficer then markReload("officer", true) end
+            GuildOS:Print(L["Officer threshold: ranks 0-"] .. S.officerMaxRank .. " (" .. rankName(S.officerMaxRank) .. L[" and above are officers)."])
+            F:Refresh()
+        end, w = 280 } }, { gap = 6, shown = function()
+            return GuildOS:IsOfficerMaxRankManual() and GuildOS:DetectOfficerMaxRank() ~= nil
+        end })
         -- Set before the threshold was the guild's, a choice was never stamped, so nobody sends it:
         -- one click shares it as it is. Only a choice, not the default: an officer who never ticked
         -- anything and has not heard the guild's yet would otherwise overwrite it.

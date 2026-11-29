@@ -2910,7 +2910,7 @@ L["group of %s · points in its pool"] = "%s 的小組 · 分數計入其積分�
 L["split into %d groups"] = "分為 %d 個小組"
 L["The companion is working, but none of its guild links sends this guild's raids here. Link the guild at %s"] = "夥伴程式正在運作，但它的公會連結都沒有把本公會的團隊送到這裡。請在 %s 連結公會"
 L["No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"] = "尚未收到夥伴程式的消息。如果它正在執行，請等幾分鐘；否則請在 %s 下載"
-L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."] = "網站上的團隊會以唯讀方式顯示在你的行事曆上。你的階級不是公會的幹部階級，所以只有幹部的用戶端會把它們放進全公會的行事曆。"
+L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone. Ask your Guild Master to add your rank in Settings › Guild rules."] = "網站上的團隊會以唯讀方式顯示在你的行事曆上。你的階級不是公會的幹部階級，所以只有幹部的用戶端會把它們放進全公會的行事曆。 請會長在 設定 › 公會規則 中加入你的階級。"
 L["Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."] = "在這裡建立的活動只留在遊戲中。若要在 Discord 報名，請在 guildos.me 或用 /raid create 建立團隊。"
 L["Every year on %s"] = "每年 %s"
 
@@ -5265,3 +5265,12 @@ L["The welcome message was not changed."] = "歡迎訊息未變更。"
 
 -- The site's raids on everyone's calendar, read-only (Modules/Calendar.lua, UI/CalendarPanel.lua)
 L["From guildos.me, read-only: sign up in Discord or on the website."] = "來自 guildos.me，唯讀：請在 Discord 或網站上報名。"
+
+-- Officers from the game's officer chat permission (#464; Core/Core.lua, UI/SettingsPanel.lua, UI/WebPanel.lua)
+L["The game doesn't tell GuildOS which ranks can read officer chat here. Choose your officer ranks in Settings › Guild rules."] = "此用戶端上，遊戲不會告訴 GuildOS 哪些階級可以閱讀幹部聊天。請在 設定 › 公會規則 中選擇幹部階級。"
+L["The game doesn't say here which ranks can read officer chat: choose them below."] = "此用戶端上，遊戲不提供哪些階級可以閱讀幹部聊天：請在下方選擇。"
+L["Detected from the game: ranks 0–%d can read officer chat."] = "遊戲偵測結果：階級 0–%d 可以閱讀幹部聊天。"
+L["Set by hand, so the game's officer chat permission is not used."] = "已手動設定，因此不使用遊戲的幹部聊天權限。"
+L["Follows the game's officer chat permission until an officer sets the ranks by hand."] = "遵循遊戲的幹部聊天權限，直到有幹部手動設定階級。"
+L["Use the game's officer chat permission"] = "使用遊戲的幹部聊天權限"
+L["Raids from the site show on your calendar, read-only. Your rank can't read officer chat, so it isn't an officer rank: only an officer's client puts them on the guild's calendar for everyone."] = "網站上的團隊副本以唯讀方式顯示在你的行事曆上。你的階級無法閱讀幹部聊天，所以不是幹部階級：只有幹部的用戶端會把它們放到公會行事曆上給所有人。"

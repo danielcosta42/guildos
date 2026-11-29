@@ -674,8 +674,15 @@ function GuildOS:CreateWebPanel(parent, _win)
             -- Only an officer's client puts the site's raids on the guild calendar (UpsertWebRaid); everyone else sees them on
             -- their own calendar, read-only (Calendar:SiteRaidsToShow).
             local note = L["Writes and reloads the interface. The companion sends it on from your PC."]
+            -- Why this rank is not an officer's (#464, thanks Brakk): the game's own word when it says the rank can't
+            -- read officer chat, else who can add it.
             if not GuildOS:IsOfficer() then
-                note = note .. "\n" .. L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."]
+                local rankIndex = select(3, GetGuildInfo("player"))
+                if not GuildOS:IsOfficerMaxRankManual() and GuildOS.Compat.RankCanListenOfficerChat(rankIndex) == false then
+                    note = note .. "\n" .. L["Raids from the site show on your calendar, read-only. Your rank can't read officer chat, so it isn't an officer rank: only an officer's client puts them on the guild's calendar for everyone."]
+                else
+                    note = note .. "\n" .. L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone. Ask your Guild Master to add your rank in Settings › Guild rules."]
+                end
             end
             publishNote:SetText(note)
         else

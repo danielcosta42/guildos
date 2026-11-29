@@ -1020,7 +1020,7 @@ L["Pick a dungeon"] = "Pick a dungeon"
 L["Other (type a name)"] = "Other (type a name)"
 L["The companion is working, but none of its guild links sends this guild's raids here. Link the guild at %s"] = "The companion is working, but none of its guild links sends this guild's raids here. Link the guild at %s"
 L["No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"] = "No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"
-L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."] = "Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."
+L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone. Ask your Guild Master to add your rank in Settings › Guild rules."] = "Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone. Ask your Guild Master to add your rank in Settings › Guild rules."
 L["Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."] = "Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."
 L["Every year on %s"] = "Every year on %s"
 
@@ -3192,3 +3192,12 @@ L["The welcome message was not changed."] = "The welcome message was not changed
 
 -- The site's raids on everyone's calendar, read-only (Modules/Calendar.lua, UI/CalendarPanel.lua)
 L["From guildos.me, read-only: sign up in Discord or on the website."] = "From guildos.me, read-only: sign up in Discord or on the website."
+
+-- Officers from the game's officer chat permission (#464; Core/Core.lua, UI/SettingsPanel.lua, UI/WebPanel.lua)
+L["The game doesn't tell GuildOS which ranks can read officer chat here. Choose your officer ranks in Settings › Guild rules."] = "The game doesn't tell GuildOS which ranks can read officer chat here. Choose your officer ranks in Settings › Guild rules."
+L["The game doesn't say here which ranks can read officer chat: choose them below."] = "The game doesn't say here which ranks can read officer chat: choose them below."
+L["Detected from the game: ranks 0–%d can read officer chat."] = "Detected from the game: ranks 0–%d can read officer chat."
+L["Set by hand, so the game's officer chat permission is not used."] = "Set by hand, so the game's officer chat permission is not used."
+L["Follows the game's officer chat permission until an officer sets the ranks by hand."] = "Follows the game's officer chat permission until an officer sets the ranks by hand."
+L["Use the game's officer chat permission"] = "Use the game's officer chat permission"
+L["Raids from the site show on your calendar, read-only. Your rank can't read officer chat, so it isn't an officer rank: only an officer's client puts them on the guild's calendar for everyone."] = "Raids from the site show on your calendar, read-only. Your rank can't read officer chat, so it isn't an officer rank: only an officer's client puts them on the guild's calendar for everyone."

@@ -2910,7 +2910,7 @@ L["group of %s · points in its pool"] = "группа состава %s · оч
 L["split into %d groups"] = "разделён на группы: %d"
 L["The companion is working, but none of its guild links sends this guild's raids here. Link the guild at %s"] = "Компаньон работает, но ни одна из его привязок гильдии не присылает сюда рейды этой гильдии. Привяжите гильдию на %s"
 L["No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"] = "От компаньона пока ничего. Если он запущен, подождите несколько минут; если нет, скачайте его на %s"
-L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone."] = "Рейды с сайта видны в вашем календаре, только для чтения. Ваше звание не входит в офицерские звания гильдии, поэтому в календарь гильдии для всех их вносит только клиент офицера."
+L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone. Ask your Guild Master to add your rank in Settings › Guild rules."] = "Рейды с сайта видны в вашем календаре, только для чтения. Ваше звание не входит в офицерские звания гильдии, поэтому в календарь гильдии для всех их вносит только клиент офицера. Попросите главу гильдии добавить ваше звание в Настройки › Правила гильдии."
 L["Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."] = "События, созданные здесь, остаются в игре. Для записи в Discord создайте рейд на guildos.me или командой /raid create."
 L["Every year on %s"] = "Каждый год %s"
 
@@ -5265,3 +5265,12 @@ L["The welcome message was not changed."] = "Приветствие не изм�
 
 -- The site's raids on everyone's calendar, read-only (Modules/Calendar.lua, UI/CalendarPanel.lua)
 L["From guildos.me, read-only: sign up in Discord or on the website."] = "С guildos.me, только для чтения: записывайтесь в Discord или на сайте."
+
+-- Officers from the game's officer chat permission (#464; Core/Core.lua, UI/SettingsPanel.lua, UI/WebPanel.lua)
+L["The game doesn't tell GuildOS which ranks can read officer chat here. Choose your officer ranks in Settings › Guild rules."] = "Здесь игра не сообщает GuildOS, какие звания могут читать офицерский чат. Выберите офицерские звания в Настройки › Правила гильдии."
+L["The game doesn't say here which ranks can read officer chat: choose them below."] = "Здесь игра не сообщает, какие звания могут читать офицерский чат: выберите их ниже."
+L["Detected from the game: ranks 0–%d can read officer chat."] = "Определено игрой: звания 0–%d могут читать офицерский чат."
+L["Set by hand, so the game's officer chat permission is not used."] = "Задано вручную, поэтому право игры на офицерский чат не используется."
+L["Follows the game's officer chat permission until an officer sets the ranks by hand."] = "Следует праву игры на офицерский чат, пока офицер не задаст звания вручную."
+L["Use the game's officer chat permission"] = "Использовать право игры на офицерский чат"
+L["Raids from the site show on your calendar, read-only. Your rank can't read officer chat, so it isn't an officer rank: only an officer's client puts them on the guild's calendar for everyone."] = "Рейды с сайта видны в вашем календаре, только для чтения. Ваше звание не может читать офицерский чат, поэтому оно не офицерское: только клиент офицера вносит их в календарь гильдии для всех."

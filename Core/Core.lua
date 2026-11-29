@@ -119,6 +119,7 @@ eventFrame:RegisterEvent("PLAYER_GUILD_UPDATE")
 -- pcall: a client that lacks an event raises on it (Compat.RegisterEvent, which loads later), and this
 -- frame drives the whole addon.
 pcall(eventFrame.RegisterEvent, eventFrame, "UI_SCALE_CHANGED")
+pcall(eventFrame.RegisterEvent, eventFrame, "GUILD_RANKS_UPDATE")   -- a rank's officer chat flags (#464)
 pcall(eventFrame.RegisterEvent, eventFrame, "DISPLAY_SIZE_CHANGED")
 
 -- Borders and rules are one screen pixel at the scale they were drawn at (#369): size them again a
@@ -143,6 +144,8 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
         GuildOS:OnGuildRosterUpdate()
     elseif event == "PLAYER_GUILD_UPDATE" then
         GuildOS:OnGuildRosterUpdate()
+    elseif event == "GUILD_RANKS_UPDATE" then
+        if GuildOS.db then GuildOS:ScheduleOfficerDetection() end
     elseif event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then
         refreshHairlines()
     end
@@ -701,6 +704,8 @@ local function rosterPass()
     end
     -- What changed since the roster last seen (#425): at most a pass a minute, whatever the bursts.
     if GuildOS.MemberHistory then GuildOS.MemberHistory:Schedule() end
+    -- Which ranks the game lets read officer chat (#464): its own coalesce, every 30 s at most.
+    GuildOS:ScheduleOfficerDetection()
     GuildOS.Perf:Stop("roster pass", t)
     t = GuildOS.Perf:Start()
     GuildOS:RefreshRosterUI()
@@ -1086,25 +1091,43 @@ local MAX_RANK_INDEX = 9        -- guild ranks are 0..9
 -- old, and the guild would stay split. Only an officer changes it, and the change goes out
 -- even when it demotes that officer: the receivers judge the sender by their own threshold,
 -- which still counts them.
-function GuildOS:SetOfficerMaxRank(maxRank)
-    if not self:IsOfficer() then return false end
+-- `auto` marks a threshold that follows the game's officer chat permission (#464), and `humanAt`
+-- the stamp of the click that asked for that ("Use the game's officer chat permission"), nil
+-- when no one ever did: a detection alone never beats a threshold somebody set by hand.
+function GuildOS:_StampOfficerMaxRank(maxRank, auto, reset)
     local s = self.db.settings
     s.officerMaxRank = maxRank
     local at = math.max(GetServerTime(), (s.officerMaxRankAt or 0) + 1)
     -- Never the stamp and ranks of an event limit: receivers would take it for an old client's copy (#331).
     while self:_IsEventLimitCopy(at, maxRank) do at = at + 1 end
     s.officerMaxRankAt = at
+    s.officerMaxRankAuto = auto or nil
+    if not auto then s.officerMaxRankHumanAt = nil elseif reset then s.officerMaxRankHumanAt = at end
     self:PublishOfficerMaxRank(true)
+end
+
+function GuildOS:SetOfficerMaxRank(maxRank)
+    if not self:IsOfficer() then return false end
+    self:_StampOfficerMaxRank(maxRank)
     return true
 end
 
 -- Officers re-send it on the 5-minute sync and when asked, so a client that missed the change
 -- still gets it. `justChanged` skips the officer check for the change SetOfficerMaxRank has
--- just made, which may have demoted the sender.
+-- just made, which may have demoted the sender. A client before 2.8 reads only `max`.
 function GuildOS:PublishOfficerMaxRank(justChanged)
     local s = self.db and self.db.settings
     if not (s and s.officerMaxRankAt and self.SyncService and (justChanged or self:IsOfficer())) then return end
-    self.SyncService:Publish("guildcfg", "officers", { max = s.officerMaxRank }, { rev = s.officerMaxRankAt })
+    local data = { max = s.officerMaxRank }
+    if s.officerMaxRankAuto then data.auto, data.h = true, s.officerMaxRankHumanAt end
+    self.SyncService:Publish("guildcfg", "officers", data, { rev = s.officerMaxRankAt })
+end
+
+-- The stamp of the last human choice behind a threshold: its own for one set by hand (also one
+-- stamped before 2.8, which had no other kind), the reset's for one that follows the game.
+local function humanStamp(auto, at, h)
+    if not auto then return at end
+    return h
 end
 
 function GuildOS:OnOfficerMaxRankSync(env)
@@ -1116,17 +1139,118 @@ function GuildOS:OnOfficerMaxRankSync(env)
     if not (at and at > 0 and at < math.huge and max) then return end
     if max < 0 or max > MAX_RANK_INDEX or max ~= math.floor(max) then return end
     at = math.min(at, GetServerTime() + RANK_FUTURE_SLACK)
+    local auto = data.auto == true
+    local h = auto and tonumber(data.h) or nil
+    if h and not (h > 0 and h < math.huge) then h = nil end
+    if h then h = math.min(h, at) end
     local s = self.db.settings
-    -- Newest wins; two changes stamped in the same second settle on the lower threshold, the
-    -- same answer on every client whatever order they arrive in.
     local held = s.officerMaxRankAt
-    if held and (at < held or (at == held and max >= (s.officerMaxRank or 1))) then return end
+    if held then
+        local heldAuto = s.officerMaxRankAuto == true
+        if heldAuto == auto then
+            -- Newest wins; two changes stamped in the same second settle on the lower threshold, the
+            -- same answer on every client whatever order they arrive in.
+            if at < held or (at == held and max >= (s.officerMaxRank or 1)) then return end
+        else
+            -- A threshold set by hand and one that follows the game (#464): the newer human choice
+            -- wins, whatever the stamps of the detections since. A detection nobody asked for never
+            -- beats a hand-set one, and a hand-set one always beats it.
+            local mine = humanStamp(heldAuto, held, s.officerMaxRankHumanAt)
+            local theirs = humanStamp(auto, at, h)
+            if not theirs then return end
+            if mine and (theirs < mine or (theirs == mine and max >= (s.officerMaxRank or 1))) then return end
+        end
+    end
     -- A client up to 1.12 read the event limit as this one and its officers re-send it as
     -- theirs, with the event limit's own stamp (#331): that copy is not an officer change.
     if GuildOS:_IsEventLimitCopy(at, max) then return end
     -- Kept so the event limit, arriving after such a copy, can put the officers back.
     s.officerMaxRankPrev, s.officerMaxRankPrevAt = s.officerMaxRank, s.officerMaxRankAt
+    s.officerMaxRankPrevAuto, s.officerMaxRankPrevHumanAt = s.officerMaxRankAuto, s.officerMaxRankHumanAt
     s.officerMaxRank, s.officerMaxRankAt = max, at
+    s.officerMaxRankAuto, s.officerMaxRankHumanAt = auto or nil, h
+end
+
+----------------------------------------------------------------------
+-- Officers from the game (#464): the ranks that may read officer chat
+----------------------------------------------------------------------
+-- Until somebody sets the threshold by hand, it follows the game: rank 0 and every rank after it,
+-- without a gap, whose rank flags let it listen to officer chat. An officer's client stamps and
+-- publishes what it reads when that differs from what the guild holds, so every client agrees; a
+-- member's client only shows it. A client that cannot read another rank's flags (WoW: Forever)
+-- changes nothing, and tells its Guild Master once to set the ranks by hand.
+GuildOS.OFFICER_DETECT_GAP = 30      -- seconds between two reads of the ranks' flags
+GuildOS.OFFICER_DETECT_SETTLE = 60   -- seconds after the first roster before a read is stamped: the
+                                     -- guild's own threshold arrives with the login sync first
+
+-- Somebody chose this guild's threshold by hand: an officer's change (also one stamped before 2.8), or a
+-- choice made on this account before the threshold was the guild's (issue #81), which "Share" still offers.
+function GuildOS:IsOfficerMaxRankManual()
+    local s = self.db and self.db.settings
+    if not s then return false end
+    if s.officerMaxRankAt then return not s.officerMaxRankAuto end
+    return (s.officerMaxRank or 1) ~= 1
+end
+
+-- The highest rank index from 0 whose ranks, all of them up to it, may read officer chat; nil when
+-- this client cannot tell (no ranks yet, or a rank's flags it may not read).
+function GuildOS:DetectOfficerMaxRank()
+    local n = GuildControlGetNumRanks and GuildControlGetNumRanks() or 0
+    if type(n) ~= "number" or n < 1 then return nil end
+    local last = math.min(n - 1, MAX_RANK_INDEX)
+    for i = 1, last do
+        local listen = self.Compat.RankCanListenOfficerChat(i)
+        if listen == nil then return nil end
+        if not listen then return i - 1 end
+    end
+    return last
+end
+
+-- What the read says, stamped once when it differs from what this guild holds. True when it published.
+function GuildOS:RunOfficerDetection()
+    local s = self.db and self.db.settings
+    if not (s and IsInGuild()) then return false end
+    local detected = self:DetectOfficerMaxRank()
+    self.State.officerDetected = detected
+    if self:IsOfficerMaxRankManual() then return false end
+    if detected == nil then
+        local rankIndex = select(3, GetGuildInfo("player"))
+        if rankIndex == 0 and (GuildControlGetNumRanks and (GuildControlGetNumRanks() or 0) > 1)
+            and not s.officerRanksHintShown then
+            s.officerRanksHintShown = true
+            self:Print(L["The game doesn't tell GuildOS which ranks can read officer chat here. Choose your officer ranks in Settings › Guild rules."])
+        end
+        return false
+    end
+    if not self:IsOfficer() then return false end
+    if detected == (s.officerMaxRank or 1) then return false end
+    self:_StampOfficerMaxRank(detected, true)
+    return true
+end
+
+-- "Use the game's officer chat permission": an officer's click, so it beats the hand-set threshold it
+-- replaces; false when this client cannot read the ranks, or is no officer's.
+function GuildOS:UseGameOfficerRanks()
+    if not self:IsOfficer() then return false end
+    local detected = self:DetectOfficerMaxRank()
+    if detected == nil then return false end
+    self:_StampOfficerMaxRank(detected, true, true)
+    return true
+end
+
+-- One timer holds every event of its window (a roster burst, a rank edited): the first read waits
+-- OFFICER_DETECT_SETTLE, each later one OFFICER_DETECT_GAP, and a read due in combat waits for the next
+-- window. No frame script, and nothing on the event itself but a flag.
+function GuildOS:ScheduleOfficerDetection()
+    local st = self.State
+    if st.officerDetectHeld then return end
+    st.officerDetectHeld = true
+    local wait = st.officerDetectSettled and self.OFFICER_DETECT_GAP or self.OFFICER_DETECT_SETTLE
+    self.Compat.After(wait, function()
+        st.officerDetectHeld, st.officerDetectSettled = nil, true
+        if InCombatLockdown and InCombatLockdown() then return GuildOS:ScheduleOfficerDetection() end
+        GuildOS:SafeCall(GuildOS.RunOfficerDetection, GuildOS)
+    end)
 end
 
 -- Every event limit an officer stamped, held a while (#331): an old client's officer copy carries one of
@@ -1203,8 +1327,10 @@ function GuildOS:OnEventMaxRankSync(env)
     -- older than the limit we keep: back to the one before it, unless that was a copy too.
     if s.officerMaxRankAt == at and s.officerMaxRank == max then
         local prev, prevAt = s.officerMaxRankPrev, s.officerMaxRankPrevAt
-        if self:_IsEventLimitCopy(prevAt, prev) then prev, prevAt = nil, nil end
+        local prevAuto, prevHuman = s.officerMaxRankPrevAuto, s.officerMaxRankPrevHumanAt
+        if self:_IsEventLimitCopy(prevAt, prev) then prev, prevAt, prevAuto, prevHuman = nil, nil, nil, nil end
         s.officerMaxRank, s.officerMaxRankAt = prev, prevAt
+        s.officerMaxRankAuto, s.officerMaxRankHumanAt = prevAuto, prevHuman
     end
     local held = s.eventMaxRankAt
     if held and (at < held or (at == held and max >= (s.eventMaxRank or 0))) then return end
