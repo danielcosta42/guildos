@@ -238,19 +238,25 @@ reset()
 run(120, 0.002)
 check(count("MP") == 0, "nobody watching: no position goes, however the player moves")
 
--- One line on a zone change, cheap and throttled, once the loading screen's settle window is over (#478).
-local SETTLE = GuildOS.Compat.ZONE_SETTLE
-check(SETTLE == 8 and GM.WHERE_AFTER == 2, "the zone line waits Compat.ZONE_SETTLE (8) + WHERE_AFTER (2) seconds")
+-- One line on a zone change, cheap and throttled: WHERE_AFTER seconds on, or after the loading screen's settle
+-- window (#478: WoW: Forever refused GUILD lines sent just after one).
+local Compat = GuildOS.Compat
+check(GM.WHERE_AFTER == 2, "the zone line waits WHERE_AFTER (2) seconds past the change or the window")
 GM:OnZoneEvent()
-run(SETTLE + 1)
-check(count("MP") == 0, "nothing goes inside the settle window after a zone change")
 run(1)
-check(count("MP") == 1 and GM:DecodePos(last("MP").data).flags == GM.F_WHERE,
-  "a zone change sends one 'where' line, ZONE_SETTLE + 2 seconds after it")
-reset()
+check(count("MP") == 0, "a border crossing (no window): nothing in the first second")
+run(1)
+check(count("MP") == 1 and GM:DecodePos(last("MP").data).flags == GM.F_WHERE, "a zone change sends one 'where' line, 2 s on")
 GM:OnZoneEvent(); run(3)
-GM:OnZoneEvent(); run(SETTLE + 3)
 check(count("MP") == 1, "and a second within WHERE_GAP on the same map does not")
+reset()
+Compat.StartSettle(clock)
+GM:OnZoneEvent()
+run(Compat.ZONE_SETTLE + 1)
+check(count("MP") == 0, "after a loading screen nothing goes inside the settle window, nor in the 2 s after it")
+run(1)
+check(count("MP") == 1, "the line goes ZONE_SETTLE + 2 seconds after the loading screen")
+Compat._settleUntil = nil
 
 -- ── 3. A watch on my zone: the fast pace ────────────────────────────────
 reset()
@@ -394,7 +400,7 @@ check(count("MP") == 1 and last("MP").data == "-", "turning it off sends one ret
 check(GuildOS.db.guildMapPrefs.share == false, "and is kept")
 lines = watched(function() end)
 check(#lines == 0, "off: nothing goes, even watched")
-GM:OnZoneEvent(); run(GuildOS.Compat.ZONE_SETTLE + 3)
+GM:OnZoneEvent(); run(5)
 check(count("MP") == 0, "nor on a zone change")
 GM:SetSharing(true)
 check(count("MP") == 0, "turning it back on sends nothing by itself")
