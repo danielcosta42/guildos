@@ -410,6 +410,14 @@ end
 -- The /who count now, and when the last /who went (nil: none yet).
 function Compat.WhoSeq() return whoSeq, whoLastAt end
 
+-- Seconds until a new /who keeps the server's gap from the last one, any caller's (#476); 0 once it may go.
+Compat.WHO_GAP = 6
+function Compat.WhoWait(gap)
+    if not whoLastAt then return 0 end
+    local left = whoLastAt + (gap or Compat.WHO_GAP) - (GetTime and GetTime() or 0)
+    return left > 0 and left or 0
+end
+
 -- Route /who results to the API (true) or the Social frame (false). The function is
 -- C_FriendList.SetWhoToUi, lower-case i, on every client: the old spelling found nothing on
 -- either client, so a /who started here never reached WHO_LIST_UPDATE (issue #71). The other
