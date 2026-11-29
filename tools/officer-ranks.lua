@@ -222,6 +222,24 @@ check(applied == 0, "an officer SyncService write over a whisper or a battlegrou
 store[env] = { v = 2, id = "abe", dom = "bulletin", act = "snapshot", data = {} }
 deliver({ t = "SV", data = env }, "Off")
 check(applied == 1, "and applied over GUILD")
+-- A copy of an envelope already taken ends before Validate, whose officer check reads the roster (#473); a copy
+-- that asks for an ACK still goes through it, and is answered; one refused is not marked seen.
+local validates, realValidate = 0, SS.Validate
+SS.Validate = function(...) validates = validates + 1; return realValidate(...) end
+deliver({ t = "SV", data = env }, "Off")
+deliver({ t = "SV", data = env }, "Off")
+check(applied == 1 and validates == 0, "a duplicate envelope skips Validate and its handler (" .. validates .. ")")
+store[env] = { v = 2, id = "abe", dom = "bulletin", act = "snapshot", data = {}, ack = true }
+sent = {}
+deliver({ t = "SV", data = env }, "Off")
+check(applied == 1 and validates == 1 and #sent == 1 and sent[1].target == "Off",
+  "a duplicate that asks for an ACK is validated and acknowledged again")
+store[env] = { v = 2, id = "abf", dom = "bulletin", act = "snapshot", data = {} }
+deliver({ t = "SV", data = env }, "Stranger")
+check(applied == 1 and validates == 2, "an officer write from somebody off the roster is refused")
+deliver({ t = "SV", data = env }, "Off")
+check(applied == 2 and validates == 3, "and its id is not taken: the officer's own copy is applied")
+SS.Validate = realValidate
 store[env] = { v = 2, id = "def", dom = "event", act = "rsvp", data = {} }
 local rsvps = 0
 SS:On("event", function() rsvps = rsvps + 1 end)

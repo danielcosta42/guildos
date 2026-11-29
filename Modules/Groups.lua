@@ -203,6 +203,13 @@ function Groups:Prune(now, store)
     return removed
 end
 
+-- Whether SweepOffline has anything it could drop: a listing on the board, or a request either way.
+function Groups:HasAnythingToSweep()
+    local db, s = GuildOS.db, state()
+    if db and ((db.lfgGroups and next(db.lfgGroups)) or (db.lfgBoard and next(db.lfgBoard))) then return true end
+    return next(s.asked) ~= nil or next(s.requests) ~= nil
+end
+
 -- Whoever is not online any more (logged off, or left the guild) leaves the board, on every client
 -- (#449): a leader offline invites nobody, a player offline joins nothing, and what I asked of a
 -- leader who left, or who asked me, goes with them. Nothing is said on the wire: when they come back
@@ -481,8 +488,11 @@ function Groups:Tick(now)
     local dropped = self:Prune(now) + board():Prune(now)
     if dropped > 0 then board():Refresh() end
     -- Who went offline is read from a fresh roster: asked for here, swept when it lands (OnGuildRoster).
-    self.sweepPending = true
-    GuildOS.Compat.GuildRoster()
+    -- An empty board has nobody to sweep, and asks the server for nothing (#473).
+    if self:HasAnythingToSweep() then
+        self.sweepPending = true
+        GuildOS.Compat.GuildRoster()
+    end
     self:_WarnExpiring(now)
     local g = self:Mine()
     if not g or not g.announce or self:OpenSpots(g.need) == 0 then return false end

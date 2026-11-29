@@ -1422,13 +1422,14 @@ end
 -- records when it first observed each member in the roster. This is a
 -- "known to GuildOS since" date, not the true join date.
 ----------------------------------------------------------------------
+-- True once it read the roster.
 function GuildOS:RecordFirstSeen()
-    if not self.db then return end
+    if not self.db then return false end
     if not self.db.firstSeen then self.db.firstSeen = {} end
     -- The first look at a guild sees everybody at once, and nobody there just joined: the digest
     -- counts from it (issue #170). It waits for the whole roster, or the rest would read as new.
     if not next(self.db.firstSeen) then
-        if not self:WholeRoster() then return end
+        if not self:WholeRoster() then return false end
         self.db.firstSeenSince = GetServerTime()
     end
     local now = GetServerTime()
@@ -1444,6 +1445,7 @@ function GuildOS:RecordFirstSeen()
             end
         end
     end
+    return true
 end
 
 function GuildOS:GetFirstSeen(playerKey)

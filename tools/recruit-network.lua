@@ -973,6 +973,27 @@ matrix("roster with this client's realm", { { "Bruno Reis-Azralon", 0 }, { "Brun
   ["Bruno Reis"] = true, ["Bruno-Reis"] = true, ["Bruno Reis-Azralon"] = true, ["Bruno-Reis-Azralon"] = true,
   ["Bruno Melo"] = false, ["Bruno-Melo"] = false, ["Bruno Melo-Azralon"] = false, ["Bruno-Reis-Gallywix"] = false })
 
+-- The roster is read once, not on every message, and read again after a roster event (#473).
+do
+  fresh()
+  local c = client("Mel Silva", { guild = "Ordem", zone = "z" })
+  local rows, reads = { { "Bruno Reis", 0 }, { "Ana Lima", 5 }, { "Bruno Reis", 5 } }, 0
+  c.env.GetNumGuildMembers = function() return #rows end
+  c.env.GetGuildRosterInfo = function(i) reads = reads + 1; return rows[i][1], "Rank", rows[i][2] end
+  c.GuildOS:OnGuildRosterUpdate()
+  reads = 0
+  for _ = 1, 20 do check(c.Gossip:IsOfficerSender("Bruno-Reis") == true, "the first line of the name is the officer's") end
+  check(c.Gossip:IsOfficerSender("Ana-Lima") == false and c.Gossip:IsOfficerSender("Zed-Fora") == false, "the others are not")
+  check(reads == #rows, "twenty-two asks read the roster once: " .. reads)
+  rows[1][2] = 5
+  c.GuildOS:OnGuildRosterUpdate()
+  check(c.Gossip:IsOfficerSender("Bruno-Reis") == false, "a demoted officer is refused after the roster event")
+  rows[2][2] = 1
+  table.remove(rows, 1)
+  check(c.Gossip:IsOfficerSender("Ana-Lima") == true and c.Gossip:IsOfficerSender("Bruno-Reis") == false,
+    "a member who left: the roster is read again")
+end
+
 -- The rank is the guild's setting, as IsOfficerByName reads it.
 fresh()
 ana = client("Ana Lima", { guild = "Ordem", zone = "m1" })

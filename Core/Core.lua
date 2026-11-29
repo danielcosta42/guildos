@@ -783,9 +783,25 @@ end
 local function dropDeparted() GuildOS:DropDeparted() end
 GuildOS.DEPARTED_GAP = 60   -- seconds between two passes that drop who left the guild
 
+GuildOS.FIRST_SEEN_GAP = 60   -- seconds between two first-seen passes over a roster of the same size
+
+-- Who is new is read off the whole roster (#473): on a pass where the member count moved, else at most once a
+-- minute (one who left and one who joined between two passes keep the count). A pass that recorded nothing
+-- (the roster not whole yet) leaves the count unread, so the next one tries again.
+local function recordFirstSeen()
+    if GuildOS:RecordFirstSeen() then GuildOS.State.firstSeenCount = GetNumGuildMembers and GetNumGuildMembers() or 0 end
+end
+
 local function rosterPass()
     local t = GuildOS.Perf:Start()
-    if GuildOS.RecordFirstSeen then GuildOS:RecordFirstSeen() end
+    if GuildOS.RecordFirstSeen then
+        if (GetNumGuildMembers and GetNumGuildMembers() or 0) ~= GuildOS.State.firstSeenCount then
+            GuildOS.State.coalesce.at.firstSeen = GetTime()
+            recordFirstSeen()
+        else
+            GuildOS:Coalesce("firstSeen", GuildOS.FIRST_SEEN_GAP, recordFirstSeen)
+        end
+    end
     -- At most once a minute (audit D2): the first pass at once, a burst's last at the minute's end.
     if GuildOS.DropDeparted then GuildOS:Coalesce("departed", GuildOS.DEPARTED_GAP, dropDeparted) end
     -- Who joined since this client last saw the whole roster: a trial each, with the guild's switch on (#249).
@@ -809,6 +825,7 @@ GuildOS.ROSTER_GAP = 5
 
 function GuildOS:OnGuildRosterUpdate()
     self.Perf:Count("roster event")
+    self:ForgetRosterRanks()
     self:Coalesce("roster", self.ROSTER_GAP, rosterPass)
 end
 
@@ -1502,32 +1519,62 @@ end
 -- threshold as a parameter (issue #283).
 function GuildOS:HasRankUpToByName(fullName, maxRank)
     if not IsInGuild() or not fullName then return false end
+    local rankIndex
     -- Retail: connected realms put namesakes in one guild, so only the whole key is trusted: an
     -- officer's name on another realm carries no rank (ADR-0026). No realm means this client's.
     if GuildOS.Client and GuildOS.Client.isRetail then
         local key = self:KeyOfRosterName(fullName)
-        for i = 1, GetNumGuildMembers() or 0 do
-            local name, _, rankIndex = GetGuildRosterInfo(i)
-            if name and self:KeyOfRosterName(name) == key then
-                return rankIndex ~= nil and rankIndex <= maxRank
-            end
-        end
-        return false
+        rankIndex = key ~= nil and self:RosterRanks("key")[key]
+    else
+        -- Normalise: strip realm if present. On WoW: Forever a sender's "Chehul-Costa" is the roster's "Chehul Costa",
+        -- never every officer named Chehul (audit N1).
+        local shortName = self:ShortName(fullName)
+        rankIndex = shortName ~= nil and self:RosterRanks("short")[shortName]
     end
-    -- Normalise: strip realm if present. On WoW: Forever a sender's "Chehul-Costa" is the roster's "Chehul Costa",
-    -- never every officer named Chehul (audit N1).
-    local shortName = self:ShortName(fullName)
-    local numMembers = GetNumGuildMembers() or 0
-    for i = 1, numMembers do
+    return type(rankIndex) == "number" and rankIndex <= maxRank
+end
+
+-- The roster's rank of each name, as the officer checks match it (issue #473): every officer write that
+-- arrives asks one, and each ask read the whole roster. Read once, and again after a roster event
+-- (OnGuildRosterUpdate: GUILD_ROSTER_UPDATE, a guild joined or left), or when the member count or this
+-- client's realm (which the names are matched with) is not the one it was read with. `kind`:
+--   "key"   (retail) the member key: the first line with it wins, false for a line with no rank;
+--   "short" ShortName (Forever's surname included): the lowest rank of the lines with it;
+--   a function name -> match: the first line wins, as "key" (ChehulGossip's whole-name match).
+-- A line whose name or rank the client keeps secret matches nobody.
+local rosterRanks = {}
+local RANK_MATCH = {
+    key = function(name) return GuildOS:KeyOfRosterName(name) end,
+    short = function(name) return GuildOS:ShortName(name) end,
+}
+function GuildOS:RosterRanks(kind)
+    local n = GetNumGuildMembers() or 0
+    local realm = self:GetClientRealm()
+    local c = rosterRanks[kind]
+    if c and c.n == n and c.realm == realm then return c.map end
+    local match, lowest = RANK_MATCH[kind] or kind, kind == "short"
+    local map = {}
+    for i = 1, n do
         local name, _, rankIndex = GetGuildRosterInfo(i)
-        if name then
-            local memberShort = self:ShortName(name)
-            if memberShort == shortName and rankIndex and rankIndex <= maxRank then
-                return true
+        if name and not self.Compat.IsSecret(name, rankIndex) then
+            local k = match(name)
+            if k ~= nil then
+                local had = map[k]
+                if lowest then
+                    if rankIndex and (had == nil or rankIndex < had) then map[k] = rankIndex end
+                elseif had == nil then
+                    map[k] = rankIndex or false
+                end
             end
         end
     end
-    return false
+    rosterRanks[kind] = { map = map, n = n, realm = realm }
+    return map
+end
+
+-- The roster changed: every map above is read again on its next ask.
+function GuildOS:ForgetRosterRanks()
+    rosterRanks = {}
 end
 
 ----------------------------------------------------------------------

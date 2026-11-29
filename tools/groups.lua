@@ -842,6 +842,19 @@ Board._BuildOnlineRoster = function() return { [Board:MyKey()] = true } end
 check(Groups:OnGuildRoster(NOW + 61) == 1 and GuildOS.db.lfgGroups[key("Eve")] == nil,
   "the roster that lands after it, without her, takes her listing down")
 check(Groups:OnGuildRoster(NOW + 62) == 0, "and a roster update nobody asked for sweeps nothing")
+-- An empty board has nobody to sweep: the tick asks the server for no roster (#473), and asks again once a
+-- listing or a request is there.
+asked = 0
+Groups:Tick(NOW + 120)
+Groups:Tick(NOW + 180)
+check(asked == 0 and not Groups.sweepPending, "with an empty board the tick never calls GuildRoster (" .. asked .. ")")
+GuildOS.db.lfgBoard[key("Cid")] = Board:_BuildEntry({ roles = "H", ttl = 3600 }, NOW + 180)
+Groups:Tick(NOW + 240)
+check(asked == 1 and Groups.sweepPending, "a player listed on the board: the tick asks for the roster again")
+Groups:OnGuildRoster(NOW + 241)
+asked = 0
+Groups:Tick(NOW + 180 + 3601)
+check(asked == 0 and GuildOS.db.lfgBoard[key("Cid")] == nil, "once the board is empty again the tick stops asking")
 Board._BuildOnlineRoster, GuildOS.Compat.GuildRoster = oldBuild, oldRoster
 fresh()
 Groups:Create("steamvault", { T = 1, D = 1 }, "", 3600, false)

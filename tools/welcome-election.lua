@@ -56,7 +56,11 @@ function InCombatLockdown() return false end
 
 -- The roster every client reads: the officers (rank 1) and whether the game shows them online.
 local ROSTER = {}
-local function setRoster(list) ROSTER = list end
+-- A new roster is a GUILD_ROSTER_UPDATE in the game: the cached ranks are read again (#473).
+local function setRoster(list)
+  ROSTER = list
+  if GuildOS and GuildOS.ForgetRosterRanks then GuildOS:ForgetRosterRanks() end
+end
 function GetNumGuildMembers() return #ROSTER end
 function GetGuildRosterInfo(i)
   local r = ROSTER[i]

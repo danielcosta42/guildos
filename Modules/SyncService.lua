@@ -312,6 +312,10 @@ function SyncService:OnEnvelope(sender, raw, channel)
         return
     end
 
+    -- A copy already taken, with no ACK asked, ends here either way: before Validate, whose officer check is
+    -- the costly part (issue #473). It is only marked seen once it passed (IsDuplicate below).
+    if env.id ~= nil and self.seenIds[env.id] and not env.ack then return end
+
     if not self:Validate(env, sender, channel) then return end
 
     -- Duplicate: drop, but honour a re-ack request so a lost ACK recovers.
