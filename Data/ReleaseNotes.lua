@@ -3,11 +3,10 @@
 -- What's new opens with them at the first login with this version (Modules/Onboarding.lua).
 ----------------------------------------------------------------------
 GuildOS.RELEASE_NOTES = {
-    version = "2.8.0",
+    version = "2.8.1",
     lines = {
-        "Officers are now the ranks the game lets read officer chat, until an officer chooses the ranks by hand in Settings › Guild rules, which shows what the game says and can go back to it.",
-        "The Web tab tells non-officers why their rank isn't an officer's and who can change it (thanks Brakk).",
-        "The addon is now spelled GuildOS everywhere in the game: chat, windows, Settings, tooltips, onboarding and help.",
-        "The recruitment \"Post to channel\" popup shows a short channel list (\"Trade, General, LFG +3 more\") on at most two lines, with every channel on hover, so it never covers the ad (thanks Ley)."
+        "WoW: Forever: chat no longer fills with \"That operation is not permitted in this channel.\" and \"The number of messages that can be sent to this channel is limited\" from GuildOS's hidden alliance and family channels: the alliance map and the family's background messages stay off those channels unless /gos debug probe channel measured them working (thanks Veni).",
+        "When the server refuses or throttles one of GuildOS's hidden channels, its background messages pause for a minute, then longer each time it happens again (up to 15 minutes), and those server notices are hidden from chat; your own typed lines are never affected (thanks Veni).",
+        "WoW: Forever: /gos family status, /gos ally status and the alliance screen say that background messages on the hidden channels are off, and that /gos debug probe channel turns them on when its timer message comes back on your current game build (thanks Veni)."
     },
 }
