@@ -196,7 +196,7 @@ local function BuildChat(panel)
             self.fs:SetTextColor(C.red.r, C.red.g, C.red.b)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:AddLine(L["Hide from the alliance feed"])
-            GameTooltip:AddLine(L["The message was already delivered; this only clears it from the Guild OS feed."],
+            GameTooltip:AddLine(L["The message was already delivered; this only clears it from the GuildOS feed."],
                 0.6, 0.6, 0.6, true)
             GameTooltip:Show()
         end)

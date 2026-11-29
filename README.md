@@ -1,10 +1,10 @@
-# ![Guild OS](https://img.shields.io/badge/Guild%20OS-Guild%20Manager-blueviolet?style=for-the-badge) 
+# ![GuildOS](https://img.shields.io/badge/GuildOS-Guild%20Manager-blueviolet?style=for-the-badge) 
 
 ### Premium Guild Management Addon for WoW TBC Anniversary, WoW: Forever and Retail
 
 > Made with care by **Chehul** 🛡️
 
-Guild OS replaces the default guild frame with a modern, feature-rich management hub that automatically collects and shares gear, professions, attunements, TMB wishlists, raid attendance, loot history and stats across your guild — no inspection required.
+GuildOS replaces the default guild frame with a modern, feature-rich management hub that automatically collects and shares gear, professions, attunements, TMB wishlists, raid attendance, loot history and stats across your guild — no inspection required.
 
 > **Clients:** WoW TBC Anniversary (Interface 20506), WoW: Forever (16001) and Retail, Midnight (120105) — one build
 > serves all three. Retail has no Master Loot: the loot history records what each guildmate received from a boss, a
@@ -27,7 +27,7 @@ Guild OS replaces the default guild frame with a modern, feature-rich management
 - **Online/Offline toggle** with offline members shown in grayscale
 - **Hover tooltips** with detailed character info
 - **Click any member** to open their full inspection panel
-- **Stats bar** showing total members, online count, and how many have Guild OS installed
+- **Stats bar** showing total members, online count, and how many have GuildOS installed
 
 ### Member Detail Panel
 - Full equipment inspection (17 gear slots) with quality-colored item names and tier-colored item levels
@@ -96,7 +96,7 @@ Also tracks Heroic dungeon key reputation requirements (Honor Hold/Thrallmar, Ce
 - Shown on the member sheet and in an optional M+ roster column
 
 ### Guild Bank
-- **Seen from anywhere**: whoever opens the bank with Guild OS shares it; every member sees every tab summed, grouped by
+- **Seen from anywhere**: whoever opens the bank with GuildOS shares it; every member sees every tab summed, grouped by
   category, searchable and sortable, with gold, free slots and who read it when
 - **Tabs as the game draws them**, with an **Organized** view that shows the tab in order without moving anything
 - **Organize for real** at the bank: merges stacks and sorts a tab (or every tab you may), one move at a time, with
@@ -137,7 +137,7 @@ Also tracks Heroic dungeon key reputation requirements (Honor Hold/Thrallmar, Ce
 - Synced across all addon instances in the guild
 
 ### Guild-Wide Data Sync
-- Automatically shares your gear, professions, attunements and stats with guildmates who have Guild OS installed
+- Automatically shares your gear, professions, attunements and stats with guildmates who have GuildOS installed
 - Compressed and chunked communication protocol (LibSerialize + LibDeflate)
 - Periodic sync every 5 minutes + manual sync button
 - No manual inspection needed — data flows automatically
@@ -176,7 +176,7 @@ Also tracks Heroic dungeon key reputation requirements (Honor Hold/Thrallmar, Ce
 | Recruitment | Officers only |
 
 ### Guild Frame Hook
-Pressing **J** (or however you open the guild frame) opens Guild OS instead of the default Blizzard guild panel.
+Pressing **J** (or however you open the guild frame) opens GuildOS instead of the default Blizzard guild panel.
 
 ---
 
@@ -212,19 +212,19 @@ Pressing **J** (or however you open the guild frame) opens Guild OS instead of t
 1. Download and extract into your `Interface/AddOns/` folder
 2. The folder must be named `GuildOS`
 3. Restart WoW or type `/reload`
-4. Press **J** to open Guild OS or type `/guildos`
+4. Press **J** to open GuildOS or type `/guildos`
 
 
 ---
 
 ## Testing on the Forever beta
 
-Guild OS ships **one build for both clients**: the release on CurseForge and Wago is marked for TBC
+GuildOS ships **one build for both clients**: the release on CurseForge and Wago is marked for TBC
 Anniversary and for WoW: Forever, so an addon manager pointed at the beta installs it like any other addon.
 Builds between releases are posted as a GitHub pre-release and announced on the
 [GuildOS Discord](https://discord.gg/8XA6gmNjja).
 
-1. **Point the Guild OS companion at Anniversary first.** If you use the desktop companion, make sure it reads your
+1. **Point the GuildOS companion at Anniversary first.** If you use the desktop companion, make sure it reads your
    `_anniversary_` folder before you install the beta, so it keeps syncing the right guild.
 2. **Get the build** from CurseForge or Wago — an addon manager that supports WoW: Forever installs it for you —
    or the pre-release announced on Discord.
@@ -232,10 +232,10 @@ Builds between releases are posted as a GitHub pre-release and announced on the
 4. **Load it.** If the beta's interface number is newer than the build lists, tick **Load out of date AddOns** on
    the AddOns screen at character select.
 5. **Run the probe.** In game, type `/guildos probe`, then `/reload` so the result is written to disk. The probe
-   records which client this is and which of the APIs, events and templates Guild OS uses exist.
+   records which client this is and which of the APIs, events and templates GuildOS uses exist.
 6. **Send back** `WTF/Account/<account>/SavedVariables/GuildOS.lua` from the beta client's folder. It holds Guild
    OS's saved data for your guilds, including guild members' character names, officer notes and chat messages:
-   share it only with the Guild OS maintainers.
+   share it only with the GuildOS maintainers.
 
 ## Libraries
 
@@ -249,7 +249,7 @@ Builds between releases are posted as a GitHub pre-release and announced on the
 
 ## Notes
 
-- **SendChatMessage to channels** (LookingForGroup, Trade, etc.) requires a hardware click due to Blizzard restrictions. Guild OS handles this by showing a clickable popup notification instead of sending automatically.
+- **SendChatMessage to channels** (LookingForGroup, Trade, etc.) requires a hardware click due to Blizzard restrictions. GuildOS handles this by showing a clickable popup notification instead of sending automatically.
 - Officer permission is determined by configurable guild rank threshold (default: rank ≤ 2). Adjustable in Settings → Guild rules by current officers.
 - Data is stored per-guild in `GuildOSDB` SavedVariables (isolated per guild name+realm).
 - Account-wide attunements require officers to manually link a player's alt characters via the Member Detail panel.
@@ -272,6 +272,6 @@ Bug reports and feature requests are welcome! Please use the [GitHub Issues](htt
 
 ## Support
 
-If Guild OS has been useful to your guild and you'd like to help keep it maintained, consider buying me a coffee ☕
+If GuildOS has been useful to your guild and you'd like to help keep it maintained, consider buying me a coffee ☕
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/chehul)

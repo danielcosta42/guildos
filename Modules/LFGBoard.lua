@@ -444,7 +444,7 @@ function LFGBoard:_SayInGuild(role, note, acts, line, picked)
     local prefs, now = GuildOS.db.lfgPrefs, GetServerTime()
     if not IsInGuild() or now - (prefs.lastGuildLine or 0) < GUILD_LINE_COOLDOWN then return false end
     if not line then
-        line = role == "ANY" and L["[Guild OS] LFG"] or string.format(L["[Guild OS] LFG as %s"], roleDisplay(role))
+        line = role == "ANY" and L["[GuildOS] LFG"] or string.format(L["[GuildOS] LFG as %s"], roleDisplay(role))
         local what = self:Describe({ acts = acts, note = note, quests = picked })
         if what ~= "" then line = line .. ": " .. what end
     end

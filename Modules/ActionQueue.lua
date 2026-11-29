@@ -220,7 +220,7 @@ function AQ:BindKey(key)
         return false
     end
     local ok = Compat().SetBindingClick(key, self.BUTTON)
-    if ok then GuildOS:Print(string.format(L["%s is now Guild OS: next in the queue."], key)) end
+    if ok then GuildOS:Print(string.format(L["%s is now GuildOS: next in the queue."], key)) end
     changed()
     return ok
 end
@@ -318,7 +318,7 @@ function AQ:Command(rest)
         local item = self:Peek()
         GuildOS:Print(item and self:PromptText(item) or L["Nothing waits in the queue."])
         if not self:KeyText() then
-            GuildOS:Print(L["Bind a key under Key Bindings, AddOns, Guild OS: next in the queue, or type /gos queue bind <key>."])
+            GuildOS:Print(L["Bind a key under Key Bindings, AddOns, GuildOS: next in the queue, or type /gos queue bind <key>."])
         end
     end
 end

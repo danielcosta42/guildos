@@ -326,7 +326,7 @@ for k in pairs(h) do h[k] = nil end
 search:SetText("")
 FM:Invalidate()
 refresh()
-check(has(texts(host), L["No former members yet: Guild OS writes down who leaves from when an officer's client sees it."]), "the empty state when nobody left")
+check(has(texts(host), L["No former members yet: GuildOS writes down who leaves from when an officer's client sees it."]), "the empty state when nobody left")
 host:Hide()
 
 print(("former-members: %d checks passed"):format(checks))

@@ -447,7 +447,7 @@ PAGES.profile = function(F)
     -- The guild family (site spec 127): naming this account's characters to the family is the player's to choose.
     if GuildOS.Family then
         F:Check(L["Tell the family which characters are mine"],
-            L["Off unless you turn it on. Once a session your client names your characters in the family's guilds on the family's channel, where every member of every guild of the family who runs Guild OS can read it, so your characters there show as one person. Characters you said no to in the alt question are never named."],
+            L["Off unless you turn it on. Once a session your client names your characters in the family's guilds on the family's channel, where every member of every guild of the family who runs GuildOS can read it, so your characters there show as one person. Characters you said no to in the alt question are never named."],
             function() return GuildOS.Family:SharesChars() end,
             function(checked) GuildOS.Family:SetSharesChars(checked) end)
     end
@@ -468,7 +468,7 @@ PAGES.profile = function(F)
             function(checked) GuildOS.GuildMap:SetSharingAllies(checked) end,
             { indent = SUB_INDENT, enabled = function() return GuildOS.GuildMap:IsSharing() end })
         F:Check(L["Show guildmates on my map"],
-            L["Off: no guildmate on your world map or minimap, and Guild OS asks nobody for positions. Campfires stay."],
+            L["Off: no guildmate on your world map or minimap, and GuildOS asks nobody for positions. Campfires stay."],
             function() return GuildOS.GuildMap:IsShowingOthers() end,
             function(checked) GuildOS.GuildMap:SetShowingOthers(checked) end)
     end
@@ -495,7 +495,7 @@ PAGES.profile = function(F)
             get = function() return BD:Text(BD:Mine()) or "" end,
             save = function(b) GuildOS.Birthdays:SetMineText(b:GetText()); F:Refresh() end })
         F:Check(L["Show my birthday to the guild"],
-            L["Only the day and the month, never the year. Untick it to remove it from everybody's Guild OS."],
+            L["Only the day and the month, never the year. Untick it to remove it from everybody's GuildOS."],
             function() return BD:Mine() ~= nil end,
             function(checked)
                 if checked then GuildOS.Birthdays:SetMineText(box:GetText()) else GuildOS.Birthdays:ClearMine() end
@@ -589,8 +589,8 @@ PAGES.interface = function(F)
     -- The game's font, back as a choice (Discord 1556991354478010459): the addon's fonts stay the default; ticked,
     -- every text draws in the game's after a reload. Korean and Chinese clients always use the game's (#103).
     local fontCheck = F:Check(L["Use the game's font"],
-        GuildOS.GameFontOnly and L["Your game's language needs its own font, so Guild OS always uses it."]
-            or L["Draws Guild OS in the same font as the rest of the game. Applies after you reload the interface."],
+        GuildOS.GameFontOnly and L["Your game's language needs its own font, so GuildOS always uses it."]
+            or L["Draws GuildOS in the same font as the rest of the game. Applies after you reload the interface."],
         function() return GuildOS.Style:WantsGameFont() end,
         function(checked)
             GuildOS.Style:SetGameFont(checked)
@@ -632,14 +632,14 @@ PAGES.interface = function(F)
             function() return GuildOS.GuildMap:IsMinimapDots() end,
             function(checked) GuildOS.GuildMap:SetMinimapDots(checked) end)
     end
-    F:Check(L["Guild button opens Guild OS"], L["Off: the game's guild button opens the game's own guild window."],
+    F:Check(L["Guild button opens GuildOS"], L["Off: the game's guild button opens the game's own guild window."],
         function() return GuildOS:IsGuildButtonHijacked() end,
         function(checked) GuildOS:SetSetting("hijackGuildButton", checked) end)
     -- Winter Veil's animations (guildos-web#662, #673): the snow over the window in December and the Winter Veil tab's
     -- embers and rays, one switch (saved as `snow`); and the tab's sounds. While it snows or the event is on.
     local veilOn = GuildOS.WinterVeil and GuildOS.WinterVeil:Event() ~= nil
     if GuildOS.Snow and (GuildOS.Snow:Phase() ~= "off" or veilOn) then
-        F:Check(L["Winter Veil animations"], L["Off: no snow, embers or rays on the Guild OS window."],
+        F:Check(L["Winter Veil animations"], L["Off: no snow, embers or rays on the GuildOS window."],
             function() return GuildOS.Snow:Enabled() end,
             function(checked) GuildOS.Snow:SetEnabled(checked) end)
     end
@@ -679,7 +679,7 @@ PAGES.interface = function(F)
             function() return GuildOS:GetSetting("gbankTooltip") ~= false end,
             function(checked) GuildOS:SetSetting("gbankTooltip", checked) end,
             { indent = SUB_INDENT, enabled = tooltipsOn })
-        F:Check(L["Guild OS bar under the guild bank"], L["Organize the tab you are on, or every tab your rank may, from the bank itself."],
+        F:Check(L["GuildOS bar under the guild bank"], L["Organize the tab you are on, or every tab your rank may, from the bank itself."],
             function() return GuildOS:GetSetting("gbankBar") ~= false end,
             function(checked) GuildOS:SetSetting("gbankBar", checked) end)
     end
@@ -889,7 +889,7 @@ end
 -- Officers change these for the whole guild; members read what applies.
 PAGES.rules = function(F, isOfficer)
     local S = GuildOS.db.settings
-    F:Note(isOfficer and L["These apply to the whole guild: a change goes to every member running Guild OS."]
+    F:Note(isOfficer and L["These apply to the whole guild: a change goes to every member running GuildOS."]
         or L["Only officers change these. This is what applies in your guild now."], { gap = 0 })
 
     local numRanks = GuildControlGetNumRanks and GuildControlGetNumRanks() or 0
@@ -899,21 +899,48 @@ PAGES.rules = function(F, isOfficer)
     end
 
     -- Who is an officer (issue #81): the guild's threshold, rank 0 (the guild master) always in.
-    local officerCard = F:Section(L["Who is an officer in Guild OS"])
+    local officerCard = F:Section(L["Who is an officer in GuildOS"])
     if UI.RegisterTourAnchor then UI:RegisterTourAnchor("settings.officerRanks", officerCard) end
+    -- What the game says (#464): the ranks from 0, without a gap, that may read officer chat. Read when the
+    -- page draws and on each refresh: ten flag reads at most.
+    local function detectedLine()
+        local n = GuildOS:GameOfficerMaxRank()
+        if n == nil then n = GuildOS:DetectOfficerMaxRank() end
+        if n == nil then return L["The game doesn't say here which ranks can read officer chat: choose them below."] end
+        return string.format(L["Detected from the game: ranks 0–%d can read officer chat."], n)
+    end
+    local function modeLine()
+        if GuildOS:IsOfficerMaxRankManual() then return L["Set by hand, so the game's officer chat permission is not used."] end
+        return L["Follows the game's officer chat permission until an officer sets the ranks by hand."]
+    end
+    if numRanks > 0 then
+        local det = F:Note(detectedLine(), { gap = 0 })
+        local mode = F:Note(modeLine(), { gap = 2 })
+        F:Sync(function() det:SetText(detectedLine()); mode:SetText(modeLine()) end)
+    end
     if numRanks == 0 then
         F:Note(L["Guild rank info not available. Open the Guild panel first."])
     elseif isOfficer then
+        -- Back to the game's permission: an officer's click, so it replaces the hand-set ranks everywhere.
+        F:Buttons({ { L["Use the game's officer chat permission"], function()
+            local wasOfficer = GuildOS:IsOfficer()
+            if not GuildOS:UseGameOfficerRanks() then return end
+            if GuildOS:IsOfficer() ~= wasOfficer then markReload("officer", true) end
+            GuildOS:Print(L["Officer threshold: ranks 0-"] .. S.officerMaxRank .. " (" .. rankName(S.officerMaxRank) .. L[" and above are officers)."])
+            F:Refresh()
+        end, w = 280 } }, { gap = 6, shown = function()
+            return GuildOS:IsOfficerMaxRankManual() and (GuildOS:GameOfficerMaxRank() or GuildOS:DetectOfficerMaxRank()) ~= nil
+        end })
         -- Set before the threshold was the guild's, a choice was never stamped, so nobody sends it:
         -- one click shares it as it is. Only a choice, not the default: an officer who never ticked
         -- anything and has not heard the guild's yet would otherwise overwrite it.
-        if not S.officerMaxRankAt and (S.officerMaxRank or 1) ~= 1 then
+        if GuildOS:IsOfficerMaxRankManual() and not S.officerMaxRankAt then
             local share
             share = F:Buttons({ { L["Share these ranks with the guild"], function(self)
                 GuildOS:SetOfficerMaxRank(S.officerMaxRank or 1)
                 self:Hide()
                 F:Refresh()
-            end, w = 220 } }, { shown = function() return not S.officerMaxRankAt and share[1]:IsShown() end })
+            end, w = 220 } }, { shown = function() return GuildOS:IsOfficerMaxRankManual() and not S.officerMaxRankAt and share[1]:IsShown() end })
         end
         for i = 0, numRanks - 1 do
             local isGM = i == 0
@@ -1141,14 +1168,14 @@ PAGES.data = function(F, isOfficer)
         { L["Backup"], function() if GuildOS.Backup then GuildOS.Backup:ShowExport() end end, w = 120 },
         { L["Restore"], function() if GuildOS.Backup then GuildOS.Backup:ShowRestore() end end, w = 120 },
     })
-    F:Note(L["Export/import all Guild OS data for this guild"], { gap = 6 })
+    F:Note(L["Export/import all GuildOS data for this guild"], { gap = 6 })
 
     -- Every guild database this account keeps (memoria.md): all of them load at every login. One the player
     -- no longer needs is deleted here, behind a confirmation, never the one in use, never on its own. A fixed
     -- set of rows filled on each refresh, so the page keeps its shape (the memory audit's rule).
     local GUILD_DB_ROWS = 8
     F:Section(L["Guild data on this account"])
-    F:Note(L["Each guild a character of this account was in keeps its own Guild OS data, and all of it loads at every login."], { gap = 2 })
+    F:Note(L["Each guild a character of this account was in keeps its own GuildOS data, and all of it loads at every login."], { gap = 2 })
     local dbList = {}
     F:Sync(function() dbList = GuildOS.GuildDatabases and GuildOS:GuildDatabases() or {} end)
     local function sizeText(bytes) return GuildOS.GuildDBSizeText(bytes) end
@@ -1332,17 +1359,17 @@ PAGES.data = function(F, isOfficer)
     end
 
     F:Section(L["About"])
-    local ver = UI:CreateText(F.content, "Guild OS v" .. (GuildOS.VERSION or "?"), 12, C.text.r, C.text.g, C.text.b)
+    local ver = UI:CreateText(F.content, "GuildOS v" .. (GuildOS.VERSION or "?"), 12, C.text.r, C.text.g, C.text.b)
     F:Row(ver, { h = 16 })
     F:Note(L["Made with care by "] .. "Chehul")
     -- Retail has no attunements (ADR-0026, issue #177); its wishlist came with issue #185.
     F:Note(GuildOS.Client.isRetail
-        and L["Guild OS syncs your gear, professions, spec and wishlist with guildmates running the addon. Officer notes and trials stay officer-only."]
-        or L["Guild OS syncs your gear, professions, attunements, spec and wishlist with guildmates running the addon. Officer notes and trials stay officer-only."],
+        and L["GuildOS syncs your gear, professions, spec and wishlist with guildmates running the addon. Officer notes and trials stay officer-only."]
+        or L["GuildOS syncs your gear, professions, attunements, spec and wishlist with guildmates running the addon. Officer notes and trials stay officer-only."],
         { gap = 8 })
     F:Note(L["Type /gos help to see every command."], { gap = 8 })
     F:Buttons({ { L["Links"], function()
-        GuildOS:ShowExportPopup(L["Guild OS Links"],
+        GuildOS:ShowExportPopup(L["GuildOS Links"],
             -- The site first: it is the one link here that does something for the person reading it.
             "App:  https://guildos.me\n"
             .. "GitHub:  https://github.com/danielcosta42/GuildOS\n"
@@ -1357,7 +1384,7 @@ PAGES.data = function(F, isOfficer)
     -- /gos reset, behind a confirmation: it cannot be undone. Last, and red.
     F:Section(L["Danger zone"])
     F:Buttons({ { L["Erase guild data"], function() GuildOS:AskEraseGuildData() end, w = 170, variant = "danger" } })
-    F:Note(L["Removes every Guild OS record of this guild on this PC, then reloads."], { gap = 6 })
+    F:Note(L["Removes every GuildOS record of this guild on this PC, then reloads."], { gap = 6 })
 end
 
 ----------------------------------------------------------------------
@@ -1417,7 +1444,7 @@ end
 local function details()
     local c = GuildOS.Client or {}
     return table.concat({
-        "Guild OS v" .. tostring(GuildOS.VERSION or "?"),
+        "GuildOS v" .. tostring(GuildOS.VERSION or "?"),
         L["Game"] .. ": " .. gameName() .. " " .. tostring(c.version or "") .. " (" .. tostring(c.build or "") .. ", " .. tostring(c.interface or "") .. ")",
         L["Language"] .. ": " .. tostring(GetLocale and GetLocale() or "?"),
     }, "\n")
@@ -1493,7 +1520,7 @@ PAGES.credits = function(F)
     ring:SetSize(84, 84)
     ring:SetPoint("CENTER", logo, "CENTER", 0, 0)
     ring:SetVertexColor(WOOD.gold2.r, WOOD.gold2.g, WOOD.gold2.b, 1)
-    local title = UI:CreateText(hero, "Guild OS", 28, WOOD.gold.r, WOOD.gold.g, WOOD.gold.b)
+    local title = UI:CreateText(hero, "GuildOS", 28, WOOD.gold.r, WOOD.gold.g, WOOD.gold.b)
     GuildOS:ApplyFont(title, 28, "windowTitle")
     title:SetTextColor(WOOD.gold.r, WOOD.gold.g, WOOD.gold.b)
     title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 20, 2)
@@ -1543,12 +1570,12 @@ PAGES.credits = function(F)
 
     -- The rest of the family.
     F:Section(L["The Chehul family"])
-    F:Note(L["Guild OS has siblings, made by the same hands and talking over the same hidden network."], { gap = 2 })
+    F:Note(L["GuildOS has siblings, made by the same hands and talking over the same hidden network."], { gap = 2 })
     for _, link in ipairs(FAMILY) do linkRow(F, link) end
 
     -- The thanks.
     F:Section(L["Thanks"])
-    F:Note(L["To the supporters on Discord, whose ideas and screenshots shaped this redesign, and to every guild that tested Guild OS in its raids and its chat."])
+    F:Note(L["To the supporters on Discord, whose ideas and screenshots shaped this redesign, and to every guild that tested GuildOS in its raids and its chat."])
     F:Note(L["Found a bug or have an idea? The Discord is the quickest way to reach us."], { gap = 8 })
     F:Buttons({ { L["Join the Discord"], function() GuildOS:ShowExportPopup("Discord", LINKS[1].url) end, w = 160, variant = "primary" } },
         { gap = 10 })

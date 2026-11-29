@@ -11,7 +11,7 @@
 _G.GuildOS = _G.GuildOS or {}
 
 -- ── Product identity ─────────────────────────────────────────────
-GuildOS.ADDON_NAME        = "Guild OS"
+GuildOS.ADDON_NAME        = "GuildOS"
 GuildOS.NAMESPACE         = "GuildOS"
 
 -- ── Version ───────────────────────────────────────────────────────

@@ -493,7 +493,7 @@ check(xml:find('<Binding name="CLICK GuildOSQueueNext:LeftButton"', 1, true), "t
 fh = assert(io.open(ADDON .. "/UI/ActionQueue.lua", "rb"))
 local ui = fh:read("*a")
 fh:close()
-check(ui:find('_G["BINDING_NAME_CLICK GuildOSQueueNext:LeftButton"] = L["Guild OS: next in the queue"]', 1, true),
+check(ui:find('_G["BINDING_NAME_CLICK GuildOSQueueNext:LeftButton"] = L["GuildOS: next in the queue"]', 1, true),
   "its name in Key Bindings is localized")
 check(ui:find('"SecureActionButtonTemplate"', 1, true) and ui:find("GuildOS:ShowWhenClear(\"actionqueue\"", 1, true),
   "a secure button, and the toast never over a fight")

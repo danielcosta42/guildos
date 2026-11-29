@@ -170,7 +170,7 @@ local function BuildFrame()
     f.body:SetWordWrap(true)
 
     -- The welcome's two controls: the guild button's choice and the raid roles.
-    local gb = UI:CreateCheckbox(f, L["Guild button opens Guild OS"], 18)
+    local gb = UI:CreateCheckbox(f, L["Guild button opens GuildOS"], 18)
     gb.checkbox.onChanged = function(_, checked) GuildOS:SetSetting("hijackGuildButton", checked and true or false) end
     gb:Hide()
     f.gbToggle = gb
@@ -252,9 +252,9 @@ local function BuildFrame()
         local last = self.i == #self.cards
         local welcome = self.kind == "welcome"
         -- The big 2.0 cards carry the release's name; a later release's notes, its number.
-        local sub = self.notesOnly and string.format(L["Guild OS %s"], O():Version())
-            or string.format(L["Guild OS %s"], L["2.0 \194\183 the Salão"])
-        self:SetTitle(welcome and L["Welcome"] or L["What's new"], welcome and "Guild OS" or sub)
+        local sub = self.notesOnly and string.format(L["GuildOS %s"], O():Version())
+            or string.format(L["GuildOS %s"], L["2.0 \194\183 the Salão"])
+        self:SetTitle(welcome and L["Welcome"] or L["What's new"], welcome and "GuildOS" or sub)
         local y = Kit.HEADER_H + 14
         self.pic:ClearAllPoints()
         self.pic:SetPoint("TOPLEFT", self, "TOPLEFT", PAD, -y)

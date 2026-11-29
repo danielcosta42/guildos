@@ -1,4 +1,4 @@
-# Guild OS — CurseForge Listing
+# GuildOS — CurseForge Listing
 
 Ready-to-paste copy for the CurseForge project page (and Wago), written to be found. Branding, commands and
 feature list are kept in sync with the current release.
@@ -7,13 +7,13 @@ feature list are kept in sync with the current release.
 
 ## Project Title
 
-**Recommended:** `Guild OS — Guild Manager & Attendance for WoW Forever, TBC & Retail`
+**Recommended:** `GuildOS — Guild Manager & Attendance for WoW Forever, TBC & Retail`
 
-If CurseForge refuses the length: `Guild OS — Guild Manager for WoW Forever, TBC & Retail`.
+If CurseForge refuses the length: `GuildOS — Guild Manager for WoW Forever, TBC & Retail`.
 
 The title is the strongest signal both the CurseForge search and Google read, so it carries what guild officers
 search for (guild manager, attendance) and both games. DKP left the title when retail came and stays out now that
-retail has it too (issue #185): the title carries what every guild searches for first. Keep "Guild OS" first: it is the name people who
+retail has it too (issue #185): the title carries what every guild searches for first. Keep "GuildOS" first: it is the name people who
 already know it type. Do not change the project slug (`guild-os`): every link out there points at it.
 
 ## Summary (the short tagline shown in search & cards — keep under 255 chars)
@@ -33,7 +33,7 @@ softres, wishlist, raid signups, Discord, professions, recruitment, WoW Forever,
 ## Gallery
 
 CurseForge indexes each screenshot's title and description. The 2.0 carousel (10 slides, 1920x1080) and its
-captions: Guild OS 2.0 — The Hall; The Hall; The Officers' Room; Members; Raids & Groups; The Guild Map; The Guild
+captions: GuildOS 2.0 — The Hall; The Hall; The Officers' Room; Members; Raids & Groups; The Guild Map; The Guild
 Bank; guildos.me & Companion; Lighter & Safe; Free & Open Source.
 
 ## Game versions
@@ -52,9 +52,9 @@ A space in a badge URL is `_`, never `%20`, and the URL has no parentheses: Curs
 
 ---
 
-# Guild OS 2.0 — Guild Manager for WoW: Forever, TBC Anniversary and Retail
+# GuildOS 2.0 — Guild Manager for WoW: Forever, TBC Anniversary and Retail
 
-**Your whole guild in one window.** Guild OS replaces the guild panel with a home for your guild: who is online,
+**Your whole guild in one window.** GuildOS replaces the guild panel with a home for your guild: who is online,
 the newest notices, guild chat, the roster with gear and item level, raid attendance and Raid Tools, recruitment and
 moderation for officers, the guild bank, a live guild map, professions and craft orders, DKP and wishlists.
 Open it with `/gos`, the minimap button or the guild button (`J`).
@@ -64,14 +64,14 @@ that finds anything (even a setting, by what it does), a compact bar for when yo
 members, raid leaders, officers and the Guild Master.
 
 **No spreadsheets, no inspecting by hand.** Each copy collects its own character and shares it, compressed and
-throttled, with everyone else in the guild running Guild OS. The more of your guild runs it, the more it knows.
+throttled, with everyone else in the guild running GuildOS. The more of your guild runs it, the more it knows.
 
 *Made with care by **Chehul**.*
 
-![Guild OS for WoW: Forever](https://img.shields.io/badge/Client-WoW:_Forever-blueviolet)
-![Guild OS for TBC Anniversary](https://img.shields.io/badge/Client-TBC_Anniversary-2e7d32)
-![Guild OS for Retail](https://img.shields.io/badge/Client-Retail_Midnight-orange)
-[![Guild OS support on Discord](https://img.shields.io/badge/Discord-GuildOS_support-5865F2?logo=discord&logoColor=white)](https://discord.gg/8XA6gmNjja)
+![GuildOS for WoW: Forever](https://img.shields.io/badge/Client-WoW:_Forever-blueviolet)
+![GuildOS for TBC Anniversary](https://img.shields.io/badge/Client-TBC_Anniversary-2e7d32)
+![GuildOS for Retail](https://img.shields.io/badge/Client-Retail_Midnight-orange)
+[![GuildOS support on Discord](https://img.shields.io/badge/Discord-GuildOS_support-5865F2?logo=discord&logoColor=white)](https://discord.gg/8XA6gmNjja)
 
 ---
 
@@ -99,7 +99,7 @@ throttled, with everyone else in the guild running Guild OS. The more of your gu
 
 ## 👥 Members
 
-- A full-width roster with filters on the side, class crests, a legend, and marks for who runs Guild OS, even on an alt
+- A full-width roster with filters on the side, class crests, a legend, and marks for who runs GuildOS, even on an alt
 - **Your own columns:** notes, rank, time offline, spec, roles, main or alt, item level, missing enchants, attendance,
   raid team, DKP, trial days, and more
 - **The member window:** equipment with missing enchants flagged, professions, history and alts, online or offline
@@ -119,7 +119,7 @@ throttled, with everyone else in the guild running Guild OS. The more of your gu
 ## 💰 Loot, DKP and wishlists
 
 An officer picks the guild's loot system: **/roll MS/OS**, **wishlists**, **DKP / points**, or **off** when Gargul or
-RCLootCouncil already handles it, and then Guild OS stays out of the way.
+RCLootCouncil already handles it, and then GuildOS stays out of the way.
 
 - **Loot master** (WoW: Forever and TBC Anniversary): announce, players roll MS / OS / Pass, award in one click, with
   officer priority, soft reserves (softres.it's Gargul export), wishlists and fairness tie-breaks
@@ -161,9 +161,9 @@ RCLootCouncil already handles it, and then Guild OS stays out of the way.
 ## 🐉 Made for WoW: Forever
 
 Surnames and no realms, the new professions, the retail tooltip and the Secret Values the client keeps private:
-Guild OS skips what it is not allowed to read instead of throwing errors. Every dungeon is known, Onyxia's attunement
+GuildOS skips what it is not allowed to read instead of throwing errors. Every dungeon is known, Onyxia's attunement
 is tracked, the guild's campfires show on the map, and the game calendar's events and answers reach guildos.me.
-The game lets no addon invite to the guild there, so Guild OS hands officers the `/ginvite` line to copy and send.
+The game lets no addon invite to the guild there, so GuildOS hands officers the `/ginvite` line to copy and send.
 
 ## 🌍 Also on TBC Anniversary and Retail (Midnight)
 
@@ -208,16 +208,16 @@ Yes, and open source under the MIT license.
 
 **Does the whole guild need to install it?**
 No. The roster shows every member either way. Gear, professions and attendance fill in for each member running
-Guild OS, so the more of the guild has it, the more complete it gets.
+GuildOS, so the more of the guild has it, the more complete it gets.
 
 **Can we keep Gargul or RCLootCouncil for loot?**
-Yes. Set the loot system to *off* and Guild OS leaves loot alone while everything else keeps working.
+Yes. Set the loot system to *off* and GuildOS leaves loot alone while everything else keeps working.
 
 **Do I need the website or the Companion?**
 No. Both are optional; they add Discord raid signups and a web roster.
 
 **I'm new. Where do I start?**
-The first time you open it, Guild OS offers a short tour. You can replay it, or any chapter, from "?" › Tours, or
+The first time you open it, GuildOS offers a short tour. You can replay it, or any chapter, from "?" › Tours, or
 with `/gos tour`.
 
 ---
@@ -226,7 +226,7 @@ with `/gos tour`.
 
 - Languages: English, Português, Español, Deutsch, Français, Русский, 한국어, 简体中文, 繁體中文, and Italiano on
   Retail (the only game with an Italian client)
-- Channel messages (LookingForGroup, Trade) need a hardware click, so Guild OS asks for it instead of sending silently
+- Channel messages (LookingForGroup, Trade) need a hardware click, so GuildOS asks for it instead of sending silently
 - Data is stored per guild in SavedVariables
 - `/gos` opens the window and `/gos help` lists the commands; each one also has its button in the window
 
@@ -234,13 +234,13 @@ with `/gos tour`.
 
 ## Support
 
-**[Join the Guild OS Discord](https://discord.gg/8XA6gmNjja)**: questions get answered there, bugs get looked at,
+**[Join the GuildOS Discord](https://discord.gg/8XA6gmNjja)**: questions get answered there, bugs get looked at,
 and new builds are announced there first. If something misbehaves, `/gos debug errors` says what the addon could not
 find on your client.
 
 Rather write it down? Open an issue on the project page — feedback is welcome either way.
 
-If Guild OS has been useful to your guild and you'd like to help keep it maintained, you can [buy me a coffee ☕](https://buymeacoffee.com/chehul).
+If GuildOS has been useful to your guild and you'd like to help keep it maintained, you can [buy me a coffee ☕](https://buymeacoffee.com/chehul).
 
-[![Guild OS support on Discord](https://img.shields.io/badge/Discord-GuildOS_support-5865F2?logo=discord&logoColor=white)](https://discord.gg/8XA6gmNjja)
-[![Guild OS source on GitHub](https://img.shields.io/badge/GitHub-GuildOS-181717?logo=github)](https://github.com/danielcosta42/guildos)
+[![GuildOS support on Discord](https://img.shields.io/badge/Discord-GuildOS_support-5865F2?logo=discord&logoColor=white)](https://discord.gg/8XA6gmNjja)
+[![GuildOS source on GitHub](https://img.shields.io/badge/GitHub-GuildOS-181717?logo=github)](https://github.com/danielcosta42/guildos)

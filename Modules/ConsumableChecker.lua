@@ -436,9 +436,9 @@ function ConsumableChecker:ReportToChat(channel)
     if #missing == 0 and unread > 0 then
         GuildOS:Print(string.format(L["%d could not be read (out of range, or hidden by the game)."], unread))
     elseif #missing == 0 then
-        SendChatMessage(L["[Guild OS] Consumable check: All OK!"], channel or "RAID")
+        SendChatMessage(L["[GuildOS] Consumable check: All OK!"], channel or "RAID")
     else
-        SendChatMessage(L["[Guild OS] Consumable check - Missing:"], channel or "RAID")
+        SendChatMessage(L["[GuildOS] Consumable check - Missing:"], channel or "RAID")
         for _, line in ipairs(missing) do
             SendChatMessage("  " .. line, channel or "RAID")
         end

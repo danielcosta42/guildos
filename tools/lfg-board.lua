@@ -108,15 +108,15 @@ fresh(nil)
 Board:SetAvailable("TANK", "Karazhan", 3600, true)
 check(#said == 1, "a post says one line")
 check(said[1].chan == "GUILD", "in guild chat")
-check(said[1].msg == "[Guild OS] LFG as Tank: Karazhan", "with the role and the note: " .. said[1].msg)
+check(said[1].msg == "[GuildOS] LFG as Tank: Karazhan", "with the role and the note: " .. said[1].msg)
 
 fresh(nil)
 Board:SetAvailable("DPS", "", 3600, true)
-check(said[1].msg == "[Guild OS] LFG as DPS", "no note, no dangling colon: " .. said[1].msg)
+check(said[1].msg == "[GuildOS] LFG as DPS", "no note, no dangling colon: " .. said[1].msg)
 
 fresh(nil)
 Board:SetAvailable("ANY", "Karazhan", 3600, true)
-check(said[1].msg == "[Guild OS] LFG: Karazhan", "any role is no role to name: " .. said[1].msg)
+check(said[1].msg == "[GuildOS] LFG: Karazhan", "any role is no role to name: " .. said[1].msg)
 
 fresh(nil)
 Board:SetAvailable("HEALER", "a|cffffffffb", 3600, true)
@@ -203,13 +203,13 @@ check(#mine.acts == 2 and mine.acts[1] == "karazhan" and mine.acts[2] == "steamv
   "the activities are known ids, each once")
 check(wire[#wire].role == "ANY" and wire[#wire].roles == "TD" and #wire[#wire].acts == 2,
   "both go out beside what an older client reads")
-check(said[1].msg == "[Guild OS] LFG: Karazhan, The Steamvault: run", "and the line in chat names them: " .. said[1].msg)
+check(said[1].msg == "[GuildOS] LFG: Karazhan, The Steamvault: run", "and the line in chat names them: " .. said[1].msg)
 check(GuildOS.db.lfgPrefs.roles == "TD", "the roles are remembered")
 
 fresh(nil)
 Board:SetAvailable(nil, "", 3600, true, "H", { "karazhan" })
 check(Board:Mine().role == "HEALER", "one role is the role an older client shows")
-check(said[1].msg == "[Guild OS] LFG as Healer: Karazhan", "no note, no dangling colon: " .. said[1].msg)
+check(said[1].msg == "[GuildOS] LFG as Healer: Karazhan", "no note, no dangling colon: " .. said[1].msg)
 
 fresh(nil)
 Board:SetAvailable(nil, "x", 3600, false, "", {})

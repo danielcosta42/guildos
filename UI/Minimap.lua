@@ -69,7 +69,7 @@ local menuFrame, menuCatcher
 
 -- What the menu lists, in order: { text, func, title = true, rule = true (a rule above it) }.
 function GuildOS:MinimapMenuItems()
-    local items = { { text = "Guild OS", title = true } }
+    local items = { { text = "GuildOS", title = true } }
     local function close() if menuFrame then menuFrame:Hide() end end
 
     -- An officer with people waiting: the list is one click away (the mock's tab 3).

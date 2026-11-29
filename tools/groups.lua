@@ -146,7 +146,7 @@ check(out and out.to == nil and out.p.act == "steamvault" and out.p.age == 0 and
   "it goes to the guild, with its age and never a timestamp")
 check(out.priority == "NORMAL", "ahead of the bulk sync, so two listings never leave back to back")
 check(#said == 1 and said[1].chan == "GUILD"
-  and said[1].msg == "[Guild OS] Group for The Steamvault (1/5), looking for 1 Tank, 1 Healer, 2 DPS: ab",
+  and said[1].msg == "[GuildOS] Group for The Steamvault (1/5), looking for 1 Tank, 1 Healer, 2 DPS: ab",
   "and one line in guild chat: " .. tostring(said[1] and said[1].msg))
 
 fresh()

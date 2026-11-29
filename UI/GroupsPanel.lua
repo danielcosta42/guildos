@@ -1934,7 +1934,7 @@ function GuildOS:CreateGroupsPanel(parent)
             prev.line:SetPoint("LEFT", prev, "LEFT", 10, 0)
             local k = ink(prev, C.textSoft)
             prev.line:SetTextColor(k.r, k.g, k.b)
-            prev.line:SetText(L["Only guildmates with Guild OS will see it (in this list and as a tile)."])
+            prev.line:SetText(L["Only guildmates with GuildOS will see it (in this list and as a tile)."])
             oneLine(prev.line, w - 20)
         end
         return SP.FIELD

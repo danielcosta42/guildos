@@ -130,6 +130,9 @@ GuildOS = { L = setmetatable({}, { __index = function(_, k) return k end }), VER
 dofile(ADDON .. "/Core/Core.lua")
 dofile(ADDON .. "/Core/Compat.lua")
 dofile(ADDON .. "/Core/Utils.lua")
+-- The officer chat read (#464) waits a minute on a timer of its own, and runTimers moves the clock to it:
+-- not this file's subject (tools/officer-chat-detect.lua tests it).
+GuildOS.ScheduleOfficerDetection = function() end
 dofile(ADDON .. "/Libs/LibDeflate.lua")
 local Compat = GuildOS.Compat
 -- The db login resolved is this guild's, unless a check says otherwise (issue #203).

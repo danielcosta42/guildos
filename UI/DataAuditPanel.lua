@@ -51,7 +51,7 @@ end
 local function problemsText(r)
     local parts = {}
     if r.problems.nodate then
-        parts[#parts + 1] = r.joinAt and string.format(L["only seen by Guild OS (%s)"], dayText(r.joinAt)) or L["no join date"]
+        parts[#parts + 1] = r.joinAt and string.format(L["only seen by GuildOS (%s)"], dayText(r.joinAt)) or L["no join date"]
     end
     if r.problems.noalt then parts[#parts + 1] = L["no alt linked"] end
     if r.problems.notediff and r.noteDiff then
@@ -210,7 +210,7 @@ function GuildOS:BuildDataAuditSub(panel)
                     r.rankDays or 0), 0.85, 0.85, 0.85)
             end
             if r.joinAt then
-                GameTooltip:AddLine(string.format(r.joinEst and L["Joined %s (seen by Guild OS)"] or L["Joined %s"],
+                GameTooltip:AddLine(string.format(r.joinEst and L["Joined %s (seen by GuildOS)"] or L["Joined %s"],
                     dayText(r.joinAt)), 0.85, 0.85, 0.85)
             end
             GameTooltip:AddLine(problemsText(r), 1, 0.82, 0.3, true)

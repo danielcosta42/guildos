@@ -457,7 +457,7 @@ do
   check(hit and hit.sub == "interface" and hit.words:find("release notes", 1, true) and hit.words:find("patch notes", 1, true),
     "the search finds it by what's new, release notes, patch notes")
 end
-for _, label in ipairs({ "Show minimap button", "Guild button opens Guild OS", "Guild info on item tooltips",
+for _, label in ipairs({ "Show minimap button", "Guild button opens GuildOS", "Guild info on item tooltips",
   "Only while holding Shift", "Show login digest",
   "Annotate guild chat (class icon, level, alt tag)", "Class icon", "Level", "Alt tag",
   "Short tag: [M] on a main, [Main] on an alt", "Alert me when my name or a watch-word comes up in chat",
@@ -477,7 +477,7 @@ do
   local credits = newFrame("Frame", UIParent)
   credits:SetSize(900, 1)
   GuildOS:RefreshSettingsPanel(credits, "credits")
-  for _, t in ipairs({ "Guild OS", "Chehul", "Made by", "Community and links", "Thanks", "License", "Built with", "This copy",
+  for _, t in ipairs({ "GuildOS", "Chehul", "Made by", "Community and links", "Thanks", "License", "Built with", "This copy",
     "https://discord.gg/8XA6gmNjja", "https://guildos.me", "MIT" }) do
     check(shows(credits, t), "Credits shows \"" .. t .. "\"")
   end

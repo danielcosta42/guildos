@@ -65,7 +65,7 @@ function Backup:AskImport(text)
         return
     end
     GuildOS.Dialogs["GUILDOS_RESTORE_BACKUP"] = GuildOS.Dialogs["GUILDOS_RESTORE_BACKUP"] or {
-        text = L["Replace this guild's whole Guild OS database with the backup and reload? This cannot be undone."],
+        text = L["Replace this guild's whole GuildOS database with the backup and reload? This cannot be undone."],
         button1 = L["Restore & Reload"], button2 = L["Cancel"],
         OnAccept = function(dialog)
             local ok, why = Backup:Import(dialog and dialog.data and dialog.data.text)
@@ -142,7 +142,7 @@ function Backup:KeepBeforeUpgrade(db, key, now)
     replaced.schema, replaced.at, replaced.version = schema, now, GuildOS.VERSION
     GuildOSDB._prevVersion = type(GuildOSDB._prevVersion) == "table" and GuildOSDB._prevVersion or {}
     GuildOSDB._prevVersion[key] = replaced
-    GuildOS:Print(L["Guild OS updated its saved data format. A backup was kept: /gos backup to manage it."])
+    GuildOS:Print(L["GuildOS updated its saved data format. A backup was kept: /gos backup to manage it."])
     return true
 end
 
@@ -222,7 +222,7 @@ function Backup:Command(arg)
     if arg == "previous" then
         local str = slot and self:PreviousString()
         if not str then GuildOS:Print(L["No previous version's data is kept for this guild."]); return end
-        GuildOS:ShowExportPopup(L["Guild OS Backup (previous version)"], str)
+        GuildOS:ShowExportPopup(L["GuildOS Backup (previous version)"], str)
         return
     elseif arg == "forget" then
         GuildOS:Print(self:ForgetPrevious() and L["The previous version's data was deleted."]
@@ -245,7 +245,7 @@ function Backup:ShowExport()
         GuildOS:Print(L["|cffFF4444Backup failed.|r"])
         return
     end
-    GuildOS:ShowExportPopup(L["Guild OS Backup"], str)
+    GuildOS:ShowExportPopup(L["GuildOS Backup"], str)
 end
 
 function Backup:ShowRestore()
@@ -276,7 +276,7 @@ function Backup:ShowRestore()
         close:SetScript("OnClick", function() f:Hide() end)
 
         local warn = UI:CreateText(f,
-            L["|cffFF8800Warning:|r this replaces ALL of this guild's Guild OS data and reloads. Paste a backup string below."],
+            L["|cffFF8800Warning:|r this replaces ALL of this guild's GuildOS data and reloads. Paste a backup string below."],
             10, C.silver.r, C.silver.g, C.silver.b)
         warn:SetPoint("TOPLEFT", 16, -40)
         warn:SetPoint("TOPRIGHT", -16, -40)

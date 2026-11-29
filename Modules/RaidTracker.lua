@@ -1121,7 +1121,7 @@ function RaidTracker:MergeDuplicateSessions()
     end
 
     if totalMerged > 0 then
-        GuildOS:Print(string.format(L["|cff00FF00Guild OS: merged %d duplicate raid session(s).|r"], totalMerged))
+        GuildOS:Print(string.format(L["|cff00FF00GuildOS: merged %d duplicate raid session(s).|r"], totalMerged))
     end
     -- Always rebuild so attendance stays consistent with the session DB
     self:RebuildAttendanceFromSessions()
@@ -1648,7 +1648,7 @@ function RaidTracker:MigrateAttendanceIfNeeded()
     -- Inspect the first entry only to detect the old flat format
     local _, v = next(att)
     if type(v) == "table" and (v.raids ~= nil or v.lastRaid ~= nil or v.raids25 ~= nil) then
-        GuildOS:Print(L["|cffFFAA00Guild OS: Old attendance format detected. Rebuilding per group…|r"])
+        GuildOS:Print(L["|cffFFAA00GuildOS: Old attendance format detected. Rebuilding per group…|r"])
         self:RebuildAttendanceFromSessions()
     end
 end

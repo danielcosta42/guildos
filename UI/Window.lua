@@ -69,8 +69,8 @@ local DASH         = "\226\128\148"
 local DOT          = " \194\183 "
 local RAQUO        = "\194\187"
 
-BINDING_HEADER_GUILDOS = "Guild OS"
-BINDING_NAME_GUILDOS_TOGGLE = L["Open or close Guild OS"]
+BINDING_HEADER_GUILDOS = "GuildOS"
+BINDING_NAME_GUILDOS_TOGGLE = L["Open or close GuildOS"]
 
 local function round(n) return math.floor(n + 0.5) end
 
@@ -479,7 +479,7 @@ local function createWindow()
     -- Search opens and closes the strip under the pills (#449): no window of its own.
     local searchBtn = tool("icon-search", L["Search"], nil, function() f:ToggleSearch() end)
     local gearBtn = tool("icon-gear", L["Settings"],
-        { "Guild OS v" .. tostring(GuildOS.VERSION or ""), "guildos.me", "/gos help" },
+        { "GuildOS v" .. tostring(GuildOS.VERSION or ""), "guildos.me", "/gos help" },
         function() f:OpenRoom("settings", true) end)
     -- Help (specs/salao/onboarding.md): Settings › Help, the tours and the guides; Shift-click, the help for the
     -- screen on show. A red dot while What's new waits unread after its last "Later".
@@ -551,7 +551,7 @@ local function createWindow()
         local A = GuildOS.Agora
         if not (A and GameTooltip) then return end
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:AddLine("Guild OS")
+        GameTooltip:AddLine("GuildOS")
         GameTooltip:AddLine(string.format(L["%d online"], tonumber(A:OnlineCount()) or 0), 1, 1, 1)
         local raid = A:NextRaid()
         GameTooltip:AddLine(L["Next raid"] .. ": " .. (raid and A.Short(raid.when - GetServerTime()) or "\226\128\148"), 1, 1, 1)
@@ -1334,7 +1334,7 @@ local function createWindow()
             -- The insignia at the line's own height (0: the font's), not a 14px icon on an 11px line (#449).
             local renown = level and (DOT .. (badge and ("|T" .. badge .. ":0:0:0:-1|t ") or "")
                 .. string.format(L["renown %d"], level)) or ""
-            local guild = GetGuildInfo("player") or "Guild OS"
+            local guild = GetGuildInfo("player") or "GuildOS"
             GuildOS:SetTitleText(guildName, guild)
             GuildOS:SetTitleText(crest.letter, UI.Initial(guild))
             UI:DrawTabard(crest)

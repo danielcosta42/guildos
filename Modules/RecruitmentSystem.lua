@@ -1701,6 +1701,39 @@ end
 
 -- Configured channel names (once each), and how many of them the player has actually joined right now: with zero
 -- joined there is nothing to post to.
+-- The consent popup's channel line (#464, thanks Ley): WoW: Forever puts a player in a channel per zone, and the
+-- whole list ran over the ad. Short names ("General - The Barrens" is General, LookingForGroup is LFG), each once,
+-- the first CHANNEL_NAMES of them and "+N more" for the rest; the full list is the line's tooltip.
+Recruitment.CHANNEL_NAMES = 3
+Recruitment.CHANNEL_LINES = 2
+Recruitment.CHANNEL_NAME_MAX = 16   -- letters of one name on the line
+Recruitment.CHANNEL_LINE_H = 14   -- the line's 11pt font, one line
+local SHORT_CHANNEL = { LookingForGroup = "LFG", LookingForGuild = "LFGuild" }
+
+function Recruitment.ShortChannelName(name)
+    local short = tostring(name or ""):gsub("%s+%-%s+.*$", "")
+    return SHORT_CHANNEL[short] or short
+end
+
+function Recruitment.ChannelSummary(names)
+    local shown, seen, rest = {}, {}, 0
+    for _, n in ipairs(names or {}) do
+        local short = Recruitment.ShortChannelName(n)
+        if short ~= "" and not seen[short] then
+            seen[short] = true
+            -- A custom channel's name may be long: cut by letters, so three of them still fit the two lines.
+            if GuildOS:Utf8Len(short) > Recruitment.CHANNEL_NAME_MAX then
+                short = GuildOS:Utf8Head(short, Recruitment.CHANNEL_NAME_MAX - 1) .. "\226\128\166"
+            end
+            if #shown < Recruitment.CHANNEL_NAMES then shown[#shown + 1] = short else rest = rest + 1 end
+        end
+    end
+    if #shown == 0 then return "-" end
+    local line = table.concat(shown, ", ")
+    if rest > 0 then line = line .. " " .. string.format(L["+%d more (channels)"], rest) end
+    return line
+end
+
 function Recruitment:_ResolveChannels(settings)
     local names, joined = {}, 0
     local plan = self:PostPlan(settings)
@@ -1770,7 +1803,7 @@ function Recruitment:CreatePopupFrame()
     f:Hide()
     local top
     if Kit then
-        Kit:Dress(f, L["Recruitment"], { sub = "Guild OS" })
+        Kit:Dress(f, L["Recruitment"], { sub = "GuildOS" })
         Kit:Footer(f)
         top = Kit.HEADER_H + 10
     else
@@ -1786,7 +1819,7 @@ function Recruitment:CreatePopupFrame()
         GuildOS:ApplyFont(title, 13)
         title:SetPoint("TOPLEFT", PAD, -12)
         title:SetTextColor(C.text.r, C.text.g, C.text.b)
-        title:SetText("Guild OS  " .. L["Recruitment"])
+        title:SetText("GuildOS  " .. L["Recruitment"])
         local close = UI:CreateCloseButton(f)
         close:SetPoint("TOPRIGHT", -6, -6)
         close:SetScript("OnClick", function() f:Hide() end)
@@ -1805,7 +1838,23 @@ function Recruitment:CreatePopupFrame()
     channelLine:SetWordWrap(true)
     if channelLine.SetNonSpaceWrap then channelLine:SetNonSpaceWrap(true) end
     channelLine:SetTextColor(C.textSoft.r, C.textSoft.g, C.textSoft.b)
+    -- Never past two lines (#464): the line names a few channels, the rest are "+N more", the whole list in the
+    -- tooltip of the line.
+    if channelLine.SetMaxLines then channelLine:SetMaxLines(Recruitment.CHANNEL_LINES) end
     f.channelLine = channelLine
+    local channelHit = CreateFrame("Frame", nil, f)
+    channelHit:SetPoint("TOPLEFT", channelLine, "TOPLEFT", 0, 0)
+    channelHit:SetPoint("BOTTOMRIGHT", channelLine, "BOTTOMRIGHT", 0, 0)
+    channelHit:EnableMouse(true)
+    channelHit:SetScript("OnEnter", function(self)
+        if not (GameTooltip and f.channelsFull and #f.channelsFull > 0) then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(L["Channels"], 1, 0.82, 0)
+        for _, n in ipairs(f.channelsFull) do GameTooltip:AddLine(n, 1, 1, 1) end
+        GameTooltip:Show()
+    end)
+    channelHit:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    f.channelHit = channelHit
 
     -- Message preview (wrapped; sized in ShowSendPopup), in the reading face on the window's light wash
     -- (the mockup's `.fw .msg`).
@@ -1879,7 +1928,7 @@ local function ActionPopup(title, y, okText, laterText)
     -- A floating window as the recruit popup (the mockup's .fw): the title in its header, the answers in its footer.
     local top
     if Kit then
-        Kit:Dress(f, title, { sub = "Guild OS" })
+        Kit:Dress(f, title, { sub = "GuildOS" })
         Kit:Footer(f)
         top = Kit.HEADER_H + 10
     else
@@ -1894,7 +1943,7 @@ local function ActionPopup(title, y, okText, laterText)
         GuildOS:ApplyFont(t, 13)
         t:SetPoint("TOPLEFT", PAD, -12)
         t:SetTextColor(C.text.r, C.text.g, C.text.b)
-        t:SetText("Guild OS  " .. title)
+        t:SetText("GuildOS  " .. title)
         top = 38
     end
 
@@ -1970,10 +2019,10 @@ function Recruitment:ShowSendPopup()
     local f = self.popupFrame
     local PAD = 14
 
-    -- Channel line.
+    -- Channel line: a few short names and "+N more", the whole list on hover (#464).
     local names, joined = self:_ResolveChannels(settings)
-    local chLabel = (#names > 0) and table.concat(names, ", ") or "-"
-    f.channelLine:SetText(string.format(L["Post to channel: %s"], chLabel))
+    f.channelsFull = names
+    f.channelLine:SetText(string.format(L["Post to channel: %s"], self.ChannelSummary(names)))
 
     -- Message preview == exactly what DoSendRecruitmentMessage will post (same
     -- source, same sanitize, same MSG_MAX cap), so the member consents to the
@@ -1982,27 +2031,35 @@ function Recruitment:ShowSendPopup()
     local full = GuildOS:SanitizeUserText(raw, self.MSG_MAX)
     f.msgText:SetText("\"" .. full .. "\"")
 
-    -- Layout: size the frame to the wrapped message, then the button row (or the
-    -- join-channel hint if nothing is joined).
-    -- The channel line wraps to as many lines as it needs, and the ad starts under its last one.
-    local chH = math.max(f.channelLine:GetStringHeight() or 14, 14)
-    local y = (f.top or 38) + chH + 12 + math.max(f.msgText:GetStringHeight() or 14, 14) + 16
-    if joined == 0 then
-        f.hint:ClearAllPoints()
-        f.hint:SetPoint("TOPLEFT", PAD, -y)
-        f.hint:SetText(L["Join a channel to post the recruitment message."])
-        f.hint:Show()
-        y = y + math.max(f.hint:GetStringHeight() or 14, 14) + 12
-        f.postBtn:Hide()
-    else
-        f.hint:Hide()
-        f.postBtn:Show()
+    -- Layout: size the frame to the wrapped channel line and message, then the button row (or the join-channel
+    -- hint if nothing is joined). Once now and once more a frame after Show (#464): a font string measured before
+    -- the game has laid its text out says 0 or 1 line, and the window then never grew to hold the ad.
+    local function lay()
+        -- The channel line: at least one line, never more than CHANNEL_LINES, and its height set, so the ad
+        -- anchored under it moves with it.
+        local lineH = self.CHANNEL_LINE_H
+        local chH = math.min(math.max(f.channelLine:GetStringHeight() or lineH, lineH), lineH * self.CHANNEL_LINES)
+        f.channelLine:SetHeight(chH)
+        local y = (f.top or 38) + chH + 12 + math.max(f.msgText:GetStringHeight() or 14, 14) + 16
+        if joined == 0 then
+            f.hint:ClearAllPoints()
+            f.hint:SetPoint("TOPLEFT", PAD, -y)
+            f.hint:SetText(L["Join a channel to post the recruitment message."])
+            f.hint:Show()
+            y = y + math.max(f.hint:GetStringHeight() or 14, 14) + 12
+            f.postBtn:Hide()
+        else
+            f.hint:Hide()
+            f.postBtn:Show()
+        end
+        -- Where a click carries one channel line, the button says which of how many it posts (#449).
+        if f.postBtn.label then f.postBtn.label:SetText(self:PostButtonText(joined)) end
+        f:LayButtons()
+        f:SetHeight(y + (f.foot and rawget(GuildOS, "Kit") and GuildOS.Kit.FOOT_H or 40))
     end
-    -- Where a click carries one channel line, the button says which of how many it posts (#449).
-    if f.postBtn.label then f.postBtn.label:SetText(self:PostButtonText(joined)) end
-    f:LayButtons()
-    f:SetHeight(y + (f.foot and rawget(GuildOS, "Kit") and GuildOS.Kit.FOOT_H or 40))
+    lay()
     f:Show()
+    C_Timer.After(0, function() if f:IsShown() then lay() end end)
 
     -- Auto-hide after 30s if not acted on.
     C_Timer.After(30, function()

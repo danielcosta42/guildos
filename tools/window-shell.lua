@@ -526,7 +526,7 @@ local function pressJ()
   hooks.ToggleGuildFrame()
 end
 pressJ()
-check(not GuildFrame:IsShown() and f:IsShown(), "the guild key opens Guild OS in place of Blizzard's frame")
+check(not GuildFrame:IsShown() and f:IsShown(), "the guild key opens GuildOS in place of Blizzard's frame")
 pressJ()
 check(not f:IsShown() and not GuildFrame:IsShown(), "and the next press closes it, Blizzard's frame too (issue #66)")
 pressJ()
@@ -542,12 +542,12 @@ pressJ()
 check(not GuildFrame:IsShown() and not f:IsShown(), "and the next press closes it")
 InCombatLockdown = inCombat
 local native
-for _, c in ipairs(GuildFrame.children) do if c.kind == "Button" and c.text == "Guild OS" then native = c end end
-check(native ~= nil, "Blizzard's guild frame carries a Guild OS button")
+for _, c in ipairs(GuildFrame.children) do if c.kind == "Button" and c.text == "GuildOS" then native = c end end
+check(native ~= nil, "Blizzard's guild frame carries a GuildOS button")
 fire(native, "OnClick")
 check(f:IsShown(), "which opens the window")
 
-check(BINDING_HEADER_GUILDOS == "Guild OS" and BINDING_NAME_GUILDOS_TOGGLE == "Open or close Guild OS",
+check(BINDING_HEADER_GUILDOS == "GuildOS" and BINDING_NAME_GUILDOS_TOGGLE == "Open or close GuildOS",
   "the key binding is labelled")
 local bindings = read("Bindings.xml")
 check(bindings:find('name="GUILDOS_TOGGLE"', 1, true) and bindings:find('category="ADDONS"', 1, true)

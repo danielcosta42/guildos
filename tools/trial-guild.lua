@@ -412,6 +412,8 @@ rosterUpdate()
 local nt = db.trials[newbie]
 check(nt and trials(db) == 1 and nt.status == "trial" and nt.startDate == now and nt.endDate == now + 21 * DAY
   and nt.sponsor == "Guild OS", "the roster that follows starts the trial, of the guild's length, sponsored by Guild OS")
+check(GuildOS.TrialTracker.SponsorLabel(nt.sponsor) == "GuildOS" and GuildOS.TrialTracker.SponsorLabel("Off") == "Off",
+  "stored as 2.7 wrote it, so its clients still know it; shown as GuildOS (#464)")
 check(count("TR") == 1, "and the other officers are told")
 now = now + 60
 sent = {}

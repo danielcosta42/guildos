@@ -245,7 +245,7 @@ function GuildOS:CreateRealmSearch(parent)
         if not q then
             msg = L["Choose an item above: who crafts it shows here, the guild first."]
         elseif q.count == 0 and q.done then
-            msg = L["Nobody answered for this item. A crafter has to be online with Guild OS to answer."]
+            msg = L["Nobody answered for this item. A crafter has to be online with GuildOS to answer."]
         elseif q.count == 0 then
             msg = L["Nobody in the guild crafts this. Waiting for the realm's answers…"]
         end
@@ -423,7 +423,7 @@ function GuildOS:CreateRealmSearch(parent)
     local STEPS = {
         L["Guild crafters show at once: the guild's data already knows who makes what."],
         L["In an alliance, its guilds' crafters come from guildos.me, online or not."],
-        L["Other players on the realm running Guild OS answer for themselves while online. Answers arrive over a few seconds, and only who answered shows."],
+        L["Other players on the realm running GuildOS answer for themselves while online. Answers arrive over a few seconds, and only who answered shows."],
         L["Nothing is posted in public chat: the question travels hidden, addon to addon."],
     }
     how.steps = {}

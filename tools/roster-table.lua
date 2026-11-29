@@ -280,14 +280,14 @@ end
 -- ── The default is the table there always was ───────────────────────────
 -- An officer's default also shows Guild OS, after the race (#449); a member's is the old eight.
 local DEFAULT = "name,level,class,avgIlvl,race,version,lastSeen,professions,zone"
-check(headers() == DEFAULT, "an officer's default header is the old eight and Guild OS: " .. headers())
+check(headers() == DEFAULT, "an officer's default header is the old eight and GuildOS: " .. headers())
 check(table.concat(GuildOS.RosterColumns:Visible(function() return true end), ",") == DEFAULT:gsub("^name,", ""),
   "the officer's default is the stored choice's default")
 do
   local isOfficer = GuildOS.IsOfficer
   function GuildOS:IsOfficer() return false end
   check(table.concat(GuildOS.RosterColumns:Visible(function() return true end), ",") == "level,class,avgIlvl,race,lastSeen,professions,zone",
-    "a member's default is the old eight, without Guild OS")
+    "a member's default is the old eight, without GuildOS")
   GuildOS.IsOfficer = isOfficer
 end
 check(not rowOf("Ana").textCells.note:IsShown(), "and no note cell is drawn")
@@ -545,7 +545,7 @@ do
   end
   check(parent.kpiOnline.color and same(parent.kpiOnline.color, C.online), "the online number in green")
   check(parent.kpiAddon.text == 2 and parent.kpiAddonSub.text == "· 1 out of date",
-    "with Guild OS: who runs it, and how many of them are out of date (" .. tostring(parent.kpiAddonSub.text) .. ")")
+    "with GuildOS: who runs it, and how many of them are out of date (" .. tostring(parent.kpiAddonSub.text) .. ")")
 
   -- The rail on the left at 1250, the list beside it; above the list at 800.
   relayout(1250)
@@ -561,7 +561,7 @@ do
 
   -- The groups: View (All, Online, Founders, Show offline), Guild OS, Ranks, Classes, each its title; counts.
   local heads = parent.railHeads
-  check(heads.view.text == "View" and heads.addon.text == "Guild OS" and heads.ranks.text == "Ranks" and heads.classes.text == "Classes"
+  check(heads.view.text == "View" and heads.addon.text == "GuildOS" and heads.ranks.text == "Ranks" and heads.classes.text == "Classes"
     and heads.view.font.file == GuildOS.Fonts.title and same(heads.view.color, C.gold2), "the groups' titles in the serif, the soft gold")
   check(parent.segBtns.all.count.text == "4" and parent.segBtns.online.count.text == "2" and parent.foundersBtn.count.text == "2"
     and parent.foundersBtn.shown, "All, Online and Founders with their counts")
@@ -594,9 +594,9 @@ do
   fire(parent.foundersBtn, "OnClick")
   check(shownNames() == "Ana,Dora" and parent.foundersBtn.__selected, "Founders: Ana and Dora")
   fire(parent.addonBtns.none, "OnClick")
-  check(shownNames() == "Dora", "founders without Guild OS: Dora")
+  check(shownNames() == "Dora", "founders without GuildOS: Dora")
   fire(parent.foundersBtn, "OnClick")
-  check(shownNames() == "Beto,Dora", "without Guild OS: Beto and Dora")
+  check(shownNames() == "Beto,Dora", "without GuildOS: Beto and Dora")
   local member
   for _, b in ipairs(parent.rankBtns) do if b.inUse and b.label.text == "Member" then member = b end end
   fire(member, "OnClick")
@@ -648,8 +648,8 @@ do
   end
   check(kinds("Ana") == "cur:cur,founder:founder", "Ana: up to date and a founder (" .. kinds("Ana") .. ")")
   check(kinds("Caio") == "old:old", "Caio: out of date")
-  check(kinds("Beto") == "", "Beto: no Guild OS, no mark")
-  check(kinds("Dora") == "founder:founder", "Dora: a founder without Guild OS")
+  check(kinds("Beto") == "", "Beto: no GuildOS, no mark")
+  check(kinds("Dora") == "founder:founder", "Dora: a founder without GuildOS")
   local ana = rowOf("Ana")
   local m1, m2 = ana.marks[1], ana.marks[2]
   check(m1.w == 18 and m1.h == 18 and m1.tex.__art == "mark-crest" and m1.points[1][2] == ana.nameText
@@ -670,12 +670,12 @@ do
     Hide = function() tip.shown = false end,
   }
   fire(m1, "OnEnter")
-  check(tip.owner == m1 and tip.title == "Guild OS up to date"
+  check(tip.owner == m1 and tip.title == "GuildOS up to date"
     and tip.lines[1] == "Version 0.83.0. Syncs everything: attendance, loot, professions, alerts.", "up to date: " .. tostring(tip.lines[1]))
   fire(m1, "OnLeave")
   check(tip.shown == false, "and it goes with the cursor")
   fire(rowOf("Caio").marks[1], "OnEnter")
-  check(tip.title == "Guild OS out of date"
+  check(tip.title == "GuildOS out of date"
     and tip.lines[1] == "Version 0.9.0; the latest seen in the guild is 0.83.0. Some things may not sync until they update."
     and tip.lines[2] == "Officers can send a reminder from Officers' Room › Without GuildOS.",
     "out of date: the version, the newest seen in the guild, and where officers remind: " .. tostring(tip.lines[1]) .. " / " .. tostring(tip.lines[2]))
@@ -706,12 +706,12 @@ do
   for _, it in ipairs(parent.legendItems) do
     if it.text.shown then said[#said + 1] = it.text.text; order[#order + 1] = it.text.points[1][4] or it.mark.points[1][4] end
   end
-  check(table.concat(said, "|") == "Guild OS up to date|Guild OS out of date|No mark: no Guild OS|Founder|Hover a mark for details",
+  check(table.concat(said, "|") == "GuildOS up to date|GuildOS out of date|No mark: no GuildOS|Founder|Hover a mark for details",
     "each mark and what it means, then the hint: " .. table.concat(said, "|"))
   check(parent.legendItems[1].mark.kind == "cur" and parent.legendItems[2].mark.kind == "old" and parent.legendItems[4].mark.kind == "founder"
     and parent.legendItems[3].mark.shown, "with the marks themselves, and an empty ring for no mark")
   fire(parent.legendItems[2].mark, "OnEnter")
-  check(tip.title == "Guild OS out of date" and tip.lines[1]:find("Version 0.9.0", 1, true), "a legend mark has its tooltip too")
+  check(tip.title == "GuildOS out of date" and tip.lines[1]:find("Version 0.9.0", 1, true), "a legend mark has its tooltip too")
   relayout(560)
   check(not parent.legendItems[5].text.shown and parent.legendItems[1].text.shown, "narrow, the hint goes first")
   relayout(1250)
@@ -802,7 +802,7 @@ check(cell("Caio", "roles"):find("H", 1, true) and cell("Caio", "roles"):find("D
       and not cell("Caio", "roles"):find("T", 1, true), "the roles' letters")
 check(cell("Dora", "main") == "Beto" and cell("Beto", "main") == "Main", "an alt names its main, a main says so")
 check(cell("Caio", "version") == "0.9.0 · update" and cell("Ana", "version") == "0.83.0",
-  "Guild OS: the version, an older one with \"· update\" (0.9.0 is older than 0.83.0)")
+  "GuildOS: the version, an older one with \"· update\" (0.9.0 is older than 0.83.0)")
 check(same(rowOf("Ana").textCells.version.color, C.ok) and rowOf("Caio").textCells.version.color[1] > 0.9,
   "the current one in green, the older one in amber")
 check(cell("Beto", "version") == "not installed", "and a member without it: not installed (" .. tostring(cell("Beto", "version")) .. ")")
@@ -812,7 +812,7 @@ check(cell("Ana", "core") == "Main / Ten" and cell("Caio", "core") == "Main", "e
 check(cell("Ana", "dkp") == 120, "DKP")
 check(cell("Ana", "loot") == 2 and cell("Caio", "loot") == 1, "loot counted in one pass")
 check(cell("Dora", "trial") == "5d", "trial days left")
-check(cell("Beto", "gosNote") == "newest", "the newest Guild OS note")
+check(cell("Beto", "gosNote") == "newest", "the newest GuildOS note")
 local memos = 0
 for t in pairs(attendanceTables) do if t ~= "none" then memos = memos + 1 end end
 check(memos >= 1, "the column asks for attendance with the per-refresh memo")
@@ -832,7 +832,7 @@ GuildOS.db.memberHistory = {
 tick("rankSince", true)
 check(parent.headerButtons.rankSince:IsShown(), "an officer may show the days in rank")
 check(cell("Ana", "rankSince") == "40d", "since her last rank change: " .. tostring(cell("Ana", "rankSince")))
-check(cell("Beto", "rankSince") == "~10d", "no change: since the join, ~ when only Guild OS saw it: " .. tostring(cell("Beto", "rankSince")))
+check(cell("Beto", "rankSince") == "~10d", "no change: since the join, ~ when only GuildOS saw it: " .. tostring(cell("Beto", "rankSince")))
 check(cell("Caio", "rankSince"):find("-", 1, true), "nothing known reads as a dash")
 fire(parent.headerButtons.rankSince, "OnClick", "LeftButton")
 check(GuildOS.db.settings.sortBy == "rankSince" and order():find("^Ana,") ~= nil, "it sorts, longest in rank first: " .. order())

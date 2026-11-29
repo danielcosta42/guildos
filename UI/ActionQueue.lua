@@ -16,7 +16,7 @@ local L = GuildOS.L
 local AQ = GuildOS.ActionQueue
 
 -- The binding's name in Key Bindings, AddOns, Guild OS (the header is UI/Window.lua's).
-_G["BINDING_NAME_CLICK GuildOSQueueNext:LeftButton"] = L["Guild OS: next in the queue"]
+_G["BINDING_NAME_CLICK GuildOSQueueNext:LeftButton"] = L["GuildOS: next in the queue"]
 
 local TOAST_W = 360
 local TYPED_W = 380

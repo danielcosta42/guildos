@@ -64,7 +64,7 @@ function GuildOS:BuildFormerMembersSub(panel)
 
     local board = UI:CreateBoard(panel, { name = "GuildOSMgmtFormerBoard" })
     local card = board:Card(L["Former members"], { fill = true })
-    card:Note(L["Who left the guild, from the membership history Guild OS keeps after a departure, with the bans, the officers' notes and the alt links. A click on a row opens the member."])
+    card:Note(L["Who left the guild, from the membership history GuildOS keeps after a departure, with the bans, the officers' notes and the alt links. A click on a row opens the member."])
 
     local chips = {}
     for _, c in ipairs(CHIPS) do
@@ -334,7 +334,7 @@ function GuildOS:BuildFormerMembersSub(panel)
         if none then
             local w = UI:LaidWidth(listHolder)
             empty:SetWidth(math.max(200, math.min(420, (w > 0 and w or 420) - 4)))
-            empty:Set(counts.all == 0 and L["No former members yet: Guild OS writes down who leaves from when an officer's client sees it."]
+            empty:Set(counts.all == 0 and L["No former members yet: GuildOS writes down who leaves from when an officer's client sees it."]
                 or L["Nobody here: the filter or the search hides them."])
             empty:ClearAllPoints()
             empty:SetPoint("TOP", listHolder, "TOP", 0, -SP.SECTION)
