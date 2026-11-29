@@ -5274,3 +5274,7 @@ L["Set by hand, so the game's officer chat permission is not used."] = "已手�
 L["Follows the game's officer chat permission until an officer sets the ranks by hand."] = "遵循游戏的官员聊天权限，直到有官员手动设置会阶。"
 L["Use the game's officer chat permission"] = "使用游戏的官员聊天权限"
 L["Raids from the site show on your calendar, read-only. Your rank can't read officer chat, so it isn't an officer rank: only an officer's client puts them on the guild's calendar for everyone."] = "网站上的团队副本以只读方式显示在你的日历上。你的会阶无法阅读官员聊天，所以不是官员会阶：只有官员的客户端会把它们放到公会日历上给所有人。"
+
+-- The Post to channel popup's channel line, capped (#464; Modules/RecruitmentSystem.lua)
+L["Channels"] = "频道"
+L["+%d more (channels)"] = "+%d 个"

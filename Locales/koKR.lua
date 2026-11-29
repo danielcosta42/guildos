@@ -5274,3 +5274,7 @@ L["Set by hand, so the game's officer chat permission is not used."] = "직접 �
 L["Follows the game's officer chat permission until an officer sets the ranks by hand."] = "관리자가 등급을 직접 설정할 때까지 게임의 관리자 대화 권한을 따릅니다."
 L["Use the game's officer chat permission"] = "게임의 관리자 대화 권한 사용"
 L["Raids from the site show on your calendar, read-only. Your rank can't read officer chat, so it isn't an officer rank: only an officer's client puts them on the guild's calendar for everyone."] = "사이트의 공격대는 읽기 전용으로 내 달력에 표시됩니다. 내 등급은 관리자 대화를 읽을 수 없으므로 관리자 등급이 아닙니다: 관리자의 클라이언트만 모두를 위해 길드 달력에 올립니다."
+
+-- The Post to channel popup's channel line, capped (#464; Modules/RecruitmentSystem.lua)
+L["Channels"] = "채널"
+L["+%d more (channels)"] = "외 %d개"

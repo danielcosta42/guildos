@@ -18,6 +18,8 @@ L["GuildOS has one look now: the Salão."] = "GuildOS has one look now: the Hall
 L["Salão"] = "Hall"
 -- The roster's KPI card: the key stays as it was, since guildos.me reads the label by it (scripts/addon-snapshot.mts).
 L["WITH GUILD OS"] = "WITH GUILDOS"
+-- The Post to channel popup's capped channel list: its own key, since other languages count channels, not people.
+L["+%d more (channels)"] = "+%d more"
 L["Engenhoca"] = "Gizmo"
 L["The officers post notices for the whole guild. The newest also show in the Salão."] = "The officers post notices for the whole guild. The newest also show in the Hall."
 L["Welcome to the Salão"] = "Welcome to the new GuildOS"
@@ -3203,3 +3205,6 @@ L["Set by hand, so the game's officer chat permission is not used."] = "Set by h
 L["Follows the game's officer chat permission until an officer sets the ranks by hand."] = "Follows the game's officer chat permission until an officer sets the ranks by hand."
 L["Use the game's officer chat permission"] = "Use the game's officer chat permission"
 L["Raids from the site show on your calendar, read-only. Your rank can't read officer chat, so it isn't an officer rank: only an officer's client puts them on the guild's calendar for everyone."] = "Raids from the site show on your calendar, read-only. Your rank can't read officer chat, so it isn't an officer rank: only an officer's client puts them on the guild's calendar for everyone."
+
+-- The Post to channel popup's channel line, capped (#464; Modules/RecruitmentSystem.lua)
+L["Channels"] = "Channels"

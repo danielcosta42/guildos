@@ -5459,3 +5459,7 @@ L["Set by hand, so the game's officer chat permission is not used."] = "Definido
 L["Follows the game's officer chat permission until an officer sets the ranks by hand."] = "Segue a permissão do chat dos oficiais do jogo até um oficial definir os cargos à mão."
 L["Use the game's officer chat permission"] = "Usar a permissão do chat dos oficiais do jogo"
 L["Raids from the site show on your calendar, read-only. Your rank can't read officer chat, so it isn't an officer rank: only an officer's client puts them on the guild's calendar for everyone."] = "As raides do site aparecem no seu calendário, só para leitura. Seu cargo não pode ler o chat dos oficiais, então não é um cargo de oficial: só o cliente de um oficial as coloca no calendário da guilda para todos."
+
+-- The Post to channel popup's channel line, capped (#464; Modules/RecruitmentSystem.lua)
+L["Channels"] = "Canais"
+L["+%d more (channels)"] = "+%d outros"
