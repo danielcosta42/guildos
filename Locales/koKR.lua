@@ -5301,3 +5301,18 @@ L["An older copy of this guild's data is on this account: %s. Merge it in Settin
 
 -- GuildOS Lite yields to the full addon (issue #480; Lite/Done.lua)
 L["GuildOS Lite is resting: the full GuildOS is enabled and does everything Lite does. Disable one of the two in the AddOns list."] = "GuildOS Lite는 쉬는 중입니다: 전체 GuildOS가 켜져 있어 Lite가 하는 일을 모두 합니다. 애드온 목록에서 둘 중 하나를 끄세요."
+
+-- GuildOS Lite: its Options page, its minimap button, the full addon's screens (issue #480; Lite/)
+L["GuildOS Lite keeps your guild's data and guildos.me working, without the in-game screens. Type /gos to open this page."] = "GuildOS Lite는 게임 내 화면 없이 길드 데이터와 guildos.me가 계속 작동하게 합니다. 이 페이지를 열려면 /gos를 입력하세요."
+L["Officer ranks (the guild's, set by an officer):"] = "길드관리자 등급 (길드 공통, 관리자가 설정):"
+L["The guild's minimum item level (0 clears it):"] = "길드 최소 아이템 레벨 (0이면 해제):"
+L["Copy export"] = "내보내기 복사"
+L["Trim to plan"] = "계획에 맞게 정리"
+L["Paste a roster or cores code"] = "명단 또는 코어 코드 붙여넣기"
+L["GuildOS Lite's settings: Esc > Options > AddOns > GuildOS Lite."] = "GuildOS Lite 설정: Esc > 설정 > 애드온 > GuildOS Lite."
+L["Sync: %d of %d members run GuildOS, %d on an older version."] = "동기화: 회원 %d/%d명이 GuildOS 사용 중, %d명은 이전 버전."
+L["The companion's inbox: %s"] = "컴패니언 받은 편지함: %s"
+L["Export written: %s"] = "내보내기 기록: %s"
+L["Publish to guildos.me"] = "guildos.me에 게시"
+L["Click: settings. Drag: move."] = "클릭: 설정. 드래그: 이동."
+L["That screen is in the full GuildOS. GuildOS Lite keeps the data and guildos.me working; type /gos for its settings."] = "그 화면은 전체 GuildOS에 있습니다. GuildOS Lite는 데이터와 guildos.me를 유지합니다. 설정은 /gos를 입력하세요."

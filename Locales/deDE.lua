@@ -5421,3 +5421,18 @@ L["An older copy of this guild's data is on this account: %s. Merge it in Settin
 
 -- GuildOS Lite yields to the full addon (issue #480; Lite/Done.lua)
 L["GuildOS Lite is resting: the full GuildOS is enabled and does everything Lite does. Disable one of the two in the AddOns list."] = "GuildOS Lite pausiert: Das vollständige GuildOS ist aktiviert und erledigt alles, was Lite tut. Deaktiviere eines der beiden in der AddOn-Liste."
+
+-- GuildOS Lite: its Options page, its minimap button, the full addon's screens (issue #480; Lite/)
+L["GuildOS Lite keeps your guild's data and guildos.me working, without the in-game screens. Type /gos to open this page."] = "GuildOS Lite hält die Daten deiner Gilde und guildos.me am Laufen, ohne die Fenster im Spiel. Gib /gos ein, um diese Seite zu öffnen."
+L["Officer ranks (the guild's, set by an officer):"] = "Offiziersränge (die der Gilde, von einem Offizier festgelegt):"
+L["The guild's minimum item level (0 clears it):"] = "Mindest-Gegenstandsstufe der Gilde (0 entfernt sie):"
+L["Copy export"] = "Export kopieren"
+L["Trim to plan"] = "Auf Plan kürzen"
+L["Paste a roster or cores code"] = "Kader- oder Kerncode einfügen"
+L["GuildOS Lite's settings: Esc > Options > AddOns > GuildOS Lite."] = "Einstellungen von GuildOS Lite: Esc > Optionen > AddOns > GuildOS Lite."
+L["Sync: %d of %d members run GuildOS, %d on an older version."] = "Abgleich: %d von %d Mitgliedern nutzen GuildOS, %d mit einer älteren Version."
+L["The companion's inbox: %s"] = "Posteingang des Companions: %s"
+L["Export written: %s"] = "Export geschrieben: %s"
+L["Publish to guildos.me"] = "Auf guildos.me veröffentlichen"
+L["Click: settings. Drag: move."] = "Klick: Einstellungen. Ziehen: verschieben."
+L["That screen is in the full GuildOS. GuildOS Lite keeps the data and guildos.me working; type /gos for its settings."] = "Dieses Fenster gibt es im vollständigen GuildOS. GuildOS Lite hält die Daten und guildos.me am Laufen; gib /gos für seine Einstellungen ein."

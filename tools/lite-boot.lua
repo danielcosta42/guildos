@@ -4,7 +4,8 @@
 --   * every file loads and every handler of the login and the idle minutes runs without an error (the absent modules
 --     of the full addon are absent, not broken);
 --   * Lite loads none of the full addon's UI: no GuildOS.Style, Kit, Salao or window, and no frame is dressed with a
---     texture or font under Media\ but the one logo (LITE_ART), nor with a custom backdrop;
+--     texture or font under Media\ but the one logo (LITE_ART), nor with a custom backdrop or a flat painted
+--     texture (WHITE8x8): only the game's own textures;
 --   * the guild's database resolves into GuildOSLiteDB, which GuildOSDB points at;
 --   * with both enabled (LITE_BOOT_BOTH=1, run from here), Lite yields: the full addon's GuildOS, inbox and login
 --     are untouched, one line asks the player to disable one of the two, and at logout the full addon's database is
@@ -129,8 +130,96 @@ ALLOC_HARNESS = function(h)
     check(not p:find("[\\/]Media[\\/]") or LITE_ART[p], "no GuildOS art in Lite: " .. p)
   end
   check(heap < HEAP_BUDGET_KB, string.format("heap %.0f KB, budget %d", heap, HEAP_BUDGET_KB))
+
+  -- Every /gos verb runs: none raises, whatever screen of the full addon it would open.
+  local verbs, seen = {}, {}
+  local src = io.open(ADDON .. "/Core/Commands.lua"):read("*a")
+  local function add(v) if not seen[v] then seen[v] = true; verbs[#verbs + 1] = v end end
+  for v in src:gmatch('msg == "([^"]+)"') do add(v) end
+  for v in src:gmatch('msg:match%("%^([%a ]+)%%s') do add(v .. " Member2") end
+  local SKIP = { reset = true, ["debug mem rate"] = true }
+  local ran = 0
+  for _, v in ipairs(verbs) do
+    if not SKIP[v] then
+      SlashCmdList.GUILDOS(v)
+      ran = ran + 1
+      for _ = 1, 3 do h.stepFrame() end
+    end
+  end
+  SlashCmdList.GUILDOS("")   -- a bare /gos: Lite's page of the game's Options
+  for _ = 1, 120 do h.stepFrame() end
+  local cmdErrs = {}
+  for _, e in ipairs(GuildOS.State.errors or {}) do cmdErrs[#cmdErrs + 1] = e.msg end
+  for _, e in ipairs(h.errors()) do cmdErrs[#cmdErrs + 1] = e end
+  for i = 1, math.min(#cmdErrs, 15) do io.stderr:write("  " .. cmdErrs[i] .. "\n") end
+  check(ran > 80 and #cmdErrs == 0, string.format("%d /gos verbs run, %d errors", ran, #cmdErrs))
+
+  -- The popups gameplay needs, each shown: made of the game's pieces only (checked below with the rest).
+  local link = "|cffa335ee|Hitem:19019::::::::60:::::|h[Thunderfury]|h|r"
+  local LM, I = GuildOS.LootMaster, GuildOS.CompanionImport
+  local shown = {}
+  local function show(what, fn)
+    local ok, e = pcall(fn)
+    check(ok, what .. " shows: " .. tostring(e))
+    shown[#shown + 1] = what
+  end
+  show("the loot table", function() LM:ShowLootFrame({ { slot = 1, link = link, name = "Thunderfury", quality = 5 } }) end)
+  show("the loot table, refreshed", function() LM:RefreshRollFrame() end)
+  show("the roll popup", function() LM:ShowRollPopup(link, 30, 19019, nil) end)
+  show("the roll popup with the rule's answers", function()
+    LM:ShowRollPopup(link, 30, 19019, { responses = { { key = "MS", label = "Need" }, { key = "OS", label = "Greed", note = true } },
+      bids = true, min = 10 })
+  end)
+  show("the council's proposal", function()
+    LM:ShowCouncilResultFrame({ name = "Member2", class = "MAGE", order = 1 }, link, 1,
+      { { name = "Member2", class = "MAGE", order = 1 }, { name = "Member3", class = "WARRIOR", order = 2 } })
+  end)
+  show("the council's vote", function()
+    local LC = GuildOS.LootCouncil
+    local view0, status0 = LC.View, LC.StatusText
+    LC.View = function() return { link = link, open = true, anon = false, isML = true, canVote = true, mine = 1,
+      candidates = { { place = 1, name = "Member2", answer = "MS", bid = 0, roll = 88, att = 90, recv = 1, points = 0, votes = 2 },
+                     { place = 2, name = "Member3", answer = "OS", bid = 0, roll = 12, att = 40, recv = 0, points = 0, votes = 0 } } } end
+    LC.StatusText = function() return "open" end
+    GuildOS:ShowLootCouncil()
+    for _ = 1, 70 do h.stepFrame() end   -- its ticker repaints it
+    LC.View = function() return nil end
+    for _ = 1, 70 do h.stepFrame() end   -- the vote is over: it closes
+    LC.View, LC.StatusText = view0, status0
+  end)
+  show("the copy popup", function() GuildOS:ShowExportPopup("Export", "GOSCOMP1:abc") end)
+  show("the paste popup", function() GuildOS:ShowImportPopup() end)
+  show("the raid owner's prompt", function()
+    GuildOS:ShowRaidPrompt({ title = "Molten Core", startsAt = GetServerTime() + 600, members = { { name = "Member2" } } })
+  end)
+  show("the raid plan", function() GuildOS.RaidPlan:Show() end)
+  show("a boss's task", function() GuildOS.RaidPlan:ShowTask("Ragnaros") end)
+  show("a confirmation", function()
+    GuildOS.Dialogs.LITE_BOOT_TEST = { text = "%s?", button1 = "Yes", button2 = "No", hasEditBox = true }
+    check(GuildOS:ShowDialog("LITE_BOOT_TEST", "Sure") ~= nil, "ShowDialog answers its frame")
+  end)
+  show("the Options page", function() GuildOSLiteOptions:Show() end)
+  for _ = 1, 120 do h.stepFrame() end
+  check(#h.errors() == 0, "no handler errors with the popups up: " .. tostring(h.errors()[1]))
+  check(GuildOS.minimapButton ~= nil, "the minimap button is made")
+  local uiHeap = h.fullKB() - baseKB
+  local paths = {}
+  for _, p in ipairs(art) do paths[p] = true end
+  local names = {}
+  for p in pairs(paths) do names[#names + 1] = p end
+  table.sort(names)
+  check(#names > 0, "the art spy saw the frames dressed")
+  if os.getenv("LITE_BOOT_ART") == "1" then print("lite: art " .. table.concat(names, ", ")) end
+  for _, p in ipairs(art) do
+    check(p ~= "backdrop", "no custom backdrop in Lite's popups")
+    check(not p:find("[\\/]Media[\\/]") or LITE_ART[p], "no GuildOS art in Lite's popups: " .. p)
+    check(not p:find("WHITE8x8", 1, true), "no painted texture in Lite's popups: " .. p)
+  end
+  check(uiHeap < HEAP_BUDGET_KB, string.format("heap with the popups %.0f KB, budget %d", uiHeap, HEAP_BUDGET_KB))
+
   check(slow * 1000 < FRAME_MS, string.format("longest dispatch %.0f ms, budget %d", slow * 1000, FRAME_MS))
-  print(line)
+  print(line .. string.format("; %.0f KB with the popups and the Options page built", uiHeap))
+  print("lite: shown " .. table.concat(shown, ", "))
 
   -- The full addon's login on the same client, for the comparison.
   local interp, i = arg and arg[-1], -1

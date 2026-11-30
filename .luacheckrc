@@ -243,7 +243,7 @@ read_globals = {
     "GUILD_DEMOTE",
     "GUILD_UNINVITE",
     "WHO",
-    "CANCEL",
+    "CANCEL", "OKAY", "CLOSE",
     "YES",
     "NO",
 

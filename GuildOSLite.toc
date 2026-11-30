@@ -52,6 +52,10 @@ Core\WhisperQueue.lua
 Core\Commands.lua
 
 # Modules
+# The plain Blizzard pieces the popups are made of (Lite has no GuildOS skin)
+Lite\UI.lua
+
+# Modules
 Modules\ChehulNet.lua
 Modules\ChehulNetWire.lua
 Modules\Mesh.lua
@@ -117,4 +121,8 @@ Data\ConsumablesRetail.lua
 Modules\ConsumableChecker.lua
 Modules\SpecChecker.lua
 
+# What Lite shows: the gameplay popups as plain game windows, its page in the game's Options, the minimap button
+Lite\Popups.lua
+Lite\Options.lua
+Lite\Minimap.lua
 Lite\Done.lua

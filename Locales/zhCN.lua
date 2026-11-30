@@ -5301,3 +5301,18 @@ L["An older copy of this guild's data is on this account: %s. Merge it in Settin
 
 -- GuildOS Lite yields to the full addon (issue #480; Lite/Done.lua)
 L["GuildOS Lite is resting: the full GuildOS is enabled and does everything Lite does. Disable one of the two in the AddOns list."] = "GuildOS Lite 已暂停：完整版 GuildOS 已启用，Lite 的所有功能它都能完成。请在插件列表中禁用其中一个。"
+
+-- GuildOS Lite: its Options page, its minimap button, the full addon's screens (issue #480; Lite/)
+L["GuildOS Lite keeps your guild's data and guildos.me working, without the in-game screens. Type /gos to open this page."] = "GuildOS Lite 让公会数据和 guildos.me 正常运作，但不带游戏内界面。输入 /gos 打开此页面。"
+L["Officer ranks (the guild's, set by an officer):"] = "官员会阶（公会统一，由官员设定）："
+L["The guild's minimum item level (0 clears it):"] = "公会最低物品等级（0 为清除）："
+L["Copy export"] = "复制导出"
+L["Trim to plan"] = "按计划精简"
+L["Paste a roster or cores code"] = "粘贴名单或核心代码"
+L["GuildOS Lite's settings: Esc > Options > AddOns > GuildOS Lite."] = "GuildOS Lite 设置：Esc > 选项 > 插件 > GuildOS Lite。"
+L["Sync: %d of %d members run GuildOS, %d on an older version."] = "同步：%d/%d 名成员使用 GuildOS，%d 名为旧版本。"
+L["The companion's inbox: %s"] = "伴侣程序收件箱：%s"
+L["Export written: %s"] = "导出已写入：%s"
+L["Publish to guildos.me"] = "发布到 guildos.me"
+L["Click: settings. Drag: move."] = "点击：设置。拖动：移动。"
+L["That screen is in the full GuildOS. GuildOS Lite keeps the data and guildos.me working; type /gos for its settings."] = "该界面属于完整版 GuildOS。GuildOS Lite 保持数据和 guildos.me 正常运作；输入 /gos 查看其设置。"

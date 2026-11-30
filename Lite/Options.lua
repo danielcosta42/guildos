@@ -1,0 +1,215 @@
+----------------------------------------------------------------------
+-- GuildOS Lite - its page in the game's Options (issue #480)
+-- Esc > Options > AddOns > GuildOS Lite: everything Lite lets you set, made only of the game's own controls (check
+-- boxes, buttons, edit boxes, the GameFont objects). Registered at load (Compat.RegisterAddonOptions: Settings on
+-- the newer clients, InterfaceOptions on the older), filled the first time it is shown and refreshed at every show.
+-- /gos with no word opens it; every other /gos verb works as in the full addon.
+--
+--   Settings   the officer threshold, the modules Lite can switch, the minimap button, the date order, the guild's
+--              minimum item level
+--   guildos.me publishing on or off, when the export was last written, how old the companion's inbox is, who in
+--              the guild runs GuildOS, and Copy export (/gos web)
+--   Raid       the owner's Start raid step (RaidStart), Invite, Organize groups, Trim to plan, Raid plan, and the
+--              box to paste a roster or cores code into (/gos roster)
+----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
+
+local CreateFrame = GuildOS.CountedCreateFrame
+local L = GuildOS.L
+local UI = GuildOS.UI
+local Compat = GuildOS.Compat
+
+local NAME = "GuildOS Lite"
+local PAD, ROW = 16, 26
+
+local panel = CreateFrame("Frame", "GuildOSLiteOptions", UIParent)
+panel:Hide()
+local category = Compat.RegisterAddonOptions(panel, NAME)
+
+-- The switches Lite offers: a feature id (GuildOS:SetFeatureEnabled), and whether it waits for a /reload.
+local FEATURES = {
+    { id = "dkp",         label = L["DKP"],          reload = true },
+    { id = "raidTracker", label = L["Raid Tracker"] },
+    { id = "lootMaster",  label = L["Loot Master"] },
+    { id = "journal",     label = L["Journal"],      reload = true },
+    { id = "founding",    label = L["Founding"],     reload = true },
+}
+
+local function stamp(at)
+    if not at or at <= 0 then return L["never"] end
+    local dt = GetServerTime() - at
+    if dt < 120 then return L["just now"] end
+    return GuildOS:DateText(at, " %H:%M")
+end
+
+local function slash(verb)
+    local run = SlashCmdList and SlashCmdList["GUILDOS"]
+    if run then run(verb) end
+end
+
+local built
+local refreshers = {}
+local function onRefresh(fn) refreshers[#refreshers + 1] = fn end
+
+local function build()
+    built = true
+    local scroll = CreateFrame("ScrollFrame", "GuildOSLiteOptionsScroll", panel, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 0, -4)
+    scroll:SetPoint("BOTTOMRIGHT", -28, 4)
+    local c = CreateFrame("Frame", nil, scroll)
+    c:SetSize(600, 900)
+    scroll:SetScrollChild(c)
+    UI:BindScrollChildWidth(scroll, c)
+    local y = -PAD
+
+    local function header(s)
+        local fs = c:CreateFontString(nil, "OVERLAY", y == -PAD and "GameFontNormalLarge" or "GameFontNormal")
+        fs:SetPoint("TOPLEFT", PAD, y)
+        fs:SetText(s)
+        y = y - (y == -PAD and 30 or 22)
+        return fs
+    end
+    local function line(font)
+        local fs = c:CreateFontString(nil, "OVERLAY", font or "GameFontHighlightSmall")
+        fs:SetPoint("TOPLEFT", PAD + 4, y)
+        fs:SetPoint("RIGHT", c, "RIGHT", -PAD, 0)
+        fs:SetJustifyH("LEFT")
+        y = y - 18
+        return fs
+    end
+    local function check(label, get, set, note)
+        local b = Compat.StockCheck(c, label)
+        b:SetPoint("TOPLEFT", PAD, y)
+        b:SetScript("OnClick", function(self)
+            set(self:GetChecked() and true or false)
+            if note then GuildOS:Print(label .. ":" .. L[" Reload UI to apply."]) end
+            for _, fn in ipairs(refreshers) do GuildOS:SafeCall(fn) end
+        end)
+        onRefresh(function() b:SetChecked(get() and true or false) end)
+        y = y - ROW
+        return b
+    end
+    local function buttons(list)
+        local x = PAD
+        for _, spec in ipairs(list) do
+            local b = UI:CreateButton(c, spec[1], spec.w or 130, 22)
+            b:SetPoint("TOPLEFT", x, y)
+            b:SetScript("OnClick", spec[2])
+            x = x + (spec.w or 130) + 6
+        end
+        y = y - ROW - 4
+    end
+
+    header(NAME .. "  |cff888888" .. (GuildOS.VERSION or "") .. "|r")
+    local intro = line("GameFontHighlight")
+    intro:SetText(L["GuildOS Lite keeps your guild's data and guildos.me working, without the in-game screens. Type /gos to open this page."])
+    y = y - 8
+
+    -- ── Settings ──
+    header(L["Settings"])
+    local officerLabel = line("GameFontHighlight")
+    local officerDD = UI:CreateDropdown(c, 220, 22)
+    officerDD:SetPoint("TOPLEFT", PAD + 4, y)
+    y = y - ROW
+    officerDD.onSelect = function(_, n)
+        if not GuildOS:SetOfficerMaxRank(n) then GuildOS:Print(L["|cffFF4444Officers only.|r"]) end
+        for _, fn in ipairs(refreshers) do GuildOS:SafeCall(fn) end
+    end
+    onRefresh(function()
+        local s = GuildOS.db and GuildOS.db.settings
+        local max = (s and s.officerMaxRank) or 1
+        local n = (GuildControlGetNumRanks and GuildControlGetNumRanks()) or 0
+        local opts = {}
+        for i = 0, math.max(0, n - 1) do
+            opts[#opts + 1] = { value = i, text = string.format("0-%d: %s", i, GuildControlGetRankName(i + 1) or ("#" .. i)) }
+        end
+        officerDD:SetOptions(opts)
+        officerDD:SetValue(max)
+        officerLabel:SetText(L["Officer ranks (the guild's, set by an officer):"])
+        if GuildOS:IsOfficer() then officerDD:Enable() else officerDD:Disable() end
+    end)
+
+    for _, ft in ipairs(FEATURES) do
+        check(ft.label, function() return GuildOS:IsFeatureEnabled(ft.id) end,
+            function(on) GuildOS:SetFeatureEnabled(ft.id, on) end, ft.reload)
+    end
+    check(L["Hide minimap button"], function()
+        return type(GuildOSDB) == "table" and type(GuildOSDB.minimap) == "table" and GuildOSDB.minimap.hide == true
+    end, function(on) GuildOS:SetMinimapShown(not on) end)
+    check(L["Day first"] .. " (" .. L["DD/MM"] .. ")", function() return GuildOS:DayFirst() end,
+        function(on) GuildOS:SetDayFirst(on) end)
+
+    local R = GuildOS.Readiness
+    if R and R.SetMinIlvl then
+        local minLabel = line("GameFontHighlight")
+        minLabel:SetText(L["The guild's minimum item level (0 clears it):"])
+        local box = UI:CreateInput(c, 60, 22, { numeric = true, max = 3 })
+        box:SetPoint("TOPLEFT", PAD + 10, y)
+        local set = UI:CreateButton(c, L["Save"], 80, 22)
+        set:SetPoint("LEFT", box, "RIGHT", 8, 0)
+        local function apply()
+            box:ClearFocus()
+            if not R:SetMinIlvl(tonumber(box:GetText()) or 0) then GuildOS:Print(L["|cffFF4444Officers only.|r"]) end
+            for _, fn in ipairs(refreshers) do GuildOS:SafeCall(fn) end
+        end
+        set:SetScript("OnClick", apply)
+        box:SetScript("OnEnterPressed", apply)
+        onRefresh(function() box:SetText(tostring(R:GetMinIlvl() or 0)) end)
+        y = y - ROW - 6
+    end
+
+    -- ── guildos.me ──
+    header("guildos.me")
+    local Co = GuildOS.Companion
+    if Co then
+        check(L["Publish to guildos.me"], function() return Co:IsEnabled() end, function(on) Co:SetEnabled(on) end)
+    end
+    local written, inbox, health = line(), line(), line()
+    onRefresh(function()
+        written:SetText(string.format(L["Export written: %s"], stamp(type(GuildOSDB) == "table" and GuildOSDB.__companionAt or nil)))
+        local I = GuildOS.CompanionImport
+        local at = I and I:Ack()
+        inbox:SetText(string.format(L["The companion's inbox: %s"], stamp(at)))
+        local CS = GuildOS.CommSystem
+        if CS and CS.GetSyncHealth and GuildOS.db then
+            local rows, with, old = CS:GetSyncHealth()
+            health:SetText(string.format(L["Sync: %d of %d members run GuildOS, %d on an older version."], with, #rows, old))
+        else
+            health:SetText("")
+        end
+    end)
+    buttons({ { L["Copy export"], function() GuildOS:ShowWebString() end },
+              { L["Sync"], function() slash("sync") end, w = 90 } })
+
+    -- ── Raid ──
+    header(L["Raid"])
+    local I = GuildOS.CompanionImport
+    if UI.CreateRaidStepper and I then
+        local go = UI:CreateRaidStepper(c, { roster = function() return I:ButtonRaid() end, width = 200, height = 22 })
+        go:SetPoint("TOPLEFT", PAD, y)
+        go.why:SetPoint("LEFT", go, "RIGHT", 10, 0)
+        go.why:SetPoint("RIGHT", c, "RIGHT", -PAD, 0)
+        y = y - ROW - 4
+    end
+    buttons({ { L["Invite all"], function() slash("roster invite") end, w = 110 },
+              { L["Groups"], function() slash("roster groups") end, w = 110 },
+              { L["Trim to plan"], function() slash("roster trim") end, w = 110 },
+              { L["Raid plan"], function() slash("roster plan") end, w = 110 } })
+    buttons({ { L["Paste a roster or cores code"], function() GuildOS:ShowImportPopup() end, w = 230 } })
+    c:SetHeight(-y + PAD)
+end
+
+panel:SetScript("OnShow", function()
+    if not built then GuildOS:SafeCall(build) end
+    for _, fn in ipairs(refreshers) do GuildOS:SafeCall(fn) end
+end)
+
+--- Opens Lite's page of the game's Options; where the client cannot, says where it is.
+function GuildOS:OpenLiteOptions()
+    if InCombatLockdown() or not Compat.OpenAddonOptions(category) then
+        self:Print(L["GuildOS Lite's settings: Esc > Options > AddOns > GuildOS Lite."])
+    end
+end
+
+-- Lite has no window: what opened it (a bare /gos) opens the Options page.
+function GuildOS:ToggleRoster() self:OpenLiteOptions() end
