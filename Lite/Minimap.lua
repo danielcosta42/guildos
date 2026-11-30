@@ -1,7 +1,8 @@
 ----------------------------------------------------------------------
 -- GuildOS Lite - the minimap button (issue #480)
--- The Lite logo (Media/lite-logo, the one piece of art Lite ships) in the game's own minimap button border and
--- highlight. A click opens Lite's page of the game's Options; drag it around the minimap. Where it sits and
+-- The game's own minimap button: 31x31, the round background, the icon at 20x20 (Media/lite-minimap, the Lite
+-- shield alone, cut round: the whole logo was a blob at that size), the tracking border over it and the zoom
+-- button's highlight. The icon is masked round where the client can; elsewhere its edge is trimmed. A click opens Lite's page of the game's Options; drag it around the minimap. Where it sits and
 -- whether it shows are the account's, in GuildOSDB.minimap, as the full addon's button keeps them.
 ----------------------------------------------------------------------
 if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
@@ -9,7 +10,7 @@ if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is load
 local CreateFrame = GuildOS.CountedCreateFrame
 local L = GuildOS.L
 
-local ICON = "Interface\\AddOns\\GuildOSLite\\Media\\lite-logo"
+local ICON = "Interface\\AddOns\\GuildOSLite\\Media\\lite-minimap"
 local DEFAULT_ANGLE = 215
 local RADIUS_PAD = 5
 
@@ -35,10 +36,24 @@ function GuildOS:CreateMinimapButton()
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b:RegisterForDrag("LeftButton")
     b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
-    local icon = b:CreateTexture(nil, "BACKGROUND")
+    local bg = b:CreateTexture(nil, "BACKGROUND")
+    bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+    bg:SetSize(20, 20)
+    bg:SetPoint("TOPLEFT", 7, -5)
+    local icon = b:CreateTexture(nil, "ARTWORK")
     icon:SetTexture(ICON)
-    icon:SetSize(22, 22)
-    icon:SetPoint("CENTER", 0, 1)
+    icon:SetSize(20, 20)
+    icon:SetPoint("TOPLEFT", 7, -5)
+    local masked = false
+    if b.CreateMaskTexture and icon.AddMaskTexture then
+        local ok, mask = pcall(b.CreateMaskTexture, b)
+        if ok and mask then
+            mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            mask:SetAllPoints(icon)
+            masked = pcall(icon.AddMaskTexture, icon, mask)
+        end
+    end
+    if not masked then icon:SetTexCoord(0.05, 0.95, 0.05, 0.95) end   -- the icon is round already: trim its rim
     local border = b:CreateTexture(nil, "OVERLAY")
     border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
     border:SetSize(53, 53)

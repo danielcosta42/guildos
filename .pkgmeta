@@ -29,6 +29,7 @@ ignore:
   - Lite
   - .pkgmeta-lite
   - Media/lite-logo.tga
+  - Media/lite-minimap.tga
 
 # This release alone, in English (#272); CHANGELOG.md keeps the whole history.
 manual-changelog:

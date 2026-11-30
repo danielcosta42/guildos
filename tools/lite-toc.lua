@@ -150,7 +150,13 @@ local liteIgnore = ignores(".pkgmeta-lite")
 check(#liteIgnore > 20, ".pkgmeta-lite has its ignore list")
 check((read(".pkgmeta-lite") or ""):find("\npackage%-as: GuildOSLite") or (read(".pkgmeta-lite") or ""):find("^package%-as: GuildOSLite"),
   ".pkgmeta-lite packages as GuildOSLite")
-local want = { ["GuildOSLite.toc"] = true, ["Media/lite-logo.tga"] = true }
+-- The Lite art: the logo (the AddOns list's icon) and the minimap button's round shield, each on disk.
+local LITE_MEDIA = { "Media/lite-logo.tga", "Media/lite-minimap.tga" }
+local want = { ["GuildOSLite.toc"] = true }
+for _, m in ipairs(LITE_MEDIA) do
+  check(read(m) ~= nil, m .. " is on disk")
+  want[m] = true
+end
 for _, f in ipairs(lite) do want[f] = true end
 local shipped = 0
 for _, f in ipairs(repo) do
@@ -161,7 +167,7 @@ for _, f in ipairs(repo) do
 end
 for f in pairs(want) do check(not ignored(f, liteIgnore), "GuildOSLite/ ships " .. f) end
 local fullIgnore = ignores(".pkgmeta")
-for _, f in ipairs({ "GuildOSLite.toc", "Lite/Gate.lua", "Lite/Done.lua", "Media/lite-logo.tga", ".pkgmeta-lite" }) do
+for _, f in ipairs({ "GuildOSLite.toc", "Lite/Gate.lua", "Lite/Done.lua", "Media/lite-logo.tga", "Media/lite-minimap.tga", ".pkgmeta-lite" }) do
   check(ignored(f, fullIgnore), "GuildOS/ leaves out Lite's " .. f)
 end
 for _, f in ipairs(full) do check(not ignored(f, fullIgnore), "GuildOS/ still ships " .. f) end

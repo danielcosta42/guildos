@@ -23,7 +23,8 @@ local FULL = os.getenv("LITE_BOOT_FULL") == "1"
 local BOTH = os.getenv("LITE_BOOT_BOTH") == "1"
 local HEAP_BUDGET_KB = 14 * 1024     -- the plan's ceiling, after a full collection, the UI closed
 local FRAME_MS = 200                 -- tools/boot-perf.lua's: no single dispatch of the login over it
-local LITE_ART = { ["Interface\\AddOns\\GuildOSLite\\Media\\lite-logo"] = true }
+local LITE_ART = { ["Interface\\AddOns\\GuildOSLite\\Media\\lite-logo"] = true,
+  ["Interface\\AddOns\\GuildOSLite\\Media\\lite-minimap"] = true }
 
 local checks = 0
 local function check(cond, what)

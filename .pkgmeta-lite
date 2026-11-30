@@ -1,7 +1,7 @@
 package-as: GuildOSLite
 
 # GuildOS Lite (issue #480): the same tag as GuildOS, packaged a second time into GuildOSLite/ with this file
-# (packager -m .pkgmeta-lite). Only what GuildOSLite.toc lists ships, plus the Lite logo (Media/lite-logo.tga):
+# (packager -m .pkgmeta-lite). Only what GuildOSLite.toc lists ships, plus the Lite art (Media/lite-logo.tga, Media/lite-minimap.tga):
 # no UI/, no skin art or fonts, no in-game extras. tools/lite-toc.lua checks that what this list leaves is
 # exactly that, so a file added to the repository has to be named here or in the Lite TOC.
 #
