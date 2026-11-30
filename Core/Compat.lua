@@ -3536,6 +3536,53 @@ function Compat.LeaveChannel(name)
     return (pcall(LeaveChannelByName, name))
 end
 
+-- Whether `name`, as JoinedChannels lists it, is one of the game's zone channels: General, Trade, LocalDefense (issue
+-- #494). The game names them "<channel> - <zone>" ("General - Elwynn Forest", "Trade - City", "Trade (Services) -
+-- City") in every language; a created channel's name has no " - ". A bare English name counts too.
+local ZONE_CHANNELS = { general = true, trade = true, localdefense = true }
+function Compat.IsZoneChannel(name)
+    if type(name) ~= "string" or Compat.IsSecret(name) then return false end
+    return name:find(" - ", 1, true) ~= nil or ZONE_CHANNELS[name:lower()] == true
+end
+
+-- The chat windows that list channel `name`, as { [window number] = true } (issue #494): what Compat.SetChannelFrames
+-- puts back once the channel is joined again.
+function Compat.ChannelFrames(name)
+    local out = {}
+    if not GetChatWindowChannels or type(name) ~= "string" then return out end
+    for i = 1, (NUM_CHAT_WINDOWS or 10) do
+        local ok, list = pcall(function() return { GetChatWindowChannels(i) } end)
+        if ok then
+            for j = 1, #list, 2 do
+                if type(list[j]) == "string" and not Compat.IsSecret(list[j]) and list[j]:lower() == name:lower() then
+                    out[i] = true
+                end
+            end
+        end
+    end
+    return out
+end
+
+-- Shows channel `name` in exactly the chat windows of `frames` ({ [window number] = true }): a window that did not
+-- list it before a leave and a join does not now, and one that did, does again. How many windows changed.
+function Compat.SetChannelFrames(name, frames)
+    if type(name) ~= "string" or type(frames) ~= "table" then return 0 end
+    local add = (ChatFrameUtil and ChatFrameUtil.AddChannel) or ChatFrame_AddChannel
+    local remove = (ChatFrameUtil and ChatFrameUtil.RemoveChannel) or ChatFrame_RemoveChannel
+    local now, n = Compat.ChannelFrames(name), 0
+    for i = 1, (NUM_CHAT_WINDOWS or 10) do
+        local frame = _G["ChatFrame" .. i]
+        if frame then
+            if now[i] and not frames[i] and remove then
+                if pcall(remove, frame, name) then n = n + 1 end
+            elseif frames[i] and not now[i] and add then
+                if pcall(add, frame, name) then n = n + 1 end
+            end
+        end
+    end
+    return n
+end
+
 ----------------------------------------------------------------------
 -- The game's own calendar (guildos-web specs/075, guildos#263). Measured on WoW: Forever 1.60.1.70790:
 -- reading is free; creating and editing need a hardware event (from a timer the game raises

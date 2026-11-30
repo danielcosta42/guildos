@@ -769,7 +769,9 @@ function Family:EnsureJoined()
         local t = clock()
         if self._joinFor == name and self._joinAt and t - self._joinAt < Family.JOIN_GAP then return false end
         self._joinFor, self._joinAt = name, t
-        GuildOS.Compat.JoinPrivateChannel(name, self:ChannelPassword())
+        -- After the game's own channels (#494): one held is joined once they are in.
+        local _, held = GuildOS:JoinChannelLate(name, self:ChannelPassword(), { owner = "family", own = true })
+        if held then return false end
     end
     local ok = self:ChannelIndex() ~= nil
     if ok then
@@ -1468,4 +1470,14 @@ function Family:Initialize()
     if GuildOS.SyncService then
         GuildOS.SyncService:On("family", function(env, sender) Family:OnSync(env, sender) end)
     end
+end
+
+-- The family's channel is GuildOS's own: the one a repair may move off a number the game's channels want (#494).
+if GuildOS.RegisterOwnChannel then
+    GuildOS:RegisterOwnChannel(function()
+        if not GuildOS.db then return nil end
+        local name = Family:ChannelName()
+        if name then return name, Family:ChannelPassword() end
+        return nil
+    end)
 end

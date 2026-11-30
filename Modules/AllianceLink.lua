@@ -958,7 +958,9 @@ function Link:EnsureJoined()
         local now = (GetTime and GetTime()) or 0
         if self._joinFor == name and self._joinAt and now - self._joinAt < Link.JOIN_GAP then return false end
         self._joinFor, self._joinAt = name, now
-        GuildOS.Compat.JoinPrivateChannel(name, self:Config().key)
+        -- After the game's own channels (#494): one held is not a try, and the next pass finds it joined.
+        local _, held = GuildOS:JoinChannelLate(name, self:Config().key, { owner = "alliance", own = true })
+        if held then return false end
     end
     local ok = self:ChannelIndex() ~= nil
     self:_JoinTried(name, ok)
@@ -1841,4 +1843,15 @@ function Link:Initialize()
     if GuildOS.SyncService then
         GuildOS.SyncService:On("allylink", function(env, sender) Link:OnSync(env, sender) end)
     end
+end
+
+-- The alliance's channel is GuildOS's own: the one a repair may move off a number the game's channels want (#494).
+if GuildOS.RegisterOwnChannel then
+    GuildOS:RegisterOwnChannel(function()
+        if not GuildOS.db then return nil end
+        local name = Link:Active() and Link:ChannelName()
+        local cfg = name and Link:Config()
+        if cfg then return name, cfg.key end
+        return nil
+    end)
 end

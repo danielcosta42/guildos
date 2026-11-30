@@ -456,7 +456,7 @@ function Gossip:Beacon()
         if id > 0 then
             Compat.SendAddonMessage(PREFIX, payload, "CHANNEL", id)
         else
-            Compat.JoinChannel(self.CHANNEL_NAME)
+            GuildOS:JoinChannelLate(self.CHANNEL_NAME, nil, { owner = "gossip", permanent = true, own = true })
         end
     else
         local queue = GuildOS.WhisperQueue
@@ -507,7 +507,10 @@ function Gossip:Initialize()
     -- A try at an offline name prints a line, and none may: with no filter there is no test, so no whisper.
     local filtered = GuildOS:HideWhisperErrors()
     GuildOS:OnWhisperNotFound(Gone)
-    if self.CHANNEL then Guarded(Compat.JoinChannel, self.CHANNEL_NAME) end
+    -- After the game's own channels (#494), as every channel of ours.
+    if self.CHANNEL then
+        Guarded(GuildOS.JoinChannelLate, GuildOS, self.CHANNEL_NAME, nil, { owner = "gossip", permanent = true, own = true })
+    end
     Compat.After(TEST_DELAY, function()
         if filtered then Guarded(StartTest) end
         Guarded(Gossip.Beacon, Gossip)
@@ -692,4 +695,12 @@ function Gossip:Whisper(name, payload, prio)
     local queue = GuildOS.WhisperQueue
     if not queue then return send() end
     return queue:PushAddon(PREFIX, payload, target, prio or "low", send) ~= false
+end
+
+-- The gossip's channel, when it has one, is GuildOS's own (#494): a saved channel, with no password.
+if GuildOS.RegisterOwnChannel then
+    GuildOS:RegisterOwnChannel(function()
+        if Gossip.CHANNEL then return Gossip.CHANNEL_NAME, nil, true end
+        return nil
+    end)
 end

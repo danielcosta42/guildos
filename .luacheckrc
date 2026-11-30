@@ -172,6 +172,7 @@ read_globals = {
     -- The alliance's hidden channel and the /g it carries (issue #348).
     "JoinTemporaryChannel",
     "ChatFrame_RemoveChannel",
+    "ChatFrame_AddChannel",   -- a channel moved back where it was shown (issue #494)
     "GetChatWindowChannels",
     "ChatFrame1EditBox",
     "ChatEdit_ParseText",

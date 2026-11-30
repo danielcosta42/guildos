@@ -727,7 +727,8 @@ function Probe:RunChannel()
         -- The name kept here is all that is left of a run a /reload cut short: it goes before this one replaces it.
         self:LeaveStaleChannel()
         if type(GuildOSDB) == "table" then GuildOSDB.probeChannelOpen = name end
-        Compat.JoinChannel(name)
+        -- After the game's own channels (#494): a probe in the first seconds of a login waits for them.
+        GuildOS:JoinChannelLate(name, nil, { owner = "probe", permanent = true })
     end)
 
     GuildOS:Print(L["Channel probe: a temporary channel is joined and one message goes through it from the command and one from a timer. The verdict follows in a few seconds."])
@@ -747,6 +748,7 @@ function Probe:FinishChannel(run)
     local Compat = GuildOS.Compat
     pcall(function() self._channelFrame:UnregisterEvent("CHAT_MSG_ADDON") end)
     if Compat.ChannelId(run.name) > 0 then run.joined = true end
+    GuildOS:CancelChannelJoin(run.name)   -- a join still held (#494) never comes after the verdict
     local left = Compat.LeaveChannel(run.name)
     -- This leave comes from a timer too: its name goes only once the channel has, and this is its second try.
     self:LeaveStaleChannel(run.name, 2)
@@ -947,7 +949,7 @@ function Probe:RunInvite()
         self._channelName = run.channelName
         self:LeaveStaleChannel()
         if type(GuildOSDB) == "table" then GuildOSDB.probeChannelOpen = run.channelName end
-        Compat.JoinChannel(run.channelName)
+        GuildOS:JoinChannelLate(run.channelName, nil, { owner = "probe", permanent = true })   -- #494
     end)
 
     GuildOS:Print(L["Invite probe: a guild invite, a group invite, a /who and a whisper go to a name nobody can have, and a line to a channel only you are in, now and from a timer. Nobody is invited. The verdict follows in a few seconds."])
@@ -987,6 +989,7 @@ function Probe:FinishInvite(run)
     end)
     pcall(Compat.SetWhoToUI, false)
     pcall(function()
+        GuildOS:CancelChannelJoin(run.channelName)   -- #494
         Compat.LeaveChannel(run.channelName)
         self:LeaveStaleChannel(run.channelName, 2)
     end)
