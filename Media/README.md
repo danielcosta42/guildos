@@ -18,6 +18,24 @@ o cajado, as asas e o texto "GUILD OS" viram borrão.
 `minimap-ring.tga` é um `<circle cx=32 cy=32 r=30 stroke=white stroke-width=3>`
 rasterizado a 64x64 — a 30px na tela isso dá um traço de ~1.4px.
 
+## BLP (experimental, branch `claude/art-blp`)
+
+A maior parte da arte vai como **BLP2**, o formato do próprio jogo, gravado por `tools/tga2blp.py` (o Pillow lê BLP
+mas só grava BLP paletizado, sem mipmaps). Os caminhos em Lua não têm extensão: o cliente acha o `.blp`, ou o `.tga`.
+Cada BLP leva a cadeia de mipmaps inteira (filtro de caixa sobre cor pré-multiplicada).
+
+| Grupo | Formato |
+|---|---|
+| sem alfa (pinturas do onboarding, `wood`, `titlebar`) | DXT1 |
+| com alfa (globos, Veil, formas do Salão/Engenhoca) | DXT5 |
+| DXT abaixo da barra de qualidade, até 256 cores (anéis, `disc`, `orb`, `pill-line`, `minimap-ring`) | paletizado + alfa 8 bits, sem perda |
+| DXT abaixo da barra com mais de 256 cores (`minimap-logo`, insígnias de Renome, `mark-*`), ou BLP que não fica abaixo de 90% do TGA (8x8, quase todo 32x32) | fica TGA |
+
+Barra: PSNR (cor pré-multiplicada e alfa) ≥ 35 dB a partir de 128 px; abaixo disso ≥ 42 dB e erro máximo ≤ 24.
+Arte nova ou regerada: rode o gerador (grava `.tga`) e depois `python3 tools/tga2blp.py convert Media`, que troca
+cada TGA que passa pelo BLP e apaga o TGA. O `--check` dos geradores compara TGA, então não serve para o que virou BLP.
+`tools/media-refs.lua` confere que toda textura que o código nomeia existe, e que nenhum nome existe como `.blp` e `.tga`.
+
 ## Fontes (o Salão, fase 3, #449)
 
 Fontes em `Fonts/`, todas sob a SIL Open Font License 1.1, com as licenças junto, como a OFL exige.
@@ -57,9 +75,8 @@ Texturas geradas por script: TGA 32-bit sem compressão, origem embaixo-esquerda
 
 ## Winter Veil: globos, caixa, Chaminé, atlas, Frimm (guildos-web#673, S3)
 
-Tudo TGA 32-bit sem compressão, origem topo-esquerda (`0x28`), **alfa real** (fundo transparente, sem placa
-nem halo). Não há BLP: nenhuma ferramenta confiável de DXT5 disponível (Pillow não grava DXT5); em BLP DXT5
-os 256 px cairiam para ~1/4 do peso (cerca de 2,5 MB no total em vez de 9,4 MB). O `.toc` não lista texturas.
+Os geradores gravam TGA 32-bit sem compressão, origem topo-esquerda (`0x28`), **alfa real** (fundo transparente,
+sem placa nem halo); no addon vão como BLP DXT5 (ver "BLP" abaixo). O `.toc` não lista texturas.
 
 Regerar (Playwright + Chromium, rede para o cdnjs do three.js r128):
 

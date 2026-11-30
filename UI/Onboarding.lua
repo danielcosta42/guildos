@@ -24,7 +24,8 @@ local WHITE = "Interface\\Buttons\\WHITE8x8"
 ----------------------------------------------------------------------
 -- The pictures
 --
--- Each key is a painting, Media/Salao/onboarding/<key>.tga (512 x 256, drawn by tools/onboarding_art.py):
+-- Each key is a painting, Media/Salao/onboarding/<key>.blp (512 x 256, drawn by tools/onboarding_art.py as a TGA,
+-- compressed by tools/tga2blp.py; the path has no extension, so the client finds the .blp or the .tga):
 -- no words in it, so nothing to translate. It is shown cropped by texcoords to the holder's shape, never
 -- stretched (what matters sits in the painting's middle band), inside a metal line, in a holder that clips
 -- its children. A holder makes two regions once (the line and the painting); drawing the same key at the
@@ -51,7 +52,7 @@ local EDGE = { r = 0x8a / 255, g = 0x6c / 255, b = 0x32 / 255 }
 function Picture:Path(key)
     if key == "map" and GuildOS.Onboarding and GuildOS.Onboarding.ClientKey() == "forever" then key = "map-fires" end
     if not (key and self.KEYS[key]) then return nil end
-    return GuildOS.Style.ART_DIR .. "onboarding\\" .. key .. ".tga"
+    return GuildOS.Style.ART_DIR .. "onboarding\\" .. key
 end
 
 -- The picture key for guide `g` ({ id, ill }).
