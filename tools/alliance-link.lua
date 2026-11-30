@@ -15,8 +15,7 @@
 --     frames that show /g only; ours, our own guild's /g, an unknown guild's are not; the player's
 --     switch turns the shared /g off; the room's lines go to the alliance feed, our guild's too;
 --     a line too long for its frame goes in parts;
---   * who is on now is who was heard on the channel, and the mesh's GuildOS clients of the allied
---     guilds; a speaker's guild tags their whisper;
+--   * who is on now is who was heard on the channel; a speaker's guild tags their whisper;
 --   * the directory and open raids (GOSALLY1) answer nothing without the site's block, and what reads
 --     them works once they do (the block itself: tools/guild-block.lua);
 --   * an officer blocks an allied guild (review A): its /g and room lines are not shown, it is not on now,
@@ -151,13 +150,6 @@ LibStub = setmetatable({
   if registry[name] or silent then return registry[name] end
   error("no lib " .. name)
 end })
-
-local whispers = {}
-ChehulMesh = {
-  Register = function() end,
-  Whisper = function(_, prefix, payload, target) whispers[#whispers + 1] = { prefix = prefix, payload = payload, target = target }; return true end,
-  Guild = function() return true end,
-}
 
 GuildOS = { L = setmetatable({}, { __index = function(_, k) return k end }), VERSION = "test",
             SelfTest = { Register = function() end } }
@@ -808,11 +800,9 @@ gmNote = ""
 setCode(short, GuildOS.db.allianceLink.rev + 1)
 Link._noteSeen = "Nova-Realm\0" .. gmNote
 check(A:Get().guilds["Guilda B"] == nil, "a guild nobody heard from is not known yet")
--- From the mesh: the speaker's presence names their guild.
-local peerGuild = { Bia = "Guilda Bela" }
-GuildOS.Mesh = { GetPeerGuild = function(_, n) return peerGuild[n] end }
+-- The line names its own guild (protocol 2).
 reset()
-hear("G" .. Link.Code("Guilda Bela") .. " cheguei", "Bia-Realm")
+hear("g" .. Link.Code("Guilda Bela") .. " Guilda Bela# cheguei", "Bia-Realm")
 check(#replayed[1] == 1 and replayed[1][1].args[1]:find("[Guilda Bela]", 1, true), "a new guild's line is drawn under its name")
 check(A:Get().guilds["Guilda Bela"], "and the guild is known from then on")
 reset()
@@ -821,19 +811,18 @@ check(#replayed[1] == 1 and replayed[1][1].args[1]:find("[Guilda Bela]", 1, true
 reset()
 hear("Gq9z ninguem sabe", "Xis-Realm")
 check(#replayed[1] == 1, "a line of a guild not met yet is shown all the same, never dropped")
--- The mesh's GuildOS clients of a guild of ours count as on now; of another guild, never.
-peerGuild.Cid = "Guilda Cid"
-_G.ChehulNet = { Peers = function() return { Cid = { ts = 1 }, Bia = { ts = 1 } } end }
+-- Who spoke on the channel is on now; nobody else is, and no ChehulNet peer list is read.
+_G.ChehulNet = { Peers = function() return { Cid = { ts = 1 } } end }
 local seen = {}
 for _, p in ipairs(A:OnlineNow()) do seen[p.name] = p.guild end
-check(seen.Bia == "Guilda Bela" and seen.Cid == nil, "the mesh's peers of the alliance's guilds are on now, nobody else's")
-check(A:Get().guilds["Guilda Cid"] == nil, "the mesh alone teaches no guild")
+check(seen.Bia == "Guilda Bela" and seen.Cid == nil, "a speaker of the alliance's guilds is on now, nobody else")
+check(A:Get().guilds["Guilda Cid"] == nil, "and nothing outside the channel teaches a guild")
 -- Forgotten after a month of silence.
 check(A:Get().guilds["Guilda Bela"], "a guild heard is kept")
 GuildOS.db.allianceLinkLearned.NUCLEO["Guilda Bela"] = NOW - Link.LEARN_TTL - 1
 Link._learnRev = (Link._learnRev or 0) + 1
 check(A:Get().guilds["Guilda Bela"] == nil, "a guild silent for a month is forgotten")
-_G.ChehulNet, GuildOS.Mesh = nil, nil
+_G.ChehulNet = nil
 setCode(line, GuildOS.db.allianceLink.rev + 1)
 rosterRows = 0
 GetNumGuildMembers = function() return 0 end

@@ -24,7 +24,7 @@ GuildOS.IS_LITE           = rawget(GuildOS, "IS_LITE") == true
 GuildOS.MEDIA             = rawget(GuildOS, "MEDIA") or ("Interface\\AddOns\\" .. GuildOS.ADDON_NAME .. "\\Media\\")
 
 -- ── Version ───────────────────────────────────────────────────────
-GuildOS.VERSION           = "2.9.7"  -- kept in sync with GuildOS.toc by the release workflow
+GuildOS.VERSION           = "2.9.8"  -- kept in sync with GuildOS.toc by the release workflow
 GuildOS.COMM_VERSION      = 1
 
 -- ── SavedVariables ────────────────────────────────────────────────

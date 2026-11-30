@@ -362,8 +362,8 @@ function GetChannelName(name)
   if type(name) == "number" then return name, "Channel" .. name end
   return 5, name
 end
-function GetChannelList() return 1, "General", false, 2, "Trade", false, 5, "ChehulNet", false end
-function JoinChannelByName() return 5, "ChehulNet" end
+function GetChannelList() return 1, "General", false, 2, "Trade", false, 5, "SomeChannel", false end
+function JoinChannelByName() return 5, "SomeChannel" end
 JoinTemporaryChannel = JoinChannelByName
 function GetNumDisplayChannels() return 0 end
 function IsAddOnLoaded() return false end
@@ -635,8 +635,8 @@ local function playBack(copies)
     if m[3] ~= "WHISPER" and type(m[2]) == "string" then
       for c = 1, copies do
         local sender = "Member" .. (2 + (c * 7 + played) % (ONLINE - 1))
-        FIRE("CHAT_MSG_ADDON", m[1], m[2], m[3], sender, m[3] == "CHANNEL" and "ChehulNet" or "Me", 0,
-          m[3] == "CHANNEL" and 5 or 0, m[3] == "CHANNEL" and "ChehulNet" or "", 0)
+        FIRE("CHAT_MSG_ADDON", m[1], m[2], m[3], sender, m[3] == "CHANNEL" and "SomeChannel" or "Me", 0,
+          m[3] == "CHANNEL" and 5 or 0, m[3] == "CHANNEL" and "SomeChannel" or "", 0)
       end
       played = played + 1
       PLAYED = (PLAYED or 0) + copies

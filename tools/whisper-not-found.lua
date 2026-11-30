@@ -1,15 +1,13 @@
 -- The "No player named" line of GuildOS's own addon whispers (issue #326), run against the real Core/Core.lua,
--- Core/Compat.lua, Core/Utils.lua, Modules/CommSystem.lua and Modules/CraftNet.lua under a stubbed WoW: Forever
--- client, on a fake mesh and a fake clock.
+-- Core/Compat.lua, Core/Utils.lua and Modules/CommSystem.lua under a stubbed WoW: Forever client, on a fake clock.
 --
 -- An addon whisper to somebody who logged off a moment ago makes the client print ERR_CHAT_PLAYER_NOT_FOUND_S, once
--- per part of the message, in every chat frame. The vendored mesh hides the line only for the names it whispers
--- itself, and the alliance bridge's whispers (gone since audit #448) noted nothing: on Forever a player saw the
--- yellow line spam the chat. The rules: CraftNet's answer and a targeted CommSystem message each hide that line for
--- their target, whichever way the game spells the name back (case, hyphen or space, a realm on the end); every part
+-- per part of the message, in every chat frame. The alliance bridge's whispers (gone since audit #448) noted
+-- nothing: on Forever a player saw the yellow line spam the chat. The rules: a targeted CommSystem message hides
+-- that line for its target, whichever way the game spells the name back (case, hyphen or space, a realm on the end); every part
 -- of a long message is hidden, however long the parts take; anybody else's line, any other
 -- line and a line once the window is over still show; a secret line is left alone unread; a client with no chat
--- filter is no error. And a scan of every Lua file the TOC loads (Libs and the vendored ChehulNet.lua aside) fails on
+-- filter is no error. And a scan of every Lua file the TOC loads (Libs aside) fails on
 -- any addon whisper that does not note its target first, so a new one cannot let the line through either.
 -- Chat whispers a player sends (SendChatMessage) are not ours to hide: the line is their answer.
 --
@@ -142,13 +140,6 @@ ChatThrottleLib = {
     if callback then callback(nil, true) end
   end,
 }
--- The shared mesh, as GuildOS sees it: a whisper leaves whole, in parts, and Mesh:Whisper notes nothing.
-ChehulMesh = {
-  Whisper = function(_, _, payload, target) whisper(target, payload); return true end,
-  Register = function() end, Guild = function() return true end, Proximity = function() return true end,
-  Realm = function() end,
-}
-
 dofile(ADDON .. "/Libs/LibStub.lua")
 dofile(ADDON .. "/Libs/LibSerialize.lua")
 dofile(ADDON .. "/Libs/LibDeflate.lua")
@@ -160,19 +151,17 @@ dofile(ADDON .. "/Core/Core.lua")
 dofile(ADDON .. "/Core/Compat.lua")
 dofile(ADDON .. "/Core/Utils.lua")
 dofile(ADDON .. "/Modules/CommSystem.lua")
-dofile(ADDON .. "/Modules/CraftNet.lua")
 check(not GuildOS.Client.isAnniversary and not GuildOS.Client.isRetail and GuildOS.Client.has.surnames,
       "the stub is WoW: Forever, with surnames")
 
 GuildOS.db = { members = {} }
 
--- ── 1. CraftNet answers an asker who has just logged off ────────────────
-GuildOS.RecipeTracker = { LocalCrafts = function() return "Alchemy" end }
+-- ── 1. A short message to a guildmate who has just logged off ───────────
 echo["Fábio Reis-Azralon"] = "Fábio Reis"
-GuildOS.CraftNet:OnMessage("CC1|Q|1234|q1", "Fábio Reis-Azralon", "YELL")
-check(#whispers == 1 and whispers[1].target == "Fábio Reis-Azralon", "CraftNet whispers its answer to the asker")
+GuildOS.CommSystem:SendMessage("RS", "x", "Fábio Reis-Azralon")
 run(1)
-check(#chat == 0, "and the line the game answers is hidden: CraftNet noted its target")
+check(#whispers == 1 and whispers[1].target == "Fábio Reis-Azralon", "CommSystem whispers the guildmate")
+check(#chat == 0, "and the line the game answers is hidden: CommSystem noted its target")
 check(#(filters.CHAT_MSG_SYSTEM or {}) == 1, "by one filter on the system chat")
 
 -- Text that does not compress, so it leaves in as many parts as its length says.
@@ -229,21 +218,19 @@ check(GuildOS:NoteWhisper("Fábio Reis") == false and #GuildOS.State.errors == 1
 COMPAT_GUARD_LIBRARY = true
 local G = dofile(ADDON .. "/tools/compat-guard.lua")
 COMPAT_GUARD_LIBRARY = nil
-local VENDORED = { ["Modules/ChehulNet.lua"] = true }   -- shipped verbatim from danielcosta42/chehulnet
 local NOTE_REACH = 3                                    -- lines above a send its NoteWhisper may stand on
 
 -- file:line of each addon whisper in `src` with no NoteWhisper on its line or the NOTE_REACH above it, and how
--- many whispers it found. A whisper is a mesh's :Whisper, or an addon message sent with "WHISPER" on the line.
+-- many whispers it found. A whisper is an addon message sent with "WHISPER" on the line.
 local function scan(rel, src)
   local raw, code = {}, {}
   for l in (src .. "\n"):gmatch("([^\n]*)\n") do raw[#raw + 1] = l end
   for l in (G.blank(src) .. "\n"):gmatch("([^\n]*)\n") do code[#code + 1] = l end
   local misses, found = {}, 0
   for i, line in ipairs(code) do
-    local viaMesh = line:find("[Mm]esh%s*:%s*Whisper%s*%(") ~= nil
     local viaAddon = (line:find("SendAddonMessage%w*%s*%(") or line:find("SendCommMessage%s*%("))
       and ((raw[i] or ""):find('"WHISPER"', 1, true) or (raw[i + 1] or ""):find('"WHISPER"', 1, true))
-    if viaMesh or viaAddon then
+    if viaAddon then
       found = found + 1
       local noted = false
       for j = math.max(1, i - NOTE_REACH), i do
@@ -255,16 +242,14 @@ local function scan(rel, src)
   return misses, found
 end
 
-local unnoted = scan("new.lua", 'local mesh = _G.ChehulMesh\nmesh:Whisper(P, "x", name)\n')
-check(#unnoted == 1, "the scan catches a mesh whisper that notes nothing")
-unnoted = scan("new.lua", 'Compat.SendAddonMessage(P, msg,\n    "WHISPER", name)\n')
+local unnoted = scan("new.lua", 'Compat.SendAddonMessage(P, msg,\n    "WHISPER", name)\n')
 check(#unnoted == 1, "and an addon message whose WHISPER is on the next line")
-unnoted = scan("new.lua", 'GuildOS:NoteWhisper(name)\nmesh:Whisper(P, "x", name)\n-- mesh:Whisper(P, "x", n)\n')
+unnoted = scan("new.lua", 'GuildOS:NoteWhisper(name)\nCompat.SendAddonMessage(P, "x", "WHISPER", name)\n-- Compat.SendAddonMessage(P, "x", "WHISPER", n)\n')
 check(#unnoted == 0, "and lets one that notes its target pass, and a comment")
 
 local misses, perFile = {}, {}
 for _, rel in ipairs(G.files(ADDON)) do
-  local fh = not VENDORED[rel] and io.open(ADDON .. "/" .. rel, "rb")
+  local fh = io.open(ADDON .. "/" .. rel, "rb")
   if fh then
     local m, found = scan(rel, fh:read("*a"))
     fh:close()
@@ -273,8 +258,6 @@ for _, rel in ipairs(G.files(ADDON)) do
   end
 end
 check(#misses == 0, "every addon whisper notes its target first (GuildOS:NoteWhisper): " .. table.concat(misses, ", "))
-check((perFile["Modules/CraftNet.lua"] or 0) >= 1
-  and (perFile["Modules/CommSystem.lua"] or 0) >= 1 and (perFile["Modules/ChehulGossip.lua"] or 0) >= 2,
-  "and the scan sees the whispers it guards: CraftNet, CommSystem and the gossip")
+check((perFile["Modules/CommSystem.lua"] or 0) >= 1, "and the scan sees the whispers it guards: CommSystem's")
 
 print(("whisper-not-found: %d checks passed"):format(checks))

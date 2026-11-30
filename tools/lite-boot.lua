@@ -81,10 +81,15 @@ if not FULL and not BOTH then ALLOC_TOC, ALLOC_ADDON = "GuildOSLite.toc", "Guild
 -- A Lite officer whose companion left a GOSGILD1 naming the family (LITE_BOOT_FAMILY=1, run from here): the game's
 -- channels as the client keeps them (joined only once asked), and the saved guild database with publishing on.
 local joinedChannels = {}
+local familyJoinHeld   -- whether the channel gate held joins when the family's channel was joined
 if FAMILY then
   ALLOC_BEFORE_LOGIN = function()
     local function join(name)
-      if type(name) == "string" then joinedChannels[name:lower()] = true end
+      if type(name) == "string" then
+        joinedChannels[name:lower()] = true
+        -- The family's channel joins through the channel gate (#494, GuildOS:JoinChannelLate): never while it holds.
+        if name:find("^GOSF") then familyJoinHeld = GuildOS.ChannelJoinsHeld and GuildOS:ChannelJoinsHeld() end
+      end
       return 5, name
     end
     JoinTemporaryChannel, JoinChannelByName = join, join
@@ -225,6 +230,8 @@ ALLOC_HARNESS = function(h)
     check(F:Get() ~= nil and GuildOS.db.familySite ~= nil, "the family is read from the companion's GOSGILD1 at login")
     local name = F:ChannelName()
     check(name and joinedChannels[name:lower()] and F:ChannelIndex(), "the family's channel is joined at login: " .. tostring(name))
+    check(GuildOS.JoinChannelLate ~= nil and familyJoinHeld == false,
+      "the family's channel was joined through the open channel gate (#494), after the game's channels")
     local out, back, why = familyRoundTrip(h, true)
     check(out, "family chat: the player's /g goes out on the family's channel (" .. why .. ")")
     check(back, "family chat: another family guild's line is shown as /g (" .. why .. ")")

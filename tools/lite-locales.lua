@@ -1,12 +1,12 @@
 -- GuildOS Lite's own locale files (issue #480, phase 8): Lite/Locales/<locale>.lua hold, of each Locales/<locale>.lua,
 -- only the strings the files GuildOS Lite loads name. The full addon's ten files are 3.7 MB, most of it the screens
 -- Lite does not ship. Generated, never edited: this harness regenerates them in memory and fails when a file on disk
--- differs (a string added to a shared module, or a translation changed), as tools/chehulnet-lock.sh fails on a
--- copy that drifted. It also checks that GuildOSLite.toc loads Lite/Locales/ and none of Locales/<locale>.lua.
+-- differs (a string added to a shared module, or a translation changed). It also checks that GuildOSLite.toc loads
+-- Lite/Locales/ and none of Locales/<locale>.lua.
 --
 -- A string is kept when any file of the Lite TOC (its own locale files aside) holds it as a string literal: L["..."]
--- and the tables of keys a module reads through L both count. A key
--- built at run time from pieces is not seen, and shows in English.
+-- and the tables of keys a module reads through L both count. A key built at run time from pieces is not seen, and
+-- shows in English.
 --
 --   luajit -e 'ADDON="."' tools/lite-locales.lua                       check
 --   LITE_LOCALES_WRITE=1 luajit -e 'ADDON="."' tools/lite-locales.lua  regenerate Lite/Locales/
@@ -90,7 +90,7 @@ for _, f in ipairs(files) do
     scanned = scanned + 1
   end
 end
-check(scanned > 80, "the Lite files are scanned (" .. scanned .. ")")
+check(scanned > 60, "the Lite files are scanned (" .. scanned .. ")")
 
 -- One locale file run the way the client runs it: GetLocale answering its language. Its translations, and the lines
 -- before its first string that decide whether it runs at all (the locale test, esES's for esMX too).

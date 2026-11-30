@@ -606,53 +606,25 @@ end
 -- SYNC sub-panel — addon adoption / version / last sync
 ----------------------------------------------------------------------
 
--- The recruitment's numbers as lines of text: ChehulGossip:Audit() has them and keeps a copy in
--- GuildOSDB. Whatever it lacks reads as zero, and one that raises shows nothing: the panel never falls
--- over a counter.
-local function RecruitLines()
-    local gossip = GuildOS.ChehulGossip
-    if GuildOS.Client.isAnniversary or not (gossip and gossip.Audit) then return nil end
-    local ok, a = pcall(gossip.Audit, gossip)
-    if not ok or type(a) ~= "table" then return nil end
-    -- A value an old or damaged save holds wrong costs the tab its line, never the tab.
-    local built, lines = pcall(function()
-        local g, r, ch = a.gossip or {}, a.requests or {}, a.channel
-        local d = type(r.dropped) == "table" and r.dropped or {}
-        -- Tried and refused, tried and taken, or never tried (the channel had no number yet): three things.
-        local function sent(v, skipped)
-            if v == nil then return skipped and L["not tried"] or L["no"] end
-            return v and L["yes"] or L["no"]
-        end
-        local function yn(v) return v and L["yes"] or L["no"] end
-        local out = {
-            string.format(L["rounds %d  -  ads in %d, out %d  -  peers %d  -  dropped %d"],
-                g.rounds or 0, g.adsIn or 0, g.adsOut or 0, g.peers or 0, g.dropped or 0),
-            string.format(L["Whisper test: %s"], g.whisper or L["no spelling came back: gossip and requests do not whisper"]),
-            string.format(L["requests: %d open  -  asked %d, delivered %d  -  invites %d, confirmed by the game %d  -  dropped: name %d, guild %d"],
-                r.open or 0, r.asked or 0, r.delivered or 0, r.invites or 0, r.confirmed or 0, d.name or 0, d.guild or 0),
-            string.format(L["Senders refused as officers: %d"], g.officerRefused or 0),
-        }
-        if type(ch) == "table" then
-            local h = type(ch.heard) == "table" and ch.heard or {}
-            out[#out + 1] = string.format(L["Channel probe: command sent %s, timer sent %s  -  heard back: command %s, timer %s"],
-                sent(ch.click, ch.clickSkipped), sent(ch.timer, ch.timerSkipped), yn(h.click), yn(h.timer))
-        else
-            out[#out + 1] = L["Channel probe: not run"]
-        end
-        return out
-    end)
-    if not built then return nil end
-    return lines
+-- The last /gos probe channel's verdict (GuildOSDB.probeChannel) as one line. A value an old or damaged save
+-- holds wrong reads as not run: the panel never falls over it.
+local function ProbeLine()
+    local ch = type(GuildOSDB) == "table" and GuildOSDB.probeChannel
+    if type(ch) ~= "table" then return L["Channel probe: not run"] end
+    -- Tried and refused, tried and taken, or never tried (the channel had no number yet): three things.
+    local function sent(v, skipped)
+        if v == nil then return skipped and L["not tried"] or L["no"] end
+        return v and L["yes"] or L["no"]
+    end
+    local function yn(v) return v and L["yes"] or L["no"] end
+    local h = type(ch.heard) == "table" and ch.heard or {}
+    return string.format(L["Channel probe: command sent %s, timer sent %s  -  heard back: command %s, timer %s"],
+        sent(ch.click, ch.clickSkipped), sent(ch.timer, ch.timerSkipped), yn(h.click), yn(h.timer))
 end
 
 local function BuildSyncSub(panel)
     local summary = UI:CreateText(panel, "", 11, C.text.r, C.text.g, C.text.b)
     summary:SetPoint("TOPLEFT", 0, -4)
-
-    -- Chehul mesh observability: realm-wide, cross-addon presence beyond the
-    -- guild-only sync above. Makes the otherwise-invisible mesh auditable.
-    local meshLine = UI:CreateText(panel, "", 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
-    meshLine:SetPoint("TOPLEFT", 0, -22)
 
     local refresh  -- forward declaration so the Sync button can refresh post-sync
 
@@ -684,13 +656,12 @@ local function BuildSyncSub(panel)
     listHolder:SetPoint("BOTTOMRIGHT", 0, 0)
     local _, content = MakeScrollList(listHolder, "GuildOSAuditSyncScroll")
 
-    -- /gos probe channel (specs/071-o-recrutamento). Made once; the list clears its children and the
-    -- refresh puts it back under the recruitment lines.
+    -- /gos probe channel. Made once; the list clears its children and the refresh puts it back under its line.
     local probeBtn = UI:CreateButton(content, L["Probe channel"], 140, 20)
     probeBtn:SetScript("OnClick", function()
         if not GuildOS.Probe then return end
         GuildOS.Probe:RunChannel()
-        -- The verdict comes CHANNEL_WAIT seconds in; a second later the counters take it up here.
+        -- The verdict comes CHANNEL_WAIT seconds in; a second later the line takes it up here.
         C_Timer.After(GuildOS.Probe.CHANNEL_WAIT + 1, function() if refresh and panel:IsShown() then refresh() end end)
     end)
 
@@ -708,12 +679,6 @@ local function BuildSyncSub(panel)
 
         local rows, withAddon, outdated = GuildOS.CommSystem:GetSyncHealth()
         summary:SetText(string.format(L["%d/%d have GuildOS  |  %d outdated"], withAddon, #rows, outdated))
-
-        if GuildOS.Mesh then
-            meshLine:SetText(string.format(
-                L["Chehul mesh: %s  |  %d peers  |  %d on GuildOS"],
-                GuildOS.Mesh:HealthLine(), GuildOS.Mesh:PeerCount(), GuildOS.Mesh:PeerCount("gos")))
-        end
 
         local yOff = 0
 
@@ -753,26 +718,20 @@ local function BuildSyncSub(panel)
         yOff = yOff + 32
 
         ------------------------------------------------------------------
-        -- The recruitment: the gossip's rounds, the requests, the whisper test and the channel probe.
+        -- The channel probe: whether an addon message goes through a created channel, and its button.
         ------------------------------------------------------------------
-        local lines = RecruitLines()
-        probeBtn:Hide()
-        if lines then
-            yOff = SectionTitle(content, L["Recruitment"], yOff)
-            for _, line in ipairs(lines) do
-                local fs = Line(content, line, 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
-                fs:SetPoint("TOPLEFT", 0, -yOff)
-                yOff = yOff + LINE_H
-            end
-            probeBtn:ClearAllPoints()
-            probeBtn:SetPoint("TOPLEFT", 0, -(yOff + 2))
-            probeBtn:Show()
-            yOff = yOff + 32
-        end
+        yOff = SectionTitle(content, L["Probe channel"], yOff)
+        local probeLine = Line(content, ProbeLine(), 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
+        probeLine:SetPoint("TOPLEFT", 0, -yOff)
+        yOff = yOff + LINE_H
+        probeBtn:ClearAllPoints()
+        probeBtn:SetPoint("TOPLEFT", 0, -(yOff + 2))
+        probeBtn:Show()
+        yOff = yOff + 32
 
         ------------------------------------------------------------------
         -- Alliance diagnostics: the alliance code's hidden channel, its lines sent, heard, shown and
-        -- dropped (Modules/AllianceLink.lua), next to the mesh health line.
+        -- dropped (Modules/AllianceLink.lua).
         ------------------------------------------------------------------
         local link = GuildOS.AllianceLink
         if link and link:Active() then
@@ -814,14 +773,6 @@ local function BuildSyncSub(panel)
             empty:SetPoint("TOPLEFT", 8, -(yOff + 4))
         end
         content:SetHeight(math.max(1, yOff))
-    end
-
-    -- Live-update the mesh line as HELLOs arrive (throttled in GuildOS.Mesh),
-    -- but only while this sub-panel is actually visible.
-    if GuildOS.Mesh then
-        GuildOS.Mesh:OnRefresh(function()
-            if panel:IsVisible() then refresh() end
-        end)
     end
 
     return refresh

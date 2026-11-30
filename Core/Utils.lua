@@ -408,6 +408,20 @@ function GuildOS:WhisperTarget(name)
     return name
 end
 
+-- Two versions as major.minor.patch, numbers compared: -1 if a < b, 0 if equal, 1 if a > b. A missing part is 0.
+local function versionParts(v)
+    local maj, min, pat = strsplit(".", v or "0")
+    return tonumber(maj) or 0, tonumber(min) or 0, tonumber(pat) or 0
+end
+function GuildOS.CompareVersions(a, b)
+    local a1, a2, a3 = versionParts(a)
+    local b1, b2, b3 = versionParts(b)
+    if a1 ~= b1 then return a1 < b1 and -1 or 1 end
+    if a2 ~= b2 then return a2 < b2 and -1 or 1 end
+    if a3 ~= b3 then return a3 < b3 and -1 or 1 end
+    return 0
+end
+
 ----------------------------------------------------------------------
 -- The "No player named" line of our own addon whispers (issue #326).
 -- An addon whisper to somebody who has just logged off makes the client print ERR_CHAT_PLAYER_NOT_FOUND_S in every
@@ -415,8 +429,6 @@ end
 -- first (GuildOS:NoteWhisper), and the line for a name noted within WHISPER_TRIED_SECONDS is hidden. Each line hidden
 -- renews the name's window: a long message leaves in many parts, and each part to somebody gone prints its own line
 -- for as long as the parts take to go. Anybody else's line passes.
--- The vendored mesh hides the lines of the whispers it picks itself, not ours: its WhisperTried is local, Mesh:Whisper
--- notes nothing, and its filter is only in once its directory started, which on Anniversary it never does.
 -- Session state, in GuildOS.State.whispers; made on first use, after Core.lua made GuildOS.State.
 ----------------------------------------------------------------------
 local WHISPER_TRIED_SECONDS = 30 -- seconds the line of a name we whispered stays hidden, renewed by each line hidden

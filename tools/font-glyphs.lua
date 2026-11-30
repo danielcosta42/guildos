@@ -5,8 +5,7 @@
 -- has to draw in both, and neither has every geometric shape or dingbat: Plex has no "●" (a box
 -- beside each online crafter, issue #389), the client's font no "✓" (a box on a delivered wishlist
 -- item). A mark like that is a texture (|T...|t or a WHITE8x8 square), never a character. This reads every Lua file the TOC loads, comments left out,
--- and fails on any of them. Modules/ChehulNet.lua is shared verbatim with other addons and keeps the
--- client's font; Libs are third-party.
+-- and fails on any of them. Libs are third-party.
 --
 --   luajit -e 'ADDON="."' tools/font-glyphs.lua
 --
@@ -23,7 +22,6 @@ local MISSING = {
   "●", "○", "◉", "◦", "▪", "▫", "■", "□", "▲", "△", "▼", "▽", "▶", "▸", "►", "◀", "◂", "◄", "◆", "◇", "♦",
   "✓", "✔", "✗", "✘", "✕", "✖", "❌", "★", "☆", "⚠", "☑", "☐", "☒", "♥", "♠", "♣",
 }
-local EXEMPT = { ["Modules/ChehulNet.lua"] = true }
 
 local function read(path)
   local f = io.open(path, "rb")
@@ -51,7 +49,7 @@ local files = {}
 for line in toc:gmatch("[^\r\n]+") do
   if not line:match("^%s*#") and line:match("%.lua%s*$") then
     local path = line:gsub("\\", "/"):gsub("%s+$", "")
-    if not path:match("^Libs/") and not EXEMPT[path] then files[#files + 1] = path end
+    if not path:match("^Libs/") then files[#files + 1] = path end
   end
 end
 check(#files > 50, "the TOC lists the addon's files: " .. #files)

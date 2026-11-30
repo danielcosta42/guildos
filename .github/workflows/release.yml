@@ -31,10 +31,8 @@ jobs:
       - name: No hard-coded client font
         # The Forever skin sets every font through GuildOS:ApplyFont (Core/Data.lua),
         # which is what keeps sans at 11px and up and mono at 10px and up.
-        # ChehulNet.lua is shared verbatim with other Chehul addons and cannot call
-        # into GuildOS, so it keeps the client font.
         run: |
-          if grep -rn 'FRIZQT__' --include='*.lua' --exclude='ChehulNet.lua' Core Modules UI; then
+          if grep -rn 'FRIZQT__' --include='*.lua' Core Modules UI; then
             echo "Hard-coded client font found; use GuildOS:ApplyFont." >&2
             exit 1
           fi
@@ -44,12 +42,6 @@ jobs:
         # request, addon messages and what a tooltip is showing are called only from
         # Core/Compat.lua.
         run: lua5.1 tools/compat-guard.lua
-
-      - name: ChehulNet copies match chehulnet.lock
-        # Libs/LibChehulMesh.lua and Modules/ChehulNet.lua come from danielcosta42/chehulnet through its
-        # tools/sync.sh and ship identical in every Chehul addon (issue #280): a copy edited by hand here is
-        # lost at the next sync and never reaches the others. Their tests live in that repository.
-        run: bash tools/chehulnet-lock.sh
 
       - name: The harnesses
         # Each tools/*.lua runs the real addon code under a stubbed client and exits 1 on the

@@ -5,9 +5,9 @@
 -- only draws it (Rule 10).
 --
 -- An ad lives here in ONE shape, the site's GosrecrAd (packages/goscomp) with `heard` and `verified`
--- booleans added. Every source of ads (today the CR2 cache RecruitBeacon keeps; later CR3, the
--- companion's block) hands over its own records and a normalizer turns them into that shape, so a new
--- source never changes a filter or the screen.
+-- booleans added. Every source of ads (today the companion's GOSRECR1, the site's own list) hands over
+-- its own records and a normalizer turns them into that shape, so a new source never changes a filter or
+-- the screen. With no list in the game, the screen sends the player to the site's (GF.GUILDS_URL).
 ----------------------------------------------------------------------
 if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local GF = {}
@@ -20,9 +20,11 @@ local MAX_NAME     = 24     -- a guild name
 local MAX_CONTACT  = 48
 local MAX_LIST     = 12
 local MAX_CLASSES  = 13     -- retail has thirteen; one short, the last class never sees a guild that wants them all
-local MAX_ADS      = 600    -- the site's list holds 500, and what the network brings comes on top
+local MAX_ADS      = 600    -- the site's list holds 500
 
 GF.SITE = "guildos.me"
+-- The site's public list of guilds: where a character with no guild is sent to find one.
+GF.GUILDS_URL = "https://" .. GF.SITE .. "/guilds"
 
 -- The site's vocabularies (apps/web/lib/recruitment.ts), in the order a menu lists them.
 GF.PERIODS = { "morning", "afternoon", "night", "late" }
@@ -126,7 +128,6 @@ function GF:Normalize(raw)
     if #d > 0 then ad.d = d end
     ad.s = int(raw.s, 0, DAY - 1)
     ad.e = int(raw.e, 0, DAY)
-    ad.dt = text(raw.dt, 40)    -- the free-text days an old CR2 ad carries
 
     ad.pc = PACE_SET[raw.pc] and raw.pc or nil
     ad.l  = list(raw.l, LOCALE_SET)
@@ -159,42 +160,7 @@ function GF:Normalize(raw)
 end
 
 ----------------------------------------------------------------------
--- The CR2 ads RecruitBeacon caches ("CR2|guild|faction|needs|days|note|langs|focus|version|expiry",
--- stored as sets) in the normalized shape. Heard, never verified.
-----------------------------------------------------------------------
-local CR2_LANG = { enUS = "en", ptBR = "pt", esES = "es", deDE = "de", frFR = "fr", ruRU = "ru",
-                   koKR = "ko", zhCN = "zh-CN", zhTW = "zh-TW" }
-GF.CR2_LANG = CR2_LANG
-local CR2_LANG_ORDER = { "ptBR", "enUS", "esES", "deDE", "frFR", "ruRU", "koKR", "zhCN", "zhTW" }
-local ROLE_ORDER = { "TANK", "HEALER", "DPS" }
-
-function GF:FromCR2(r)
-    if type(r) ~= "table" then return nil end
-    local raw = { n = r.guild, f = r.faction, p = r.note, dt = r.days, v = r.version, x = r.expiry,
-                  heard = true, verified = false }
-    local needs, langs, focus = r.needs or {}, r.langs or {}, r.focus or {}
-    raw.r, raw.c, raw.l, raw.fo = {}, {}, {}, {}
-    for _, role in ipairs(ROLE_ORDER) do
-        if needs[role] then raw.r[#raw.r + 1] = role end
-    end
-    for _, class in ipairs(GuildOS.Client.classes) do
-        if needs[class] then raw.c[#raw.c + 1] = class end
-    end
-    for _, code in ipairs(CR2_LANG_ORDER) do
-        if langs[code] then raw.l[#raw.l + 1] = CR2_LANG[code] end
-    end
-    for _, tok in ipairs(GF.FOCUS) do
-        if focus[tok] then raw.fo[#raw.fo + 1] = tok end
-    end
-    -- CASUAL was a focus on the old beacon; on the site it is a pace.
-    if focus.CASUAL then raw.pc = "casual" end
-    if r.from and r.from ~= "" then raw.ct = { r.from } end
-    return self:Normalize(raw)
-end
-
-----------------------------------------------------------------------
 -- Sources: functions returning a list of records already in the ad shape (or raw, for Normalize).
--- CR2 is the first; CR3 and the companion's block add theirs.
 ----------------------------------------------------------------------
 GF.sources = {}
 
@@ -204,17 +170,6 @@ function GF:AddSource(name, fn)
     end
     self.sources[#self.sources + 1] = { name = name, fn = fn }
 end
-
--- What RecruitBeacon heard, minus the player's own guild (GetInbox leaves it out).
-function GF.HeardAds()
-    local RB = GuildOS.RecruitBeacon
-    local out = {}
-    for _, r in ipairs(RB and RB:GetInbox() or {}) do
-        out[#out + 1] = GF:FromCR2(r)
-    end
-    return out
-end
-GF:AddSource("CR2", GF.HeardAds)
 
 -- The site's list in the person's own GOSRECR1 (the companion writes it, no token needed): verified,
 -- because it came from the site and not from a peer. Normalized once per decoded list.
@@ -238,27 +193,6 @@ function GF:Directory()
 end
 GF:AddSource("GOSRECR1", function() return GF:Directory() end)
 
--- What peers handed over as a CR3, never verified here. An ad whose name and version are in the
--- person's own list is skipped: the list's copy of it is what shows, with the seal and with the list's
--- own words, so a forged ad that borrows a real name and version shows nothing of its own. No field of
--- a message can turn the seal on, because nothing in a message is looked at for it.
-function GF.HeardCR3()
-    local RB = GuildOS.RecruitBeacon
-    local sealed = {}
-    for _, ad in ipairs(GF:Directory()) do sealed[ad.n .. "|" .. ad.v] = true end
-    local out = {}
-    for _, ad in ipairs(RB and RB:Heard3() or {}) do
-        if not sealed[ad.n .. "|" .. ad.v] then
-            local copy = {}
-            for k, v in pairs(ad) do copy[k] = v end
-            copy.heard, copy.verified = true, false
-            out[#out + 1] = copy
-        end
-    end
-    return out
-end
-GF:AddSource("CR3", GF.HeardCR3)
-
 -- Every live ad, one per guild name: the newer version wins, and at the same version the verified one.
 function GF:All()
     local best, t = {}, now()
@@ -281,22 +215,8 @@ function GF:All()
             GuildOS:RecordError("GuildFinder source " .. src.name .. ": " .. tostring(got))
         end
     end
-    -- An old client's CR2 names no slug and no world; when the same guild is here in full (same name, a
-    -- faction that does not contradict it), the full ad is the one to show.
-    local full = {}
-    for _, ad in pairs(best) do
-        if ad.u then full[#full + 1] = ad end
-    end
     local out = {}
-    for _, ad in pairs(best) do
-        local shadowed = false
-        if not ad.u and not ad.w then
-            for _, other in ipairs(full) do
-                if other.n:lower() == ad.n:lower() and (not ad.f or not other.f or ad.f == other.f) then shadowed = true; break end
-            end
-        end
-        if not shadowed then out[#out + 1] = ad end
-    end
+    for _, ad in pairs(best) do out[#out + 1] = ad end
     table.sort(out, function(a, b) return a.n < b.n end)   -- a stable start for Rank
     while #out > MAX_ADS do out[#out] = nil end
     return out
@@ -371,11 +291,10 @@ local function clock(m)
     return string.format("%02d:%02d", math.floor(m / 60), m % 60)
 end
 
--- "Tue and Thu · 21:00 to 00:00": days that share a window read together. Nil when the ad names no night
--- (the card then falls back to the free text an old ad carries).
+-- "Tue and Thu · 21:00 to 00:00": days that share a window read together. Nil when the ad names no night.
 function GF:Schedule(ad, offset)
     local times = self:LocalTimes(ad, offset)
-    if #times == 0 then return ad and ad.dt or nil end
+    if #times == 0 then return nil end
     local L = GuildOS.L
     local days = {}
     for _, t in ipairs(times) do days[#days + 1] = L[DAY_KEYS[t.day]] end
@@ -555,24 +474,4 @@ function GF:UpdatedAgo()
     elseif minutes < 48 * 60 then when = string.format(L["%d h"], math.floor(minutes / 60))
     else when = string.format(L["%d d"], math.floor(minutes / 1440)) end
     return string.format(L["The list was updated %s ago."], when)
-end
-
-----------------------------------------------------------------------
--- The first guild of the session lights the minimap button. Only a character with no guild is
--- looking, and only where the finder exists.
-----------------------------------------------------------------------
-function GF:Initialize()
-    local RB = GuildOS.RecruitBeacon
-    if not (RB and hooksecurefunc) or self._hooked then return end
-    self._hooked = true
-    local function heard()
-        if GF.heardThisSession or not GF:Available() or IsInGuild() then return end
-        -- The filters the finder opens with, so the button never promises a guild the screen hides.
-        if #GF:Ads() > 0 and GuildOS.GuildFinderHeard then
-            GF.heardThisSession = true
-            GuildOS:GuildFinderHeard()
-        end
-    end
-    hooksecurefunc(RB, "Ingest", heard)
-    hooksecurefunc(RB, "IngestCR3", heard)
 end

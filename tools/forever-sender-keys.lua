@@ -10,7 +10,7 @@
 --   * what the sender says of themselves lands under the key of their roster line, never under "Ana"'s;
 --   * an officer's UNDO and award are taken from an officer, refused from a member, and this client's own award
 --     is never recorded a second time;
---   * the guild bank, CraftNet, recruiting relays and mod alert claims tell Ana Costa from a namesake Ana, and me
+--   * the guild bank, recruiting relays and mod alert claims tell Ana Costa from a namesake Ana, and me
 --     from an officer namesake Me;
 --   * on Anniversary and retail every key is the one the cut at the hyphen gave ("Name-Realm" as before), and my own
 --     sender is mine on a realm spelled with a space or an apostrophe ("Me-LivingFlame", "Me-NekRosh").
@@ -214,26 +214,6 @@ function ALLOC_HARNESS(H)
   GB:OnRequestSync({ act = "set", data = { id = "FSK1", st = "cancelled", at = now } }, "Ana-Costa")
   check(reqs.FSK1.st == "cancelled", "guild bank: Ana Costa cancels her own")
   reqs.FSK1 = nil
-
-  -- CraftNet: my own query is not answered by me, and two Anas are two crafters.
-  local CN, mesh0, queue0, crafts0 = GuildOS.CraftNet, _G.ChehulMesh, GuildOS.WhisperQueue, RT.LocalCrafts
-  local whispered = {}
-  _G.ChehulMesh = { Whisper = function(_, _, _, to) whispered[#whispered + 1] = to; return true end }
-  GuildOS.WhisperQueue = nil
-  RT.LocalCrafts = function() return "Alchemy" end
-  CN:OnMessage(table.concat({ CN.PROTO, "Q", 13444, "q1" }, "|"), "Me-Rocha", "GUILD")
-  check(#whispered == 0, "craftnet: my own query is not answered")
-  CN:OnMessage(table.concat({ CN.PROTO, "Q", 13444, "q1" }, "|"), "Ana-Costa", "GUILD")
-  check(#whispered == 1, "craftnet: Ana Costa's query is answered")
-  CN.active.fsk = { itemId = 13444, results = {}, ts = 0 }
-  for _, s in ipairs({ "Ana-Costa", "Ana-Lima", "Me-Rocha", "Caio" }) do
-    CN:OnMessage(table.concat({ CN.PROTO, "A", 13444, "fsk", "Alchemy" }, "|"), s, "WHISPER")
-  end
-  local res = CN.active.fsk.results
-  check(res["Ana Costa"] and res["Ana Lima"] and res.Caio and not res.Ana and not res["Me Rocha"],
-    "craftnet: Ana Costa and Ana Lima are two answers, mine none")
-  CN.active.fsk = nil
-  _G.ChehulMesh, GuildOS.WhisperQueue, RT.LocalCrafts = mesh0, queue0, crafts0
 
   -- Recruiting: a relayed ad from a guildmate with a surname is a guildmate's.
   local R = GuildOS.Recruitment

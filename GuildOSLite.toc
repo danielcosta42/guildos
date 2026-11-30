@@ -2,7 +2,7 @@
 ## Title: |cffC0C8D8GuildOS|r |cff6FA8DCLite|r
 ## Notes: GuildOS for officers and raiders who keep their addons small: the guild's data and guildos.me, without the in-game extras
 ## Author: Chehul (danielcosta42)
-## Version: 2.9.7
+## Version: 2.9.8
 ## SavedVariables: GuildOSLiteDB
 ## OptionalDeps: GuildOS
 ## DefaultState: enabled
@@ -22,7 +22,6 @@ Libs\LibSerialize.lua
 Libs\LibDeflate.lua
 Libs\ChatThrottleLib.lua
 Libs\AceComm-3.0.lua
-Libs\LibChehulMesh.lua
 
 # The companion's drop box (its own copy in this folder).
 Inbox.lua
@@ -56,9 +55,6 @@ Core\Commands.lua
 Lite\UI.lua
 
 # Modules
-Modules\ChehulNet.lua
-Modules\ChehulNetWire.lua
-Modules\Mesh.lua
 Modules\SelfTest.lua
 Modules\DataCollector.lua
 Modules\AttunementTracker.lua
@@ -92,7 +88,6 @@ Modules\Professions.lua
 Modules\ProfSync.lua
 Modules\Look.lua
 Modules\GuildFinder.lua
-Modules\RecruitBeacon.lua
 Modules\JoinRequests.lua
 Modules\AltRoster.lua
 Modules\AltAutoDetect.lua

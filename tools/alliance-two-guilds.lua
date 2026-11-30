@@ -1,5 +1,5 @@
 -- The alliance end to end, two guilds at once (#449): every client is the real addon (Core, Compat, Utils,
--- LibDeflate, CompanionExport, CompanionImport, Mesh, Alliance, AllianceChat, GuildChat, AllianceLink, BanList)
+-- LibDeflate, CompanionExport, CompanionImport, Alliance, AllianceChat, GuildChat, AllianceLink, BanList)
 -- loaded into an environment of its own, all of them on one fake server: a channel registry with passwords and
 -- notices, CHAT_MSG_CHANNEL with each client's channel numbers and the base name, CHAT_MSG_GUILD, the guild's
 -- addon messages (SyncService), the roster with the guild master's public note, and timers.
@@ -184,7 +184,7 @@ end
 -- ── A client: the real addon in an environment of its own ───────────────
 local FILES = {
   "Core/Core.lua", "Core/Compat.lua", "Core/Utils.lua", "Libs/LibDeflate.lua",
-  "Modules/CompanionExport.lua", "Modules/CompanionImport.lua", "Modules/Mesh.lua",
+  "Modules/CompanionExport.lua", "Modules/CompanionImport.lua",
   "Modules/Alliance.lua", "Modules/AllianceChat.lua", "Modules/GuildChat.lua", "Modules/AllianceLink.lua",
   "Modules/BanList.lua",
 }
@@ -336,16 +336,6 @@ local function makeEnv(c)
     NewLibrary = function(_, name) registry[name] = registry[name] or {}; return registry[name] end,
     GetLibrary = function(_, name) return registry[name] end,
   }, { __call = function(_, name) return registry[name] end })
-  -- The presence mesh: every online client running GuildOS with the mesh on, by its short name.
-  env.ChehulNet = { Peers = function()
-    local out = {}
-    for _, o in ipairs(W.clients) do
-      if o ~= c and o.online and o.mesh and o.env and o.env.GuildOS.Mesh then
-        out[ambiguate(o.wire, "short")] = { caps = o.env.GuildOS.Mesh:BuildCaps() }
-      end
-    end
-    return out
-  end }
   env.GuildOSInbox = c.inbox
   env.GuildOS = { L = setmetatable({}, { __index = function(_, k) return k end }), VERSION = "1.44.0",
                   SelfTest = { Register = function() end } }
@@ -418,7 +408,7 @@ local function newClient(o)
   local c = {
     id = o.id, name = o.name, surname = o.surname, realm = o.realm or (forever and "Forever" or "Realm"),
     guild = o.guild, rank = o.rank or 4, companion = o.companion, inbox = o.inbox or {}, db = {}, ignored = {},
-    published = {}, mesh = o.mesh, chans = {},
+    published = {}, chans = {},
   }
   if forever then
     c.full, c.wire = c.name .. " " .. c.surname, c.name .. "-" .. c.surname
@@ -872,7 +862,7 @@ m0 = marks()
 typeGuild(fMem, "oi ordem")
 local gg = gsince(gMem, m0[gMem])
 check(#gg == 1 and gg[1].msg:find("[" .. GA .. "]", 1, true) and not gg[1].msg:find("Allied guild", 1, true),
-  "(g) no directory, no mesh: the line names its guild itself")
+  "(g) no directory: the line names its guild itself")
 check(gg[1].author == "Ana-Lima-Souza", "(k) Forever's sender on the channel")
 r0 = rooms()
 G(fMem).AllianceChat:Send("sala")

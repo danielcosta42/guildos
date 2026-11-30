@@ -5,8 +5,7 @@
 --     (and Core/Config.lua's VERSION), its own CurseForge project, an icon that ships;
 --   * Lite loads none of the full addon's UI (UI/, Core/Style.lua) nor its in-game extras (DROPPED_MODULES);
 --   * every shared file Lite loads returns at its first statement while Lite yields (`if GuildOS.__yield then
---     return end`), but the byte-identical ChehulNet copies (chehulnet.lock) and the libraries, which are made to
---     load twice;
+--     return end`), but the libraries, which are made to load twice;
 --   * what Lite needs is there: the modules the site's data comes from (REQUIRED_MODULES);
 --   * the packages: .pkgmeta-lite leaves exactly the Lite TOC's files, the TOC and the Lite logo in GuildOSLite/,
 --     and .pkgmeta keeps Lite's own files out of GuildOS/.
@@ -82,11 +81,11 @@ for _, f in ipairs(lite) do
 end
 
 -- Nothing of the full addon's UI, nor its in-game extras.
-local DROPPED_MODULES = { "GuildBank", "GuildBankPlan", "GuildBankCleanup", "CraftOrders", "CraftNet", "RecipeTracker",
+local DROPPED_MODULES = { "GuildBank", "GuildBankPlan", "GuildBankCleanup", "CraftOrders", "RecipeTracker",
   "AllianceChat", "AllianceMap", "GuildMap", "Groups", "LFGBoard", "GroupQuests", "RecruitmentSystem", "RecruitScanner",
   "RecruitEngagement", "ModAlerts", "ModFlood", "ModPresets", "MemberMarks", "NoteDates", "OfficerNotes",
   "GuildAnalytics", "Onboarding", "Achievements", "Birthdays", "Polls", "Bulletin", "CallToArms", "ChatTweaks",
-  "Mentions", "RaidHUD", "RaidTools", "PugInspector", "ChehulGossip", "Digest", "Search" }
+  "Mentions", "RaidHUD", "RaidTools", "PugInspector", "Digest", "Search" }
 for _, f in ipairs(lite) do
   check(not f:find("^UI/"), "no UI file in Lite: " .. f)
   check(f ~= "Core/Style.lua" and f ~= "Core/Probe.lua", "no skin or probe in Lite: " .. f)
@@ -100,14 +99,9 @@ local REQUIRED_MODULES = { "CommSystem", "SyncService", "DataCollector", "Compan
 for _, m in ipairs(REQUIRED_MODULES) do check(at["Modules/" .. m .. ".lua"], "Lite keeps " .. m) end
 
 -- The yield guard.
-local LOCKED = {}
-for line in (read("chehulnet.lock") or ""):gmatch("[^\n]+") do
-  local path = line:match("^file%s+(%S+)")
-  if path then LOCKED[path] = true end
-end
 local guarded = 0
 for _, f in ipairs(lite) do
-  if not (f:find("^Lite/") or f:find("^Libs/") or f == "Inbox.lua" or LOCKED[f]) then
+  if not (f:find("^Lite/") or f:find("^Libs/") or f == "Inbox.lua") then
     local first
     for line in read(f):gmatch("[^\r\n]+") do
       if not (line:match("^%s*%-%-") or line:match("^%s*$") or line == "local ADDON_NAME, ns = ..."

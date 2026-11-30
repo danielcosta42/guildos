@@ -503,11 +503,6 @@ function PopulateDetail(frame, data)
             data.level or 0, raceStr, data.classDisplay or data.class or "?", data.rank or "?")
         -- The parts with the card's " · " between them (#449), whatever bar the translation put there.
         infoLine = infoLine:gsub("%s*|%s+", " \194\183 ")
-        -- Cross-addon presence: append which sibling Chehul addons this player is
-        -- currently broadcasting on the mesh (e.g. "· PartyLens"). Empty if none.
-        if GuildOS.Mesh then
-            infoLine = infoLine .. GuildOS.Mesh:PresenceSuffix(data.name)
-        end
     end
     frame.infoText:SetText(infoLine)
 

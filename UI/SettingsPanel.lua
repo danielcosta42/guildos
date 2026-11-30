@@ -473,21 +473,6 @@ PAGES.profile = function(F)
             function() return GuildOS.GuildMap:IsShowingOthers() end,
             function(checked) GuildOS.GuildMap:SetShowingOthers(checked) end)
     end
-    -- The campfire beacon (ChehulNet v17, Modules/ChehulNetWire.lua): WoW: Forever only, where the camp kits are. On
-    -- unless turned off ("default" counts as on); the realm bus carries an ownerless sighting, off by default on PvP.
-    local CN = _G.ChehulNet
-    if CN and CN.SetCampConsent and CN.CampState and CN.SetCampRealm and CN.CampRealmOn
-        and not GuildOS.Client.isAnniversary and not GuildOS.Client.isRetail then
-        local function camping() local st = CN:CampState(); return st == "on" or st == "default" end
-        F:Check(L["Announce my campfires"], nil, camping, function(checked) CN:SetCampConsent(checked) end)
-        F:Check(L["Also to the whole realm, without my name"],
-            CN.IsPvPRealm and CN:IsPvPRealm() and L["Off by default on PvP realms, like this one."]
-                or L["Off by default on PvP realms."],
-            function() return CN:CampRealmOn() end,
-            function(checked) CN:SetCampRealm(checked) end,
-            { indent = SUB_INDENT, enabled = camping })
-    end
-
     -- The member's own birthday (issue #428): the day and the month, for the guild's calendar.
     local BD = GuildOS.Birthdays
     if BD then
@@ -1402,7 +1387,7 @@ local LINKS = {
     { key = "curse",   glyph = "C", label = "CurseForge", url = "https://www.curseforge.com/projects/1549177",    note = "Downloads and updates" },
     { key = "wago",    glyph = "W", label = "Wago",       url = "https://addons.wago.io/addons/rNkyABKa",         note = "Downloads and updates" },
 }
--- The rest of the Chehul family on WoW: Forever (they share ChehulNet, the hidden network): what each is for and
+-- The rest of the Chehul family on WoW: Forever: what each is for and
 -- its CurseForge page. ProfessionHelper stays out until it runs on Forever.
 local FAMILY = {
     { key = "lodestar", glyph = "L", label = "Lodestar",  url = "https://www.curseforge.com/wow/addons/lodestar",                               note = "Leveling guides with an arrow to the next quest" },

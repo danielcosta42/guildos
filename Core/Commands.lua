@@ -160,9 +160,6 @@ local function printHelp()
     helpLine("/gos tour [member | officer | gm]", L["Take a guided tour of the window"])
     helpLine("/gos whatsnew",    L["What's new in this version"])
     if GuildOS.GuildMap then helpLine("/gos map", L["Open the live guild map"]) end
-    if GuildOS:CampfireCommandHere() then
-        helpLine("/gos campfire [on | off | realm on | realm off | status]", L["Announce the campfires you light, or not"])
-    end
     helpLine("/gos craft <item>",  L["Who can craft an item"])
     helpLine("/gos order <item>",  L["Ask the guild's crafters to make an item"])
     if GuildOS.Companion then helpLine("/gos web [on|off]", L["Copy your guild into the web companion"]) end
@@ -308,43 +305,6 @@ function GuildOS:AskEraseGuildData()
         timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
     }
     GuildOS:ShowDialog("GUILDOS_ERASE_GUILD", GuildOS:EraseGuildDataText())
-end
-
--- /gos campfire (WoW: Forever, ChehulNet v17's campfire beacon, Modules/ChehulNetWire.lua): what Settings › Profile ›
--- Privacy's "Announce my campfires" and "Also to the whole realm, without my name" change, from the chat.
-function GuildOS:CampfireCommandHere()
-    local CN = _G.ChehulNet
-    return CN ~= nil and CN.SetCampConsent ~= nil and CN.SetCampRealm ~= nil and CN.CampState ~= nil
-        and CN.CampRealmOn ~= nil and not GuildOS.Client.isAnniversary and not GuildOS.Client.isRetail
-end
-
-function GuildOS:CampfireStatus()
-    local CN = _G.ChehulNet
-    local st = CN:CampState()
-    GuildOS:Print((st == "on" or st == "default") and L["Campfire announce: on (guild and group)."]
-        or L["Campfire announce: off."])
-    GuildOS:Print(CN:CampRealmOn() and L["Whole realm, without your name: on."] or L["Whole realm, without your name: off."])
-    if GuildOS.Compat.IsAddOnLoaded("Warmth") then
-        GuildOS:Print(L["Warmth is loaded: it announces your campfires itself."])
-    end
-end
-
-function GuildOS:CampfireCommand(arg)
-    if not GuildOS:CampfireCommandHere() then
-        GuildOS:Print(L["Not available on this client."])
-        return
-    end
-    local CN = _G.ChehulNet
-    arg = strtrim((arg or ""):lower())
-    if arg == "on" or arg == "off" then
-        CN:SetCampConsent(arg == "on")
-    elseif arg == "realm on" or arg == "realm off" then
-        CN:SetCampRealm(arg == "realm on")
-    elseif arg ~= "" and arg ~= "status" then
-        GuildOS:Print(L["Usage: /gos campfire [on | off | realm on | realm off | status]"])
-        return
-    end
-    GuildOS:CampfireStatus()
 end
 
 -- The verbs of what retail does not have (ADR-0026): no Master Loot, and no soft reserves (softres.it
@@ -511,7 +471,7 @@ local function handleCommand(msg)
             GuildOS.UI:OpenWindow("recipes", "mine")
         end
     elseif msg == "craft" or msg:match("^craft%s") then
-        -- /guildos craft <item link or id> — who can craft this, guild + realm.
+        -- /guildos craft <item link or id> — who can craft this, the guild and the alliance.
         local arg = strtrim((msg:gsub("^craft%s*", "")))
         local itemId = tonumber(arg:match("item:(%d+)")) or tonumber(arg:match("^(%d+)$"))
         -- The Workshop's Search the realm (#449), on the item when one is given.
@@ -535,7 +495,7 @@ local function handleCommand(msg)
                 end
                 GuildOS:Print(string.format(L["Crafters for %s in guild: %s"], itemName, table.concat(names, ", ")))
             else
-                GuildOS:Print(string.format(L["No guild crafter for %s - asking the realm..."], itemName))
+                GuildOS:Print(itemName .. ": " .. L["Nobody in the guild crafts this."])
             end
             -- Alliance: from guildos.me's directory (Alliance:FindCrafters), offline crafters included.
             if GuildOS.Alliance and GuildOS.Alliance:Get() then
@@ -548,32 +508,13 @@ local function handleCommand(msg)
                     end
                 end
             end
-            -- Realm-wide: answers trickle in over the mesh (out-of-guild reach).
-            if GuildOS.CraftNet then
-                GuildOS.CraftNet:Query(itemId, function(short, label)
-                    if seen[short] then return end
-                    seen[short] = true
-                    GuildOS:Print("   " .. string.format(L["%s can craft %s (%s)"], short, itemName, L[label or "?"]))
-                end)
-            end
         end
     elseif msg == "scout" or msg == "recruitscan" then
         -- Officer: /who-scan unguilded candidates, mass-whisper a template.
         if GuildOS.RecruitScanner then GuildOS.RecruitScanner:Show() end
-    elseif msg == "beacon" or msg == "recruitbeacon" then
-        -- Officer: compose/toggle the guild recruitment beacon.
-        if GuildOS.ShowRecruitBeacon then GuildOS:ShowRecruitBeacon() end
-    elseif msg == "lfg" or msg == "recruiting" then
-        -- Anyone: browse guilds recruiting nearby. With no guild, on Forever and retail, that is the
-        -- guild finder; otherwise the inbox of what was heard over the mesh.
-        if IsInGuild() then
-            if GuildOS.ShowRecruitInbox then GuildOS:ShowRecruitInbox() end
-        else
-            GuildOS:OpenGuildFinder()
-        end
-    elseif msg == "campfire" or msg:match("^campfire%s") then
-        -- Anyone on WoW: Forever: the campfire beacon's switches (ChehulNet v17).
-        GuildOS:CampfireCommand(msg:match("^campfire%s+(.+)$"))
+    elseif msg == "lfg" then
+        -- Anyone: guilds that are recruiting. The guild finder on Forever and retail, the site's list elsewhere.
+        GuildOS:OpenGuildFinder()
     elseif msg == "map" or msg == "guildmap" then
         -- Anyone: the live guild map (world map pins and the list on it; issue #449).
         if GuildOS.ToggleGuildMap then GuildOS:ToggleGuildMap() end
@@ -1095,7 +1036,7 @@ local function handleCommand(msg)
     elseif msg == "avail" or msg:match("^avail%s") then
         -- /gos avail [off | notify [on|off] | [tank|healer|dps|any] <text>]
         -- Anchored on "^avail%s" so it can never swallow a sibling verb.
-        -- (/gos lfg is already the recruitment beacon inbox, hence "avail".)
+        -- (/gos lfg is already the guild finder, hence "avail".)
         if GuildOS.LFGBoard then
             -- gsub returns (string, count); the extra parens drop the count so it
             -- cannot reach strtrim's optional "characters to trim" argument. The
