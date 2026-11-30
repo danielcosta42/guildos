@@ -29,6 +29,48 @@ jobs:
           CF_API_KEY: ${{ secrets.CF_API_KEY }}
           WAGO_API_TOKEN: ${{ secrets.WAGO_API_TOKEN }}
 
+  publish-lite:
+    name: Package & Upload GuildOS Lite
+    # GuildOS Lite (issue #480): the same tag packaged a second time with .pkgmeta-lite into GuildOSLite/, uploaded to
+    # its own CurseForge project (GuildOSLite.toc's X-Curse-Project-ID, 1842195). No Wago yet: the TOC names no Wago
+    # project and the job is given no Wago token. A job of its own, so a Lite failure never stops the GuildOS upload.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Package GuildOS Lite without uploading anywhere
+        uses: BigWigsMods/packager@e50a250f8705041e40f2fa1ddcb280a686d65aa0 # v2
+        with:
+          args: -d -m .pkgmeta-lite -r .release-check
+
+      - name: Check the GuildOS Lite zip
+        # GuildOSLite/ at the root and nothing beside it, its TOC inside: what goes to the store is this layout.
+        run: |
+          zips=(.release-check/GuildOSLite-*.zip)
+          [ "${#zips[@]}" -eq 1 ]
+          [ -f "${zips[0]}" ]
+          entries="$(unzip -Z1 "${zips[0]}")"
+          if grep -v '^GuildOSLite/' <<< "$entries"; then
+            echo "the Lite zip has entries outside GuildOSLite/" >&2
+            exit 1
+          fi
+          grep -qx 'GuildOSLite/GuildOSLite.toc' <<< "$entries"
+          if grep -q '^GuildOSLite/UI/' <<< "$entries"; then
+            echo "the Lite zip carries the full addon's UI/" >&2
+            exit 1
+          fi
+
+      - name: Package and publish GuildOS Lite to CurseForge
+        uses: BigWigsMods/packager@e50a250f8705041e40f2fa1ddcb280a686d65aa0 # v2
+        with:
+          args: -m .pkgmeta-lite
+        env:
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+
   github-release:
     name: GitHub Release for the companion
     # What the desktop companion installs from: it reads the latest release of this repository,
@@ -41,7 +83,7 @@ jobs:
     #
     # Stable tags only. A vX.Y.Z-beta.N is beta.yml's pre-release, and must never become what a
     # companion takes for the latest. This condition skips it; the step below refuses it again.
-    needs: publish
+    needs: [publish, publish-lite]
     if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
     permissions:
@@ -59,33 +101,47 @@ jobs:
         with:
           args: -d
 
+      - name: Package GuildOS Lite without uploading anywhere
+        uses: BigWigsMods/packager@e50a250f8705041e40f2fa1ddcb280a686d65aa0 # v2
+        with:
+          args: -d -m .pkgmeta-lite -r .release-lite
+
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
 
-          # The packager's one zip, under the name the companion looks for, which is the tag's.
-          zips=(.release/GuildOS-*.zip)
-          [ "${#zips[@]}" -eq 1 ]
-          asset="GuildOS-${GITHUB_REF_NAME}.zip"
-          cp "${zips[0]}" "$asset"
+          # Each package's one zip (GuildOS's in .release, GuildOS Lite's in .release-lite, issue #480), under the
+          # name the companion looks for, which is the tag's, with its .sha256 beside it.
+          pack() {
+            local zips=("$1/$2"-*.zip)
+            [ "${#zips[@]}" -eq 1 ]
+            [ -f "${zips[0]}" ]
+            local asset="$2-${GITHUB_REF_NAME}.zip"
+            cp "${zips[0]}" "$asset"
 
-          # GuildOS/ at the root and nothing beside it: the companion refuses anything else, and
-          # by then the release would be out. A here-string, because `unzip | grep -q` can end
-          # the pipe early and answer for the wrong command.
-          entries="$(unzip -Z1 "$asset")"
-          if grep -v '^GuildOS/' <<< "$entries"; then
-            echo "the zip has entries outside GuildOS/" >&2
-            exit 1
-          fi
-          grep -qx 'GuildOS/GuildOS.toc' <<< "$entries"
+            # The folder at the root and nothing beside it: the companion refuses anything else, and by then the
+            # release would be out. A here-string, because `unzip | grep -q` can end the pipe early and answer for
+            # the wrong command.
+            local entries
+            entries="$(unzip -Z1 "$asset")"
+            if grep -v "^$2/" <<< "$entries"; then
+              echo "the zip has entries outside $2/" >&2
+              exit 1
+            fi
+            grep -qx "$2/$2.toc" <<< "$entries"
 
-          # The hash alone, in hex: no file name and no newline.
-          sha256sum "$asset" | cut -d' ' -f1 | tr -d '\n' > "$asset.sha256"
-          grep -qE '^[0-9a-f]{64}$' "$asset.sha256"
+            # The hash alone, in hex: no file name and no newline.
+            sha256sum "$asset" | cut -d' ' -f1 | tr -d '\n' > "$asset.sha256"
+            grep -qE '^[0-9a-f]{64}$' "$asset.sha256"
+          }
+          pack .release GuildOS
+          pack .release-lite GuildOSLite
 
-          gh release create "$GITHUB_REF_NAME" "$asset" "$asset.sha256" \
+          gh release create "$GITHUB_REF_NAME" \
+            "GuildOS-${GITHUB_REF_NAME}.zip" "GuildOS-${GITHUB_REF_NAME}.zip.sha256" \
+            "GuildOSLite-${GITHUB_REF_NAME}.zip" "GuildOSLite-${GITHUB_REF_NAME}.zip.sha256" \
             --verify-tag \
             --title "GuildOS ${GITHUB_REF_NAME}" \
             --notes "Stable build, the same version as on CurseForge and Wago. The GuildOS companion installs and updates the addon from this release."
