@@ -3,11 +3,9 @@
 -- What's new opens with them at the first login with this version (Modules/Onboarding.lua).
 ----------------------------------------------------------------------
 GuildOS.RELEASE_NOTES = {
-    version = "2.9.7",
+    version = "2.9.8",
     lines = {
-        "Fixed: a big guild's login no longer freezes for a moment while GuildOS reads the website's raids: they are read a little at a time right after you log in.",
-        "Fixed: the member history now stays within its limit of 1500 members at all times, instead of growing past it until the next roster check.",
-        "Added: if your account still has an older copy of your guild's GuildOS data (for example from before a realm name change), GuildOS tells you once in chat and points you to Settings › Data and support to merge it.",
-        "Added: /gos debug perf now shows where the time went while GuildOS loaded, under \"Since load\", even after resetting the counters."
+        "Removed: GuildOS's cross-guild network (ChehulNet) for now; features that relied on it are gone until it returns in a reworked form: the recruitment beacon, guild ads heard in the game, the realm-wide crafter search, sending join requests by whisper, and announcing your own campfires.",
+        "Changed: with no guild, the guild finder shows the site's list of guilds as a link to copy (https://guildos.me/guilds) until the companion brings the list into the game; join requests made in the game reach the guild through the companion."
     },
 }
