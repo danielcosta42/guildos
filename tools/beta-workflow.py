@@ -113,6 +113,7 @@ for forbidden in ("git push", "git commit", "CF_API_KEY", "WAGO_API_TOKEN", "cre
 stamp = step(job, "Stamp the beta version")
 check(stamp is not None and "run" in stamp, "the beta job stamps the version")
 toc_before = read("GuildOS.toc")
+lite_toc_before = read("GuildOSLite.toc")   # GuildOS Lite (issue #480): stamped with the same version
 config_before = read("Core", "Config.lua")
 INTERFACES = toc_before.split("\n", 1)[0]  # "## Interface: 20506, 16001, 120105" today
 # Anniversary first so it shows no out-of-date warning there, then Forever's 16001 (#20), then
@@ -132,7 +133,8 @@ def run_stamp(tag, toc=None):
     work = tempfile.mkdtemp(prefix="guildos-beta-")
     try:
         os.makedirs(os.path.join(work, "Core"))
-        for rel, text in (("GuildOS.toc", toc or toc_before), (os.path.join("Core", "Config.lua"), config_before)):
+        for rel, text in (("GuildOS.toc", toc or toc_before), ("GuildOSLite.toc", lite_toc_before),
+                          (os.path.join("Core", "Config.lua"), config_before)):
             with open(os.path.join(work, rel), "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(text)
         # Both files committed, as in the CI checkout, so a step that reverts them through git
@@ -148,6 +150,8 @@ def run_stamp(tag, toc=None):
             toc_after = fh.read()
         with open(os.path.join(work, "Core", "Config.lua"), encoding="utf-8", newline="") as fh:
             config_after = fh.read()
+        with open(os.path.join(work, "GuildOSLite.toc"), encoding="utf-8", newline="") as fh:
+            run_stamp.lite_after = fh.read()
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return done, toc_after, config_after
@@ -186,6 +190,9 @@ for tag in ("v0.54.0-beta.1", "v1.2.3-beta.10"):
     check([a for _, a in changed] == ["## Version: " + version],
           "%s: the version is the only line the zip's TOC changes: %r" % (tag, changed))
     check(after[0] == INTERFACES, "%s: and the interfaces are the committed ones, untouched" % tag)
+    lb, la = lite_toc_before.split("\n"), run_stamp.lite_after.split("\n")
+    check(len(lb) == len(la) and [a for b, a in zip(lb, la) if b != a] == ["## Version: " + version],
+          "%s: GuildOS Lite's TOC takes the same version, and nothing else changes" % tag)
     cb, ca = config_before.split("\n"), config_after.split("\n")
     cchanged = [(b, a) for b, a in zip(cb, ca) if b != a]
     check(len(cb) == len(ca) and len(cchanged) == 1 and cchanged[0][0].startswith("GuildOS.VERSION")

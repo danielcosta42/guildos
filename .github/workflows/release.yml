@@ -114,7 +114,8 @@ jobs:
 
       - name: Update TOC version
         run: |
-          sed -i "s/^## Version: .*/## Version: ${{ steps.version.outputs.next }}/" GuildOS.toc
+          # GuildOS Lite's TOC too (issue #480): one tag, both packages, the same version.
+          sed -i "s/^## Version: .*/## Version: ${{ steps.version.outputs.next }}/" GuildOS.toc GuildOSLite.toc
 
       - name: Update in-game version constant
         run: |
@@ -152,7 +153,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add GuildOS.toc Core/Config.lua CHANGELOG.md RELEASE_NOTES.md Data/ReleaseNotes.lua
+          git add GuildOS.toc GuildOSLite.toc Core/Config.lua CHANGELOG.md RELEASE_NOTES.md Data/ReleaseNotes.lua
           git diff --cached --quiet && echo "No changes" && exit 0
           git commit -m "chore: bump version to ${{ steps.version.outputs.next }} [skip ci]"
           git push origin main
