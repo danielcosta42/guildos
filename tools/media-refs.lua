@@ -26,6 +26,7 @@ local function check(cond, what)
 end
 
 local PREFIX = "Interface\\AddOns\\GuildOS\\"
+local MEDIA = PREFIX .. "Media\\"   -- what GuildOS.MEDIA is in the full addon
 
 local function read(rel)
   local f = io.open(ADDON .. "/" .. rel, "rb")
@@ -84,6 +85,25 @@ for _, rel in ipairs(files) do
   for name, value in code:gmatch('local%s+([%w_]+)%s*=%s*"(Interface\\\\AddOns\\\\GuildOS\\\\Media\\\\[^"]-)"') do
     prefixes[name] = value:gsub("\\\\", "\\")
   end
+  -- GuildOS.MEDIA (Core/Config.lua, issue #480): the same folder, under the addon's own name. A local set to it, or
+  -- to it joined to a subfolder, is a prefix; GuildOS.MEDIA .. "literal" is a reference.
+  for name, tail in code:gmatch('local%s+([%w_]+)%s*=%s*GuildOS%.MEDIA%s*%.%.%s*"([^"]-)"') do
+    prefixes[name] = MEDIA .. tail:gsub("\\\\", "\\")
+  end
+  for name, rest in code:gmatch('local%s+([%w_]+)%s*=%s*GuildOS%.MEDIA([^\n]*)') do
+    if not rest:find("^%s*%.%.") then prefixes[name] = MEDIA end
+  end
+  -- and a local joined from such a prefix (local FONT_DIR = MEDIA .. "Fonts\\") is one too
+  for name, base, tail in code:gmatch('local%s+([%w_]+)%s*=%s*([%w_]+)%s*%.%.%s*"([^"]-\\\\)"') do
+    if prefixes[base] then prefixes[name] = prefixes[base] .. tail:gsub("\\\\", "\\") end
+  end
+  for tail in code:gmatch('GuildOS%.MEDIA%s*%.%.%s*"([^"]+)"') do
+    local full = MEDIA .. tail:gsub("\\\\", "\\")
+    if not full:find("\\$") then
+      joined = joined + 1
+      resolve(full, rel .. " (GuildOS.MEDIA .. \"" .. tail .. "\")")
+    end
+  end
   for value in code:gmatch('"(Interface\\\\AddOns\\\\GuildOS\\\\Media\\\\[^"]-)"') do
     value = value:gsub("\\\\", "\\")
     -- a whole path; a folder prefix ("...\\Media\\" or "...\\Salao\\") is checked through what it is joined to
@@ -105,7 +125,7 @@ end
 check(literal + joined >= 10, "the source names textures directly (" .. literal .. " + " .. joined .. ")")
 
 -- 2. The paths built at run time.
-GuildOS = { L = setmetatable({}, { __index = function(_, k) return k end }), Dialogs = {} }
+GuildOS = { L = setmetatable({}, { __index = function(_, k) return k end }), Dialogs = {}, MEDIA = MEDIA }
 dofile(ADDON .. "/Core/Style.lua")
 local S = GuildOS.Style
 
@@ -170,7 +190,7 @@ do
   local drawn = tonumber(src:match("local DRAWN = (%d+)"))
   local series = src:match("local SERIES = (%b{})")
   check(drawn and series, "Modules/Achievements.lua says how many insignias it carries, and their series")
-  check(src:find('"Interface\\\\AddOns\\\\GuildOS\\\\Media\\\\" %.%. series %.%. math%.min%(DRAWN'), "the insignia's path is Media\\ .. series .. n")
+  check(src:find('%(MEDIA %.%. series %.%. math%.min%(DRAWN'), "the insignia's path is Media\\ .. series .. n")
   for prefix in series:gmatch('"([%w%-]+)"') do
     for n = 1, drawn do resolve(PREFIX .. "Media\\" .. prefix .. n, "the insignia " .. prefix .. n) end
   end

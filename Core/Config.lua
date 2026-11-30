@@ -14,15 +14,22 @@ _G.GuildOS = _G.GuildOS or {}
 GuildOS._loadStart = debugprofilestop and debugprofilestop() or nil
 
 -- ── Product identity ─────────────────────────────────────────────
-GuildOS.ADDON_NAME        = "GuildOS"
+-- GuildOS Lite (issue #480) is the same source tree under a second TOC: its Lite/Identity.lua runs before this file
+-- and sets these four first, so each is kept when already set. The full addon sets none of them there.
+GuildOS.ADDON_NAME        = rawget(GuildOS, "ADDON_NAME") or "GuildOS"   -- the folder: AddOns\<ADDON_NAME>
 GuildOS.NAMESPACE         = "GuildOS"
+GuildOS.IS_LITE           = rawget(GuildOS, "IS_LITE") == true
+-- Every texture and font the code names lives under this folder (no file extension: the client finds .blp or .tga).
+GuildOS.MEDIA             = rawget(GuildOS, "MEDIA") or ("Interface\\AddOns\\" .. GuildOS.ADDON_NAME .. "\\Media\\")
 
 -- ── Version ───────────────────────────────────────────────────────
 GuildOS.VERSION           = "2.9.7"  -- kept in sync with GuildOS.toc by the release workflow
 GuildOS.COMM_VERSION      = 1
 
 -- ── SavedVariables ────────────────────────────────────────────────
-GuildOS.DB_GLOBAL         = "GuildOSDB"
+-- The SavedVariable the TOC declares. GuildOSDB is the name the code reads everywhere: when this is another
+-- (Lite's GuildOSLiteDB), GuildOS:Initialize points GuildOSDB at it.
+GuildOS.DB_GLOBAL         = rawget(GuildOS, "DB_GLOBAL") or "GuildOSDB"
 
 -- ── Communication prefixes ────────────────────────────────────────
 GuildOS.PREFIX            = "GUILDOS"

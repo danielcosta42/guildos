@@ -384,7 +384,8 @@ end
 -- files here are static instances cut with fontTools (Cinzel at 700, Alegreya at 400).
 -- The Salão's phase 1 drew everything in the game's font (#445); phase 3 reverses that on purpose: the
 -- game's font with the game's art read as generic Forever, and IBM Plex as a dashboard.
-local FONT_DIR   = "Interface\\AddOns\\GuildOS\\Media\\Fonts\\"
+local MEDIA = GuildOS.MEDIA or "Interface\\AddOns\\GuildOS\\Media\\"   -- Core/Config.lua (a harness may load this without it)
+local FONT_DIR   = MEDIA .. "Fonts\\"
 local TITLE      = FONT_DIR .. "Cinzel-Bold.ttf"
 local UI_REGULAR = FONT_DIR .. "AlegreyaSans-Regular.ttf"
 local UI_MEDIUM  = FONT_DIR .. "AlegreyaSans-Medium.ttf"

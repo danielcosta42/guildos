@@ -201,7 +201,7 @@ function Compat.AddonMemoryKB(name)
     local get = (C_AddOns and C_AddOns.GetAddOnMemoryUsage) or _G.GetAddOnMemoryUsage
     if type(get) ~= "function" then return nil end
     if type(update) == "function" then pcall(update) end
-    local ok, kb = pcall(get, name or "GuildOS")
+    local ok, kb = pcall(get, name or GuildOS.ADDON_NAME or "GuildOS")
     if not ok or Compat.IsSecret(kb) or type(kb) ~= "number" then return nil end
     return kb
 end

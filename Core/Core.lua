@@ -169,7 +169,13 @@ end)
 -- Initialization
 ----------------------------------------------------------------------
 function GuildOS:Initialize()
-    -- WoW leaves a SavedVariable nil until it is first written.
+    -- WoW leaves a SavedVariable nil until it is first written. Lite saves under its own name (DB_GLOBAL,
+    -- GuildOSLiteDB) and GuildOSDB is pointed at it, so every reader of GuildOSDB reads Lite's.
+    local svName = self.DB_GLOBAL or "GuildOSDB"
+    if svName ~= "GuildOSDB" then
+        if type(_G[svName]) ~= "table" then _G[svName] = {} end
+        GuildOSDB = _G[svName]
+    end
     if not GuildOSDB then GuildOSDB = {} end
 
     -- The interface style is the account's, and is settled before anything is drawn (#122).
@@ -1254,7 +1260,7 @@ function Perf:EachLine(emit)
     end
     line(function() return string.format(L["GuildOS performance, last %d min:"], mins) end)
     line(function()
-        local cpu = GuildOS.Compat.AddOnCPU("GuildOS")
+        local cpu = GuildOS.Compat.AddOnCPU(GuildOS.ADDON_NAME or "GuildOS")
         if cpu then
             return string.format(L["Game profiler: GuildOS %.2f ms a frame now, %.2f this session, peak %.1f ms; every addon %.2f ms a frame."],
                 cpu.recent or 0, cpu.session or 0, cpu.peak or 0, cpu.all or 0)

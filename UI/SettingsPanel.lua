@@ -18,6 +18,7 @@ local function checkbox(parent, text, size)
     return GuildOS.UI:CreateCheckbox(parent, text, size)
 end
 local L = GuildOS.L
+local MEDIA = GuildOS.MEDIA or "Interface\\AddOns\\GuildOS\\Media\\"   -- Core/Config.lua (a harness may load this without it)
 local WHITE8 = "Interface\\Buttons\\WHITE8x8"
 
 local SUBS = {
@@ -1507,16 +1508,16 @@ PAGES.credits = function(F)
     local hero = CreateFrame("Frame", nil, F.content)
     hero:SetSize(1, 96)
     local glow = hero:CreateTexture(nil, "BACKGROUND")
-    glow:SetTexture(GuildOS.Style.ART and GuildOS.Style.ART.halo or "Interface\\AddOns\\GuildOS\\Media\\Salao\\halo")
+    glow:SetTexture(GuildOS.Style.ART and GuildOS.Style.ART.halo or MEDIA .. "Salao\\halo")
     glow:SetSize(120, 120)
     glow:SetPoint("LEFT", -18, 0)
     glow:SetVertexColor(WOOD.gold2.r, WOOD.gold2.g, WOOD.gold2.b, 0.35)
     local logo = hero:CreateTexture(nil, "ARTWORK")
-    logo:SetTexture("Interface\\AddOns\\GuildOS\\Media\\minimap-logo")
+    logo:SetTexture(MEDIA .. "minimap-logo")
     logo:SetSize(72, 72)
     logo:SetPoint("LEFT", 6, 0)
     local ring = hero:CreateTexture(nil, "OVERLAY")
-    ring:SetTexture(GuildOS.Style.ART and GuildOS.Style.ART.ring or "Interface\\AddOns\\GuildOS\\Media\\Salao\\ring")
+    ring:SetTexture(GuildOS.Style.ART and GuildOS.Style.ART.ring or MEDIA .. "Salao\\ring")
     ring:SetSize(84, 84)
     ring:SetPoint("CENTER", logo, "CENTER", 0, 0)
     ring:SetVertexColor(WOOD.gold2.r, WOOD.gold2.g, WOOD.gold2.b, 1)

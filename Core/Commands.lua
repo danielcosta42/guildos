@@ -35,9 +35,9 @@ function GuildOS:PrintMemoryReport()
     -- Said before the collection (2.9.5): with a big saved file it can hold the game a moment, and a command that
     -- froze and printed nothing read as a hang.
     GuildOS:Print(L["Measuring GuildOS's memory: a full garbage collection, the game may stall for a moment..."])
-    local before = GuildOS.Compat.AddonMemoryKB("GuildOS")
+    local before = GuildOS.Compat.AddonMemoryKB(GuildOS.ADDON_NAME or "GuildOS")
     collectgarbage("collect")
-    local after = GuildOS.Compat.AddonMemoryKB("GuildOS")
+    local after = GuildOS.Compat.AddonMemoryKB(GuildOS.ADDON_NAME or "GuildOS")
     if before and after then
         GuildOS:Print(string.format(L["GuildOS memory: %.1f MB, %.1f MB after a full garbage collection."], before / 1024, after / 1024))
     else
@@ -71,7 +71,7 @@ local RATE_SECONDS = 10
 function GuildOS:PrintMemoryRate(seconds)
     seconds = seconds or RATE_SECONDS
     local Compat = GuildOS.Compat
-    local first = Compat.AddonMemoryKB("GuildOS")
+    local first = Compat.AddonMemoryKB(GuildOS.ADDON_NAME or "GuildOS")
     if not first then
         GuildOS:Print(L["The game does not report addon memory on this client."])
         return
@@ -84,7 +84,7 @@ function GuildOS:PrintMemoryRate(seconds)
     self._memRate = st
     GuildOS:Print(string.format(L["Measuring GuildOS's allocation for %d seconds, without a garbage collection..."], seconds))
     Compat.NewTicker(1, function()
-        local kb = Compat.AddonMemoryKB("GuildOS")
+        local kb = Compat.AddonMemoryKB(GuildOS.ADDON_NAME or "GuildOS")
         if kb then
             if kb > st.last then st.grown = st.grown + (kb - st.last) end
             st.last = kb
