@@ -26,6 +26,16 @@ ignore:
   - GuildOS.toc
   - GuildOSM.png
   - LICENSE
+  - Locales/deDE.lua
+  - Locales/enUS.lua
+  - Locales/esES.lua
+  - Locales/frFR.lua
+  - Locales/itIT.lua
+  - Locales/koKR.lua
+  - Locales/ptBR.lua
+  - Locales/ruRU.lua
+  - Locales/zhCN.lua
+  - Locales/zhTW.lua
   - Media/Engenhoca
   - Media/Fonts
   - Media/Globes
