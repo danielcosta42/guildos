@@ -253,10 +253,9 @@ GuildOS.CompanionImport = {
   CalendarFromInbox = function() calendarReads[#calendarReads + 1] = asks end,
 }
 GuildOS:InitModules()
--- In the next frame (issue #484): out of the login's own, still a second before the raid tracker can start a session.
-check(inboxReads == 0, "the inbox's roster waits a frame, out of the login's")
+-- Started at once (issue #484: the real one then goes on a roster a frame, and anything that reads it first finishes it).
+check(inboxReads == 1, "the inbox's roster is read at once, before the raid tracker needs it")
 runTimers()
-check(inboxReads == 1, "and is read in the next one, before anything else the login asked for")
 check(not started["TrialTracker:Initialize"], "rank unknown at five seconds: the officer modules wait instead of giving up")
 check(#calendarReads == 0, "the site's raids wait for the rank too")
 check(countPrinted("start-up problem(s)") == 0, "and the login line waits with them")

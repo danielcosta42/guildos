@@ -336,54 +336,62 @@ end
 
 -- Drops the former members who left longest ago until `h` holds at most `max` keys. Present members
 -- (an open passage) stay, whatever the count. How many went.
-function MemberHistory.Cap(h, max)
+-- Down to `target` keys once `h` holds more than `trigger` (target by default), the former members who left longest ago
+-- first; a key in `keep` (a set) stays too. How many went, and how many keys are left.
+local estimate = setmetatable({}, { __mode = "k" })   -- [h] = { n = keys, k = inserts since they were counted }
+local function capTo(h, target, keep, trigger)
     local n, former = 0, {}
     for key, r in pairs(h) do
         n = n + 1
         local at = formerAt(r)
-        if at then former[#former + 1] = { key = key, at = at } end
+        if at and not (keep and keep[key]) then former[#former + 1] = { key = key, at = at } end
     end
-    if n <= max then return 0 end
+    if n <= (trigger or target) then return 0, n end
     table.sort(former, function(a, b) return a.at < b.at end)
     local removed = 0
     for _, f in ipairs(former) do
-        if n <= max then break end
+        if n <= target then break end
         h[f.key] = nil
         n, removed = n - 1, removed + 1
     end
-    return removed
+    return removed, n
 end
 
--- The ceiling held as a key is added (issue #484): the synced events, the records of the other officers' diffs and the
+-- Drops the former members who left longest ago until `h` holds at most `max` keys. Present members
+-- (an open passage) stay, whatever the count. How many went.
+function MemberHistory.Cap(h, max)
+    estimate[h] = nil
+    return (capTo(h, max))
+end
+
+-- The ceiling held as keys are added (issue #484): the synced events, the records of the other officers' diffs and the
 -- notes add keys between two diffs, and a history at its ceiling read 1513, then 1519 of 1500 keys within a session.
--- One pass counts the keys; over `max` by a few, each key too many is the former member who left longest ago (one more
--- pass each, no table made), else Cap. How many went.
-MemberHistory.INSERT_SCANS = 4
-function MemberHistory.CapOnInsert(h, max)
+-- `added` keys just went in (1 by default), those in `keep` (a set) among them: they are never the ones dropped, so a
+-- rank change that comes before its member's join is not lost. The count is kept from one call to the next and taken
+-- again every RECOUNT keys or once it says the ceiling is passed; then the history goes down CAP_SLACK keys under it,
+-- so the next keys cost no pass over it (one per key at the ceiling was quadratic: 0.7 s for 1500 arrivals). How many
+-- went.
+MemberHistory.CAP_SLACK = 25
+MemberHistory.RECOUNT = 64
+function MemberHistory.CapOnInsert(h, max, keep, added)
     if type(h) ~= "table" or type(max) ~= "number" then return 0 end
-    local n = 0
-    for _ in pairs(h) do n = n + 1 end
-    if n <= max then return 0 end
-    if n - max > MemberHistory.INSERT_SCANS then return MemberHistory.Cap(h, max) end
-    local removed = 0
-    while n > max do
-        local oldest, oldestAt
-        for key, r in pairs(h) do
-            local at = formerAt(r)
-            if at and (not oldestAt or at < oldestAt) then oldest, oldestAt = key, at end
-        end
-        if not oldest then break end   -- every key a present member or a noted one: they all stay
-        h[oldest] = nil
-        n, removed = n - 1, removed + 1
+    added = added or 1
+    local e = estimate[h]
+    if e and e.k + added < MemberHistory.RECOUNT and (e.n + added <= max or e.stuck) then
+        e.n, e.k = e.n + added, e.k + added
+        return 0
     end
+    local removed, n = capTo(h, math.max(0, max - MemberHistory.CAP_SLACK), keep, max)
+    -- Every key present or kept (a guild bigger than the ceiling): counted again only every RECOUNT keys.
+    estimate[h] = { n = n, k = 0, stuck = n > max or nil }
     return removed
 end
 
--- `fn(h, ...)` on the db's history; when it added a key for `key`, the ceiling held. What `fn` returned.
+-- `fn(h, ...)` on the db's history; when it added a key for `key`, the ceiling held, `key` kept. What `fn` returned.
 local function capped(h, key, fn, ...)
     local had = h[key] ~= nil
     local res = fn(h, key, ...)
-    if not had and h[key] ~= nil then MemberHistory.CapOnInsert(h, MemberHistory.MAX_KEYS) end
+    if not had and h[key] ~= nil then MemberHistory.CapOnInsert(h, MemberHistory.MAX_KEYS, { [key] = true }) end
     return res
 end
 
@@ -675,7 +683,7 @@ function MemberHistory:SetNote(key, text)
     r.note = { text = clean, author = GuildOS.Compat.PlayerName(), ts = now,
                rev = math.max(now, (held and tonumber(held.rev) or 0) + 1) }
     -- The ceiling, once the key holds its note (a noted key is never the one dropped).
-    if not had then MemberHistory.CapOnInsert(h, MemberHistory.MAX_KEYS) end
+    if not had then MemberHistory.CapOnInsert(h, MemberHistory.MAX_KEYS, { [key] = true }) end
     publishNotes({ noteWire(key, r.note) })
     if GuildOS.RosterLog then GuildOS.RosterLog:Refresh() end
     return true
@@ -685,7 +693,7 @@ end
 function MemberHistory:ApplyNotes(list, sender)
     local h = store()
     if type(list) ~= "table" or not h then return 0 end
-    local n, added = 0, false
+    local n, added, nAdded = 0, nil, 0
     for i = 1, math.min(#list, MemberHistory.NOTE_BATCH * 2) do
         local it = list[i]
         local k = type(it) == "table" and type(it.k) == "string" and it.k ~= "" and #it.k <= 64
@@ -693,7 +701,7 @@ function MemberHistory:ApplyNotes(list, sender)
         local rev = k and GuildOS.Finite(it.r)
         local text = k and type(it.x) == "string" and #it.x <= MemberHistory.NOTE_MAX * 2 and MemberHistory.CleanNote(it.x)
         if k and rev and rev >= 1 and text then
-            if h[k] == nil then added = true end
+            if h[k] == nil then added = added or {}; added[k] = true; nAdded = nAdded + 1 end
             local r = recOf(h, k, true)
             local held = type(r.note) == "table" and r.note or nil
             if not held or rev > (tonumber(held.rev) or 0) then
@@ -704,7 +712,7 @@ function MemberHistory:ApplyNotes(list, sender)
             end
         end
     end
-    if added then MemberHistory.CapOnInsert(h, MemberHistory.MAX_KEYS) end
+    if added then MemberHistory.CapOnInsert(h, MemberHistory.MAX_KEYS, added, nAdded) end
     return n
 end
 
@@ -875,10 +883,17 @@ end
 function MemberHistory:OnSync(data)
     if type(data) ~= "table" or not mayRecord() then return end
     -- A batch of a diff's records (2.9.5, `rs`) or the single record every version sends (`r`).
-    if type(data.rs) == "table" then
-        for i = 1, math.min(#data.rs, self.HIST_BATCH_MAX) do self:_TakeRecord(data.rs[i]) end
+    -- The ceiling once for the envelope, its new keys kept (a rank change before its join in the same batch stays).
+    local h, added, n = GuildOS.db.memberHistory, nil, 0
+    local function take(raw)
+        local k = self:_TakeRecord(raw)
+        if k then added = added or {}; added[k] = true; n = n + 1 end
     end
-    if data.r ~= nil then self:_TakeRecord(data.r) end
+    if type(data.rs) == "table" then
+        for i = 1, math.min(#data.rs, self.HIST_BATCH_MAX) do take(data.rs[i]) end
+    end
+    if data.r ~= nil then take(data.r) end
+    if added then MemberHistory.CapOnInsert(h, MemberHistory.MAX_KEYS, added, n) end
 end
 
 function MemberHistory:_TakeRecord(raw)
@@ -889,13 +904,17 @@ function MemberHistory:_TakeRecord(raw)
     if seen[id] then return end
     seen[id] = true
     local h = GuildOS.db.memberHistory
+    local had = h[rec.k] ~= nil
     if rec.a == "j" then
-        capped(h, rec.k, MemberHistory.ApplyJoin, rec.t, rec.e)
+        MemberHistory.ApplyJoin(h, rec.k, rec.t, rec.e)
     elseif rec.a == "l" then
-        capped(h, rec.k, MemberHistory.ApplyLeave, rec.t, rec.h, rec.b, rec.e)
+        MemberHistory.ApplyLeave(h, rec.k, rec.t, rec.h, rec.b, rec.e)
     else
-        capped(h, rec.k, MemberHistory.ApplyRank, rec.t, rec.f, rec.to, rec.b, rec.e)
+        MemberHistory.ApplyRank(h, rec.k, rec.t, rec.f, rec.to, rec.b, rec.e)
     end
+    -- The key it added, if any: OnSync holds the ceiling once for the envelope.
+    if not had and h[rec.k] ~= nil then return rec.k end
+    return nil
 end
 
 -- The history from what this client already held, once: the Roster Log's events, oldest first, then

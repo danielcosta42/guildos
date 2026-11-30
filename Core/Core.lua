@@ -625,14 +625,10 @@ function GuildOS:_InitModules()
     -- ResumeAtLogin and CheckZone). Its calendar half waits for the rank, below (#146).
     -- From the next frame, a roster a frame (issue #484, CompanionImport:ReadInboxSliced): ten raids decoded and
     -- parsed were some 100 ms of the stub's login, in the one frame of every module's start.
+    -- Started here, so that whatever reads the inbox from now on finishes the read first (FinishInbox).
     local Import = GuildOS.CompanionImport
     if Import and Import.ReadInbox then
-        local read = Import.ReadInboxSliced or Import.ReadInbox
-        if C_Timer and C_Timer.After then
-            GuildOS.Compat.After(0, function() GuildOS:SafeCall(read, Import) end)
-        else
-            GuildOS:SafeCall(read, Import)
-        end
+        GuildOS:SafeCall(Import.ReadInboxSliced or Import.ReadInbox, Import)
     end
     -- The owner of a raid about to start is asked, once the inbox is read (issue #400): a moment later, so the guild
     -- roster asked for below is in for the button, and before the digest, which gives way to it.
