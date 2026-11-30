@@ -64,11 +64,13 @@ if BOTH then
 end
 ALLOC_MEASURE_LOGIN = true
 ALLOC_TIME = {}
-local baseKB
+local baseKB, loadStart, loadMs
 ALLOC_BEFORE_LOAD = function()
   collectgarbage("collect"); collectgarbage("collect")
   baseKB = collectgarbage("count")
+  loadStart = os.clock()
 end
+if not BOTH then ALLOC_AFTER_LOAD = function() loadMs = (os.clock() - loadStart) * 1000 end end
 
 local settledErrs = {}
 ALLOC_SETTLED = function(errs) for i, e in ipairs(errs) do settledErrs[i] = e end end
@@ -112,9 +114,9 @@ ALLOC_HARNESS = function(h)
     print(string.format("both: Lite yields, %d checks passed", checks))
     os.exit(0)
   end
-  local line = string.format("%s: heap %.0f KB after a full collection, longest login dispatch %.0f ms, longest of "
-    .. "the first three minutes %.0f ms, idle garbage %.0f KB a minute, %d handler errors",
-    FULL and "full" or "lite", heap, login * 1000, slow * 1000, idle, #errs)
+  local line = string.format("%s: files load %.0f ms, heap %.0f KB after a full collection, longest login dispatch %.0f ms, "
+    .. "longest of the first three minutes %.0f ms, idle garbage %.0f KB a minute, %d handler errors",
+    FULL and "full" or "lite", loadMs or -1, heap, login * 1000, slow * 1000, idle, #errs)
   if FULL then print(line); os.exit(0) end
 
   for i = 1, math.min(#errs, 15) do io.stderr:write("  " .. errs[i] .. "\n") end
