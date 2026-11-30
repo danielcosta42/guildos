@@ -409,20 +409,30 @@ end
 -- history with today's weights every time it rebuilds, and freezing them per
 -- night would make the two drift the moment somebody edited a core.
 ----------------------------------------------------------------------
+--
+-- With them, the officers' stamp (#487): `attendanceRulesAt`, one for the whole object, in server
+-- seconds, as the site reads it (guildos-web apps/web/lib/attendance-rules.ts keepAttendanceRules: a
+-- positive whole number; the newest replaces the rules whole). The newest change behind any core sent.
+-- Absent when nobody here or among the officers this client heard ever changed a weight: the site
+-- then never lets a fresh client's 10/10/10 replace a guild's own weights.
 local function attendanceRules(sessions)
-    if not GuildOS.CoreManager then return nil end
+    local CM = GuildOS.CoreManager
+    if not CM then return nil end
     local rules, any = {}, false
-    local seen = {}
+    local seen, at = {}, nil
     for _, s in ipairs(sessions or {}) do
         local tag = s.groupTag or ""
         if not seen[tag] then
             seen[tag] = true
-            local p = GuildOS.CoreManager:GetPenalties(tag)
+            local p = CM:GetPenalties(tag)
             rules[tag] = { late = p.LATE, early = p.LEFT_EARLY, dry = p.NO_CONSUMES }
             any = true
+            local stamp = CM.GetPenaltiesAt and tonumber(CM:GetPenaltiesAt(tag))
+            if stamp and stamp >= 1 and stamp < math.huge and (not at or stamp > at) then at = stamp end
         end
     end
-    return any and rules or nil
+    if not any then return nil end
+    return rules, at and math.floor(at) or nil
 end
 
 local function guildRaidFlag(session)
@@ -1090,7 +1100,7 @@ function Companion:BuildPayload()
     payload.loot = loot
     payload.sessions = sessions
     payload.deletedSessions = deletedSessions
-    payload.attendanceRules = attendanceRules(sessions)
+    payload.attendanceRules, payload.attendanceRulesAt = attendanceRules(sessions)
     -- v12, WoW: Forever only: absent where the module does not exist (issue #205).
     payload.journal = GuildOS.Journal and GuildOS:IsFeatureEnabled("journal")
         and optional("journal", GuildOS.Journal.ForExport, GuildOS.Journal) or nil
