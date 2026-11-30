@@ -971,19 +971,6 @@ function Import:RecruitDirectory()
     return nil
 end
 
--- The guild's own recruiting ad out of its GOSGILD1, for the officers' addon to spread: cleaned, and nil
--- once its own `x` has passed even though the block is good for a week.
-function Import:OwnRecruitAd()
-    local block = self:GuildBlock()
-    local GF = GuildOS.GuildFinder
-    local raw = block and block.recruitAd
-    if type(raw) ~= "table" or not GF then return nil end
-    local ad = GF:Normalize(raw)
-    if not ad or ad.x <= GetServerTime() then return nil end
-    ad.heard, ad.verified = nil, nil
-    return ad
-end
-
 -- The GOSGILD1's joinRequests (specs/071, guildos#245): who asked the guild to take them, on the site or
 -- in the game, and what was decided. The strings are cleaned here; the class, level and role are
 -- checked where they are used. Nil with no block, and an empty list when it holds none.

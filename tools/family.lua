@@ -169,7 +169,6 @@ local function load(game, guild, rank)
   LibStub = setmetatable({ NewLibrary = function(_, n) registry[n] = registry[n] or {}; return registry[n] end,
     GetLibrary = function(_, n) return registry[n] end },
     { __call = function(_, n) registry[n] = registry[n] or {}; return registry[n] end })
-  ChehulMesh = { Register = function() end, Whisper = function() return true end, Guild = function() return true end }
   GuildOSDB = {}
   GuildOS = { L = setmetatable({}, { __index = function(_, k) return k end }), VERSION = "test",
               SelfTest = { Register = function() end } }

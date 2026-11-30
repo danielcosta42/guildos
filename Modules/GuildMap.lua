@@ -705,20 +705,18 @@ function GuildMap:HandleOpenMap(sender, text, channel)
 end
 
 ----------------------------------------------------------------------
--- Guildmates' campfires (WoW: Forever; chehulnet AGENTS.md "ChehulCamp", specs/salao/mapa.md "Fogueiras")
+-- Guildmates' campfires (WoW: Forever; the "ChehulCamp" prefix, specs/salao/mapa.md "Fogueiras")
 --
--- Warmth (the family's campfire addon) and the ChehulNet beacon (v17: on unless the player turned it off) announce
--- a fire the player lit on the ChehulCamp prefix, in Warmth's wire (Warmth's Core/Wire.lua, version C2):
+-- Warmth (the family's campfire addon) and the campfire beacon of the other Chehul addons announce a fire the
+-- player lit on the ChehulCamp prefix, in Warmth's wire (Warmth's Core/Wire.lua, version C2):
 --   C2|A|map|x|y|zuid|tier(+flags)|n|age|objects|people|note   a named announce (guild and group)
 --   C2|X                                                      the camp ended
 --   C2|S|map|x|y|zuid|tier(+flags)                            an ownerless sighting (the realm bus; not drawn here)
 -- x, y in 1/10000 of the map, age in minutes, people "Name~c" separated by ";" (c: the class as one letter), objects
 -- the camp's object indexes. The beacon sends "C2|A|map|x|y|zuid|<tier>l|1|age||Name~c|", again every four minutes
--- while near it. This client READS the A and X that come over GUILD from a guildmate on the roster, never sends one
--- (the beacon, Modules/ChehulNet.lua, does) and never relays one (the mesh does). Its own AceComm route on the
--- prefix, not Mesh:Register: that would take the prefix's handler from the mesh, which relays Warmth's camps. Off
--- WoW: Forever there are no camp kits; with Warmth loaded, Warmth draws the camps itself (with their circle), so this
--- layer is off.
+-- while near it. This client READS the A and X that come over GUILD from a guildmate on the roster, never sends
+-- nor relays one: GuildOS runs no beacon of its own. Its own AceComm route on the prefix. Off WoW: Forever there
+-- are no camp kits; with Warmth loaded, Warmth draws the camps itself (with their circle), so this layer is off.
 ----------------------------------------------------------------------
 GuildMap.CAMP_PREFIX = "ChehulCamp"
 GuildMap.CAMP_ADDON  = "Warmth"
@@ -736,7 +734,7 @@ GuildMap.CAMP_NAME_MAX = 40
 
 GuildMap.camps = {}      -- [key] = { key, name, class, mapID, x, y, tier, lit, heard, life }
 
--- The kit's tier (1..3, ChehulNet.CAMP_KITS) as its name.
+-- The kit's tier (1..3, the beacon's camp kits) as its name.
 local function tierName(tier)
     local L = GuildOS.L
     if tier == 3 then return L["Expert"] end

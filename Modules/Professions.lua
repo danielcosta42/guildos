@@ -6,7 +6,7 @@
 -- (Data/ProfCatalogForever.lua): nobody has to open a window. Members without the addon come
 -- from the Communities roster (the profession, no rank). ProfSync carries the addon records
 -- between guildmates. LegacyList() gives the roster and member detail DataCollector's shape; the
--- recipes panel, tooltips, CraftNet and the alliance directory read these lists through
+-- recipes panel, tooltips and the alliance directory read these lists through
 -- RecipeTracker:RecipesOf / EachList and the lazy CraftersOf index: no per-member copy (memoria.md).
 ----------------------------------------------------------------------
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem

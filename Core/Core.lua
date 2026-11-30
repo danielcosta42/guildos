@@ -16,7 +16,7 @@ GuildOS.ns = ns
 -- that makes frames takes CreateFrame through this counter, by a local at its top
 --   local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end
 -- The global is never replaced: a hook on it would run for every addon and the game itself. Not counted: the
--- libraries, the shared ChehulNet files, and the children a template makes for a frame.
+-- libraries and the children a template makes for a frame.
 GuildOS.framesMade = 0
 function GuildOS.CountedCreateFrame(...)
     GuildOS.framesMade = GuildOS.framesMade + 1
@@ -207,8 +207,8 @@ function GuildOS:_ResolveGuildDB()
         dbKey = guildDBKey(guildName)
         guilded = true
     else
-        -- Guildless: boot against a per-realm fallback DB so the mesh, recruitment
-        -- finder, minimap and commands still work. Guild-scoped data just stays
+        -- Guildless: boot against a per-realm fallback DB so the guild finder,
+        -- minimap and commands still work. Guild-scoped data just stays
         -- empty, and the player switches to the real guild DB once they join one.
         dbKey = "_noguild-" .. realmName
         guilded = false
@@ -393,7 +393,7 @@ end
 
 function GuildOS:OnLogin()
     -- Boots whether or not we're in a guild: ResolveGuildDB falls back to a
-    -- guildless DB so the mesh + recruitment finder + minimap still work.
+    -- guildless DB so the guild finder + minimap still work.
     -- A false return only means "in a guild but the name isn't ready yet".
     if not self:ResolveGuildDB() then
         local attempts = 0
@@ -518,7 +518,6 @@ local MODULE_START = {
     { "PugInspector" },
     -- The Crafts switch stops every crafts module and its sync, not only the tab (audit B25).
     { "RecipeTracker", feature = "recipes", ui = "recipes", drop = true },
-    { "CraftNet", feature = "recipes", drop = true },
     -- Craft orders (issue #389): ask the guild's crafters to make an item, deliver by trade or mail.
     { "CraftOrders", feature = "recipes", ui = "recipes", drop = true },
     -- Winter Veil's Secret Santa (issue #437): shown while the site sends this year's event.
@@ -528,13 +527,8 @@ local MODULE_START = {
     { "ProfSync", feature = "recipes", drop = true },
     -- WoW: Forever only (issue #37): the look, read in the barber's chair.
     { "Look" },
-    { "RecruitBeacon" },
-    -- WoW: Forever and retail: the whisper gossip. After RecruitBeacon, whose handler feeds it.
-    { "ChehulGossip" },
-    -- WoW: Forever and retail: the request to join a guild, from both sides. After the gossip, whose prefix it rides.
+    -- WoW: Forever and retail: the request to join a guild, from both sides, through the companion and the site.
     { "JoinRequests" },
-    -- WoW: Forever and retail: lights the minimap button on the first guild a character with no guild hears.
-    { "GuildFinder" },
     -- Leaves the channel of a /gos probe channel that a /reload cut short, a moment after login.
     { "Probe" },
     { "RecruitScanner" },
@@ -616,9 +610,23 @@ function GuildOS:InitModules()
     self.Perf:Boot("boot InitModules", t)
 end
 
+-- What ChehulNet (gone in 2.9.8) kept in the saved variables, dropped: the peers it had heard (names), the campfire
+-- beacon's answers, its alerts, the gossip's counters, and the recruit beacon's ad, cache and relay in the guild's db.
+local MESH_KEPT = { "meshPeers", "camps", "alertDismissed", "recruitAudit" }
+local MESH_KEPT_GUILD = { "recruitAds", "recruitBeacon", "recruitRelay" }
+function GuildOS:DropMeshData()
+    if type(GuildOSDB) == "table" then
+        for _, k in ipairs(MESH_KEPT) do GuildOSDB[k] = nil end
+    end
+    if type(self.db) == "table" then
+        for _, k in ipairs(MESH_KEPT_GUILD) do self.db[k] = nil end
+    end
+end
+
 function GuildOS:_InitModules()
     -- Core helper tests (Utils loads before SelfTest, so it cannot self-register).
     self:RunStartup("UtilTests", nil, self.RegisterUtilTests, self)
+    self:DropMeshData()
 
     -- What the companion left, as soon as the guild's db is known: the raid tracker stamps tonight's
     -- raid from it when the session starts (a second after login at the soonest: RaidTracker's
@@ -1027,15 +1035,15 @@ end
 ----------------------------------------------------------------------
 -- Toggle the Guild OS window
 ----------------------------------------------------------------------
--- What a character with no guild looks at to find one: the guild finder on WoW: Forever and retail,
--- the old inbox on Anniversary, and the inbox again if the finder cannot be built (specs/071).
+-- What a character with no guild looks at to find one: the guild finder on WoW: Forever and retail, and
+-- the site's list of guilds as a link to copy on Anniversary or when the finder cannot be built (specs/071).
 function GuildOS:OpenGuildFinder()
     if self.GuildFinder and self.GuildFinder:Available() and self.ShowGuildFinder then
         local ok, err = pcall(self.ShowGuildFinder, self)
         if ok then return end
         self:RecordError("GuildFinder: " .. tostring(err))
     end
-    if self.ShowRecruitInbox then self:ShowRecruitInbox() end
+    if self.ShowGuildSiteLink then self:ShowGuildSiteLink() end
 end
 
 function GuildOS:ToggleRoster()
@@ -1658,8 +1666,7 @@ end
 -- (OnGuildRosterUpdate: GUILD_ROSTER_UPDATE, a guild joined or left), or when the member count or this
 -- client's realm (which the names are matched with) is not the one it was read with. `kind`:
 --   "key"   (retail) the member key: the first line with it wins, false for a line with no rank;
---   "short" ShortName (Forever's surname included): the lowest rank of the lines with it;
---   a function name -> match: the first line wins, as "key" (ChehulGossip's whole-name match).
+--   "short" ShortName (Forever's surname included): the lowest rank of the lines with it.
 -- A line whose name or rank the client keeps secret matches nobody.
 local rosterRanks = {}
 local RANK_MATCH = {
@@ -1671,7 +1678,7 @@ function GuildOS:RosterRanks(kind)
     local realm = self:GetClientRealm()
     local c = rosterRanks[kind]
     if c and c.n == n and c.realm == realm then return c.map end
-    local match, lowest = RANK_MATCH[kind] or kind, kind == "short"
+    local match, lowest = RANK_MATCH[kind], kind == "short"
     local map = {}
     for i = 1, n do
         local name, _, rankIndex = GetGuildRosterInfo(i)

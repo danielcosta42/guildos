@@ -28,7 +28,7 @@ end
 
 local FIXTURE = io.open(ADDON .. "/tools/guild-fixture.txt", "rb"):read("*a")
 -- The recruiting strings (specs/071), made by the site's own encoders: a GOSGILD1 with a recruitAd, and the
--- public GOSRECR1 list for Forever and for retail. See tools/recruit-beacon.lua.
+-- public GOSRECR1 list for Forever and for retail.
 local GUILD_AD = io.open(ADDON .. "/tools/guild-ad-fixture.txt", "rb"):read("*a")
 local RECRUIT = io.open(ADDON .. "/tools/recruit-fixture.txt", "rb"):read("*a")
 local RECRUIT_RETAIL = io.open(ADDON .. "/tools/recruit-retail-fixture.txt", "rb"):read("*a")
@@ -139,31 +139,8 @@ check(Import:GuildBlock() == nil, "no inbox: nothing")
 GuildOSInbox = { FIXTURE }
 check(Import:ConsumeInbox() == false, "the roster reader passes over it")
 
--- ── The recruiting ad and the public list (specs/071) ─────────────────────
+-- ── The public list (specs/071) ─────────────────────
 fresh()
-GuildOSInbox = { GUILD_AD }
-local own = Import:OwnRecruitAd()
-check(own and own.n == "Ashen Vow" and own.p == "We raid Tuesdays" and own.v == NOW - DAY, "the block carries the guild's own ad")
-check(table.concat(own.ct, "+") == "Chehul Costa+Mira Thornwood" and own.u == "ashen-vow-normal-us", "with its contacts and slug")
-check(own.heard == nil and own.verified == nil, "and it is nobody's heard-of or verified")
-check(Import:GuildBlock() ~= nil, "the same block still reads for the rest")
-local ownX = own.x
-NOW = ownX - 1
-check(Import:OwnRecruitAd() ~= nil, "the ad lives until its x")
-NOW = ownX
-check(Import:OwnRecruitAd() == nil, "and is nil from x on, with the block still good for a week")
-check(Import:GuildBlock() ~= nil, "the block itself is")
-NOW = LAUNCH + 20 * DAY
-GUILD = "Outra Guilda"
-check(Import:OwnRecruitAd() == nil, "another guild's ad is not mine")
-GUILD = "Ashen Vow"
-GuildOSInbox = { FIXTURE }
-check(Import:OwnRecruitAd() == nil, "a block with no ad has none")
-GuildOS.db.settings.companion = false
-GuildOSInbox = { GUILD_AD }
-check(Import:OwnRecruitAd() == nil, "with the companion off there is no block, so no ad")
-GuildOS.db.settings.companion = true
-
 -- The list: public, so it needs no companion switch.
 GuildOSInbox = { RECRUIT }
 local dir = Import:RecruitDirectory()

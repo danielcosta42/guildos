@@ -118,19 +118,7 @@ local function ShowPublicNote(data)
 end
 
 -- Returns -1 if a < b, 0 if equal, 1 if a > b (semver major.minor.patch)
-local function versionParts(v)
-    local maj, min, pat = strsplit(".", v or "0")
-    return tonumber(maj) or 0, tonumber(min) or 0, tonumber(pat) or 0
-end
-local function CompareVersions(a, b)
-    local parts = versionParts   -- made once: the roster compares every member's version each refresh
-    local a1, a2, a3 = parts(a)
-    local b1, b2, b3 = parts(b)
-    if a1 ~= b1 then return a1 < b1 and -1 or 1 end
-    if a2 ~= b2 then return a2 < b2 and -1 or 1 end
-    if a3 ~= b3 then return a3 < b3 and -1 or 1 end
-    return 0
-end
+local CompareVersions = GuildOS.CompareVersions
 
 ----------------------------------------------------------------------
 -- Guild OS on each member, and the founders (#449, membros-mockup): the marks beside a name, the Guild OS
@@ -138,7 +126,7 @@ end
 --   status   "cur": runs the newest version seen in the guild; "old": an older one; "none": this client never
 --            heard Guild OS from them (no lastUpdate in db.members: the test Without GuildOS and the bulk
 --            actions use)
---   version  the live one the mesh hears, else the one their last sync stored
+--   version  the one their last sync stored
 --   latest   the newest plain x.y.z among this client's own version, the newest CommSystem heard on the guild
 --            channel and every member's. The addon cannot see CurseForge: "latest" is the newest seen in the
 --            guild, and the tooltip says so.
@@ -171,9 +159,8 @@ function Marks.Status(installed, version, latest)
 end
 
 -- The member's version as the roster reads it.
-function Marks.VersionOf(shortName, addonData)
-    local M = GuildOS.Mesh
-    return (M and M.GetPeerVersion and M:GetPeerVersion(shortName)) or (addonData and addonData.addonVersion)
+function Marks.VersionOf(addonData)
+    return addonData and addonData.addonVersion
 end
 
 -- The guild roster once: byKey[key] = { status, version }, count.cur/old/none, latest, and `oldest` (the oldest
@@ -195,7 +182,7 @@ function Marks.Scan()
             local r = scanRows[key]
             if not r then r = {}; scanRows[key] = r end
             r.installed = (d and d.lastUpdate and d.lastUpdate > 0) and true or false
-            r.version, r.stamp = Marks.VersionOf(short, d), scanStamp
+            r.version, r.stamp = Marks.VersionOf(d), scanStamp
             if r.installed then latest = Marks.Newer(latest, r.version) end
         end
     end
@@ -1743,9 +1730,6 @@ function GuildOS:CreateRosterPanel(parent, host)
                     entry.vault = addonData.vault
                     entry.race = addonData.race or ""
                     entry.lastUpdate, entry.lastSync = addonData.lastUpdate or 0, addonData.lastSync or 0
-                    -- Prefer the live version a member is broadcasting on the mesh
-                    -- (realm-wide, fresher than the last guild sync) over the stored
-                    -- one, so an update shows up before CommSystem re-syncs.
                     entry.addonVersion = gos.version
                     entry.hasAddonData = (addonData.lastUpdate ~= nil and addonData.lastUpdate ~= 0)
                     -- Guild OS on them and the newest seen in the guild (the marks, the column), and
@@ -2068,9 +2052,9 @@ function CreateRosterRow(parent, rowIndex, uid, host)
     row.classText    = cell(11, "LEFT")
     row.raceText     = cell(11, "LEFT", C.silver)
     row.ilvlText     = cell(nil, "CENTER", nil, "tableNum")
-    row.profText     = cell(10, "LEFT")
-    row.zoneText     = cell(10, "LEFT")
-    row.lastSeenText = cell(10, "RIGHT", C.silver)
+    row.profText     = cell(UI.SP.META, "LEFT")
+    row.zoneText     = cell(UI.SP.META, "LEFT")
+    row.lastSeenText = cell(UI.SP.META, "RIGHT", C.silver)
 
     -- Which elements belong to which column, so a dropped column takes
     -- everything it owns with it.
@@ -2177,7 +2161,7 @@ end
 
 ----------------------------------------------------------------------
 -- From the alliance (alianca.md §3.2): the allied guilds' members as rows of the Members table, read-only.
--- `rank` is the member's guild, `isOnline` the best effort of the channel and the mesh (Alliance:OnlineNow).
+-- `rank` is the member's guild, `isOnline` the best effort of the alliance channel (Alliance:OnlineNow).
 -- The search, a level query and the class chip filter them as they do the guild's.
 ----------------------------------------------------------------------
 local ROLE_LABEL = { TANK = "Tank", HEALER = "Healer", DPS = "DPS" }
@@ -3578,7 +3562,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     -- The Recruiting sub-tab (#373, #449 the mockup's "Recruitment ad"): cards on the wood, two columns
     -- from Forms.TWO_W. On the left how the ad goes out: posting (on or off, the interval, Send now), the
     -- message beside the chat line it makes, the channels as pills, and which members help. On the right
-    -- what greets and invites: the welcome, the auto-invite, the beacon and, where its module runs, the
+    -- what greets and invites: the welcome, the auto-invite and, where its module runs, the
     -- join requests. Each card saves on its own: a switch or a pill at once, a card's fields with its one
     -- Save (Enter in a field does the same).
     ----------------------------------------------------------------
@@ -4228,26 +4212,6 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     end
 
     ----------------------------------------------------------------
-    -- Recruitment Beacon (Chehul mesh): realm/city-wide ad, officer-only
-    ----------------------------------------------------------------
-    local beaconCard = board:Card(L["Recruitment Beacon (mesh)"])
-    local beaconLine = StatusLine(beaconCard, false)
-    local beaconStatus = beaconLine.word
-    beaconCard:Note(L["Lives in the mesh and keeps circulating even when you're offline."])
-    local editBeaconBtn = Forms:Button(beaconCard, L["Edit Beacon"])
-    editBeaconBtn:SetScript("OnClick", function()
-        if GuildOS.ShowRecruitBeacon then GuildOS:ShowRecruitBeacon() end
-    end)
-    beaconCard:Actions({ editBeaconBtn })
-    local BROADCASTING, BEACON_OFF = plain(L["|cff4CFF4CBroadcasting|r"]), plain(L["|cff888888Off|r"])
-    local function UpdateBeaconStatus()
-        local ad = GuildOS.RecruitBeacon and GuildOS.RecruitBeacon:GetAd()
-        local on = ad and ad.enabled
-        paint(beaconStatus, on and BROADCASTING or BEACON_OFF, on and P.ok or P.textSoft)
-    end
-    UpdateBeaconStatus()
-
-    ----------------------------------------------------------------
     -- Join requests: people with no guild who asked this one to take them
     ----------------------------------------------------------------
     -- Not where the module never starts (Anniversary): a card with nothing behind it.
@@ -4301,7 +4265,6 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
         refreshRankDrop()
         UpdateRecruitStatus()
         UpdateWelcomeStatus()
-        UpdateBeaconStatus()
         UpdateRequestsStatus()
         updatePreview()
         refreshCustomChans()   -- last: it lays the tab out again
@@ -4310,7 +4273,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     -- What the tests read.
     root.recruitBoard = board
     root.recruitCards = { post = postCard, message = msgCard, channels = chanCard, help = helpCard,
-        welcome = welcomeCard, invite = aiCard, beacon = beaconCard }
+        welcome = welcomeCard, invite = aiCard }
 
     root:SetScript("OnShow", function()
         layoutTabs()

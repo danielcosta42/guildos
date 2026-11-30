@@ -23,7 +23,7 @@ end
 local FILES = {
   "UI/CommunityPanel.lua", "UI/CalendarPanel.lua", "UI/JournalPanel.lua", "UI/AchievementsPanel.lua",
   "Modules/Bulletin.lua", "Modules/Polls.lua", "Modules/CallToArms.lua",
-  "UI/FeaturePanels.lua", "Modules/RecruitScanner.lua", "Modules/RecruitmentSystem.lua", "UI/RecruitBeacon.lua",
+  "UI/FeaturePanels.lua", "Modules/RecruitScanner.lua", "Modules/RecruitmentSystem.lua",
   "UI/LootWindow.lua", "Modules/LootMaster.lua", "UI/PointsPanel.lua", "UI/CorePanel.lua", "UI/AuditPanel.lua",
   "UI/RaiderPanel.lua", "UI/RaidToolsPanel.lua", "UI/LootCouncil.lua",
   "UI/GroupsPanel.lua", "UI/AlliancePanel.lua", "UI/ManagementPanel.lua", "UI/WebPanel.lua",
