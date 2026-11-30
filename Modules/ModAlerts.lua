@@ -780,8 +780,10 @@ function ModAlerts:OnClaim(env, sender)
     if not GuildOS:IsOfficer() or type(env) ~= "table" or env.act ~= "claim" then return end
     local k = type(env.data) == "table" and env.data.k
     if type(k) ~= "string" or not k:match("^%x%x%x%x%x%x%x%x$") then return end
-    local by = shortName(sender)
-    if by == myName() then return end
+    -- An addon sender: mine by GuildOS:IsMySender, never a namesake's; on WoW: Forever "Ana-Costa" is shown as
+    -- "Ana Costa", where the first name alone took an officer named Ana for me (#482).
+    if GuildOS:IsMySender(sender) then return end
+    local by = GuildOS:ShortName(sender) or "?"
     self:_PruneClaims(GetServerTime())
     if self.claims[k] then return end   -- first claim held wins on this client
     self.claims[k] = { at = GetServerTime(), by = by }

@@ -354,9 +354,9 @@ local function rateLimited(store, sender, seconds, schedule)
 end
 Groups._RateLimited = rateLimited
 
+-- The roster's key and name: on WoW: Forever "Ana-Costa" is "Ana Costa", never "Ana" (2.9.6, #482).
 local function keyOf(sender)
-    local short = sender:match("^([^-]+)") or sender
-    return GuildOS:GetPlayerKey(short, sender:match("-(.+)$") or GetRealmName()), short
+    return GuildOS:SenderKey(sender), GuildOS:ShortName(sender)
 end
 
 ----------------------------------------------------------------------
@@ -853,7 +853,7 @@ function Groups:OnWhisper(text, sender, schedule)
     if not g or self:OpenSpots(g.need) == 0 or not GuildOS.Compat.CanInvite() then return false end
     local key, shown = GuildOS:RosterKey(sender)
     if not key or key == myKey() then return false end
-    local short = shown or sender:match("^([^-]+)") or sender
+    local short = shown or GuildOS:ShortName(sender)
     local members = GuildOS.Compat.GroupRoster()
     if GuildOS.Compat.InGroup(members, key) then return false end
     if rateLimited(state().whisperCd, key, WHISPER_COOLDOWN, schedule) then return false end

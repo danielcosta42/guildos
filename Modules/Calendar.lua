@@ -243,6 +243,7 @@ local function newId()
 end
 
 local function keyOf(name)
+    name = GuildOS:SenderName(name)   -- Forever's sender "Ana-Costa" is "Ana Costa" (#482); elsewhere as given
     local short = (name or ""):match("^([^-]+)") or name
     -- Retail: the sender's own realm, or two connected-realm namesakes are one person (ADR-0026).
     local realm = GuildOS.Client.isRetail and (name or ""):match("^[^-]+%-(.+)$") or GetRealmName()
@@ -1106,7 +1107,7 @@ function Calendar:OnSync(env, sender)
             e.rsvps = e.rsvps or {}
             e.rsvps[keyOf(sender)] = {
                 status = d.status, role = d.role, class = d.class,
-                name = (sender or ""):match("^([^-]+)") or sender, ts = GetServerTime(),
+                name = GuildOS:ShortName(sender), ts = GetServerTime(),
             }
             self:Refresh()
         end

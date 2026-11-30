@@ -2242,13 +2242,14 @@ function CoreManager:InitSync()
         local d = env.data
         if not d or not d.coreName or type(sender) ~= "string" or sender == "" then return end
         if not GuildOS:IsOfficer() then return end
-        local short = sender:match("^([^-]+)") or sender
-        local playerKey = GuildOS:GetPlayerKey(short, sender:match("-(.+)$"))
+        -- The roster's name and key: on WoW: Forever "Ana-Costa" is "Ana Costa", never "Ana" (2.9.6, #482).
+        local short = GuildOS:ShortName(sender)
+        local playerKey = GuildOS:SenderKey(sender)
         local info = type(d.info) == "table" and d.info or {}
         info.name = short
         -- The class the guild roster (the server's) gives the sender, else one the payload names
         -- that exists, else warrior; the role is then one that class can play (#94).
-        local rec = GuildOS:GetMemberRecord(short, sender:match("-(.+)$"))
+        local rec = GuildOS:GetMemberRecord(short, GuildOS:SenderRealm(sender))
         local cls = rec and rec.class
         if not self.CLASS_ROLES[cls] then cls = self.CLASS_ROLES[info.class] and info.class or "WARRIOR" end
         info.class = cls

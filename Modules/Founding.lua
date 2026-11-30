@@ -33,8 +33,7 @@ local function dayOf(t) return t - t % DAY end
 local function myKey() return GuildOS:GetPlayerKey(Compat.PlayerName()) end
 
 local function senderKey(sender)
-    local short = sender:match("^([^-]+)") or sender
-    return GuildOS:GetPlayerKey(short, sender:match("-(.+)$"))
+    return GuildOS:SenderKey(sender)   -- Forever's "Ana-Costa" is the roster's "Ana Costa", never "Ana" (#482)
 end
 
 local function isInt(v) return type(v) == "number" and v == math.floor(v) end

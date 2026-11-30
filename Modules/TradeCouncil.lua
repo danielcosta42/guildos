@@ -680,7 +680,7 @@ function TradeCouncil:OnAddonMessage(prefix, msg, channel, sender)
     if Compat.IsSecret(prefix, msg, channel, sender) then return end
     if prefix ~= self.PREFIX or channel ~= CHANNEL then return end
     if type(msg) ~= "string" or type(sender) ~= "string" or sender == "" then return end
-    local from = GuildOS:KeyOfRosterName(sender)
+    local from = GuildOS:SenderKey(sender)   -- the helper every module reads a sender with (#482)
     if from == me() or not GuildOS:IsGuildmate(from) then return end   -- mine was applied when sent
     local kind, rest = msg:match("^(%u)|(.+)$")
     local handler = kind and HANDLERS[kind]

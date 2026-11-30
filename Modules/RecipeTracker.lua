@@ -748,9 +748,8 @@ function RecipeTracker:HandleIncoming(sender, data)
     end
 
     -- Build player key from sender
-    local senderName = sender:match("^([^-]+)") or sender
-    local realm = sender:match("-(.+)$") or GetRealmName()
-    local key = GuildOS:GetPlayerKey(senderName, realm)
+    local key = GuildOS:SenderKey(sender)   -- the roster's, a surname and all on WoW: Forever (#482)
+    if not key then return end
 
     self:Put(key, profName, recipes, self:OwnKeys()[key])
 end

@@ -414,7 +414,7 @@ function WV:OnEnvelope(env, sender)
     if not s or type(env) ~= "table" or type(env.data) ~= "table" then return end
     local d, act = env.data, env.act
     -- What a player says of themselves. (The relay's "pair" and "got" are gone: dropped like any other act.)
-    local from = type(sender) == "string" and sender ~= "" and GuildOS:LocalMemberKey(GuildOS:KeyOfRosterName(sender)) or nil
+    local from = type(sender) == "string" and sender ~= "" and GuildOS:LocalMemberKey(GuildOS:SenderKey(sender)) or nil
     local k = type(d.k) == "string" and d.k ~= "" and #d.k <= 96 and not d.k:find("[|\r\n]") and GuildOS:LocalMemberKey(d.k) or nil
     if not (from and k) then return end
     local at = wholeAt(d.at)

@@ -390,9 +390,10 @@ check(not prof:find("function Professions:ProjectAll()", 1, true) and not prof:f
 check(prof:find('if event == "PLAYER_LOGOUT" then\n        GuildOS.db.recipes = nil', 1, true), "D4: and an older view is never saved")
 
 -- ── N14: the roster key is GuildOS:KeyOfRosterName's ────────────────────
+-- The guild bank keys addon senders: GuildOS:SenderKey, KeyOfRosterName of the sender read as the roster spells it (#482).
 for _, f in ipairs({ "Modules/GuildBank.lua", "Modules/CraftOrders.lua", "Modules/Professions.lua", "Modules/Founding.lua" }) do
   local s = read(f)
-  check(s:find("GuildOS:KeyOfRosterName(name)", 1, true)
+  check((s:find("GuildOS:KeyOfRosterName(name)", 1, true) or s:find("GuildOS:SenderKey(name)", 1, true))
     and not s:find('GetPlayerKey(name:match("^([^-]+)") or name, name:match(', 1, true), "N14: " .. f .. " reads a roster key one way")
 end
 

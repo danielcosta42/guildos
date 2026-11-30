@@ -62,12 +62,12 @@ function ProfSync:ScheduleSummary(delay)
 end
 
 -- The member key of a guildmate sender, or nil when the sender is not in the guild roster.
--- The key comes from who sent the message, never from what it says.
+-- The key comes from who sent the message, never from what it says. On WoW: Forever a sender is "First-Surname": a
+-- cut at the hyphen looked up the first name alone, refused the member or filed them under a namesake (2.9.6, #482).
 function ProfSync:SenderKey(sender)
     if type(sender) ~= "string" then return nil end
-    local short = sender:match("^([^-]+)") or sender
-    if not GuildOS:GetMemberRecord(short, sender:match("-(.+)$")) then return nil end
-    return GuildOS.Professions.KeyFor(sender)
+    if not GuildOS:GetMemberRecord(GuildOS:ShortName(sender), GuildOS:SenderRealm(sender)) then return nil end
+    return GuildOS:SenderKey(sender)
 end
 
 function ProfSync:OnEnvelope(env, sender)

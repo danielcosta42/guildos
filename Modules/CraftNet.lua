@@ -33,8 +33,11 @@ CraftNet.TTL    = 45             -- seconds an in-flight query stays open
 CraftNet.active = {}
 local queryCounter = 0
 
+-- A sender without its realm: the roster's whole "Ana Costa" on WoW: Forever, where Ambiguate's "short" kept "Ana"
+-- (the asker answered its own query, and Ana Costa and Ana Lima were one result); the name before the hyphen
+-- elsewhere, as Ambiguate gave it (#482).
 local function ShortName(name)
-    return (Ambiguate and Ambiguate(name or "", "short")) or name
+    return GuildOS:ShortName(name or "") or name
 end
 
 ----------------------------------------------------------------------
