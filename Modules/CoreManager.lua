@@ -806,20 +806,167 @@ function CoreManager:GetPenalties(coreName)
     return out
 end
 
--- A weight is a whole number of points from 0 (off) to 100.
+-- Where a scope's weights live: the guild's ("") in db.attendancePenalties, a core's in its own table.
+-- Beside them, when an officer set each weight (#487), per weight: db.attendancePenaltyAt[key],
+-- core.attendance.penaltyAt[key]. A weight with no stamp was never set by an officer this client heard
+-- since 2.9.8 (or is the default): it is never sent, and never vouched for to the site.
+-- `make` creates the tables; without it a scope that has none answers nil.
+local function penaltyScope(self, coreName, make)
+    if coreName == "" then
+        local db = GuildOS.db
+        if make then
+            db.attendancePenalties = db.attendancePenalties or {}
+            if type(db.attendancePenaltyAt) ~= "table" then db.attendancePenaltyAt = {} end
+        end
+        return db.attendancePenalties, type(db.attendancePenaltyAt) == "table" and db.attendancePenaltyAt or nil
+    end
+    local core = make and self:GetCore(coreName) or self:FindCore(coreName)
+    if not core then return nil end
+    if make then
+        if not core.attendance           then core.attendance           = {} end
+        if not core.attendance.penalties then core.attendance.penalties = {} end
+        if type(core.attendance.penaltyAt) ~= "table" then core.attendance.penaltyAt = {} end
+    end
+    local att = core.attendance
+    return att and att.penalties, att and type(att.penaltyAt) == "table" and att.penaltyAt or nil
+end
+
+local PENALTY_FUTURE_SLACK = 300   -- seconds a peer's clock may run ahead of this one, as for loot
+
+-- A stamp as it may be kept: a whole number of server seconds, never past this clock's slack.
+local function penaltyStamp(at)
+    at = tonumber(at)
+    if not (at and at >= 1 and at < math.huge) then return nil end
+    return math.floor(math.min(at, GetServerTime() + PENALTY_FUTURE_SLACK))
+end
+
+-- A weight is a whole number of points from 0 (off) to 100. A change is stamped, that weight alone, with
+-- the realm's clock (#487) and told to the other officers; the newest stamp wins per weight, here and on
+-- the site (guildos-web #900/#904). The weights the officer did not touch keep whatever stamp they had,
+-- or none.
 function CoreManager:SetPenalty(key, value, coreName)
     if DEFAULT_PENALTIES[key] == nil then return end
     value = math.max(0, math.min(100, math.floor(tonumber(value) or 0)))
-    if coreName == "" then
-        GuildOS.db.attendancePenalties = GuildOS.db.attendancePenalties or {}
-        GuildOS.db.attendancePenalties[key] = value
-        return
+    if coreName == nil then   -- the active core, as before; none is no scope (the guild's is "")
+        coreName = self:GetActiveName()
+        if type(coreName) ~= "string" or coreName == "" then return end
     end
-    local core = self:GetCore(coreName)
-    if not core then return end
-    if not core.attendance           then core.attendance           = {} end
-    if not core.attendance.penalties then core.attendance.penalties = {} end
-    core.attendance.penalties[key] = value
+    local own, at = penaltyScope(self, coreName, true)
+    if not own then return end
+    if own[key] == value then return end   -- the same weight again is no change, and no newer stamp
+    own[key] = value
+    at[key] = math.max(GetServerTime(), (tonumber(at[key]) or 0) + 1)
+    self:PublishPenalties(coreName)
+end
+
+-- The stamp of each weight a tag shows, as this client reads it (server seconds, by key), or nil when
+-- none has one; and, by key, which of them the tag inherits. A weight's stamp is the one of the scope it
+-- is read from:
+--   * the core's own weight, set and stamped: the core's stamp for that key;
+--   * one the core reads from the guild's, set and stamped there: the guild's stamp for that key, marked
+--     inherited. The site lets a core's own weight beat an inherited one whatever their times, and between
+--     two of one kind the newer (guildos-web #904): another officer's guild change, made before it heard of
+--     a core's own weight, never keeps that core's own weight off the site;
+--   * a default, or a weight from before 2.9.8 nobody stamped: none. Another officer may hold a weight
+--     that never reached this client, and nothing here vouches for it.
+-- The guild's tag ("") reads the guild's own weights: never inherited. A tag no core here has reads the
+-- guild's for a core this client does not know: inherited.
+function CoreManager:GetPenaltyStamps(coreName)
+    coreName = coreName or ""
+    local guild, guildAt = penaltyScope(self, "", false)
+    local own, ownAt
+    if coreName ~= "" then own, ownAt = penaltyScope(self, coreName, false) end
+    local out, inherited, any = {}, {}, false
+    for key in pairs(DEFAULT_PENALTIES) do
+        local t
+        if own and own[key] ~= nil then
+            t = ownAt and penaltyStamp(ownAt[key])
+        elseif guild and guild[key] ~= nil then
+            t = guildAt and penaltyStamp(guildAt[key])
+            if t and coreName ~= "" then inherited[key] = true end
+        end
+        if t then out[key], any = t, true end
+    end
+    if not any then return nil end
+    return out, inherited
+end
+
+-- One scope's stamped weights to the other officers, each with its own stamp: when one changes, and on
+-- the officers' regular sync. Only what an officer set since the stamp: never a weight the scope does not
+-- set, nor a default, nor one from before 2.9.8 nobody stamped. It travels with the cores (domain
+-- "core.roster", action "penalties"), which a client from before ignores: it carries no `members`, and
+-- the guild's own (`coreName` "") is no core name to it.
+function CoreManager:PublishPenalties(coreName)
+    if not (GuildOS.SyncService and GuildOS:IsOfficer()) then return end
+    local own, at = penaltyScope(self, coreName, false)
+    if not (own and at) then return end
+    local data, stamps, rev = { coreName = coreName }, {}, nil
+    for key in pairs(DEFAULT_PENALTIES) do
+        local t = penaltyStamp(at[key])
+        if t and own[key] ~= nil then
+            data[key], stamps[key] = own[key], t
+            if not rev or t > rev then rev = t end
+        end
+    end
+    if not rev then return end
+    data.at = stamps
+    GuildOS.SyncService:Publish("core.roster", "penalties", data, { rev = rev })
+end
+
+function CoreManager:PublishAllPenalties()
+    self:PublishPenalties("")
+    for _, name in ipairs(self:GetSortedNames()) do self:PublishPenalties(name) end
+end
+
+-- Another officer's weights for a scope (the handler has checked the officer). Per weight, the newest
+-- stamp wins, the weight and its stamp together; a weight the message does not carry keeps what this
+-- client has. A weight that is not a whole number from 0 to 100, or that comes without a stamp, refuses
+-- the message whole. A core this client does not have is not made by this message. Returns whether
+-- anything applied.
+function CoreManager:OnPenaltiesSync(env)
+    local d = env and env.data
+    if type(d) ~= "table" or type(d.coreName) ~= "string" or #d.coreName > CORE_NAME_MAX then return false end
+    if type(d.at) ~= "table" then return false end
+    local incoming, any = {}, false
+    for key in pairs(DEFAULT_PENALTIES) do
+        local v = d[key]
+        if v ~= nil then
+            if type(v) ~= "number" or v ~= math.floor(v) or v < 0 or v > 100 then return false end
+            local t = penaltyStamp(d.at[key])
+            if not t then return false end
+            incoming[key], any = { v = v, at = t }, true
+        end
+    end
+    if not any then return false end
+    if d.coreName ~= "" and not self:FindCore(d.coreName) then return false end
+    local own, at = penaltyScope(self, d.coreName, true)
+    local applied = false
+    for key, w in pairs(incoming) do
+        local mine = penaltyStamp(at[key])
+        if not mine or w.at > mine then
+            own[key], at[key], applied = w.v, w.at, true
+        end
+    end
+    if applied then self:RebuildSoon() end
+    return applied
+end
+
+-- Attendance scored again with the weights that came in, once for a burst: the officers' regular sync
+-- sends every core's at once, and each would otherwise rebuild the whole history. Without a timer (a
+-- client that has none), at once.
+local REBUILD_DELAY = 1
+local function rebuildNow()
+    CoreManager._rebuildPending = nil
+    local tracker = GuildOS.RaidTracker
+    if tracker and tracker.RebuildAttendanceFromSessions then tracker:RebuildAttendanceFromSessions() end
+    if GuildOS.coresPanelRefresh then GuildOS.coresPanelRefresh() end
+end
+function CoreManager:RebuildSoon()
+    local RT = GuildOS.RaidTracker
+    if not (RT and RT.RebuildAttendanceFromSessions) or self._rebuildPending then return end
+    if not GuildOS.Compat.HasTimer() then return rebuildNow() end
+    self._rebuildPending = true
+    GuildOS.Compat.After(REBUILD_DELAY, rebuildNow)
 end
 
 ----------------------------------------------------------------------
@@ -2264,6 +2411,13 @@ function CoreManager:InitSync()
     -- before them ignores, as they carry no `members`. Never one older than what this client has.
     GuildOS.SyncService:On("core.roster", function(env, sender)
         local d = env.data
+        -- A scope's attendance weights (#487), the guild's own under coreName "".
+        if env.act == "penalties" then
+            if GuildOS:IsOfficerByName(sender) and self:OnPenaltiesSync(env) and GuildOS.coresPanelRefresh then
+                GuildOS.coresPanelRefresh()
+            end
+            return
+        end
         if type(d) ~= "table" or type(d.coreName) ~= "string" or d.coreName == "" then return end
         local discord = env.act == "discord" or env.act == "discordList"
         -- A core's own loot system and rule (issue #338).
