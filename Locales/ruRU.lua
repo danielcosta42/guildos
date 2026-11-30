@@ -5316,3 +5316,9 @@ L["Export written: %s"] = "Экспорт записан: %s"
 L["Publish to guildos.me"] = "Публиковать на guildos.me"
 L["Click: settings. Drag: move."] = "Щелчок: настройки. Перетаскивание: переместить."
 L["That screen is in the full GuildOS. GuildOS Lite keeps the data and guildos.me working; type /gos for its settings."] = "Это окно есть в полном GuildOS. GuildOS Lite поддерживает данные и guildos.me; введите /gos для его настроек."
+
+-- GuildOS Lite: the family on its Options page (issue #480; Lite/Options.lua)
+L["Family: none heard yet. guildos.me sends it through the companion, or an officer's GuildOS relays it."] = "Семья: пока не получена. guildos.me присылает её через компаньон, или её передаёт GuildOS офицера."
+L["Family: %s, %d guilds; its channel: %s."] = "Семья: %s, гильдий: %d; её канал: %s."
+L["joined"] = "подключён"
+L["not joined (/gos family join)"] = "не подключён (/gos family join)"

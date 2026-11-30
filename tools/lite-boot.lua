@@ -6,6 +6,10 @@
 --   * Lite loads none of the full addon's UI: no GuildOS.Style, Kit, Salao or window, and no frame is dressed with a
 --     texture or font under Media\ but the one logo (LITE_ART), nor with a custom backdrop or a flat painted
 --     texture (WHITE8x8): only the game's own textures;
+--   * a Lite officer whose companion inbox names a family (LITE_BOOT_FAMILY=1, run from here) joins the family's
+--     channel at login, and its chat round-trips;
+--   * the family's chat round-trips: the player's /g goes out on the family's channel, and a line from another guild
+--     of the family comes back as /g (and the same is printed for the full addon);
 --   * the guild's database resolves into GuildOSLiteDB, which GuildOSDB points at;
 --   * with both enabled (LITE_BOOT_BOTH=1, run from here), Lite yields: the full addon's GuildOS, inbox and login
 --     are untouched, one line asks the player to disable one of the two, and at logout the full addon's database is
@@ -21,6 +25,10 @@ ADDON = ADDON or "."
 
 local FULL = os.getenv("LITE_BOOT_FULL") == "1"
 local BOTH = os.getenv("LITE_BOOT_BOTH") == "1"
+local FAMILY = os.getenv("LITE_BOOT_FAMILY") == "1"
+-- A family of two guilds (site spec 127), ours the main, as the companion's GOSGILD1 carries it.
+local FAMILY_BLOCK = { v = 1, main = "Big Guild", key = string.rep("a1B2", 8), version = 1,
+  guilds = { { name = "Big Guild", main = true, self = true }, { name = "Branch Guild" } } }
 local HEAP_BUDGET_KB = 14 * 1024     -- the plan's ceiling, after a full collection, the UI closed
 local FRAME_MS = 200                 -- tools/boot-perf.lua's: no single dispatch of the login over it
 local LITE_ART = { ["Interface\\AddOns\\GuildOSLite\\Media\\lite-logo"] = true,
@@ -70,6 +78,30 @@ end
 
 if not FULL and not BOTH then ALLOC_TOC, ALLOC_ADDON = "GuildOSLite.toc", "GuildOSLite" end
 
+-- A Lite officer whose companion left a GOSGILD1 naming the family (LITE_BOOT_FAMILY=1, run from here): the game's
+-- channels as the client keeps them (joined only once asked), and the saved guild database with publishing on.
+local joinedChannels = {}
+if FAMILY then
+  ALLOC_BEFORE_LOGIN = function()
+    local function join(name)
+      if type(name) == "string" then joinedChannels[name:lower()] = true end
+      return 5, name
+    end
+    JoinTemporaryChannel, JoinChannelByName = join, join
+    GetChannelName = function(name)
+      if type(name) == "number" then return name, "Channel" .. name end
+      if type(name) == "string" and joinedChannels[name:lower()] then return 5, name end
+      return 0, nil
+    end
+    GuildOSLiteDB = { _dbVersion = 2, ["Big Guild-Forever"] = { version = 1, settings = { companion = true } } }
+    local LibDeflate = LibStub("LibDeflate")
+    local json = GuildOS.Companion.EncodeJson({ fmt = "GOSGILD1", v = 1, guild = "Big Guild", at = GetServerTime() - 60,
+      family = FAMILY_BLOCK })
+    GuildOSInbox = { "GOSGILD1:" .. LibDeflate:EncodeForPrint(LibDeflate:CompressDeflate(json)) }
+    GuildOSInboxAck = { at = GetServerTime() - 60, members = 10 }
+  end
+end
+
 -- Both enabled: the full addon loads (OptionalDeps), then Lite's files run with the full GuildOS in place.
 local said, fullTable, fullInbox = {}, nil, nil
 if BOTH then
@@ -90,6 +122,43 @@ ALLOC_BEFORE_LOAD = function()
   loadStart = os.clock()
 end
 if not BOTH then ALLOC_AFTER_LOAD = function() loadMs = (os.clock() - loadStart) * 1000 end end
+
+-- The family's chat (site spec 127, Modules/Family.lua): the player's /g goes out on the family's hidden channel, and
+-- a line from another guild of the family comes back as /g in the chat frames. Answers (sent, shown, why not).
+local function familyRoundTrip(h, joinedAtLogin)
+  local F, Link, Compat = GuildOS.Family, GuildOS.AllianceLink, GuildOS.Compat
+  if not (F and Link) then return false, false, "Family or AllianceLink absent" end
+  if not joinedAtLogin then
+    local fam = F.Read(FAMILY_BLOCK, "Big Guild")
+    if not fam then return false, false, "the block does not read" end
+    GuildOS.db.familySite = fam
+    if not F:EnsureJoined() then return false, false, "the channel is not joined" end
+  end
+  if not F:ChannelIndex() then return false, false, "the channel is not joined" end
+  local name, index = F:ChannelName(), F:ChannelIndex()
+  local sent, send0 = {}, Compat.SendChannelMessage
+  Compat.SendChannelMessage = function(text, i) sent[#sent + 1] = { text, i }; return true end
+  Link:OnPlayerChat("GUILD", "hello family")   -- what Compat.HookChatSend calls on the player's /g
+  Compat.SendChannelMessage = send0
+  local out = false
+  for _, m in ipairs(sent) do
+    local kind, code, text = Link.Decode(m[1])
+    if m[2] == index and kind == "G" and code == Link.Code("Big Guild") and text == "hello family" then out = true end
+  end
+  local shown, replay0, shows0 = {}, Compat.ReplayChatEvent, Compat.ChatFrameShows
+  Compat.ChatFrameShows = function(f) return f == ChatFrame1 end
+  Compat.ReplayChatEvent = function(_, event, text) shown[#shown + 1] = { event, text }; return true end
+  local line = Link.Split("G", Link.Code("Branch Guild"), "hello from the branch", "Branch Guild")[1]
+  h.FIRE("CHAT_MSG_CHANNEL", line, "Bob-Forever", "Common", "5. " .. name, "", "", 0, index, name, 0, 777,
+    "Player-1-00009999")
+  Compat.ReplayChatEvent, Compat.ChatFrameShows = replay0, shows0
+  local back = false
+  for _, e in ipairs(shown) do
+    if e[1] == "CHAT_MSG_GUILD" and tostring(e[2]):find("hello from the branch", 1, true)
+      and tostring(e[2]):find("Branch Guild", 1, true) then back = true end
+  end
+  return out, back, string.format("%d sent, %d shown", #sent, #shown)
+end
 
 local settledErrs = {}
 ALLOC_SETTLED = function(errs) for i, e in ipairs(errs) do settledErrs[i] = e end end
@@ -150,7 +219,23 @@ ALLOC_HARNESS = function(h)
   local line = string.format("%s: files load %.0f ms, heap %.0f KB after a full collection, longest login dispatch %.0f ms, "
     .. "longest of the first three minutes %.0f ms, idle garbage %.0f KB a minute, %d handler errors",
     FULL and "full" or "lite", loadMs or -1, heap, login * 1000, slow * 1000, idle, #errs)
-  if FULL then print(line); os.exit(0) end
+  if FAMILY then
+    local F = GuildOS.Family
+    check(#errs == 0, "no handler errors at a family login: " .. tostring(errs[1]))
+    check(F:Get() ~= nil and GuildOS.db.familySite ~= nil, "the family is read from the companion's GOSGILD1 at login")
+    local name = F:ChannelName()
+    check(name and joinedChannels[name:lower()] and F:ChannelIndex(), "the family's channel is joined at login: " .. tostring(name))
+    local out, back, why = familyRoundTrip(h, true)
+    check(out, "family chat: the player's /g goes out on the family's channel (" .. why .. ")")
+    check(back, "family chat: another family guild's line is shown as /g (" .. why .. ")")
+    print(string.format("family: Lite joins %s at login, sends and shows its lines, %d checks passed", name, checks))
+    os.exit(0)
+  end
+  if FULL then
+    local out, back, why = familyRoundTrip(h)
+    print(line .. string.format("; family chat: out %s, back %s (%s)", tostring(out), tostring(back), why))
+    os.exit(0)
+  end
 
   for i = 1, math.min(#errs, 15) do io.stderr:write("  " .. errs[i] .. "\n") end
   check(#errs == 0, #errs .. " handler errors under the stub")
@@ -165,6 +250,11 @@ ALLOC_HARNESS = function(h)
     check(not p:find("[\\/]Media[\\/]") or LITE_ART[p], "no GuildOS art in Lite: " .. p)
   end
   check(heap < HEAP_BUDGET_KB, string.format("heap %.0f KB, budget %d", heap, HEAP_BUDGET_KB))
+
+  -- The family's chat works in Lite (decision D1): out on the family channel, back as /g.
+  local famOut, famBack, famWhy = familyRoundTrip(h)
+  check(famOut, "family chat: the player's /g goes out on the family's channel (" .. famWhy .. ")")
+  check(famBack, "family chat: another family guild's line is shown as /g (" .. famWhy .. ")")
 
   -- Every /gos verb runs: none raises, whatever screen of the full addon it would open.
   local verbs, seen = {}, {}
@@ -281,6 +371,13 @@ ALLOC_HARNESS = function(h)
     if p then p:close() end
     io.write(out)
     check(out:find("EXIT 0", 1, true) ~= nil, "the run with both enabled passes")
+  end
+  if interp then
+    local p = io.popen("LITE_BOOT_FAMILY=1 " .. interp .. " -e 'ADDON=\"" .. ADDON .. "\"' " .. ADDON .. "/tools/lite-boot.lua 2>&1; echo EXIT $?")
+    local out = p and p:read("*a") or ""
+    if p then p:close() end
+    io.write(out)
+    check(out:find("EXIT 0", 1, true) ~= nil, "the family login run passes")
   end
   print(string.format("lite-boot: %d checks passed", checks))
   os.exit(0)

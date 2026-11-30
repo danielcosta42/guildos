@@ -5316,3 +5316,9 @@ L["Export written: %s"] = "내보내기 기록: %s"
 L["Publish to guildos.me"] = "guildos.me에 게시"
 L["Click: settings. Drag: move."] = "클릭: 설정. 드래그: 이동."
 L["That screen is in the full GuildOS. GuildOS Lite keeps the data and guildos.me working; type /gos for its settings."] = "그 화면은 전체 GuildOS에 있습니다. GuildOS Lite는 데이터와 guildos.me를 유지합니다. 설정은 /gos를 입력하세요."
+
+-- GuildOS Lite: the family on its Options page (issue #480; Lite/Options.lua)
+L["Family: none heard yet. guildos.me sends it through the companion, or an officer's GuildOS relays it."] = "가문: 아직 받지 못했습니다. guildos.me가 컴패니언으로 보내거나, 관리자의 GuildOS가 전달합니다."
+L["Family: %s, %d guilds; its channel: %s."] = "가문: %s, 길드 %d개; 채널: %s."
+L["joined"] = "참여함"
+L["not joined (/gos family join)"] = "참여 안 함 (/gos family join)"

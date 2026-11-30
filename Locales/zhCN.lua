@@ -5316,3 +5316,9 @@ L["Export written: %s"] = "导出已写入：%s"
 L["Publish to guildos.me"] = "发布到 guildos.me"
 L["Click: settings. Drag: move."] = "点击：设置。拖动：移动。"
 L["That screen is in the full GuildOS. GuildOS Lite keeps the data and guildos.me working; type /gos for its settings."] = "该界面属于完整版 GuildOS。GuildOS Lite 保持数据和 guildos.me 正常运作；输入 /gos 查看其设置。"
+
+-- GuildOS Lite: the family on its Options page (issue #480; Lite/Options.lua)
+L["Family: none heard yet. guildos.me sends it through the companion, or an officer's GuildOS relays it."] = "家族：尚未收到。guildos.me 通过伴侣程序发送，或由官员的 GuildOS 转发。"
+L["Family: %s, %d guilds; its channel: %s."] = "家族：%s，%d 个公会；频道：%s。"
+L["joined"] = "已加入"
+L["not joined (/gos family join)"] = "未加入（/gos family join）"

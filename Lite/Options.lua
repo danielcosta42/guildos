@@ -178,6 +178,18 @@ local function build()
             health:SetText("")
         end
     end)
+    -- The family (site spec 127): it reaches this client from the companion's inbox or from an officer's GuildOS.
+    local family = line()
+    onRefresh(function()
+        local F = GuildOS.Family
+        local fam = F and GuildOS.db and F:Get()
+        if not fam then
+            family:SetText(L["Family: none heard yet. guildos.me sends it through the companion, or an officer's GuildOS relays it."])
+        else
+            family:SetText(string.format(L["Family: %s, %d guilds; its channel: %s."], fam.main or "?", #(fam.guilds or {}),
+                F:ChannelIndex() and L["joined"] or L["not joined (/gos family join)"]))
+        end
+    end)
     buttons({ { L["Copy export"], function() GuildOS:ShowWebString() end },
               { L["Sync"], function() slash("sync") end, w = 90 } })
 
