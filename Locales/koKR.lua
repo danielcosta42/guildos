@@ -2275,6 +2275,9 @@ L["Channel probe: command sent %s, timer sent %s  -  heard back: command %s, tim
 L["Channel probe: not run"] = "채널 점검: 실행 안 함"
 L["The channel has no number yet: press the command or the button again within a few seconds. The second press is the one that counts."] = "채널에 아직 번호가 없습니다. 몇 초 안에 명령어나 버튼을 한 번 더 누르세요. 두 번째로 누른 것이 기준입니다."
 L["not tried: the channel had no number yet"] = "시도 안 함: 채널에 아직 번호가 없었음"
+L["The channel waits for the game's own channels or for the end of a fight: press the command or the button again in a few seconds."] = "채널이 게임 기본 채널이나 전투 종료를 기다리고 있습니다. 몇 초 후 명령어나 버튼을 다시 누르세요."
+L["The channel's join was held for the game's own channels or a fight: nothing was measured. Try again in a few seconds."] = "게임 기본 채널이나 전투 때문에 채널 참여가 보류되어 아무것도 측정하지 못했습니다. 몇 초 후 다시 시도하세요."
+L["not tried: the join was held"] = "시도 안 함: 참여가 보류됨"
 L["not tried"] = "시도 안 함"
 -- O trial da guilda: a duração, os novos membros e o "pronto para avaliar" (issue #249)
 L["Trial length (days)"] = "수습 기간(일)"

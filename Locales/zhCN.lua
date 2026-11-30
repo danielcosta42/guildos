@@ -2275,6 +2275,9 @@ L["Channel probe: command sent %s, timer sent %s  -  heard back: command %s, tim
 L["Channel probe: not run"] = "频道探测：未运行"
 L["The channel has no number yet: press the command or the button again within a few seconds. The second press is the one that counts."] = "频道尚无编号：请在几秒内再次输入命令或点击按钮。以第二次为准。"
 L["not tried: the channel had no number yet"] = "未尝试：频道当时尚无编号"
+L["The channel waits for the game's own channels or for the end of a fight: press the command or the button again in a few seconds."] = "频道正在等待游戏自带频道或战斗结束：请在几秒后再次输入命令或点击按钮。"
+L["The channel's join was held for the game's own channels or a fight: nothing was measured. Try again in a few seconds."] = "加入频道因等待游戏自带频道或战斗而被暂缓：未测得任何结果。请在几秒后重试。"
+L["not tried: the join was held"] = "未尝试：加入被暂缓"
 L["not tried"] = "未尝试"
 -- O trial da guilda: a duração, os novos membros e o "pronto para avaliar" (issue #249)
 L["Trial length (days)"] = "试用期（天）"

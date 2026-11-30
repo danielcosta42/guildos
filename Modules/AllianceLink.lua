@@ -883,6 +883,7 @@ function Link:_GuildChanged()
     if not GuildOS.db or GuildOS:StillOnGuildDB() then return false end
     self._pact, self._config, self._text, self._textName, self._textVersion = nil, nil, nil, nil, nil
     self._joinError, self._tries, self._triedAt, self._joinAt = nil, 0, nil, nil
+    if GuildOS.CancelChannelJoin then GuildOS:CancelChannelJoin(nil, "alliance") end   -- one held for the old guild (#494)
     self:LeaveStale()
     if GuildOS.AllianceChat then GuildOS.AllianceChat:_Notify() end
     return true
@@ -1845,10 +1846,13 @@ function Link:Initialize()
     end
 end
 
--- The alliance's channel is GuildOS's own: the one a repair may move off a number the game's channels want (#494).
+-- The alliance's channel, while the room is on, is the one a held join of ours may still go to (#494): an alliance
+-- that ended, a key that changed or the room turned off while the join waited for the game's channels calls it off.
 if GuildOS.RegisterOwnChannel then
     GuildOS:RegisterOwnChannel(function()
         if not GuildOS.db then return nil end
+        local prefs = GuildOS.db.alliancePrefs
+        if type(prefs) == "table" and prefs.chat == false then return nil end
         local name = Link:Active() and Link:ChannelName()
         local cfg = name and Link:Config()
         if cfg then return name, cfg.key end

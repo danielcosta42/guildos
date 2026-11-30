@@ -3536,51 +3536,44 @@ function Compat.LeaveChannel(name)
     return (pcall(LeaveChannelByName, name))
 end
 
--- Whether `name`, as JoinedChannels lists it, is one of the game's zone channels: General, Trade, LocalDefense (issue
--- #494). The game names them "<channel> - <zone>" ("General - Elwynn Forest", "Trade - City", "Trade (Services) -
--- City") in every language; a created channel's name has no " - ". A bare English name counts too.
-local ZONE_CHANNELS = { general = true, trade = true, localdefense = true }
-function Compat.IsZoneChannel(name)
-    if type(name) ~= "string" or Compat.IsSecret(name) then return false end
-    return name:find(" - ", 1, true) ~= nil or ZONE_CHANNELS[name:lower()] == true
-end
-
--- The chat windows that list channel `name`, as { [window number] = true } (issue #494): what Compat.SetChannelFrames
--- puts back once the channel is joined again.
-function Compat.ChannelFrames(name)
+-- Whether `name`, as JoinedChannels lists it, is one of the game's own channels (General, Trade, LocalDefense and the
+-- like), whose numbers ours keep out of (issue #494). Asked of the client first where it says (retail's channel
+-- info: a zone channel, or one with a zone channel id); then by name, in any language: "<channel> - <zone>" in most,
+-- "<channel>: <zone>" in some, a bare name, or a name the server lists (EnumerateServerChannels) followed by its
+-- zone. A created channel's name has no space, so none of ours or a player's is taken for one.
+local GAME_CHANNELS = { general = true, trade = true, localdefense = true }
+local function serverChannelNames()
     local out = {}
-    if not GetChatWindowChannels or type(name) ~= "string" then return out end
-    for i = 1, (NUM_CHAT_WINDOWS or 10) do
-        local ok, list = pcall(function() return { GetChatWindowChannels(i) } end)
-        if ok then
-            for j = 1, #list, 2 do
-                if type(list[j]) == "string" and not Compat.IsSecret(list[j]) and list[j]:lower() == name:lower() then
-                    out[i] = true
-                end
-            end
-        end
+    if not EnumerateServerChannels then return out end
+    local ok, list = pcall(function() return { EnumerateServerChannels() } end)
+    if not ok or type(list) ~= "table" then return out end
+    for _, n in ipairs(list) do
+        if type(n) == "string" and n ~= "" and not Compat.IsSecret(n) then out[#out + 1] = n:lower() end
     end
     return out
 end
-
--- Shows channel `name` in exactly the chat windows of `frames` ({ [window number] = true }): a window that did not
--- list it before a leave and a join does not now, and one that did, does again. How many windows changed.
-function Compat.SetChannelFrames(name, frames)
-    if type(name) ~= "string" or type(frames) ~= "table" then return 0 end
-    local add = (ChatFrameUtil and ChatFrameUtil.AddChannel) or ChatFrame_AddChannel
-    local remove = (ChatFrameUtil and ChatFrameUtil.RemoveChannel) or ChatFrame_RemoveChannel
-    local now, n = Compat.ChannelFrames(name), 0
-    for i = 1, (NUM_CHAT_WINDOWS or 10) do
-        local frame = _G["ChatFrame" .. i]
-        if frame then
-            if now[i] and not frames[i] and remove then
-                if pcall(remove, frame, name) then n = n + 1 end
-            elseif frames[i] and not now[i] and add then
-                if pcall(add, frame, name) then n = n + 1 end
+function Compat.IsZoneChannel(name)
+    if type(name) ~= "string" or name == "" or Compat.IsSecret(name) then return false end
+    local info = C_ChatInfo and C_ChatInfo.GetChannelInfoFromIdentifier
+    local kinds = Enum and Enum.PermanentChatChannelType
+    if info then
+        local ok, ch = pcall(info, name)
+        if ok and type(ch) == "table" and not Compat.IsSecret(ch.channelType, ch.zoneChannelID) then
+            if (kinds and kinds.Zone ~= nil and ch.channelType == kinds.Zone)
+                or (tonumber(ch.zoneChannelID) or 0) > 0 then
+                return true
             end
         end
     end
-    return n
+    if name:find(" - ", 1, true) or name:find(": ", 1, true) then return true end
+    local low = name:lower()
+    if GAME_CHANNELS[low] then return true end
+    for _, base in ipairs(serverChannelNames()) do
+        if low == base or (low:sub(1, #base) == base and low:sub(#base + 1, #base + 1):find("[%s:%-]")) then
+            return true
+        end
+    end
+    return false
 end
 
 ----------------------------------------------------------------------

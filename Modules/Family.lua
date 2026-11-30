@@ -724,6 +724,7 @@ function Family:LeaveStale()
     local fam, name = self:Get(), self:ChannelName()
     if fam and name and j.name:lower() == name:lower() and j.key == fam.key then return false end
     self:_Joined(true, nil)
+    if GuildOS.CancelChannelJoin then GuildOS:CancelChannelJoin(j.name, nil) end   -- a join of it still held for the game's channels (#494)
     GuildOS:NoteHiddenChannel(j.name, false)
     if GuildOS.Compat.ChannelId(j.name) > 0 then
         GuildOS.Compat.LeaveChannel(j.name)
@@ -1472,7 +1473,8 @@ function Family:Initialize()
     end
 end
 
--- The family's channel is GuildOS's own: the one a repair may move off a number the game's channels want (#494).
+-- The family's channel is the one a held join of ours may still go to (#494): a family that ended or a key that changed
+-- while the join waited for the game's channels calls it off.
 if GuildOS.RegisterOwnChannel then
     GuildOS:RegisterOwnChannel(function()
         if not GuildOS.db then return nil end

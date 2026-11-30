@@ -163,17 +163,3 @@ function Mesh:OnPeer(_short, _peer)
         refreshPending = false
     end
 end
-
--- The mesh directory's channel (LibChehulMesh, a locked shared copy) is GuildOS's own too (#494): the library joins it
--- itself, 12 seconds after a loading screen, and a repair may move it off a number the game's channels want, joining
--- it again with the library's own password.
-if GuildOS.RegisterOwnChannel then
-    GuildOS:RegisterOwnChannel(function()
-        local mesh = _G.ChehulMesh
-        local dir = mesh and mesh.Directory and mesh:Directory()
-        if type(dir) == "table" and dir.on and type(dir.channel) == "string" and type(mesh.DIR_PASSWORD) == "string" then
-            return dir.channel, mesh.DIR_PASSWORD
-        end
-        return nil
-    end)
-end

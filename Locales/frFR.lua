@@ -2395,6 +2395,9 @@ L["Channel probe: command sent %s, timer sent %s  -  heard back: command %s, tim
 L["Channel probe: not run"] = "Sonde de canal : non exécutée"
 L["The channel has no number yet: press the command or the button again within a few seconds. The second press is the one that counts."] = "Le canal n'a pas encore de numéro : utilisez la commande ou le bouton une seconde fois dans quelques secondes. Le second appui est celui qui compte."
 L["not tried: the channel had no number yet"] = "non tenté : le canal n'avait pas encore de numéro"
+L["The channel waits for the game's own channels or for the end of a fight: press the command or the button again in a few seconds."] = "Le canal attend les canaux du jeu ou la fin d'un combat : utilisez la commande ou le bouton de nouveau dans quelques secondes."
+L["The channel's join was held for the game's own channels or a fight: nothing was measured. Try again in a few seconds."] = "L'entrée dans le canal a été retenue pour les canaux du jeu ou un combat : rien n'a été mesuré. Réessayez dans quelques secondes."
+L["not tried: the join was held"] = "non tenté : l'entrée a été retenue"
 L["not tried"] = "non tenté"
 -- O trial da guilda: a duração, os novos membros e o "pronto para avaliar" (issue #249)
 L["Trial length (days)"] = "Durée de l'essai (jours)"

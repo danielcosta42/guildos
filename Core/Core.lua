@@ -396,51 +396,55 @@ end
 
 ----------------------------------------------------------------------
 -- Our channels join after the game's own (issue #494). The game numbers a channel with the lowest free number, and
--- ours (the alliance's, the family's, the gossip's, the mesh directory's) used to join at login before General and
--- Trade did: the player found them on /1 and /2. Every join of ours goes through GuildOS:JoinChannelLate, held from
--- the addon's load until General (and Trade, LocalDefense where the zone has them) are listed, or CHANNEL_WAIT seconds
--- after the first PLAYER_ENTERING_WORLD in a place with none (an instance). Held in combat too.
+-- ours (the alliance's, the family's) used to join at login before General and Trade did: the player found them on
+-- /1 and /2. Every join of ours goes through GuildOS:JoinChannelLate, held from the addon's load until the game's
+-- channels (General, and Trade and LocalDefense where the zone has them) are listed, or CHANNEL_WAIT seconds after the
+-- first PLAYER_ENTERING_WORLD in a place with none (an instance). Held in combat too.
 --
--- Once a session, once the zone's channels are in, one of ours sitting on a number below one of them (an earlier
--- session's) is left, the game's channels are given CHANNEL_REPAIR_WAIT seconds at most to take the numbers back, and
--- ours join again, shown in the same chat windows as before. Only channels a module registered as GuildOS's own
--- (GuildOS:RegisterOwnChannel) are ever moved; never in combat.
+-- Nothing is ever left to move it: the game never numbers a joined channel again, so a number we gave up would only
+-- stay empty. Ours are temporary channels the client does not keep for the next login, so a character that had them
+-- on /1 and /2 gets the game's channels back there on its next login, ours after them.
 ----------------------------------------------------------------------
-GuildOS.CHANNEL_WAIT = 12          -- seconds after the first PLAYER_ENTERING_WORLD the zone's channels are waited for
-GuildOS.CHANNEL_SETTLE = 2         -- seconds from the first zone channel listed, for the rest of the zone's to follow
-GuildOS.CHANNEL_REPAIR_MIN = 2     -- seconds between leaving ours and joining them again, at the least
-GuildOS.CHANNEL_REPAIR_WAIT = 20   -- and at the most, when the game's channels never take the numbers back
+GuildOS.CHANNEL_WAIT = 12     -- seconds after the first PLAYER_ENTERING_WORLD the game's channels are waited for
+GuildOS.CHANNEL_SETTLE = 2    -- seconds from the first of the game's channels listed, for the rest of the zone's
 
 local chan = { armed = false, open = false, queue = {}, providers = {} }
 
 local function chanClock() return (GetTime and GetTime()) or 0 end
 
--- `fn()` answers the name of a channel of GuildOS's own, the password it joins with (nil for none) and whether it is
--- joined as a saved channel (Compat.JoinChannel) rather than a private one (Compat.JoinPrivateChannel); nil for none.
+-- `fn()` answers the name of a channel a module holds as GuildOS's own right now and the password it joins with; nil
+-- when it holds none (no alliance, the room turned off, no family). A held join asked with `opts.own` goes only while
+-- its channel is still claimed so, and with the password claimed then.
 function GuildOS:RegisterOwnChannel(fn)
     if type(fn) == "function" then chan.providers[#chan.providers + 1] = fn end
 end
 
--- Our channels by lower-case name: { name, password, permanent }. The registered ones, and the joins held.
+-- The channels the modules claim now, by lower-case name: { name, password }.
 function GuildOS:OwnChannels()
     local out = {}
     for _, fn in ipairs(chan.providers) do
-        local ok, name, password, permanent = pcall(fn)
+        local ok, name, password = pcall(fn)
         if ok and type(name) == "string" and name ~= "" then
-            out[name:lower()] = { name = name, password = password, permanent = permanent and true or false }
+            out[name:lower()] = { name = name, password = password }
         end
-    end
-    for _, item in ipairs(chan.queue) do
-        out[item.name:lower()] = out[item.name:lower()] or item
     end
     return out
 end
 
--- Whether a join asked for now waits: before the zone's channels are in, while a repair is moving ours, in combat.
--- Not before the gate is armed (GuildOS:Initialize, at ADDON_LOADED): a test that never loads the addon joins at once.
+-- Whether a join asked for now waits: before the game's channels are in, and in combat. Not before the gate is armed
+-- (GuildOS:Initialize, at ADDON_LOADED): a test that never loads the addon joins at once.
 function GuildOS:ChannelJoinsHeld()
     if not chan.armed then return false end
-    return not chan.open or chan.repairing ~= nil or self.Compat.InCombat()
+    return not chan.open or self.Compat.InCombat()
+end
+
+-- Whether a join of `name` is waiting in the queue (the probe says "held", not "no number").
+function GuildOS:ChannelJoinHeld(name)
+    if type(name) ~= "string" then return false end
+    for _, item in ipairs(chan.queue) do
+        if item.name:lower() == name:lower() then return true end
+    end
+    return false
 end
 
 local function joinNow(item)
@@ -450,37 +454,46 @@ local function joinNow(item)
     return Compat.JoinPrivateChannel(item.name, item.password)
 end
 
-local function hold(item)
-    local low = item.name:lower()
-    for i = #chan.queue, 1, -1 do
-        local q = chan.queue[i]
-        if q.name:lower() == low or (item.owner ~= nil and q.owner == item.owner) then table.remove(chan.queue, i) end
-    end
-    chan.queue[#chan.queue + 1] = item
+-- The join `item` stands for, as it should go now: nil when its owner no longer claims the channel (`own`).
+local function wanted(item, own)
+    if not item.own then return item end
+    local still = own[item.name:lower()]
+    if not still then return nil end
+    return { name = item.name, password = still.password, permanent = item.permanent }
 end
 
 -- Joins channel `name` (with `password`, not saved by the client for the next login; `opts.permanent` joins it as a
 -- saved channel, as JoinChannelByName does) now, or once the game's own channels are in. `opts.owner` names who asks:
--- a later ask of the same owner replaces one still held, so a channel renamed meanwhile is not joined too; `opts.own`:
--- a held join goes only if the channel is still one a module registered (GuildOS:RegisterOwnChannel). True when
--- the join went now; false and true when it is held; false when the client could not join.
+-- a later ask of the same owner replaces one still held, so a channel renamed meanwhile is not joined too, and
+-- GuildOS:CancelChannelJoin(nil, owner) calls it off. `opts.own`: the channel must be one a module claims
+-- (GuildOS:RegisterOwnChannel), now and when a held join goes. True when the join went now; false and true when it is
+-- held; false when it is not wanted or the client could not join.
 function GuildOS:JoinChannelLate(name, password, opts)
     if type(name) ~= "string" or name == "" then return false, false end
     opts = type(opts) == "table" and opts or {}
     local item = { name = name, password = password, permanent = opts.permanent and true or false, owner = opts.owner,
                    own = opts.own and true or false }
+    local low = name:lower()
+    for i = #chan.queue, 1, -1 do
+        local q = chan.queue[i]
+        if q.name:lower() == low or (item.owner ~= nil and q.owner == item.owner) then table.remove(chan.queue, i) end
+    end
     if self:ChannelJoinsHeld() then
-        hold(item)
+        chan.queue[#chan.queue + 1] = item
         return false, true
     end
-    return joinNow(item) and true or false, false
+    local now = wanted(item, item.own and self:OwnChannels() or nil)
+    if not now then return false, false end
+    return joinNow(now) and true or false, false
 end
 
--- A held join of `name` that is not wanted any more (a probe that ended before it could join).
-function GuildOS:CancelChannelJoin(name)
-    if type(name) ~= "string" then return end
+-- Calls off a held join: of channel `name`, or every one `owner` asked for (an alliance or a family that ended, the
+-- room turned off, a probe over).
+function GuildOS:CancelChannelJoin(name, owner)
+    local low = type(name) == "string" and name:lower() or nil
     for i = #chan.queue, 1, -1 do
-        if chan.queue[i].name:lower() == name:lower() then table.remove(chan.queue, i) end
+        local q = chan.queue[i]
+        if (low and q.name:lower() == low) or (owner ~= nil and q.owner == owner) then table.remove(chan.queue, i) end
     end
 end
 
@@ -489,134 +502,61 @@ local function flush()
     local queue, own = chan.queue, nil
     chan.queue = {}
     for _, item in ipairs(queue) do
-        -- One a module asked for and no longer has (an alliance or a family that ended meanwhile) is let go.
-        if item.own then
-            own = own or GuildOS:OwnChannels()
-            if own[item.name:lower()] then GuildOS:SafeCall(joinNow, item) end
-        else
-            GuildOS:SafeCall(joinNow, item)
-        end
+        if item.own then own = own or GuildOS:OwnChannels() end
+        local now = wanted(item, own)
+        if now then GuildOS:SafeCall(joinNow, now) end
     end
 end
 
-local function hasZone(list)
-    local top
+local function anyGameChannel(list)
     for _, ch in ipairs(list) do
-        if GuildOS.Compat.IsZoneChannel(ch.name) then top = math.max(top or 0, ch.num) end
+        if GuildOS.Compat.IsZoneChannel(ch.name) then return true end
     end
-    return top
-end
-
--- Pure. Which of our channels to move: each sitting on a number below one of the zone's channels. `list` is
--- Compat.JoinedChannels'; `own` is GuildOS:OwnChannels'. A player's own channel is never in `own`.
-function GuildOS.ChannelRepairPlan(list, own)
-    local top = hasZone(list)
-    local move = {}
-    if not top then return move end
-    for _, ch in ipairs(list) do
-        local mine = type(ch.name) == "string" and own[ch.name:lower()]
-        if mine and ch.num < top and not GuildOS.Compat.IsZoneChannel(ch.name) then
-            move[#move + 1] = { name = ch.name, num = ch.num, password = mine.password, permanent = mine.permanent }
-        end
-    end
-    return move
+    return false
 end
 
 local checkChannels
 
--- The zone's channels listed for CHANNEL_SETTLE seconds: the zone has given what it has.
-local function zoneSettled(list, now)
-    if not hasZone(list) then
+-- The gate opens: the channel list is not looked at any more, and only the end of a fight lets held joins go.
+local function openGate()
+    chan.open = true
+    if chan.frame then
+        for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "CHANNEL_UI_UPDATE", "CHAT_MSG_CHANNEL_NOTICE" }) do
+            pcall(chan.frame.UnregisterEvent, chan.frame, event)
+        end
+    end
+    flush()
+end
+
+checkChannels = function()
+    if not chan.armed then return end
+    if chan.open then
+        flush()
+        return
+    end
+    if not chan.deadline then return end   -- nothing to look at before the world
+    local now = chanClock()
+    if now >= chan.deadline then
+        -- No channel of the game's in sight (an instance login): ours join anyway, since the family's and the
+        -- alliance's chat matter in a dungeon too. They take the low numbers for this session only: they are
+        -- temporary, and on the next login the game's channels join first and ours after them.
+        openGate()
+        return
+    end
+    if not anyGameChannel(GuildOS.Compat.JoinedChannels()) then
         chan.zoneSince = nil
-        return false
+        return
     end
     chan.zoneSince = chan.zoneSince or now
-    if now - chan.zoneSince >= GuildOS.CHANNEL_SETTLE then return true end
-    if not chan.recheck then
+    if now - chan.zoneSince >= GuildOS.CHANNEL_SETTLE then
+        openGate()
+    elseif not chan.recheck then
         chan.recheck = true
         GuildOS.Compat.After(GuildOS.CHANNEL_SETTLE - (now - chan.zoneSince) + 0.1, function()
             chan.recheck = nil
             GuildOS:SafeCall(checkChannels)
         end)
     end
-    return false
-end
-
--- Each moved channel back in the chat windows it was in, once the game has numbered it again (a few looks).
-local function restoreFrames(moved, try)
-    local Compat, left = GuildOS.Compat, {}
-    for _, m in ipairs(moved) do
-        if Compat.ChannelId(m.name) > 0 then Compat.SetChannelFrames(m.name, m.frames or {}) else left[#left + 1] = m end
-    end
-    if #left > 0 and try < 5 then
-        Compat.After(2, function() GuildOS:SafeCall(restoreFrames, left, try + 1) end)
-    end
-end
-
-local function startRepair(list)
-    local Compat = GuildOS.Compat
-    local move = GuildOS.ChannelRepairPlan(list, GuildOS:OwnChannels())
-    if #move == 0 then return false end
-    for _, m in ipairs(move) do
-        m.frames = Compat.ChannelFrames(m.name)
-        Compat.LeaveChannel(m.name)
-    end
-    chan.repairing = { moved = move, since = chanClock() }
-    Compat.After(GuildOS.CHANNEL_REPAIR_MIN + 0.1, function() GuildOS:SafeCall(checkChannels) end)
-    Compat.After(GuildOS.CHANNEL_REPAIR_WAIT + 0.1, function() GuildOS:SafeCall(checkChannels) end)
-    return true
-end
-
--- Ours join again when the zone's channels hold every number below their highest (none of ours left in the list), or
--- CHANNEL_REPAIR_WAIT seconds on. Never in combat: PLAYER_REGEN_ENABLED looks again.
-local function repairStep(list, now)
-    local r = chan.repairing
-    if GuildOS.Compat.InCombat() then return end
-    local waited = now - r.since
-    if waited < GuildOS.CHANNEL_REPAIR_MIN then return end
-    local done = waited >= GuildOS.CHANNEL_REPAIR_WAIT
-    if not done then
-        local top, taken, gone = hasZone(list), {}, true
-        for _, ch in ipairs(list) do taken[ch.num] = true end
-        for _, m in ipairs(r.moved) do
-            for _, ch in ipairs(list) do
-                if type(ch.name) == "string" and ch.name:lower() == m.name:lower() then gone = false end
-            end
-        end
-        if top and gone then
-            done = true
-            for n = 1, top do if not taken[n] then done = false end end
-        end
-    end
-    if not done then return end
-    chan.repairing = nil
-    for _, m in ipairs(r.moved) do
-        hold({ name = m.name, password = m.password, permanent = m.permanent })
-    end
-    flush()
-    restoreFrames(r.moved, 1)
-end
-
-checkChannels = function()
-    if not chan.armed or not chan.deadline then return end   -- nothing to look at before the world
-    if chan.open and chan.repaired and not chan.repairing and #chan.queue == 0 then return end
-    local Compat, now = GuildOS.Compat, chanClock()
-    local list = Compat.JoinedChannels()
-    local settled = zoneSettled(list, now)
-    if not chan.open then
-        if not settled and now < chan.deadline then return end
-        chan.open = true
-    end
-    if chan.repairing then
-        repairStep(list, now)
-        return
-    end
-    -- Looked at once, when the zone's channels are in: in an instance, that is when the player leaves it.
-    if not chan.repaired and settled and not Compat.InCombat() then
-        chan.repaired = true
-        if startRepair(list) then return end
-    end
-    flush()
 end
 
 function GuildOS:_OnChannelGateEvent(event)
@@ -632,6 +572,7 @@ function GuildOS:ArmChannelGate()
     if chan.armed then return end
     chan.armed = true
     local f = CreateFrame("Frame")
+    chan.frame = f
     for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "CHANNEL_UI_UPDATE", "CHAT_MSG_CHANNEL_NOTICE",
                               "PLAYER_REGEN_ENABLED" }) do
         self.Compat.RegisterEvent(f, event)
@@ -641,8 +582,7 @@ end
 
 -- For /gos debug and the tests: where the gate stands.
 function GuildOS:ChannelGateState()
-    return { armed = chan.armed, open = chan.open, repaired = chan.repaired == true,
-             repairing = chan.repairing ~= nil, held = #chan.queue }
+    return { armed = chan.armed, open = chan.open, held = #chan.queue }
 end
 
 function GuildOS:OnLogin()
