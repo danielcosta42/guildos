@@ -1187,8 +1187,9 @@ end
 -- A full GOSALLY1 is about a megabyte inflated: decoding, inflating, parsing and cleaning it took about 420 ms of
 -- one frame in the client's Lua (#449), in whatever asked first (the Hall opening, a whisper's chat filter in
 -- combat). So it is read ahead, ALLY_WARM_DELAY seconds after login (past the login's own work), in a coroutine that
--- works at most ALLY_PACE_MS a frame and waits out combat. Whatever asks before it is done finishes it there and
--- then: the same block, read the same way, as before.
+-- works at most ALLY_PACE_MS a frame and waits out combat. Whatever asks before it is done gets no block (or the one
+-- read before, while a new one is read): never the whole read in one frame during play (2.9.5). The Hall and the
+-- alliance's chat are told when it is in (AllianceChat's refresh).
 Import.ALLY_WARM_DELAY = 12
 Import.ALLY_PACE_MS = 4
 local warm             -- { raw, co, started } while the read ahead runs
@@ -1218,17 +1219,24 @@ local function warmStep(rush)
     if coroutine.status(job.co) ~= "dead" then return false end
     warm = nil
     Import._allyRaw, Import._allyData = job.raw, ok and data or false
+    Import._allyPrevData = nil
     return true
 end
 
 local function onUpdate(self)
     if InCombatLockdown and InCombatLockdown() then return end
-    if warmStep(false) then self:SetScript("OnUpdate", nil) end
+    if warmStep(false) then
+        self:SetScript("OnUpdate", nil)
+        -- Whatever drew the alliance without its block (the Hall, the room's guild names) draws it again.
+        local chat = GuildOS.AllianceChat
+        if Import._allyData and chat and chat._Notify then GuildOS:SafeCall(chat._Notify, chat) end
+    end
 end
 
 --- Starts reading the inbox's GOSALLY1 ahead, a few milliseconds a frame (see ALLY_WARM_DELAY). Nothing when there
 --- is none, the companion is off, or it is read already.
 function Import:WarmAlliance()
+    self._allyWarmDue = true
     local v = allyString()
     if not v or self._allyRaw == v or (warm and warm.raw == v) then return end
     warm = { raw = v, co = coroutine.create(function() return readAlly(v, pace) end) }
@@ -1242,20 +1250,36 @@ function Import:AllianceBlockIfRead()
     return self:AllianceBlock()
 end
 
+-- The whole read of the inbox's GOSALLY1 at once, the read ahead under way included. Off the game only (the tests):
+-- in play the block comes from the read ahead, a few milliseconds a frame (AllianceBlock never reads).
+function Import:_ReadAllianceNow()
+    local v = allyString()
+    if not v or self._allyRaw == v then return end
+    if warm and warm.raw == v then
+        while not warmStep(true) do end
+    end
+    if self._allyRaw ~= v then
+        self._allyRaw, self._allyData, self._allyPrevData = v, readAlly(v), nil
+    end
+end
+
 function Import:AllianceBlock()
     local v = allyString()
     if v then
-        -- Decoded and cleaned once per string: the file only changes on a reload. A read ahead of this string
-        -- still under way is finished now, in one go.
-        if self._allyRaw ~= v then
-            if warm and warm.raw == v then
-                while not warmStep(true) do end
+        -- Decoded and cleaned once per string, by the read ahead: the file only changes on a reload. Until it is
+        -- done, nil, or the block read before from another string (2.9.5: whatever asked first used to pay for the
+        -- whole read, up to 420 ms in one frame). Asked after the read ahead's time, it is started here.
+        local data
+        if self._allyRaw == v then
+            data = self._allyData
+        else
+            if self._allyRaw ~= nil then
+                self._allyPrevData = self._allyData or self._allyPrevData
+                self._allyRaw, self._allyData = nil, nil
             end
-            if self._allyRaw ~= v then
-                self._allyRaw, self._allyData = v, readAlly(v)
-            end
+            if not (warm and warm.raw == v) and self._allyWarmDue then self:WarmAlliance() end
+            data = self._allyPrevData
         end
-        local data = self._allyData
         local mine = GetGuildInfo("player")
         if not data or not mine or mine == "" or not GuildOS.SameGuildName(data.guild, mine)
            or not sameRealm(data.realm) then

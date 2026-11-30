@@ -4883,6 +4883,7 @@ L["Install Warmth to see the circle and build your own"] = "Installez Warmth pou
 L["Let the network know when you light a campfire? Other players see the campfire on the map (with Warmth). Only the campfire and your name; you can change it in the settings."] = "Prévenir le réseau quand vous allumez un feu de camp ? Les autres joueurs voient le feu sur la carte (avec Warmth). Seulement le feu et votre nom ; vous pouvez changer cela dans les options."
 L["Announce my campfires to the network"] = "Annoncer mes feux de camp au réseau"
 L["GuildOS memory: %.1f MB, %.1f MB after a full garbage collection."] = "Mémoire de GuildOS : %.1f Mo, %.1f Mo après un ramasse-miettes complet."
+L["Measuring GuildOS's memory: a full garbage collection, the game may stall for a moment..."] = "Mesure de la mémoire de GuildOS : un ramasse-miettes complet, le jeu peut se figer un instant..."
 L["The game does not report addon memory on this client."] = "Le jeu n'indique pas la mémoire des addons sur ce client."
 L["Frames GuildOS made this session: %d (the game never frees a frame)."] = "Cadres créés par GuildOS pendant cette session : %d (le jeu ne libère jamais un cadre)."
 L["Saved data of this guild: %d members, %d recipe lists, %d professions, %d in the member history, %d roster log lines, %d raid sessions, %d loot records."] = "Données enregistrées de cette guilde : %d membres, %d listes de recettes, %d métiers, %d dans l'historique des membres, %d lignes du journal des membres, %d sessions de raid, %d butins enregistrés."

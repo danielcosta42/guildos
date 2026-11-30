@@ -4763,6 +4763,7 @@ L["Install Warmth to see the circle and build your own"] = "Warmth를 설치하�
 L["Let the network know when you light a campfire? Other players see the campfire on the map (with Warmth). Only the campfire and your name; you can change it in the settings."] = "모닥불을 피울 때 네트워크에 알릴까요? 다른 플레이어가 지도에서 모닥불을 볼 수 있습니다(Warmth 사용 시). 모닥불과 이름만 전송되며, 설정에서 바꿀 수 있습니다."
 L["Announce my campfires to the network"] = "내 모닥불을 네트워크에 알리기"
 L["GuildOS memory: %.1f MB, %.1f MB after a full garbage collection."] = "GuildOS 메모리: %.1f MB, 전체 가비지 컬렉션 후 %.1f MB."
+L["Measuring GuildOS's memory: a full garbage collection, the game may stall for a moment..."] = "GuildOS 메모리 측정 중: 전체 가비지 컬렉션을 실행하므로 게임이 잠시 멈출 수 있습니다..."
 L["The game does not report addon memory on this client."] = "이 클라이언트에서는 게임이 애드온 메모리를 알려 주지 않습니다."
 L["Frames GuildOS made this session: %d (the game never frees a frame)."] = "이번 세션에서 GuildOS가 만든 프레임: %d (게임은 프레임을 해제하지 않습니다)."
 L["Saved data of this guild: %d members, %d recipe lists, %d professions, %d in the member history, %d roster log lines, %d raid sessions, %d loot records."] = "이 길드의 저장된 데이터: 길드원 %d명, 제조법 목록 %d개, 전문 기술 %d개, 길드원 기록 %d개, 명단 기록 %d줄, 공격대 세션 %d개, 전리품 기록 %d개."

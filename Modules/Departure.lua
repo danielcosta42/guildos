@@ -388,9 +388,11 @@ function Departure:Backfill()
         if type(c) == "table" and c.at then list[#list + 1] = { k = k, c = c } end
     end
     table.sort(list, function(a, b) return (a.c.ts or 0) > (b.c.ts or 0) end)
+    local SS = GuildOS.SyncService
+    local send = SS.PublishPaced or SS.Publish   -- one every SyncService.PACE seconds (2.9.5)
     for i = 1, math.min(#list, self.BACKFILL_N) do
         local c = list[i].c
-        GuildOS.SyncService:Publish("audit", "dh", { k = list[i].k, t = c.at, f = c.f, d = c.d })
+        send(SS, "audit", "dh", { k = list[i].k, t = c.at, f = c.f, d = c.d })
     end
 end
 

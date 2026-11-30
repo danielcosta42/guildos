@@ -4763,6 +4763,7 @@ L["Install Warmth to see the circle and build your own"] = "安装 Warmth 即可
 L["Let the network know when you light a campfire? Other players see the campfire on the map (with Warmth). Only the campfire and your name; you can change it in the settings."] = "点燃篝火时通知网络吗？其他玩家会在地图上看到这堆篝火（需要 Warmth）。只发送篝火和你的名字；可以在设置中更改。"
 L["Announce my campfires to the network"] = "向网络通告我的篝火"
 L["GuildOS memory: %.1f MB, %.1f MB after a full garbage collection."] = "GuildOS 内存：%.1f MB，完整垃圾回收后为 %.1f MB。"
+L["Measuring GuildOS's memory: a full garbage collection, the game may stall for a moment..."] = "正在测量 GuildOS 的内存：完整垃圾回收，游戏可能会短暂卡顿……"
 L["The game does not report addon memory on this client."] = "此客户端上游戏不报告插件内存。"
 L["Frames GuildOS made this session: %d (the game never frees a frame)."] = "GuildOS 本次会话创建的框体：%d（游戏从不释放框体）。"
 L["Saved data of this guild: %d members, %d recipe lists, %d professions, %d in the member history, %d roster log lines, %d raid sessions, %d loot records."] = "本公会的保存数据：%d 名成员，%d 份配方列表，%d 个专业，成员历史 %d 条，名册日志 %d 行，团队副本记录 %d 次，拾取记录 %d 条。"

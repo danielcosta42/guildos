@@ -683,6 +683,10 @@ typeGuild(bMem, "voltei")
 check(#gsince(aGM, m0[aGM]) == 1, "(e) unblocked, it shows again")
 
 -- (h) GOSALLY1: both guilds named, the directory and raids at the officers', online counts from the channel.
+-- Until the read ahead is done there is no block, never the whole read in one frame (2.9.5); off the game it is
+-- finished at once.
+check(#G(aGM).Alliance:Directory() == 0, "(h) before the read ahead is over, no directory yet")
+G(aGM).CompanionImport:_ReadAllianceNow()
 local gs = G(aGM).Alliance:Guilds()
 check(#gs == 2 and gs[1].name == GA and gs[1].mine and gs[2].name == GB, "(h) Salão › Alliance names both guilds")
 check(gs[2].online >= 2, "(h) B's speakers heard on the channel count as online: " .. tostring(gs[2].online))
@@ -958,6 +962,7 @@ end
 -- the site's list drop the line and never call Unbroken an ally; they hear the listed guilds as before.
 -- Bob of Ordem do Dragão (on the site's list there, A's block names him) now of Unbroken: identified, dropped where the
 -- list is read. An Unbroken speaker the list does not name is heard as before (the list may predate a guild's join).
+G(uGM3).CompanionImport:_ReadAllianceNow()   -- the read ahead of the site's block, over by now in play
 local rogue = newClient({ id = "rogue", name = "Bob", realm = "Outro", guild = UB, rank = 4 })
 ghost(rogue)
 serverJoin(rogue, CH1, KEY1)

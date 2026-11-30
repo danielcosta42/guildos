@@ -51,6 +51,13 @@ local function session()
     return GuildOS.State.trials
 end
 
+-- Forgets what was sent of `k` (pruned, removed, its tombstone gone): what it holds is no use any more.
+local function forgetSent(k)
+    local st = GuildOS.State and GuildOS.State.trials
+    if st and st.everSent then st.everSent[k] = nil end
+    if st and st.echoed then st.echoed[k] = nil end
+end
+
 -- An open Trials panel's refresh, set by the panel (UI/FeaturePanels.lua); nil while none was built.
 -- The window's officers' counts (its Trials badge) are counted again at its next layout (#449).
 function TrialTracker:RefreshUI()
@@ -74,6 +81,7 @@ function TrialTracker:Initialize()
         if type(trial) == "table" then self.CapSnapshots(trial) end
     end
     self:Prune(GetServerTime())
+    self:_SeedSent()
     if GuildOS.SyncService then
         GuildOS.SyncService:On("trial", function(env) TrialTracker:OnTrialSync(env) end)
         GuildOS.SyncService:On("trialg", function(env) TrialTracker:OnTrialSync(env) end)   -- Forever, no notes
@@ -123,10 +131,11 @@ function TrialTracker:Prune(now)
     for _, key in ipairs(out) do
         db.trials[key] = nil
         tb[key] = now
+        forgetSent(key)
     end
     local tombCut = now - self.TOMB_DAYS * DAY
     for key, at in pairs(tb) do
-        if type(at) ~= "number" or at < tombCut then tb[key] = nil end
+        if type(at) ~= "number" or at < tombCut then tb[key] = nil; forgetSent(key) end
     end
     return out
 end
@@ -451,6 +460,7 @@ function TrialTracker:RemoveTrial(playerKey)
     if GuildOS.db.trials[playerKey] == nil then return end
     GuildOS.db.trials[playerKey] = nil
     tombs()[playerKey] = GetServerTime()
+    forgetSent(playerKey)
     self:BroadcastTrials(playerKey)
 end
 
@@ -721,49 +731,285 @@ end
 -- channel only (SyncService's "trial" domain, an OFFICER_CHANNEL_DOMAINS one), one trial per message, never the
 -- whole table over GUILD to every member. On a client with no OFFICER channel (WoW: Forever) the trial still goes,
 -- over GUILD as the "trialg" domain, WITHOUT its notes: the status, the sponsor and the dates keep every officer in
--- step, and the notes stay on the client that wrote them. `key` given: that trial (or its tombstone). None: every trial at most once per FULL_SEND_GAP (the regular
--- sync and the answer to a request), and in between only those that changed since this session last sent them.
+-- step, and the notes stay on the client that wrote them.
+--
+-- What goes out (2.9.5, #481: an officer's client on Forever sent 63 trialg a minute): a trial only when what would
+-- go differs from what this session last sent or received of it (the payload itself, compared), a trial at most
+-- once every SEND_GAP seconds (a change inside the window goes at its end, as it then is), what a roster pass or the
+-- regular sync finds changed paced (SyncService:PublishPaced), and every trial and tombstone only to answer a sync
+-- request (BackfillTrials), at most once a FULL_SEND_GAP, paced. A trial received is taken as sent: this client never
+-- sends back what it was just told. Before, every trial and every tombstone went out whole every 10 minutes from the
+-- regular sync too, all in one frame, and any change of a field the old signature did not cover was missed.
+TrialTracker.SEND_GAP = 30
 local function officerChannel()
     return GuildOS.CommSystem and GuildOS.CommSystem.OfficerChannel and GuildOS.CommSystem:OfficerChannel() or nil
 end
 
+-- A value written out the same way whatever order its table was filled in: what tells two payloads apart.
+local function sigOf(v, out)
+    local t = type(v)
+    if t ~= "table" then
+        out[#out + 1] = t == "string" and string.format("%q", v) or tostring(v)
+        return
+    end
+    local keys = {}
+    for k in pairs(v) do keys[#keys + 1] = k end
+    table.sort(keys, function(x, y)
+        local tx, ty = type(x), type(y)
+        if tx ~= ty then return tx < ty end
+        if tx == "number" or tx == "string" then return x < y end
+        return tostring(x) < tostring(y)
+    end)
+    out[#out + 1] = "{"
+    for _, k in ipairs(keys) do
+        sigOf(k, out); out[#out + 1] = "="; sigOf(v[k], out); out[#out + 1] = ","
+    end
+    out[#out + 1] = "}"
+end
+
+-- What would go out for `k`: its domain, action and data, or nil (no trial, no tombstone).
+function TrialTracker:_Payload(k)
+    local t = GuildOS.db.trials and GuildOS.db.trials[k]
+    local chan = officerChannel()
+    if type(t) == "table" then
+        local domain, body = "trial", t
+        if not chan then
+            domain, body = "trialg", {}
+            for f, v in pairs(t) do if f ~= "notes" then body[f] = v end end
+        end
+        return domain, "set", { k = k, t = body }
+    end
+    local at = tombs()[k]
+    if at then return chan and "trial" or "trialg", "drop", { k = k, at = at } end
+    return nil
+end
+
+local function payloadSig(domain, act, data)
+    local out = { domain, ":", act, ":" }
+    sigOf(data, out)
+    return table.concat(out)
+end
+
+local function sendState()
+    local st = session()
+    st.sent = st.sent or {}         -- [key] = the payload last sent (Publish gave an id) or received
+    st.sentAt = st.sentAt or {}     -- [key] = GetTime() of the last send
+    st.waiting = st.waiting or {}   -- [key] = true while a change waits for its window
+    st.queued = st.queued or {}     -- [key] = the payload waiting in the paced queue
+    st.sentSeq = st.sentSeq or {}   -- [key] = the order of its last send (st.seq): what a backfill already covered
+    st.everSent = st.everSent or {} -- [key] = { sig, ... }: the last EVER_SENT payloads this session sent of it
+    st.echoed = st.echoed or {}     -- [key] = { ours .. "\0" .. theirs, ... }: a copy of theirs already answered with ours
+    return st
+end
+
+-- The payloads of `k` this session already sent (the last EVER_SENT of them), and which copies of the others' it
+-- already answered with which of ours. Each copy heard different from ours is answered with ours once (whoever sent
+-- it may have missed ours: offline then, say); the same copy again, not: two officers whose copies the merge does not
+-- settle trade them a couple of times, not every pass until the trial is pruned.
+TrialTracker.EVER_SENT = 4
+local function remember(lists, k, sig)
+    local list = lists[k]
+    if not list then list = {}; lists[k] = list end
+    for i = #list, 1, -1 do if list[i] == sig then table.remove(list, i) end end
+    list[#list + 1] = sig
+    while #list > TrialTracker.EVER_SENT do table.remove(list, 1) end
+end
+local function holds(lists, k, sig)
+    local list = lists and lists[k]
+    if not list then return false end
+    for i = 1, #list do if list[i] == sig then return true end end
+    return false
+end
+
+-- Trials changed here and not sent yet (waiting for their window or in the paced queue), kept in the db: a logout
+-- before the send does not lose them (the next login's _SeedSent leaves them to be sent).
+local function dirty()
+    local db = GuildOS.db
+    if type(db.trialDirty) ~= "table" then db.trialDirty = {} end
+    return db.trialDirty
+end
+
+local function currentSig(self, k)
+    local domain, act, data = self:_Payload(k)
+    return domain and payloadSig(domain, act, data) or nil
+end
+
+-- `k` out when its payload changed (or `force`), now or into the paced queue. It counts as sent only once Publish
+-- gave it an id. Returns true when it went or was queued; false, "full" when the paced queue refused it.
+function TrialTracker:_SendOne(k, force, paced)
+    local st = sendState()
+    local domain, act, data = self:_Payload(k)
+    if not domain then
+        dirty()[k] = nil
+        return false
+    end
+    local sig = payloadSig(domain, act, data)
+    if st.queued[k] == sig then return true end   -- already waiting in the paced queue, as it is
+    if not force and st.sent[k] == sig then return false end
+    if st.sent[k] ~= sig then dirty()[k] = true end
+    local function done(id)
+        if st.queued[k] == sig then st.queued[k] = nil end
+        if not id then
+            -- Not sent (Publish could not): it counts as not sent, and the next pass tries again.
+            if st.sent[k] == sig then st.sent[k] = nil end
+            dirty()[k] = true
+            return
+        end
+        st.seq = (st.seq or 0) + 1
+        st.sent[k], st.sentAt[k], st.sentSeq[k] = sig, GetTime(), st.seq
+        remember(st.everSent, k, sig)
+        if currentSig(self, k) == sig then dirty()[k] = nil end
+    end
+    local SS = GuildOS.SyncService
+    if paced and SS.PublishPaced then
+        st.queued[k] = sig
+        if not SS:PublishPaced(domain, act, data, { priority = "BULK" }, done) then
+            if st.queued[k] == sig then st.queued[k] = nil end
+            return false, "full"
+        end
+        return true
+    end
+    done(SS:Publish(domain, act, data, { priority = "BULK" }))
+    return st.sent[k] == sig
+end
+
+-- `k` when it changed: now, or at the end of its SEND_GAP window.
+function TrialTracker:_Request(k, paced)
+    local st = sendState()
+    if st.waiting[k] then return end
+    local sig = currentSig(self, k)
+    if not sig then dirty()[k] = nil; return end
+    if st.sent[k] == sig or st.queued[k] == sig then return end
+    dirty()[k] = true
+    local now, last = GetTime(), st.sentAt[k]
+    if last and now - last < self.SEND_GAP then
+        st.waiting[k] = true
+        GuildOS.Compat.After(last + self.SEND_GAP - now, function()
+            st.waiting[k] = nil
+            if GuildOS:IsOfficer() and IsInGuild() then GuildOS:SafeCall(self._SendOne, self, k, false, true) end
+        end)
+        return
+    end
+    self:_SendOne(k, false, paced)
+end
+
+-- `key` given: that trial (or its tombstone), when it changed. None: every trial that changed since this session
+-- last sent or received it, and every one left unsent (db.trialDirty, tombstones too), paced (the regular sync, a
+-- roster pass).
 function TrialTracker:BroadcastTrials(key)
     if not GuildOS:IsOfficer() then return end
     if not (GuildOS.SyncService and IsInGuild()) then return end
     local trials = GuildOS.db.trials
     if not trials then return end
-    local st = session()
-    st.sentSig = st.sentSig or {}
-    local function send(k)
-        local t = trials[k]
-        if type(t) == "table" then
-            -- What a change to a trial moves: its decision, its notes, its snapshots, its member leaving.
-            local sig = table.concat({ tostring(t.status), self.LastActivity(t), type(t.notes) == "table" and #t.notes or 0,
-                type(t.snapshots) == "table" and #t.snapshots or 0, tostring(t.leftAt), tostring(t.sponsor) }, ":")
-            if key == nil and not st.full and st.sentSig[k] == sig then return end
-            local domain, body = "trial", t
-            if not officerChannel() then
-                domain, body = "trialg", {}
-                for f, v in pairs(t) do if f ~= "notes" then body[f] = v end end
-            end
-            if GuildOS.SyncService:Publish(domain, "set", { k = k, t = body }, { priority = "BULK" }) then st.sentSig[k] = sig end
-        else
-            local at = tombs()[k]
-            if at then
-                GuildOS.SyncService:Publish(officerChannel() and "trial" or "trialg", "drop", { k = k, at = at },
-                    { priority = "BULK" })
-            end
+    if key ~= nil then return self:_Request(key, false) end
+    for k in pairs(trials) do self:_Request(k, true) end
+    for k in pairs(dirty()) do if trials[k] == nil then self:_Request(k, true) end end
+end
+
+-- The answer to a sync request (a late officer's login, /gos sync): every trial and tombstone, fed into the paced
+-- queue BACKFILL_CHUNK at a time so it never fills, at most once a FULL_SEND_GAP. A request inside the window gets
+-- one backfill at its end (whoever asked then still gets the whole set); `now` (/gos sync, a NOW request): whenever.
+TrialTracker.BACKFILL_CHUNK = 50
+function TrialTracker:BackfillTrials(now)
+    if not GuildOS:IsOfficer() then return end
+    if not (GuildOS.SyncService and IsInGuild()) then return end
+    local trials = GuildOS.db.trials
+    if not trials then return end
+    local st = sendState()
+    if st.feeding then return end   -- one under way: this request gets it too
+    local t = GetServerTime()
+    if not now and st.fullAt and t - st.fullAt < self.FULL_SEND_GAP then
+        if not st.fullDue then
+            st.fullDue = true
+            GuildOS.Compat.After(st.fullAt + self.FULL_SEND_GAP - t, function()
+                st.fullDue = nil
+                GuildOS:SafeCall(self.BackfillTrials, self)
+            end)
         end
+        return self:BroadcastTrials()
     end
-    if key ~= nil then return send(key) end
-    local now = GetServerTime()
-    st.full = not st.fullAt or now - st.fullAt >= self.FULL_SEND_GAP
-    if st.full then st.fullAt = now end
-    for k in pairs(trials) do send(k) end
-    if st.full then
-        for k in pairs(tombs()) do send(k) end
+    st.fullAt = t
+    local list = {}
+    for k in pairs(trials) do list[#list + 1] = k end
+    for k in pairs(tombs()) do if trials[k] == nil then list[#list + 1] = k end end
+    table.sort(list)
+    st.feeding = { list = list, i = 1, seq = st.seq or 0 }
+    self:_FeedBackfill()
+end
+
+function TrialTracker:_FeedBackfill()
+    local st = sendState()
+    local f = st.feeding
+    if not f then return end
+    local SS = GuildOS.SyncService
+    if not (GuildOS:IsOfficer() and IsInGuild() and SS) then st.feeding = nil; return end
+    local room = (SS.PACED_MAX or 400) - (SS.PacedPending and SS:PacedPending() or 0)
+    local n = math.min(self.BACKFILL_CHUNK, room)
+    while n > 0 and f.i <= #f.list do
+        local k = f.list[f.i]
+        -- Sent since this backfill began (a pass found it changed): it went as it is, not twice.
+        local fresh = (st.sentSeq[k] or 0) > f.seq and st.sent[k] == currentSig(self, k)
+        if not fresh then
+            local ok, why = self:_SendOne(k, true, true)
+            if not ok and why == "full" then break end
+            n = n - 1
+        end
+        f.i = f.i + 1
     end
-    st.full = nil
+    if f.i > #f.list then st.feeding = nil; return end
+    GuildOS.Compat.After((SS.PACE or 0.15) * self.BACKFILL_CHUNK, function() GuildOS:SafeCall(self._FeedBackfill, self) end)
+end
+
+-- At login, what the db holds is what the other officers were last told (live, or by this client's answers to their
+-- requests): the regular sync sends what changes from here on, not every trial once a session. What was left unsent
+-- (db.trialDirty) is not: the next pass sends it.
+function TrialTracker:_SeedSent()
+    local st = sendState()
+    local d = dirty()
+    for k in pairs(GuildOS.db.trials or {}) do
+        if not d[k] then st.sent[k] = currentSig(self, k) end
+    end
+end
+
+-- What `d` (a "set" or "drop" of `k` just received) would read as, sent by this client: what its sender holds. Worked
+-- out before the merge, which may keep the received table itself and write into it.
+function TrialTracker:_HeardSig(k, act, d)
+    local chan = officerChannel()
+    local domain = chan and "trial" or "trialg"
+    if act == "set" then
+        local body = d.t
+        if domain == "trialg" then
+            body = {}
+            for f, v in pairs(d.t) do if f ~= "notes" then body[f] = v end end
+        end
+        return payloadSig(domain, act, { k = k, t = body })
+    end
+    return payloadSig(domain, act, { k = k, at = tombs()[k] == GuildOS.Finite(d.at) and d.at or false })
+end
+
+-- What was just received of `k` is what its sender holds: taken as sent, so it is never sent back for that. A merge
+-- that kept something only this client had (an earlier start, more snapshots, its own mark) differs from it, and
+-- goes at the next pass. `got`: what the sender holds (_HeardSig), worked out before the merge.
+function TrialTracker:_Heard(k, act, d, got)
+    local domain, ourAct, data = self:_Payload(k)
+    if not domain or ourAct ~= act then return end
+    got = got or self:_HeardSig(k, act, d)
+    -- What the sender holds is what it sent: when it differs from ours, the next pass sends ours; but once only when
+    -- this session already sent ours as it is (EVER_SENT): a second time, the sender heard it and kept its own, and
+    -- sending it again would only start it over.
+    local st = sendState()
+    st.sent[k] = got
+    local ours = payloadSig(domain, ourAct, data)
+    if got == ours then
+        dirty()[k] = nil
+    elseif holds(st.everSent, k, ours) and holds(st.echoed, k, ours .. "\0" .. got) then
+        st.sent[k] = ours
+        dirty()[k] = nil
+    else
+        -- The answer is to this copy of theirs: another (the sender changed it, still without ours) gets one too.
+        if holds(st.everSent, k, ours) then remember(st.echoed, k, ours .. "\0" .. got) end
+        dirty()[k] = true
+    end
 end
 
 -- One trial, or a tombstone, from an officer over OFFICER (SyncService checked both).
@@ -774,7 +1020,10 @@ function TrialTracker:OnTrialSync(env)
     local key = GuildOS:LocalMemberKey(d.k)   -- the sender's key, as this client's (#97)
     if env.act == "set" then
         if type(d.t) ~= "table" then return end
+        self.Normalize(d.t)
+        local got = self:_HeardSig(key, "set", d)
         self:Receive(key, d.t)
+        self:_Heard(key, "set", d, got)
     elseif env.act == "drop" then
         local at = GuildOS.Finite(d.at)
         if not at then return end
@@ -783,6 +1032,7 @@ function TrialTracker:OnTrialSync(env)
         GuildOS.db.trials[key] = nil
         local tb = tombs()
         tb[key] = math.max(tb[key] or 0, math.min(at, GetServerTime()))
+        self:_Heard(key, "drop", d)
     else
         return
     end
@@ -790,13 +1040,18 @@ function TrialTracker:OnTrialSync(env)
     self:RefreshUI()
 end
 
+-- A received copy as this client holds one: notes and snapshots tables, the snapshots capped.
+function TrialTracker.Normalize(incoming)
+    if type(incoming.notes) ~= "table" then incoming.notes = {} end
+    if type(incoming.snapshots) ~= "table" then incoming.snapshots = {} end
+    TrialTracker.CapSnapshots(incoming)
+end
+
 -- A copy of one trial off the network, merged into what is held. A copy no newer than this key's tombstone is
 -- dropped; a newer one (somebody put on trial again) clears the tombstone.
 function TrialTracker:Receive(key, incoming)
     if type(incoming) ~= "table" then return end
-    if type(incoming.notes) ~= "table" then incoming.notes = {} end
-    if type(incoming.snapshots) ~= "table" then incoming.snapshots = {} end
-    self.CapSnapshots(incoming)
+    self.Normalize(incoming)
     local tb = tombs()
     if tb[key] then
         if self.LastActivity(incoming) <= tb[key] then return end
@@ -828,6 +1083,19 @@ function TrialTracker:HandleIncoming(data)
     self:RefreshUI()
 end
 
+-- A tie between two copies (the same start, or the same last activity): the one whose fields, notes aside (both
+-- sides keep the notes of both), write out first. Both officers' clients pick the same one whichever copy each
+-- held, so they end with the same trial and neither sends its own back to the other forever (before, each kept its
+-- own: two officers' own `leftAt` or `resolvedBy` went back and forth every pass).
+local function noteless(t)
+    local out = {}
+    local body = {}
+    for f, v in pairs(t) do if f ~= "notes" then body[f] = v end end
+    sigOf(body, out)
+    return table.concat(out)
+end
+local function tieFirst(a, b) return noteless(a) < noteless(b) end
+
 -- The trial to keep when two copies of one meet; the notes of both are always kept (audit N4). Both undecided
 -- ("trial" or "expired"): the earlier start and the longer snapshots, so a second officer whose catch-up started
 -- the same person's trial later neither restarts it nor drops what was written (#249). A decided copy (approved
@@ -838,12 +1106,17 @@ end
 function TrialTracker:Merge(existing, incoming)
     local eu, iu = self:IsUnresolved(existing), self:IsUnresolved(incoming)
     if eu and iu then
+        local es, is = tonumber(existing.startDate) or 0, tonumber(incoming.startDate) or 0
         local keep, other = existing, incoming
-        if (tonumber(incoming.startDate) or 0) < (tonumber(existing.startDate) or 0) then keep, other = incoming, existing end
+        -- On a tie the winner is whichever writes out first: the same on every client, and it means nothing else.
+        if is < es or (is == es and tieFirst(incoming, existing)) then keep, other = incoming, existing end
         self:MergeNotes(keep, other)
         if type(other.snapshots) == "table" and (type(keep.snapshots) ~= "table" or #other.snapshots > #keep.snapshots) then
             keep.snapshots = other.snapshots
         end
+        -- Same start, both marked left (each client writes its own clock's time): the earlier, on both sides.
+        local kl, ol = tonumber(keep.leftAt), tonumber(other.leftAt)
+        if is == es and kl and ol and ol < kl then keep.leftAt = other.leftAt end
         return keep
     end
     local function decided(t) return t.status == self.STATUS.APPROVED or t.status == self.STATUS.DENIED end
@@ -858,7 +1131,8 @@ function TrialTracker:Merge(existing, incoming)
     end
     local it, et = self.LastActivity(incoming), self.LastActivity(existing)
     local keep, other = existing, incoming
-    if it > et then keep, other = incoming, existing end
+    -- A tie: the same deterministic, meaningless pick (tieFirst), so both clients keep the same copy.
+    if it > et or (it == et and tieFirst(incoming, existing)) then keep, other = incoming, existing end
     self:MergeNotes(keep, other)
     if it == et and type(other.snapshots) == "table" and type(keep.snapshots) == "table" and #other.snapshots > #keep.snapshots then
         keep.snapshots = other.snapshots
@@ -887,5 +1161,13 @@ function TrialTracker:MergeNotes(existing, incoming)
 
     -- Re-sort notes by timestamp (anything that is not a note sorts first, as time 0)
     local function at(n) return type(n) == "table" and tonumber(n.timestamp) or 0 end
-    table.sort(existing.notes, function(a, b) return at(a) < at(b) end)
+    -- Equal times by author, then text: table.sort is not stable, and two clients must end in the same order.
+    local function str(n, f) return type(n) == "table" and tostring(n[f] or "") or "" end
+    table.sort(existing.notes, function(a, b)
+        local ta, tb = at(a), at(b)
+        if ta ~= tb then return ta < tb end
+        local aa, ab = str(a, "author"), str(b, "author")
+        if aa ~= ab then return aa < ab end
+        return str(a, "text") < str(b, "text")
+    end)
 end

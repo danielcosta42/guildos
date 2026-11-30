@@ -360,10 +360,16 @@ function Compat.AddOnCPU(addon)
     local M = Enum and Enum.AddOnProfilerMetric
     if type(P) ~= "table" or type(M) ~= "table" or type(P.GetAddOnMetric) ~= "function" then return nil end
     -- A metric this client lacks reaches the API as nil, which raises: pcall makes that a nil too.
+    -- The value read and tested inside the pcall (2.9.5): a secret value raises at tonumber or at a compare, and
+    -- that too is a nil.
     local function read(fn, ...)
         if type(fn) ~= "function" then return nil end
-        local ok, v = pcall(fn, ...)
-        return ok and tonumber(v) or nil
+        local ok, v = pcall(function(...)
+            local n = tonumber((fn(...)))
+            if n and n >= 0 and n < math.huge then return n end
+            return nil
+        end, ...)
+        return ok and v or nil
     end
     local out = {
         recent  = read(P.GetAddOnMetric, addon, M.RecentAverageTime),

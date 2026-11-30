@@ -2695,6 +2695,7 @@ L["Install Warmth to see the circle and build your own"] = "Install Warmth to se
 L["Let the network know when you light a campfire? Other players see the campfire on the map (with Warmth). Only the campfire and your name; you can change it in the settings."] = "Let the network know when you light a campfire? Other players see the campfire on the map (with Warmth). Only the campfire and your name; you can change it in the settings."
 L["Announce my campfires to the network"] = "Announce my campfires to the network"
 L["GuildOS memory: %.1f MB, %.1f MB after a full garbage collection."] = "GuildOS memory: %.1f MB, %.1f MB after a full garbage collection."
+L["Measuring GuildOS's memory: a full garbage collection, the game may stall for a moment..."] = "Measuring GuildOS's memory: a full garbage collection, the game may stall for a moment..."
 L["The game does not report addon memory on this client."] = "The game does not report addon memory on this client."
 L["Frames GuildOS made this session: %d (the game never frees a frame)."] = "Frames GuildOS made this session: %d (the game never frees a frame)."
 L["Saved data of this guild: %d members, %d recipe lists, %d professions, %d in the member history, %d roster log lines, %d raid sessions, %d loot records."] = "Saved data of this guild: %d members, %d recipe lists, %d professions, %d in the member history, %d roster log lines, %d raid sessions, %d loot records."
