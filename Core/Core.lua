@@ -610,9 +610,10 @@ function GuildOS:InitModules()
     self.Perf:Boot("boot InitModules", t)
 end
 
--- What ChehulNet (gone in 2.9.8) kept in the saved variables, dropped: the peers it had heard (names), the campfire
--- beacon's answers, its alerts, the gossip's counters, and the recruit beacon's ad, cache and relay in the guild's db.
-local MESH_KEPT = { "meshPeers", "camps", "alertDismissed", "recruitAudit" }
+-- What ChehulNet (gone in 2.9.8) kept in the saved variables, dropped: the peers it had heard (names), its alerts,
+-- the gossip's counters, and the recruit beacon's ad, cache and relay in the guild's db. The campfire answers (camps)
+-- stay: a rollback to 2.9.7 would otherwise turn a player's opted-out campfire announces back on.
+local MESH_KEPT = { "meshPeers", "alertDismissed", "recruitAudit" }
 local MESH_KEPT_GUILD = { "recruitAds", "recruitBeacon", "recruitRelay" }
 function GuildOS:DropMeshData()
     if type(GuildOSDB) == "table" then

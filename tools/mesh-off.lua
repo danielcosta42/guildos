@@ -146,7 +146,7 @@ function ALLOC_HARNESS(H)
 
   -- ── No guild ────────────────────────────────────────────────────────
   check(not IsInGuild() and GuildOS.db ~= nil and not GuildOS.isGuilded, "the boot ran with no guild, on the guildless db")
-  check(GuildOSDB.meshPeers == nil and GuildOSDB.camps == nil and GuildOSDB.alertDismissed == nil,
+  check(GuildOSDB.meshPeers == nil and type(GuildOSDB.camps) == "table" and GuildOSDB.alertDismissed == nil,
     "what ChehulNet kept in the saved variables (the peers it heard, among them) is dropped")
   for _ = 1, 120 do H.simSecond(H.SC.idle) end
   nothingOfTheMesh("no guild")
