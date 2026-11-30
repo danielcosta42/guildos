@@ -724,6 +724,7 @@ function Family:LeaveStale()
     local fam, name = self:Get(), self:ChannelName()
     if fam and name and j.name:lower() == name:lower() and j.key == fam.key then return false end
     self:_Joined(true, nil)
+    if GuildOS.CancelChannelJoin then GuildOS:CancelChannelJoin(j.name, nil) end   -- a join of it still held for the game's channels (#494)
     GuildOS:NoteHiddenChannel(j.name, false)
     if GuildOS.Compat.ChannelId(j.name) > 0 then
         GuildOS.Compat.LeaveChannel(j.name)
@@ -769,7 +770,9 @@ function Family:EnsureJoined()
         local t = clock()
         if self._joinFor == name and self._joinAt and t - self._joinAt < Family.JOIN_GAP then return false end
         self._joinFor, self._joinAt = name, t
-        GuildOS.Compat.JoinPrivateChannel(name, self:ChannelPassword())
+        -- After the game's own channels (#494): one held is joined once they are in.
+        local _, held = GuildOS:JoinChannelLate(name, self:ChannelPassword(), { owner = "family", own = true })
+        if held then return false end
     end
     local ok = self:ChannelIndex() ~= nil
     if ok then
@@ -1468,4 +1471,15 @@ function Family:Initialize()
     if GuildOS.SyncService then
         GuildOS.SyncService:On("family", function(env, sender) Family:OnSync(env, sender) end)
     end
+end
+
+-- The family's channel is the one a held join of ours may still go to (#494): a family that ended or a key that changed
+-- while the join waited for the game's channels calls it off.
+if GuildOS.RegisterOwnChannel then
+    GuildOS:RegisterOwnChannel(function()
+        if not GuildOS.db then return nil end
+        local name = Family:ChannelName()
+        if name then return name, Family:ChannelPassword() end
+        return nil
+    end)
 end

@@ -3536,6 +3536,46 @@ function Compat.LeaveChannel(name)
     return (pcall(LeaveChannelByName, name))
 end
 
+-- Whether `name`, as JoinedChannels lists it, is one of the game's own channels (General, Trade, LocalDefense and the
+-- like), whose numbers ours keep out of (issue #494). Asked of the client first where it says (retail's channel
+-- info: a zone channel, or one with a zone channel id); then by name, in any language: "<channel> - <zone>" in most,
+-- "<channel>: <zone>" in some, a bare name, or a name the server lists (EnumerateServerChannels) followed by its
+-- zone. A created channel's name has no space, so none of ours or a player's is taken for one.
+local GAME_CHANNELS = { general = true, trade = true, localdefense = true }
+local function serverChannelNames()
+    local out = {}
+    if not EnumerateServerChannels then return out end
+    local ok, list = pcall(function() return { EnumerateServerChannels() } end)
+    if not ok or type(list) ~= "table" then return out end
+    for _, n in ipairs(list) do
+        if type(n) == "string" and n ~= "" and not Compat.IsSecret(n) then out[#out + 1] = n:lower() end
+    end
+    return out
+end
+function Compat.IsZoneChannel(name)
+    if type(name) ~= "string" or name == "" or Compat.IsSecret(name) then return false end
+    local info = C_ChatInfo and C_ChatInfo.GetChannelInfoFromIdentifier
+    local kinds = Enum and Enum.PermanentChatChannelType
+    if info then
+        local ok, ch = pcall(info, name)
+        if ok and type(ch) == "table" and not Compat.IsSecret(ch.channelType, ch.zoneChannelID) then
+            if (kinds and kinds.Zone ~= nil and ch.channelType == kinds.Zone)
+                or (tonumber(ch.zoneChannelID) or 0) > 0 then
+                return true
+            end
+        end
+    end
+    if name:find(" - ", 1, true) or name:find(": ", 1, true) then return true end
+    local low = name:lower()
+    if GAME_CHANNELS[low] then return true end
+    for _, base in ipairs(serverChannelNames()) do
+        if low == base or (low:sub(1, #base) == base and low:sub(#base + 1, #base + 1):find("[%s:%-]")) then
+            return true
+        end
+    end
+    return false
+end
+
 ----------------------------------------------------------------------
 -- The game's own calendar (guildos-web specs/075, guildos#263). Measured on WoW: Forever 1.60.1.70790:
 -- reading is free; creating and editing need a hardware event (from a timer the game raises

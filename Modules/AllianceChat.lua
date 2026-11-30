@@ -153,6 +153,8 @@ end
 
 function AllianceChat:Leave()
     local name = self:ChannelName()
+    -- A join still held for the game's channels (#494) does not come after the player turned the room off.
+    if GuildOS.CancelChannelJoin then GuildOS:CancelChannelJoin(name, "alliance") end
     if name and LeaveChannelByName then
         LeaveChannelByName(name)
     end

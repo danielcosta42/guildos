@@ -676,7 +676,8 @@ function Probe:ChannelAttempt(run, how)
     pcall(function()
         local id = Compat.ChannelId(run.name)
         if id <= 0 then
-            if not run[how] then run[how .. "Skipped"] = "no channel number" end
+            -- A join held for the game's channels or a fight (#494) is not a channel the game refused a number.
+            if not run[how] then run[how .. "Skipped"] = GuildOS:ChannelJoinHeld(run.name) and "held" or "no channel number" end
             return
         end
         run.joined = true
@@ -727,12 +728,15 @@ function Probe:RunChannel()
         -- The name kept here is all that is left of a run a /reload cut short: it goes before this one replaces it.
         self:LeaveStaleChannel()
         if type(GuildOSDB) == "table" then GuildOSDB.probeChannelOpen = name end
-        Compat.JoinChannel(name)
+        -- After the game's own channels (#494): a probe in the first seconds of a login waits for them.
+        GuildOS:JoinChannelLate(name, nil, { owner = "probe", permanent = true })
     end)
 
     GuildOS:Print(L["Channel probe: a temporary channel is joined and one message goes through it from the command and one from a timer. The verdict follows in a few seconds."])
     self:ChannelAttempt(run, "click")
-    if run.clickSkipped then
+    if run.clickSkipped == "held" then
+        GuildOS:Print(L["The channel waits for the game's own channels or for the end of a fight: press the command or the button again in a few seconds."])
+    elseif run.clickSkipped then
         GuildOS:Print(L["The channel has no number yet: press the command or the button again within a few seconds. The second press is the one that counts."])
     end
     Compat.After(CHANNEL_TIMER_AT, function()
@@ -747,6 +751,10 @@ function Probe:FinishChannel(run)
     local Compat = GuildOS.Compat
     pcall(function() self._channelFrame:UnregisterEvent("CHAT_MSG_ADDON") end)
     if Compat.ChannelId(run.name) > 0 then run.joined = true end
+    -- A join still held for the game's channels or a fight (#494) is called off: it never comes after the verdict,
+    -- and the verdict says it was held rather than refused.
+    local held = not run.joined and GuildOS:ChannelJoinHeld(run.name)
+    GuildOS:CancelChannelJoin(run.name)
     local left = Compat.LeaveChannel(run.name)
     -- This leave comes from a timer too: its name goes only once the channel has, and this is its second try.
     self:LeaveStaleChannel(run.name, 2)
@@ -760,19 +768,24 @@ function Probe:FinishChannel(run)
     end
     local result = { timer = outcomeOf("timer"), click = outcomeOf("click"),
                      timerSkipped = run.timerSkipped, clickSkipped = run.clickSkipped,
-                     heard = run.heard, joined = run.joined, left = left, at = (clockOk and now) or 0,
+                     heard = run.heard, joined = run.joined, held = held or nil, left = left,
+                     at = (clockOk and now) or 0,
                      -- The build it was measured on: Compat.ChannelAddonOK trusts a success on this build only (#466).
                      build = GuildOS.Client and GuildOS.Client.build }
     if not GuildOSDB then GuildOSDB = {} end
     GuildOSDB.probeChannel = result
 
-    if not result.joined then
+    if result.held then
+        GuildOS:Print(L["The channel's join was held for the game's own channels or a fight: nothing was measured. Try again in a few seconds."])
+    elseif not result.joined then
         GuildOS:Print(L["The channel could not be joined."])
     end
     local labels = { click = L["the message sent from the command"], timer = L["the message sent from a timer"] }
     for _, how in ipairs({ "click", "timer" }) do
         local outcome
-        if result[how] == nil then
+        if result[how] == nil and result[how .. "Skipped"] == "held" then
+            outcome = L["not tried: the join was held"]
+        elseif result[how] == nil then
             outcome = L["not tried: the channel had no number yet"]
         else
             outcome = not result[how] and L["not sent"] or result.heard[how] and L["came back"] or L["did not come back"]
@@ -859,7 +872,7 @@ function Probe:InviteAttempt(run, how)
     if not ch.skipped then
         local id = Compat.ChannelId(run.channelName)
         if id <= 0 then
-            ch.skipped = "no channel number"
+            ch.skipped = GuildOS:ChannelJoinHeld(run.channelName) and "held" or "no channel number"   -- #494
         else
             try("channel", function(step)
                 local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
@@ -885,7 +898,7 @@ function Probe:RunInvite()
     if running then
         -- A second press: the channel line the first could not send for want of a number goes now.
         local ch = running.raw.channel.click
-        if ch.skipped == "no channel number" then
+        if ch.skipped == "no channel number" or ch.skipped == "held" then
             ch.skipped = nil
             self:InviteAttempt(running, "click")
             return running
@@ -947,12 +960,14 @@ function Probe:RunInvite()
         self._channelName = run.channelName
         self:LeaveStaleChannel()
         if type(GuildOSDB) == "table" then GuildOSDB.probeChannelOpen = run.channelName end
-        Compat.JoinChannel(run.channelName)
+        GuildOS:JoinChannelLate(run.channelName, nil, { owner = "probe", permanent = true })   -- #494
     end)
 
     GuildOS:Print(L["Invite probe: a guild invite, a group invite, a /who and a whisper go to a name nobody can have, and a line to a channel only you are in, now and from a timer. Nobody is invited. The verdict follows in a few seconds."])
     self:InviteAttempt(run, "click")
-    if run.raw.channel.click.skipped == "no channel number" then
+    if run.raw.channel.click.skipped == "held" then
+        GuildOS:Print(L["The channel waits for the game's own channels or for the end of a fight: press the command or the button again in a few seconds."])
+    elseif run.raw.channel.click.skipped == "no channel number" then
         GuildOS:Print(L["The channel has no number yet: press the command or the button again within a few seconds. The second press is the one that counts."])
     end
     Compat.After(INVITE_TIMER_AT, function()
@@ -987,6 +1002,7 @@ function Probe:FinishInvite(run)
     end)
     pcall(Compat.SetWhoToUI, false)
     pcall(function()
+        GuildOS:CancelChannelJoin(run.channelName)   -- #494
         Compat.LeaveChannel(run.channelName)
         self:LeaveStaleChannel(run.channelName, 2)
     end)
