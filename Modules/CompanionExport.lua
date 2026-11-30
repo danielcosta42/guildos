@@ -410,11 +410,13 @@ end
 -- night would make the two drift the moment somebody edited a core.
 ----------------------------------------------------------------------
 --
--- With them, the officers' stamps (#487): `attendanceRulesAt`, keyed like `attendanceRules`, each tag's
--- in server seconds, for the site's newest-wins merge per tag (guildos-web #899/#900). Only a tag whose
--- weights rest wholly on stamped changes (CoreManager:GetPenaltiesAt) is in it; any other is left out
--- for the site's unstamped merge, which never lets this client's defaults replace a guild's own weights.
--- No stamped tag, no map: a fresh client, or weights nobody changed since the stamp, send none.
+-- With them, the officers' stamps (#487): `attendanceRulesAt`, keyed like `attendanceRules`, and in each
+-- tag by the same weight names, the stamp (server seconds) of each weight that has one, for the site's
+-- newest-wins merge per weight (guildos-web #899/#900/#904). A weight's stamp is the one of the scope it
+-- is read from (CoreManager:GetPenaltyStamps); a default, or a weight nobody stamped, has none and goes
+-- through the site's unstamped merge, which never lets this client's defaults replace a guild's own.
+-- A tag with no stamped weight is left out, and with none at all there is no map.
+local STAMP_NAMES = { LATE = "late", LEFT_EARLY = "early", NO_CONSUMES = "dry" }
 local function attendanceRules(sessions)
     local CM = GuildOS.CoreManager
     if not CM then return nil end
@@ -427,10 +429,14 @@ local function attendanceRules(sessions)
             local p = CM:GetPenalties(tag)
             rules[tag] = { late = p.LATE, early = p.LEFT_EARLY, dry = p.NO_CONSUMES }
             any = true
-            local stamp = CM.GetPenaltiesAt and tonumber(CM:GetPenaltiesAt(tag))
-            if stamp and stamp >= 1 and stamp < math.huge then
-                stamps[tag] = math.floor(stamp)
-                stamped = true
+            local at = CM.GetPenaltyStamps and CM:GetPenaltyStamps(tag)
+            for key, name in pairs(STAMP_NAMES) do
+                local t = type(at) == "table" and tonumber(at[key])
+                if t and t >= 1 and t < math.huge then
+                    stamps[tag] = stamps[tag] or {}
+                    stamps[tag][name] = math.floor(t)
+                    stamped = true
+                end
             end
         end
     end

@@ -859,25 +859,30 @@ function CoreManager:SetPenalty(key, value, coreName)
     self:PublishPenalties(coreName)
 end
 
--- The stamp a tag's weights as this client reads them rest on (server seconds), or nil when any of them
--- rests on something nobody stamped here. A stamp vouches for one weight, in the scope it was set in:
---   * the guild's ("") needs all three weights set in the guild's own, each stamped; a default is never
---     vouched for: another officer may hold a weight from before the stamp that never reached this client;
---   * a core needs all three set in its own, each stamped. One that reads any weight from the guild (or
---     the default) goes out unstamped, as the site expects (guildos-web #904): "follows the guild" here
---     may only be a client that never heard another officer's weight for that core, set before the stamp;
---   * the tag's stamp is the newest of its three;
---   * a tag no core here has, but the guild's, is unstamped: another officer may hold that core.
-function CoreManager:GetPenaltiesAt(coreName)
-    local own, at = penaltyScope(self, coreName or "", false)
-    if not (own and at) then return nil end
-    local newest
+-- The stamp of each weight a tag shows, as this client reads it (server seconds, by key), or nil when
+-- none has one. A weight's stamp is the one of the scope it is read from:
+--   * the core's own weight, set and stamped: the core's stamp for that key;
+--   * one the core reads from the guild's, set and stamped there: the guild's stamp for that key (an
+--     inherited weight is newest-wins on the guild's stamp, as the site merges it, guildos-web #904);
+--   * a default, or a weight from before 2.9.8 nobody stamped: none. Another officer may hold a weight
+--     that never reached this client, and nothing here vouches for it.
+-- A tag no core here has, but the guild's (""), reads the guild's weights: they are stamped as the guild's.
+function CoreManager:GetPenaltyStamps(coreName)
+    coreName = coreName or ""
+    local guild, guildAt = penaltyScope(self, "", false)
+    local own, ownAt
+    if coreName ~= "" then own, ownAt = penaltyScope(self, coreName, false) end
+    local out, any = {}, false
     for key in pairs(DEFAULT_PENALTIES) do
-        local t = own[key] ~= nil and penaltyStamp(at[key])
-        if not t then return nil end
-        if not newest or t > newest then newest = t end
+        local t
+        if own and own[key] ~= nil then
+            t = ownAt and penaltyStamp(ownAt[key])
+        elseif guild and guild[key] ~= nil then
+            t = guildAt and penaltyStamp(guildAt[key])
+        end
+        if t then out[key], any = t, true end
     end
-    return newest
+    return any and out or nil
 end
 
 -- One scope's stamped weights to the other officers, each with its own stamp: when one changes, and on
@@ -953,7 +958,7 @@ end
 function CoreManager:RebuildSoon()
     local RT = GuildOS.RaidTracker
     if not (RT and RT.RebuildAttendanceFromSessions) or self._rebuildPending then return end
-    if not (C_Timer and C_Timer.After) then return rebuildNow() end
+    if not GuildOS.Compat.HasTimer() then return rebuildNow() end
     self._rebuildPending = true
     GuildOS.Compat.After(REBUILD_DELAY, rebuildNow)
 end

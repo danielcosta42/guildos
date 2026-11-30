@@ -338,6 +338,11 @@ function Compat.QuestLog(out)
 end
 
 -- Schedule a one-shot callback after `delay` seconds
+-- Whether this client has the game's timer (Compat.After does nothing without it).
+function Compat.HasTimer()
+    return C_Timer ~= nil and C_Timer.After ~= nil
+end
+
 function Compat.After(delay, fn)
     if C_Timer and C_Timer.After then
         C_Timer.After(delay, fn)
