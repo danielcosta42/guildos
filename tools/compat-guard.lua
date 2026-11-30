@@ -51,9 +51,14 @@ local GLOBALS = {
   "UpdateAddOnMemoryUsage", "GetAddOnMemoryUsage",
   -- The quest log (#450): C_QuestLog or the Classic-era globals, secret values guarded, by client.
   "GetNumQuestLogEntries", "GetQuestLogTitle", "GetQuestTagInfo", "GetQuestLogIndexByID",
+  -- The game's AddOns options (GuildOS Lite's settings, issue #480): Settings on retail and the newer Classic
+  -- clients, InterfaceOptions on the older ones.
+  "InterfaceOptions_AddCategory", "InterfaceOptionsFrame_OpenToCategory", "RegisterCanvasLayoutCategory",
+  "RegisterAddOnCategory", "OpenToCategory",
 }
 -- Names only these APIs have: as a field or method of anything but Compat they are flagged too.
-local API_ONLY = { GuildRoster = true, RegisterAddonMessagePrefix = true, SendAddonMessage = true,
+local API_ONLY = { RegisterCanvasLayoutCategory = true, RegisterAddOnCategory = true, OpenToCategory = true,
+                   GuildRoster = true, RegisterAddonMessagePrefix = true, SendAddonMessage = true,
                    SendAddonMessageLogged = true,
                    GetItem = true, GetSpell = true, GetUnit = true, TooltipDataType = true }
 -- What a local named Compat may be.
@@ -188,10 +193,14 @@ end
 function M.files(root, read)
   read = read or readFile
   local toc = assert(read(root .. "/GuildOS.toc"), "no GuildOS.toc under " .. root)
-  local list = {}
+  -- GuildOS Lite's TOC too (issue #480), where there is one: its own files (Lite/) are scanned like any other.
+  local lite = read(root .. "/GuildOSLite.toc")
+  if lite then toc = toc .. "\n" .. lite end
+  local list, seen = {}, {}
   for line in toc:gmatch("[^\r\n]+") do
     local rel = line:match("^%s*([^#]%S*%.lua)%s*$")
-    if rel and not rel:find("^Libs") then list[#list + 1] = (rel:gsub("\\", "/")) end
+    rel = rel and (rel:gsub("\\", "/"))
+    if rel and not rel:find("^Libs") and not seen[rel] then seen[rel] = true; list[#list + 1] = rel end
   end
   return list
 end

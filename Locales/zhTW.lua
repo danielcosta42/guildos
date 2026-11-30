@@ -2,6 +2,7 @@
 -- Guild OS - 繁體中文 (zhTW)
 -- One of the game's ten languages (#104). Machine-translated; corrections from players welcome.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 if (GetLocale and GetLocale()) ~= "zhTW" then return end
 local L = GuildOS.L
 
@@ -5297,3 +5298,6 @@ L["This character changed guild: type /reload first."] = "此角色已更換公�
 -- /gos debug perf's rows of the load, and an older copy of this guild's data said once (#484; Core/Core.lua, Core/Utils.lua)
 L["Since load:"] = "自載入以來："
 L["An older copy of this guild's data is on this account: %s. Merge it in Settings › Data and support."] = "此帳號上有本公會資料的舊副本：%s。請在 設定 › 資料與支援 中合併它。"
+
+-- GuildOS Lite yields to the full addon (issue #480; Lite/Done.lua)
+L["GuildOS Lite is resting: the full GuildOS is enabled and does everything Lite does. Disable one of the two in the AddOns list."] = "GuildOS Lite 已暫停：完整版 GuildOS 已啟用，Lite 的所有功能它都能完成。請在插件列表中停用其中一個。"

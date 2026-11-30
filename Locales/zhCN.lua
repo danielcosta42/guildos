@@ -2,6 +2,7 @@
 -- Guild OS - 简体中文 (zhCN)
 -- One of the game's ten languages (#104). Machine-translated; corrections from players welcome.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 if (GetLocale and GetLocale()) ~= "zhCN" then return end
 local L = GuildOS.L
 
@@ -5297,3 +5298,6 @@ L["This character changed guild: type /reload first."] = "该角色已更换公�
 -- /gos debug perf's rows of the load, and an older copy of this guild's data said once (#484; Core/Core.lua, Core/Utils.lua)
 L["Since load:"] = "自加载以来："
 L["An older copy of this guild's data is on this account: %s. Merge it in Settings › Data and support."] = "此账号上有本公会数据的旧副本：%s。请在 设置 › 数据与支持 中合并它。"
+
+-- GuildOS Lite yields to the full addon (issue #480; Lite/Done.lua)
+L["GuildOS Lite is resting: the full GuildOS is enabled and does everything Lite does. Disable one of the two in the AddOns list."] = "GuildOS Lite 已暂停：完整版 GuildOS 已启用，Lite 的所有功能它都能完成。请在插件列表中禁用其中一个。"

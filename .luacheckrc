@@ -8,6 +8,11 @@ globals = {
     -- Addon tables
     "GuildOS",
     "GuildOSDB",
+    -- GuildOS Lite (issue #480): its SavedVariable, which Initialize points GuildOSDB at; what Lite/Gate.lua keeps of
+    -- the full addon's inbox while Lite yields; the database copy (Lite/Done.lua), read by tools/lite-boot.lua.
+    "GuildOSLiteDB",
+    "GuildOSLite_Gate",
+    "GuildOSLite_Migrate",
     -- Written by the companion into Inbox.lua and read once at login.
     -- specs/009-a-volta-para-o-jogo/spec.md in guildos-web.
     "GuildOSInbox",

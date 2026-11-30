@@ -2,6 +2,7 @@
 -- Guild OS - Русский (ruRU)
 -- One of the game's ten languages (#104). Machine-translated; corrections from players welcome.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 if (GetLocale and GetLocale()) ~= "ruRU" then return end
 local L = GuildOS.L
 
@@ -5297,3 +5298,6 @@ L["This character changed guild: type /reload first."] = "Этот персон�
 -- /gos debug perf's rows of the load, and an older copy of this guild's data said once (#484; Core/Core.lua, Core/Utils.lua)
 L["Since load:"] = "С момента загрузки:"
 L["An older copy of this guild's data is on this account: %s. Merge it in Settings › Data and support."] = "На этой учётной записи есть старая копия данных этой гильдии: %s. Объедините её в Настройки › Данные и поддержка."
+
+-- GuildOS Lite yields to the full addon (issue #480; Lite/Done.lua)
+L["GuildOS Lite is resting: the full GuildOS is enabled and does everything Lite does. Disable one of the two in the AddOns list."] = "GuildOS Lite отдыхает: включён полный GuildOS, и он делает всё, что делает Lite. Отключите один из двух в списке модификаций."

@@ -1,6 +1,7 @@
 ----------------------------------------------------------------------
 -- Guild OS - Português (Brasil)
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 if (GetLocale and GetLocale()) ~= "ptBR" then return end
 local L = GuildOS.L
 
@@ -5482,3 +5483,6 @@ L["This character changed guild: type /reload first."] = "Este personagem mudou 
 -- /gos debug perf's rows of the load, and an older copy of this guild's data said once (#484; Core/Core.lua, Core/Utils.lua)
 L["Since load:"] = "Desde o carregamento:"
 L["An older copy of this guild's data is on this account: %s. Merge it in Settings › Data and support."] = "Há nesta conta uma cópia antiga dos dados desta guilda: %s. Mescle-a em Configurações › Dados e suporte."
+
+-- GuildOS Lite yields to the full addon (issue #480; Lite/Done.lua)
+L["GuildOS Lite is resting: the full GuildOS is enabled and does everything Lite does. Disable one of the two in the AddOns list."] = "O GuildOS Lite está em repouso: o GuildOS completo está ativado e faz tudo o que o Lite faz. Desative um dos dois na lista de AddOns."

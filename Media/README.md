@@ -6,6 +6,7 @@ Texturas do botão do minimapa. TGA 32-bit sem compressão, origem topo-esquerda
 | Arquivo | O que é |
 |---|---|
 | `minimap-logo.tga` | Escudo central do logo (`GuildOSM.png`), recortado em círculo. Já vem colorido, não tingir. |
+| `lite-logo.tga` | Logo do GuildOS Lite (issue #480), o logo prata inteiro com a faixa "LITE", 64x64: ícone da lista de addons e do botão do minimapa do Lite. É a única arte que o Lite carrega. |
 | `minimap-ring.tga` | Anel fino branco. Tingido em Lua com `GuildOS.Colors.gold`, para acompanhar o tema e acender no hover. |
 
 ## Como regerar

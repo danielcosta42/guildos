@@ -244,6 +244,8 @@ frameMT = {
     return noop
   end,
 }
+-- tools/lite-boot.lua watches what the frames are dressed with (no GuildOS art in Lite).
+if ALLOC_SPY then ALLOC_SPY(M) end
 function CreateFrame(kind, name, parent)
   local f = newObj(kind or "Frame", name, parent)
   f.__name = name
@@ -534,20 +536,28 @@ ONLINE_N = ONLINE
 CLUB_LINES = 200
 
 -- ── Load the addon ───────────────────────────────────────────────────────
-local function tocFiles()
+-- tools/lite-boot.lua loads GuildOS Lite the same way: its TOC, its folder name.
+local TOC, ADDON_FOLDER = ALLOC_TOC or "GuildOS.toc", ALLOC_ADDON or "GuildOS"
+if ALLOC_BEFORE_LOAD then ALLOC_BEFORE_LOAD() end
+local function tocFiles(toc)
   local files = {}
-  for line in io.lines(ADDON .. "/GuildOS.toc") do
+  for line in io.lines(ADDON .. "/" .. (toc or TOC)) do
     line = line:gsub("\r", "")
     if line ~= "" and not line:match("^#") then files[#files + 1] = (line:gsub("\\", "/")) end
   end
   return files
 end
-for _, f in ipairs(tocFiles()) do
-  local chunk, err = loadfile(ADDON .. "/" .. f)
-  check(chunk ~= nil, "load " .. f .. ": " .. tostring(err))
-  local ok, e = pcall(chunk, "GuildOS", {})
-  check(ok, "run " .. f .. ": " .. tostring(e))
+local function loadToc(files, folder)
+  for _, f in ipairs(files) do
+    local chunk, err = loadfile(ADDON .. "/" .. f)
+    check(chunk ~= nil, "load " .. f .. ": " .. tostring(err))
+    local ok, e = pcall(chunk, folder, {})
+    check(ok, "run " .. f .. ": " .. tostring(e))
+  end
 end
+loadToc(tocFiles(), ADDON_FOLDER)
+-- tools/lite-boot.lua loads GuildOS Lite after the full addon here, as the client does with both enabled.
+if ALLOC_AFTER_LOAD then ALLOC_AFTER_LOAD(loadToc, tocFiles) end
 -- tools/inbox-perf.lua puts the companion's Inbox.lua in place here, as the client loads it with the addon.
 if ALLOC_BEFORE_LOGIN then ALLOC_BEFORE_LOGIN() end
 
@@ -711,7 +721,7 @@ end
 local function fullKB() collectgarbage("collect"); collectgarbage("collect"); return collectgarbage("count") end
 
 -- ── Login ────────────────────────────────────────────────────────────────
-FIRE("ADDON_LOADED", "GuildOS")
+FIRE("ADDON_LOADED", ADDON_FOLDER)
 FIRE("PLAYER_LOGIN")
 FIRE("PLAYER_ENTERING_WORLD", true, false)
 FIRE("GUILD_ROSTER_UPDATE", false)
@@ -747,6 +757,7 @@ end
 
 -- Three minutes settle the start-up work (the login scans, the first sync, the settled history scan) outside every count.
 for _ = 1, 180 do simSecond(SC.idle) end
+if ALLOC_SETTLED then ALLOC_SETTLED(ERRS) end   -- tools/lite-boot.lua: the login's errors, before they are cleared
 OUTBOX = {}
 ERRS = {}
 

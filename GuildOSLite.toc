@@ -1,0 +1,120 @@
+## Interface: 20506, 16001, 120105
+## Title: |cffC0C8D8GuildOS|r |cff6FA8DCLite|r
+## Notes: GuildOS for officers and raiders who keep their addons small: the guild's data and guildos.me, without the in-game extras
+## Author: Chehul (danielcosta42)
+## Version: 2.9.7
+## SavedVariables: GuildOSLiteDB
+## OptionalDeps: GuildOS
+## DefaultState: enabled
+## IconTexture: Interface\AddOns\GuildOSLite\Media\lite-logo
+## X-License: MIT
+## X-Category: Guild
+## X-Website: https://github.com/danielcosta42/GuildOS
+## X-Curse-Project-ID: 1842195
+
+# GuildOS Lite (issue #480): the full addon's source, fewer files. Same PREFIX, COMM_VERSION and VERSION: a Lite
+# user is a GuildOS user on the wire. Each shared file below returns at its first line while the full GuildOS is
+# loaded (Lite/Gate.lua). tools/lite-toc.lua checks this list against GuildOS.toc.
+Lite\Gate.lua
+Libs\LibStub.lua
+Libs\CallbackHandler-1.0.lua
+Libs\LibSerialize.lua
+Libs\LibDeflate.lua
+Libs\ChatThrottleLib.lua
+Libs\AceComm-3.0.lua
+Libs\LibChehulMesh.lua
+
+# The companion's drop box (its own copy in this folder).
+Inbox.lua
+
+# Core
+Lite\Identity.lua
+Core\Config.lua
+
+# Localization
+Locales\Locale.lua
+Locales\enUS.lua
+Locales\ptBR.lua
+Locales\esES.lua
+Locales\deDE.lua
+Locales\frFR.lua
+Locales\ruRU.lua
+Locales\koKR.lua
+Locales\zhCN.lua
+Locales\zhTW.lua
+Locales\itIT.lua
+
+Core\Core.lua
+Core\Compat.lua
+Core\Data.lua
+Core\Utils.lua
+Core\WhisperQueue.lua
+Core\Commands.lua
+
+# Modules
+Modules\ChehulNet.lua
+Modules\ChehulNetWire.lua
+Modules\Mesh.lua
+Modules\SelfTest.lua
+Modules\DataCollector.lua
+Modules\AttunementTracker.lua
+Modules\CommSystem.lua
+Modules\SyncService.lua
+Modules\Alliance.lua
+Modules\AllianceLink.lua
+Modules\Family.lua
+Modules\GuildChat.lua
+Modules\RosterLog.lua
+Modules\MemberHistory.lua
+Modules\MemberRename.lua
+Modules\GuildEventLog.lua
+Modules\BanList.lua
+Modules\AltSync.lua
+Modules\Discipline.lua
+Modules\GuildRules.lua
+Modules\WishlistSystem.lua
+Modules\SoftResSystem.lua
+Modules\CoreManager.lua
+Modules\RaidTracker.lua
+Modules\LootTracker.lua
+Modules\LootRule.lua
+Modules\LootMaster.lua
+Modules\LootCouncil.lua
+Data\WinterVeilQuests.lua
+Modules\WinterVeil.lua
+Data\ProfCatalogForever.lua
+Data\ProfCatalogRetail.lua
+Modules\Professions.lua
+Modules\ProfSync.lua
+Modules\Look.lua
+Modules\GuildFinder.lua
+Modules\RecruitBeacon.lua
+Modules\JoinRequests.lua
+Modules\AltRoster.lua
+Modules\AltAutoDetect.lua
+Modules\TrialTracker.lua
+Modules\GuildManager.lua
+Modules\AltDeparture.lua
+Modules\Departure.lua
+Modules\GearAudit.lua
+Modules\Readiness.lua
+Modules\Resistances.lua
+Modules\CompanionExport.lua
+Modules\CompanionImport.lua
+Modules\SiteLoot.lua
+Modules\RaidPlan.lua
+Modules\Points.lua
+Modules\LootEquity.lua
+Modules\Calendar.lua
+Modules\GameCalendar.lua
+Modules\CalendarSnapshot.lua
+Modules\Milestones.lua
+Modules\Journal.lua
+Modules\Founding.lua
+Data\ForeverDungeons.lua
+Modules\DungeonLog.lua
+Data\ConsumablesRetail.lua
+Modules\ConsumableChecker.lua
+Modules\SpecChecker.lua
+
+Lite\Done.lua

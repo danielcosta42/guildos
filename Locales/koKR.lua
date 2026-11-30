@@ -2,6 +2,7 @@
 -- Guild OS - 한국어 (koKR)
 -- One of the game's ten languages (#104). Machine-translated; corrections from players welcome.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 if (GetLocale and GetLocale()) ~= "koKR" then return end
 local L = GuildOS.L
 
@@ -5297,3 +5298,6 @@ L["This character changed guild: type /reload first."] = "이 캐릭터는 길�
 -- /gos debug perf's rows of the load, and an older copy of this guild's data said once (#484; Core/Core.lua, Core/Utils.lua)
 L["Since load:"] = "로드 이후:"
 L["An older copy of this guild's data is on this account: %s. Merge it in Settings › Data and support."] = "이 계정에 이 길드 데이터의 이전 사본이 있습니다: %s. 설정 › 데이터 및 지원에서 병합하세요."
+
+-- GuildOS Lite yields to the full addon (issue #480; Lite/Done.lua)
+L["GuildOS Lite is resting: the full GuildOS is enabled and does everything Lite does. Disable one of the two in the AddOns list."] = "GuildOS Lite는 쉬는 중입니다: 전체 GuildOS가 켜져 있어 Lite가 하는 일을 모두 합니다. 애드온 목록에서 둘 중 하나를 끄세요."

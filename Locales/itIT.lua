@@ -4,6 +4,7 @@
 -- client has one (Incursione, Spedizione, Gran Banca, Chiave del Potere, Appello, Responsabile del
 -- bottino...), read from the itIT client's own data; corrections from players welcome.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 if (GetLocale and GetLocale()) ~= "itIT" then return end
 local L = GuildOS.L
 
@@ -5441,3 +5442,6 @@ L["This character changed guild: type /reload first."] = "Questo personaggio ha 
 -- /gos debug perf's rows of the load, and an older copy of this guild's data said once (#484; Core/Core.lua, Core/Utils.lua)
 L["Since load:"] = "Dal caricamento:"
 L["An older copy of this guild's data is on this account: %s. Merge it in Settings › Data and support."] = "Su questo account c'è una copia precedente dei dati di questa gilda: %s. Uniscila in Impostazioni › Dati e supporto."
+
+-- GuildOS Lite yields to the full addon (issue #480; Lite/Done.lua)
+L["GuildOS Lite is resting: the full GuildOS is enabled and does everything Lite does. Disable one of the two in the AddOns list."] = "GuildOS Lite è a riposo: il GuildOS completo è attivo e fa tutto ciò che fa Lite. Disattiva uno dei due nell'elenco degli AddOn."
