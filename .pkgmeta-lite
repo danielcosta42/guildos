@@ -1,0 +1,114 @@
+package-as: GuildOSLite
+
+# GuildOS Lite (issue #480): the same tag as GuildOS, packaged a second time into GuildOSLite/ with this file
+# (packager -m .pkgmeta-lite). Only what GuildOSLite.toc lists ships, plus the Lite logo (Media/lite-logo.tga):
+# no UI/, no skin art or fonts, no in-game extras. tools/lite-toc.lua checks that what this list leaves is
+# exactly that, so a file added to the repository has to be named here or in the Lite TOC.
+#
+# Libraries are embedded directly as .lua files in Libs/ (as in .pkgmeta): no externals.
+
+ignore:
+  - .gitattributes
+  - .github
+  - .gitignore
+  - .local-memory
+  - .luacheckrc
+  - .memory
+  - .pkgmeta
+  - .pkgmeta-lite
+  - Bindings.xml
+  - CHANGELOG.md
+  - CURSEFORGE.md
+  - Core/Probe.lua
+  - Core/Style.lua
+  - Data/GroupActivities.lua
+  - Data/ReleaseNotes.lua
+  - GuildOS.toc
+  - GuildOSM.png
+  - LICENSE
+  - Media/Engenhoca
+  - Media/Fonts
+  - Media/Globes
+  - Media/README.md
+  - Media/Salao
+  - Media/Veil
+  - Media/corner-2.tga
+  - Media/minimap-logo.tga
+  - Media/minimap-ring.tga
+  - Media/renown-alliance-1.tga
+  - Media/renown-alliance-2.tga
+  - Media/renown-alliance-3.tga
+  - Media/renown-alliance-4.tga
+  - Media/renown-alliance-5.tga
+  - Media/renown-alliance-6.tga
+  - Media/renown-horde-1.tga
+  - Media/renown-horde-2.tga
+  - Media/renown-horde-3.tga
+  - Media/renown-horde-4.tga
+  - Media/renown-horde-5.tga
+  - Media/renown-horde-6.tga
+  - Media/ring-28.tga
+  - Modules/Achievements.lua
+  - Modules/ActionQueue.lua
+  - Modules/Activation.lua
+  - Modules/AddonReminder.lua
+  - Modules/AllianceChat.lua
+  - Modules/AllianceMap.lua
+  - Modules/Birthdays.lua
+  - Modules/BulkActions.lua
+  - Modules/Bulletin.lua
+  - Modules/CallToArms.lua
+  - Modules/ChatTweaks.lua
+  - Modules/ChehulGossip.lua
+  - Modules/CraftNet.lua
+  - Modules/CraftOrders.lua
+  - Modules/Digest.lua
+  - Modules/ExportImport.lua
+  - Modules/FormerMembers.lua
+  - Modules/GroupQuests.lua
+  - Modules/Groups.lua
+  - Modules/GuildAnalytics.lua
+  - Modules/GuildBank.lua
+  - Modules/GuildBankCleanup.lua
+  - Modules/GuildBankPlan.lua
+  - Modules/GuildMap.lua
+  - Modules/LFGBoard.lua
+  - Modules/LevelQuery.lua
+  - Modules/MemberMarks.lua
+  - Modules/Mentions.lua
+  - Modules/ModAlerts.lua
+  - Modules/ModFlood.lua
+  - Modules/ModPresets.lua
+  - Modules/MythicPlus.lua
+  - Modules/Newcomer.lua
+  - Modules/NoteCommand.lua
+  - Modules/NoteDates.lua
+  - Modules/OfficerNotes.lua
+  - Modules/Onboarding.lua
+  - Modules/Polls.lua
+  - Modules/ProfDirectory.lua
+  - Modules/PugInspector.lua
+  - Modules/RaidHUD.lua
+  - Modules/RaidTools.lua
+  - Modules/RaiderRoster.lua
+  - Modules/RecipeTracker.lua
+  - Modules/RecruitEngagement.lua
+  - Modules/RecruitScanner.lua
+  - Modules/RecruitmentSystem.lua
+  - Modules/RosterColumns.lua
+  - Modules/RosterMaint.lua
+  - Modules/Search.lua
+  - Modules/TradeCouncil.lua
+  - README.md
+  - RELEASE_NOTES.md
+  - UI
+  - chehulnet.lock
+  - docs
+  - specs
+  - tools
+
+manual-changelog:
+  filename: RELEASE_NOTES.md
+  markup-type: markdown
+
+enable-nolib-creation: no

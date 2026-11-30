@@ -23,6 +23,12 @@ ignore:
   # The logo's source art (Media/README.md: minimap-logo is cut from it). It stays in git; the game never loads
   # it, and it was 800 KB of every download.
   - GuildOSM.png
+  # GuildOS Lite (issue #480) is packaged from the same tag with .pkgmeta-lite into its own folder: its TOC, its
+  # own files and its logo stay out of GuildOS/.
+  - GuildOSLite.toc
+  - Lite
+  - .pkgmeta-lite
+  - Media/lite-logo.tga
 
 # This release alone, in English (#272); CHANGELOG.md keeps the whole history.
 manual-changelog:

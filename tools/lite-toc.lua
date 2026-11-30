@@ -7,7 +7,9 @@
 --   * every shared file Lite loads returns at its first statement while Lite yields (`if GuildOS.__yield then
 --     return end`), but the byte-identical ChehulNet copies (chehulnet.lock) and the libraries, which are made to
 --     load twice;
---   * what Lite needs is there: the modules the site's data comes from (REQUIRED_MODULES).
+--   * what Lite needs is there: the modules the site's data comes from (REQUIRED_MODULES);
+--   * the packages: .pkgmeta-lite leaves exactly the Lite TOC's files, the TOC and the Lite logo in GuildOSLite/,
+--     and .pkgmeta keeps Lite's own files out of GuildOS/.
 --
 --   luajit -e 'ADDON="."' tools/lite-toc.lua
 --
@@ -118,4 +120,51 @@ for _, f in ipairs(lite) do
     guarded = guarded + 1
   end
 end
-print(string.format("lite-toc: %d checks passed (%d of %d files, %d guarded)", checks, #lite, #full, guarded))
+-- The packages: what each pkgmeta's ignore list leaves of the repository's files (tracked, and new ones not ignored).
+local function ignores(rel)
+  local list, on = {}, false
+  for line in (read(rel) or ""):gmatch("[^\r\n]+") do
+    if line:match("^ignore:") then on = true
+    elseif line:match("^%S") then on = false
+    elseif on then
+      local p = line:match("^%s+%-%s+\"?([^\"]-)\"?%s*$")
+      if p and not p:find("^#") then list[#list + 1] = p end
+    end
+  end
+  return list
+end
+local function ignored(path, list)
+  for _, p in ipairs(list) do
+    if path == p or path:sub(1, #p + 1) == p .. "/" then return true end
+    local ext = p:match("^%*(%.%w+)$")
+    if ext and path:sub(-#ext) == ext then return true end
+  end
+  return false
+end
+local repo = {}
+local p = io.popen('git -C "' .. ADDON .. '" ls-files --cached --others --exclude-standard')
+for line in p:lines() do repo[#repo + 1] = line end
+p:close()
+check(#repo > 500, "the repository's files are listed (" .. #repo .. ")")
+local liteIgnore = ignores(".pkgmeta-lite")
+check(#liteIgnore > 20, ".pkgmeta-lite has its ignore list")
+check((read(".pkgmeta-lite") or ""):find("\npackage%-as: GuildOSLite") or (read(".pkgmeta-lite") or ""):find("^package%-as: GuildOSLite"),
+  ".pkgmeta-lite packages as GuildOSLite")
+local want = { ["GuildOSLite.toc"] = true, ["Media/lite-logo.tga"] = true }
+for _, f in ipairs(lite) do want[f] = true end
+local shipped = 0
+for _, f in ipairs(repo) do
+  if not ignored(f, liteIgnore) then
+    shipped = shipped + 1
+    check(want[f], "GuildOSLite/ ships only what Lite loads: " .. f .. " (name it in .pkgmeta-lite's ignore list)")
+  end
+end
+for f in pairs(want) do check(not ignored(f, liteIgnore), "GuildOSLite/ ships " .. f) end
+local fullIgnore = ignores(".pkgmeta")
+for _, f in ipairs({ "GuildOSLite.toc", "Lite/Gate.lua", "Lite/Done.lua", "Media/lite-logo.tga", ".pkgmeta-lite" }) do
+  check(ignored(f, fullIgnore), "GuildOS/ leaves out Lite's " .. f)
+end
+for _, f in ipairs(full) do check(not ignored(f, fullIgnore), "GuildOS/ still ships " .. f) end
+
+print(string.format("lite-toc: %d checks passed (%d of %d files, %d guarded; GuildOSLite/ ships %d files)", checks, #lite,
+  #full, guarded, shipped))
