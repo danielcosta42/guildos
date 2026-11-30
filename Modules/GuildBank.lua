@@ -88,10 +88,11 @@ local function backoff(n)
 end
 
 -- Two names for one player: the sender of an addon message comes as "Name-Realm", my own name as
--- "Name". Compared by player key.
+-- "Name". Compared by player key. On WoW: Forever the sender is "Ana-Costa", the roster's "Ana Costa": SenderKey reads
+-- it so, where KeyOfRosterName took "Ana" and gave a namesake Ana Costa's requests (#482).
 local function keyName(name)
     if type(name) ~= "string" or name == "" then return nil end
-    return GuildOS:KeyOfRosterName(name)
+    return GuildOS:SenderKey(name)
 end
 local function sameName(a, b)
     local ka = keyName(a)
@@ -99,8 +100,8 @@ local function sameName(a, b)
 end
 GuildBank.SameName = function(_, a, b) return sameName(a, b) end
 
--- Whether a name is mine.
-function GuildBank:IsMe(name) return sameName(name, GuildOS.Compat.PlayerName()) end
+-- Whether a name (a sender, or a request's `who`) is mine, its realm however it is spelled (#482).
+function GuildBank:IsMe(name) return GuildOS:IsMySender(name) end
 
 local function state()
     local s = GuildOS.State.gbank

@@ -375,6 +375,22 @@ function GuildOS:SenderRealm(sender)
     return sender:match("^[^-]+%-(.+)$")
 end
 
+-- A realm's bytes as a sender and a key may each spell it: Anniversary's "Living Flame" and "Nek'Rosh" come in an addon
+-- sender as "LivingFlame" and "NekRosh", while GetRealmName() and the member key keep the space and the apostrophe.
+local function bareRealm(realm) return (realm:gsub("[%s%-']", "")):lower() end
+
+-- Whether an addon sender (or a member key) is this character: the name as PlayerName() gives it ("Ana Costa" on
+-- WoW: Forever, the sender's "Ana-Costa"), and a realm, when the sender names one, that is this client's however it
+-- is spelled. A key comparison read "Me-LivingFlame" as somebody else than "Me-Living Flame" (#482).
+function GuildOS:IsMySender(sender)
+    if type(sender) ~= "string" or sender == "" then return false end
+    if self:ShortName(sender) ~= self.Compat.PlayerName() then return false end
+    local realm = self:SenderRealm(sender)
+    if not realm or realm == "" then return true end
+    local mine = self:GetClientRealm() or GetRealmName()
+    return type(mine) == "string" and bareRealm(realm) == bareRealm(mine)
+end
+
 -- A number off the network, or nil. tonumber takes "nan" and "inf" as text and reads "1e999" as inf. NaN answers
 -- false to every comparison, so it passes any check written as a refusal, and inf passes any "> 0"; and neither may
 -- ever reach a saved table, where a NaN is an unknown risk to the whole GuildOSDB file.

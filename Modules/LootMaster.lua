@@ -1502,11 +1502,11 @@ function LootMaster:ShowCouncilResultFrame(winner, itemLink, lootSlot, allCandid
     self.councilFrame = f
 end
 
--- Whether an addon message is this client's own, by member key: on WoW: Forever the sender is "Ana-Costa" and the
--- player "Ana Costa": a cut at the hyphen never matched, so with an officer named "Ana" an officer's own award was
+-- Whether an addon message is this client's own (GuildOS:IsMySender): on WoW: Forever the sender is "Ana-Costa" and
+-- the player "Ana Costa": a cut at the hyphen never matched, so with an officer named "Ana" an officer's own award was
 -- recorded a second time, and the real officer's UNDO and award were refused (#482).
 local function fromMe(sender)
-    return type(sender) == "string" and GuildOS:SenderKey(sender) == GuildOS:GetPlayerKey(GuildOS.Compat.PlayerName())
+    return GuildOS:IsMySender(sender)
 end
 LootMaster._FromMe = fromMe
 

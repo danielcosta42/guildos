@@ -10,7 +10,10 @@
 --   * what the sender says of themselves lands under the key of their roster line, never under "Ana"'s;
 --   * an officer's UNDO and award are taken from an officer, refused from a member, and this client's own award
 --     is never recorded a second time;
---   * on Anniversary and retail every key is the one the cut at the hyphen gave ("Name-Realm" as before).
+--   * the guild bank, CraftNet, recruiting relays and mod alert claims tell Ana Costa from a namesake Ana, and me
+--     from an officer namesake Me;
+--   * on Anniversary and retail every key is the one the cut at the hyphen gave ("Name-Realm" as before), and my own
+--     sender is mine on a realm spelled with a space or an apostrophe ("Me-LivingFlame", "Me-NekRosh").
 --
 --   luajit -e 'ADDON="."' tools/forever-sender-keys.lua
 --
@@ -198,6 +201,55 @@ function ALLOC_HARNESS(H)
   end
   CO.Merge = merge0
 
+  -- The guild bank: one member's requests are theirs alone, and my own ask is not answered.
+  local GB = GuildOS.GuildBank
+  check(not GB:SameName("Ana-Costa", "Ana"), "guild bank: Ana Costa is not the namesake Ana")
+  check(GB:SameName("Ana-Costa", "Ana Costa"), "guild bank: Ana-Costa is Ana Costa")
+  check(GB:IsMe("Me-Rocha") and GB:IsMe("Me Rocha") and not GB:IsMe("Me"), "guild bank: Me-Rocha is me, the officer Me is not")
+  local reqs = GB:Store().requests
+  GB:OnRequestSync({ act = "new", data = { id = "FSK1", item = 13444, n = 5 } }, "Ana-Costa")
+  check(reqs.FSK1 and GB:SameName(reqs.FSK1.who, "Ana Costa"), "guild bank: Ana Costa's request is hers")
+  GB:OnRequestSync({ act = "set", data = { id = "FSK1", st = "cancelled", at = now } }, "Ana")
+  check(reqs.FSK1.st == "open", "guild bank: the namesake Ana cannot cancel Ana Costa's request")
+  GB:OnRequestSync({ act = "set", data = { id = "FSK1", st = "cancelled", at = now } }, "Ana-Costa")
+  check(reqs.FSK1.st == "cancelled", "guild bank: Ana Costa cancels her own")
+  reqs.FSK1 = nil
+
+  -- CraftNet: my own query is not answered by me, and two Anas are two crafters.
+  local CN, mesh0, queue0, crafts0 = GuildOS.CraftNet, _G.ChehulMesh, GuildOS.WhisperQueue, RT.LocalCrafts
+  local whispered = {}
+  _G.ChehulMesh = { Whisper = function(_, _, _, to) whispered[#whispered + 1] = to; return true end }
+  GuildOS.WhisperQueue = nil
+  RT.LocalCrafts = function() return "Alchemy" end
+  CN:OnMessage(table.concat({ CN.PROTO, "Q", 13444, "q1" }, "|"), "Me-Rocha", "GUILD")
+  check(#whispered == 0, "craftnet: my own query is not answered")
+  CN:OnMessage(table.concat({ CN.PROTO, "Q", 13444, "q1" }, "|"), "Ana-Costa", "GUILD")
+  check(#whispered == 1, "craftnet: Ana Costa's query is answered")
+  CN.active.fsk = { itemId = 13444, results = {}, ts = 0 }
+  for _, s in ipairs({ "Ana-Costa", "Ana-Lima", "Me-Rocha", "Caio" }) do
+    CN:OnMessage(table.concat({ CN.PROTO, "A", 13444, "fsk", "Alchemy" }, "|"), s, "WHISPER")
+  end
+  local res = CN.active.fsk.results
+  check(res["Ana Costa"] and res["Ana Lima"] and res.Caio and not res.Ana and not res["Me Rocha"],
+    "craftnet: Ana Costa and Ana Lima are two answers, mine none")
+  CN.active.fsk = nil
+  _G.ChehulMesh, GuildOS.WhisperQueue, RT.LocalCrafts = mesh0, queue0, crafts0
+
+  -- Recruiting: a relayed ad from a guildmate with a surname is a guildmate's.
+  local R = GuildOS.Recruitment
+  check(R:_IsGuildmate("Ana-Costa") and R:_IsGuildmate("Caio"), "recruiting: Ana-Costa is a guildmate")
+  check(not R:_IsGuildmate("Ana-Lima"), "recruiting: Ana-Lima is not")
+
+  -- Mod alerts: an officer's claim is theirs, mine is mine, never the officer namesake Me's.
+  local MA = GuildOS.ModAlerts
+  for _, c in ipairs({ { "Me-Rocha", nil }, { "Ana-Costa", "Ana Costa" }, { "Me", "Me" } }) do
+    local k = ("%08x"):format(#c[1] + 0xabc)   -- one claim key each sender
+    MA.claims[k] = nil
+    MA:OnClaim({ act = "claim", data = { k = k } }, c[1])
+    local held = MA.claims[k]
+    check((held and held.by) == c[2], c[1] .. ": mod alert claim by " .. tostring(held and held.by))
+  end
+
   -- Anniversary and retail: every key is what the cut at the first hyphen gave, realm and all.
   local client = GuildOS.Client
   local saved = { isAnniversary = client.isAnniversary, isRetail = client.isRetail, surnames = client.has.surnames }
@@ -227,6 +279,28 @@ function ALLOC_HARNESS(H)
     LFG:HandleEntry("Duda-Outra", LS:Serialize({ clear = true }), "GUILD")
     check(db.lfgBoard[lfgKey] == nil, game .. ": Duda-Outra's listing is the one taken down")
   end
+  -- Anniversary realms with a space or an apostrophe: the sender spells them without, the key with. My own award
+  -- is still mine (the officer namesake "Me" of the roster would otherwise pass for its sender).
+  client.has.surnames, client.isAnniversary, client.isRetail = false, true, false
+  local realm0, norm0 = GetRealmName, GetNormalizedRealmName
+  for _, r in ipairs({ { "Living Flame", "LivingFlame" }, { "Nek'Rosh", "NekRosh" } }) do
+    GetRealmName = function() return r[1] end
+    GetNormalizedRealmName = function() return r[2] end
+    local wire = "Me-" .. r[2]
+    check(GuildOS.Compat.PlayerName() == "Me", r[1] .. ": Anniversary's PlayerName is Me")
+    check(GuildOS:IsMySender(wire) and GuildOS:IsMySender("Me") and GuildOS:IsMySender("Me-" .. r[1]),
+      r[1] .. ": " .. wire .. ", Me and Me-" .. r[1] .. " are me")
+    check(not GuildOS:IsMySender("Me-Outra") and not GuildOS:IsMySender("Mee-" .. r[2]), r[1] .. ": another realm's Me is not")
+    check(GB:IsMe(wire) and GB:IsMe(GuildOS:GetPlayerKey("Me")), r[1] .. ": the guild bank knows my sender and my key")
+    check(LM._FromMe(wire), r[1] .. ": the loot master knows my own message")
+    forgot, recorded = {}, {}
+    LM.ForgetAward = function(who) forgot[#forgot + 1] = who end
+    LT.RecordMLAward = function(_, e) recorded[#recorded + 1] = e.player end
+    LM:OnAddonMessage(LM.PREFIX, "AWARD|Eli|19019|4|MC|" .. link, "RAID", wire)
+    check(#recorded == 0, r[1] .. ": my own award is not recorded a second time")
+    LM.ForgetAward, LT.RecordMLAward = forget0, record0
+  end
+  GetRealmName, GetNormalizedRealmName = realm0, norm0
   client.isAnniversary, client.isRetail, client.has.surnames = saved.isAnniversary, saved.isRetail, saved.surnames
 
   check(#H.errors() == 0, "no handler raised: " .. tostring(H.errors()[1]))

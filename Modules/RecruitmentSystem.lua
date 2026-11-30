@@ -298,7 +298,7 @@ end
 -- a real guildmate for a relayed ad to be trusted. Realm suffix is tolerated.
 function Recruitment:_IsGuildmate(fullName)
     if not fullName or not IsInGuild() then return false end
-    local short = fullName:match("^([^-]+)") or fullName
+    local short = GuildOS:ShortName(fullName) or fullName   -- Forever's "Ana-Costa" is the roster's "Ana Costa" (#482)
     local n = GetNumGuildMembers() or 0
     for i = 1, n do
         local name = GetGuildRosterInfo(i)
