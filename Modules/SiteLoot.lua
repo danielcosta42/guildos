@@ -35,6 +35,9 @@ local SITE_MAX_AGE = 3 * 86400
 -- Every entry, the saved ones and the ones in memory (the fresher wins), by raidId; nil with none.
 local function raidsOf()
     local out, any = {}, false
+    -- A loot event in the first frames after login reads the whole inbox, not half of it (#484).
+    local Import0 = GuildOS.CompanionImport
+    if Import0 and Import0.FinishInbox then Import0:FinishInbox() end
     local s = GuildOS.db and GuildOS.db.siteLoot
     for id, e in pairs(type(s) == "table" and type(s.raids) == "table" and s.raids or {}) do
         if type(e) == "table" then out[id], any = e, true end

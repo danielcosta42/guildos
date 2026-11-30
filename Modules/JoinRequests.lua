@@ -674,6 +674,12 @@ function JR:Initialize()
     chat:SetScript("OnEvent", function(...) GuildOS:SafeCall(onSystem, ...) end)
 
     if IsInGuild() then clearOutbox() end
-    GuildOS:SafeCall(JR.Refresh, JR)
+    -- The site's requests, a second after login (issue #484): decoding the guild's block was some 25 ms of the login's
+    -- one frame in a big guild. The officers' start reads them again once the rank is known (Core's OFFICER_START).
+    if C_Timer and C_Timer.After then
+        Compat.After(1, function() GuildOS:SafeCall(JR.Refresh, JR) end)
+    else
+        GuildOS:SafeCall(JR.Refresh, JR)
+    end
     pruneOutbox()
 end

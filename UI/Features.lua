@@ -170,3 +170,6 @@ background("officerNotes",      L["Officer Notes"],      L["Private notes on gui
 background("commSystem",        L["Comm System"],        L["Sync member data between addon users"])
 -- WoW: Forever only: on by default since issue #289 (was off until tested, #232).
 background("founding",          L["Founding"],           L["The guild's founding and its founding members"], nil, false, false)
+
+-- The TOC's last file: the addon's files are loaded (issue #484, /gos debug perf's "boot files"; Core/Config.lua).
+GuildOS._loadEnd = debugprofilestop and debugprofilestop() or nil

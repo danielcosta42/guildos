@@ -253,6 +253,7 @@ GuildOS.CompanionImport = {
   CalendarFromInbox = function() calendarReads[#calendarReads + 1] = asks end,
 }
 GuildOS:InitModules()
+-- Started at once (issue #484: the real one then goes on a roster a frame, and anything that reads it first finishes it).
 check(inboxReads == 1, "the inbox's roster is read at once, before the raid tracker needs it")
 runTimers()
 check(not started["TrialTracker:Initialize"], "rank unknown at five seconds: the officer modules wait instead of giving up")

@@ -132,14 +132,26 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
     if event == "ADDON_LOADED" then
         local addon = ...
         if addon == ADDON_NAME then
+            -- The files' load (issue #484): from Config.lua's first line to the TOC's last file; then, to this event,
+            -- mostly the SavedVariables the client reads (whatever else the client did between counts too). Each stamp
+            -- is debugprofilestop's, when the client has it.
+            local t = GuildOS.Perf:Start()
+            local first, last = rawget(GuildOS, "_loadStart"), rawget(GuildOS, "_loadEnd")
+            if first and last then GuildOS.Perf:BootSpan("boot files", last - first) end
+            if last and t then GuildOS.Perf:BootSpan("boot SavedVariables", t - last) end
             GuildOS:Initialize()
+            GuildOS.Perf:Boot("boot ADDON_LOADED", t)
         end
     elseif event == "PLAYER_LOGIN" then
+        local t = GuildOS.Perf:Start()
         GuildOS:OnLogin()
+        GuildOS.Perf:Boot("boot PLAYER_LOGIN", t)
     elseif event == "PLAYER_ENTERING_WORLD" then
         local isInitialLogin, isReloadingUi = ...
         if isInitialLogin or isReloadingUi then refreshHairlines() end
+        local t = (isInitialLogin or isReloadingUi) and GuildOS.Perf:Start()
         GuildOS:OnEnterWorld(isInitialLogin, isReloadingUi)
+        if t then GuildOS.Perf:Boot("boot PLAYER_ENTERING_WORLD", t) end
     elseif event == "GUILD_ROSTER_UPDATE" then
         GuildOS:OnGuildRosterUpdate()
     elseif event == "PLAYER_GUILD_UPDATE" then
@@ -180,6 +192,13 @@ end
 local function guildDBKey(guildName) return guildName .. "-" .. dbRealm() end
 
 function GuildOS:ResolveGuildDB()
+    local t = self.Perf:Start()
+    local ok = self:_ResolveGuildDB()
+    self.Perf:Boot("boot ResolveGuildDB", t)
+    return ok
+end
+
+function GuildOS:_ResolveGuildDB()
     local realmName = dbRealm()
     local dbKey, guilded, guildName
     if IsInGuild() then
@@ -256,7 +275,11 @@ function GuildOS:ResolveGuildDB()
 
     -- Before any module converts it to the compact format (release safety S2): what the conversion replaces is
     -- kept as the previous version had it, for a few days (Modules/Backup.lua).
-    if self.Backup and self.Backup.KeepBeforeUpgrade then self:SafeCall(self.Backup.KeepBeforeUpgrade, self.Backup, guildDB, dbKey) end
+    if self.Backup and self.Backup.KeepBeforeUpgrade then
+        local t = self.Perf:Start()
+        self:SafeCall(self.Backup.KeepBeforeUpgrade, self.Backup, guildDB, dbKey)
+        self.Perf:Boot("boot Backup", t)
+    end
 
     self.db = guildDB
     self.guildKey = dbKey
@@ -265,7 +288,11 @@ function GuildOS:ResolveGuildDB()
     self.dbGuildName = guildName
     self._onDB, self._onDBName = nil, nil
     -- When each of the account's databases was last opened (Settings › Data and support, memoria.md).
-    if self.StampGuildDBs then self:SafeCall(self.StampGuildDBs, self) end
+    if self.StampGuildDBs then
+        local t = self.Perf:Start()
+        self:SafeCall(self.StampGuildDBs, self)
+        self.Perf:Boot("boot StampGuildDBs", t)
+    end
     return true
 end
 
@@ -548,6 +575,7 @@ local OFFICER_START = {
 }
 
 local OFFICER_START_DELAY = 5  -- seconds; the guild rank is not known at PLAYER_LOGIN
+GuildOS.COPY_NOTICE_DELAY = 20 -- seconds from login to the line about an older copy of this guild's data (issue #484)
 local RAID_PROMPT_DELAY = 4    -- seconds from the inbox read to the raid owner's prompt; the login digest comes at 9
 local OFFICER_START_TRIES = 12 -- asks, OFFICER_START_DELAY apart, before giving up on the rank
 
@@ -583,13 +611,24 @@ local function startOfficerModules(try)
 end
 
 function GuildOS:InitModules()
+    local t = self.Perf:Start()
+    self:_InitModules()
+    self.Perf:Boot("boot InitModules", t)
+end
+
+function GuildOS:_InitModules()
     -- Core helper tests (Utils loads before SelfTest, so it cannot self-register).
     self:RunStartup("UtilTests", nil, self.RegisterUtilTests, self)
 
     -- What the companion left, as soon as the guild's db is known: the raid tracker stamps tonight's
-    -- raid from it when the session starts. Its calendar half waits for the rank, below (#146).
-    if GuildOS.CompanionImport and GuildOS.CompanionImport.ReadInbox then
-        GuildOS.CompanionImport:ReadInbox()
+    -- raid from it when the session starts (a second after login at the soonest: RaidTracker's
+    -- ResumeAtLogin and CheckZone). Its calendar half waits for the rank, below (#146).
+    -- From the next frame, a roster a frame (issue #484, CompanionImport:ReadInboxSliced): ten raids decoded and
+    -- parsed were some 100 ms of the stub's login, in the one frame of every module's start.
+    -- Started here, so that whatever reads the inbox from now on finishes the read first (FinishInbox).
+    local Import = GuildOS.CompanionImport
+    if Import and Import.ReadInbox then
+        GuildOS:SafeCall(Import.ReadInboxSliced or Import.ReadInbox, Import)
     end
     -- The owner of a raid about to start is asked, once the inbox is read (issue #400): a moment later, so the guild
     -- roster asked for below is in for the button, and before the digest, which gives way to it.
@@ -611,6 +650,10 @@ function GuildOS:InitModules()
     if GuildOS.MaybeShowFoundingLetter then
         GuildOS.Compat.After(12, function() GuildOS:MaybeShowFoundingLetter() end)
     end
+    -- An older copy of this guild on the account (#460), said once a copy (issue #484), once the login's work is done.
+    if GuildOS.TellUnmergedCopies then
+        GuildOS.Compat.After(GuildOS.COPY_NOTICE_DELAY, function() GuildOS:SafeCall(GuildOS.TellUnmergedCopies, GuildOS) end)
+    end
     -- Login digest: shown a bit later so guild/roster data is ready and it
     -- doesn't collide with the first-run onboarding wizard.
     if GuildOS.Digest then
@@ -626,7 +669,9 @@ function GuildOS:InitModules()
 
     -- Request guild roster
     if IsInGuild() then
+        local t = self.Perf:Start()
         GuildOS.Compat.GuildRoster()
+        self.Perf:Boot("boot GuildRoster", t)
     end
 
     -- Hook into default guild frame so Guild OS opens instead
@@ -649,6 +694,7 @@ end
 -- the features `entry` names (their windows then refuse to open); the
 -- caller carries on with the next step. Returns true when the step ran.
 function GuildOS:RunStartup(name, entry, fn, ...)
+    local t0 = self.Perf:Start()
     local ok, res
     if type(fn) == "function" then
         local args, n = { ... }, select("#", ...)
@@ -674,6 +720,13 @@ function GuildOS:RunStartup(name, entry, fn, ...)
         if self.Logger.debug and geterrorhandler then
             geterrorhandler()(name .. ": " .. res.msg .. (res.stack and ("\n" .. res.stack) or ""))
         end
+    end
+    -- Where the load's time goes (issue #484): a module's start is a "boot" row; a tab built on its first open
+    -- (UI/Window.lua, "Tab:<key>") is one of the session's rows.
+    if type(name) == "string" and name:sub(1, 4) == "Tab:" then
+        self.Perf:Stop("build " .. name, t0)
+    else
+        self.Perf:Boot("boot " .. tostring(name), t0)
     end
     return ok
 end
@@ -1135,8 +1188,57 @@ function Perf:Stop(label, t0, bytes)
     if bytes then row.bytes = row.bytes + bytes end
 end
 
+-- The load's own rows (issue #484): "boot <step>" for each step of ADDON_LOADED, PLAYER_LOGIN and each module's start,
+-- kept apart from the rows above and never zeroed, so /gos debug perf lists them under "Since load" whenever it is read.
+function Perf:Boot(label, t0)
+    local st = GuildOS.State.perf
+    st.boot = st.boot or {}
+    local row = st.boot[label]
+    if not row then
+        row = { n = 0, ms = 0, max = 0 }
+        st.boot[label] = row
+    end
+    row.n = row.n + 1
+    if t0 and clock then
+        local ms = clock() - t0
+        row.ms = row.ms + ms
+        if ms > row.max then row.max = ms end
+    end
+end
+
+-- A row measured elsewhere (the files' load, from the stamps Config.lua and the TOC's last file take).
+function Perf:BootSpan(label, ms)
+    if type(ms) ~= "number" or ms < 0 then return end
+    local st = GuildOS.State.perf
+    st.boot = st.boot or {}
+    st.boot[label] = { n = 1, ms = ms, max = ms }
+end
+
 function Perf:Reset()
-    GuildOS.State.perf = { rows = {}, since = GetTime() }
+    local boot = GuildOS.State.perf and GuildOS.State.perf.boot
+    GuildOS.State.perf = { rows = {}, since = GetTime(), boot = boot }
+end
+
+-- The boot rows, slowest first, BOOT_SHOWN of them: the whole load first ("boot files", "boot PLAYER_LOGIN").
+Perf.BOOT_SHOWN = 15
+local function bootLines(st, line)
+    local list = {}
+    for label, row in pairs(st.boot or {}) do list[#list + 1] = { label = label, row = row } end
+    if #list == 0 then return end
+    pcall(table.sort, list, function(a, b)
+        if a.row.ms ~= b.row.ms then return a.row.ms > b.row.ms end
+        return a.label < b.label
+    end)
+    line(function() return L["Since load:"] end)
+    for i = 1, math.min(#list, Perf.BOOT_SHOWN) do
+        local r = list[i]
+        line(function()
+            local row = r.row
+            local text = string.format("%s: %.0f ms", tostring(r.label), row.ms)
+            if row.n > 1 then text = text .. string.format(" (%d, max %.1f)", row.n, row.max) end
+            return text
+        end)
+    end
 end
 
 -- What /gos perf says: the game's own profiler when this client has one, then every label by time spent. Each line
@@ -1163,6 +1265,7 @@ function Perf:EachLine(emit)
     for label, row in pairs(st.rows or {}) do rows[#rows + 1] = { label = label, row = row } end
     if #rows == 0 then
         line(function() return L["Nothing measured yet."] end)
+        bootLines(st, line)
         return
     end
     pcall(table.sort, rows, function(a, b)
@@ -1179,6 +1282,7 @@ function Perf:EachLine(emit)
             return text
         end)
     end
+    bootLines(st, line)
 end
 
 function Perf:Lines()

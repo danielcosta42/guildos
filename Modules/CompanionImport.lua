@@ -638,6 +638,16 @@ end
 -- stored. Pasting by hand stays the fallback for when the companion is not
 -- running. See specs/009-a-volta-para-o-jogo/spec.md in guildos-web.
 ----------------------------------------------------------------------
+-- A roster the login's slices already parsed (ReadInboxSliced), taken once; else parsed now.
+function Import:_ParseOnce(raw)
+    local held = self._parsed and self._parsed[raw]
+    if held then
+        self._parsed[raw] = nil
+        return held[1], held[2]
+    end
+    return self:Parse(raw)
+end
+
 function Import:ConsumeInbox()
     -- A table of strings from a current companion, a bare string from one that
     -- has not been updated. The two halves ship separately, so both shapes have
@@ -674,7 +684,7 @@ function Import:ConsumeInbox()
     for _, raw in ipairs(raws) do
         -- Only a string with a roster's prefix is one (Parse's own first test): the alliance's quarter-megabyte block
         -- is not trimmed and copied at login to be told so (#449).
-        local roster = raw:find(WIRE_PREFIX, 1, true) and self:Parse(raw) or nil
+        local roster = raw:find(WIRE_PREFIX, 1, true) and self:_ParseOnce(raw) or nil
         -- Another guild's raid (the owner's own list, read on a character of another guild) is not read at all: not
         -- kept, not matched to a night, not on the calendar, no button and no prompt (OfThisGuild, issue #400). An
         -- inbox of nothing else is, to this character, an inbox with no raid, and that is said (SayForeign).
@@ -1617,6 +1627,7 @@ local function goesTo(r, instanceKey)
 end
 function Import:RaidFor(instanceKey, when, difficulty, list)
     if type(instanceKey) ~= "string" or instanceKey == "" then return nil end
+    if not list then self:FinishInbox() end   -- db.companionRaids as this login's inbox says it (#484)
     when = tonumber(when) or 0
     difficulty = tonumber(difficulty)
 
@@ -2315,6 +2326,7 @@ end
 --- before its start to an hour after it, the nearest if two are, unless it was shown already; and, for each owned raid
 --- still more than a quarter of an hour away, a timer that asks then. Returns the roster prompted, or nil.
 function RaidStart:OnLogin(now)
+    if GuildOS.CompanionImport and GuildOS.CompanionImport.FinishInbox then GuildOS.CompanionImport:FinishInbox() end
     now = now or GetServerTime()
     self._loginPrompt = nil
     local set = self:PromptedSet(now)
@@ -2429,9 +2441,71 @@ function Import:ReadInbox()
     end
 end
 
+-- At login (Core's InitModules, issue #484): the inbox's rosters parsed one a frame, then ReadInbox, which takes them
+-- as they were parsed. Ten raids decoded and parsed at once were one frame of some 100 ms in the stub's big guild
+-- (tools/inbox-perf.lua); now each is a frame of its own, of about a tenth of that. A client with no timer reads it
+-- all at once, as before.
+function Import:ReadInboxSliced()
+    local Perf = GuildOS.Perf
+    if not (C_Timer and C_Timer.After) then
+        local t = Perf:Start()
+        self:ReadInbox()
+        Perf:Boot("boot CompanionImport:ReadInbox", t)
+        return
+    end
+    local raws, inbox = {}, _G.GuildOSInbox
+    if type(inbox) == "table" then
+        for _, v in ipairs(inbox) do
+            if type(v) == "string" and v:find(WIRE_PREFIX, 1, true) then raws[#raws + 1] = v end
+        end
+    end
+    -- The read in progress, from now (called in PLAYER_LOGIN's frame) until it is done: whatever reads the inbox
+    -- before then (FinishInbox: the owner's prompt, the calendar, a raid's session) finishes it first.
+    local job = { raws = raws, i = 0, parsed = {} }
+    self._inboxJob, self._parsed = job, job.parsed
+    local function step()
+        if Import._inboxJob ~= job then return end   -- finished meanwhile (FinishInbox)
+        job.i = job.i + 1
+        local raw = raws[job.i]
+        if raw then
+            local t = Perf:Start()
+            GuildOS:SafeCall(function() job.parsed[raw] = { Import:Parse(raw) } end)
+            Perf:Boot("boot inbox roster", t)
+            GuildOS.Compat.After(0, step)
+            return
+        end
+        Import:_EndInboxJob(job)
+    end
+    GuildOS.Compat.After(0, step)
+end
+
+function Import:_EndInboxJob(job)
+    if self._inboxJob ~= job then return end
+    self._inboxJob = nil
+    local t = GuildOS.Perf:Start()
+    self:ReadInbox()
+    if self._parsed == job.parsed then self._parsed = nil end
+    GuildOS.Perf:Boot("boot CompanionImport:ReadInbox", t)
+end
+
+-- The login's read of the inbox, done now if it is still going (ReadInboxSliced): the rosters left parsed at once,
+-- then ReadInbox. What reads the inbox on a timer of its own calls this first, since a long loading frame or a low
+-- frame rate can bring that timer before the read's last frame. Nothing when no read is going.
+function Import:FinishInbox()
+    local job = self._inboxJob
+    if not job then return end
+    for i = job.i + 1, #job.raws do
+        local raw = job.raws[i]
+        GuildOS:SafeCall(function() job.parsed[raw] = { Import:Parse(raw) } end)
+    end
+    job.i = #job.raws
+    self:_EndInboxJob(job)
+end
+
 local INBOX_TRUST = 86400   -- the companion rewrites the inbox every hour: a day older is one that stopped
 
 function Import:CalendarFromInbox()
+    self:FinishInbox()   -- the login's read, if a slow start brought this before its last frame (#484)
     local Cal = GuildOS.Calendar
     if not Cal then return end
     -- When the site gave these, so an old inbox takes back nobody's answer.

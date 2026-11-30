@@ -918,7 +918,8 @@ end
 local function wear(btn, look)
     btn.__arts = btn.__arts or {}
     for name, art in pairs(btn.__arts) do art:SetShown(name == look.art or name == look.line) end
-    for _, name in ipairs({ look.art, look.line }) do
+    for i = 1, 2 do   -- the fill, then the line (no list made a redraw)
+        local name = i == 1 and look.art or look.line
         if name and not btn.__arts[name] then
             local nine = name:match("^nine:(.+)$")
             local art = nine and Style:Nine(btn, nine, 5, "BACKGROUND", nine:find("line") and 2 or 1)
@@ -950,8 +951,8 @@ function Helpers:_ButtonState(btn, state)
         -- fill, a quiet line and a label at about 60% contrast. A crimson "Raid ready" went a dim red bar with
         -- an unreadable label, a dark button on the wood all but vanished.
         if key ~= "ghost" and key ~= "paperGhost" then
-            local fill = paper and { C.paperOff.r, C.paperOff.g, C.paperOff.b } or { 0.20, 0.165, 0.125 }
-            r, g, b, a = fill[1], fill[2], fill[3], 1
+            if paper then r, g, b = C.paperOff.r, C.paperOff.g, C.paperOff.b else r, g, b = 0.20, 0.165, 0.125 end
+            a = 1
             border = paper and C.paperRule or C.lineHi
         end
         local d = paper and Helpers.DISABLED_INK.paper or Helpers.DISABLED_INK.wood
@@ -997,7 +998,9 @@ function Helpers:_ButtonState(btn, state)
             lineArt:SetRGBA(0, 0, 0, 0)
         end
     end
-    btn.__bg = { r, g, b, a or 1 }
+    local bg = type(btn.__bg) == "table" and btn.__bg or {}   -- refilled: a button is painted on every hover and redraw
+    bg[1], bg[2], bg[3], bg[4] = r, g, b, a or 1
+    btn.__bg = bg
     btn.label:SetTextColor(tr, tg, tb)
     if btn.underline then btn.underline:SetVertexColor(tr, tg, tb, 1) end
 end

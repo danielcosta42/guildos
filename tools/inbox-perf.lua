@@ -28,7 +28,10 @@ ADDON = ADDON or "."
 local ON = os.getenv("INBOX_COMPANION") ~= "0"
 local REPORT = os.getenv("INBOX_REPORT") == "1"
 local SPIKE_MS = 50              -- a frame at 60 fps is 16.7 ms: 50 ms is three frames lost, a hitch anyone sees
-local LOGIN_SPIKE_MS = 200       -- the login's own burst (the client is on its loading screen for part of it)
+-- The login's own burst (the client is on its loading screen for part of it). 2.9.7 (#484): the inbox's rosters are
+-- read a frame each, out of PLAYER_LOGIN's frame (about 125 ms of it under Lua 5.1 before): the longest is now the
+-- officers' start, five seconds in, about 55 ms under Lua 5.1.
+local LOGIN_SPIKE_MS = 100
 local IDLE_BUDGET_KB = 600       -- alloc-budget.lua's
 local MEMBERS_BUDGET_KB = 1500   -- alloc-budget.lua's for the window open on the Members tab: here every tab in turn
 local ACTIVE_BUDGET_KB = 4000
@@ -258,6 +261,14 @@ function ALLOC_HARNESS(H)
   end
   LOGIN_DONE = true
   for k in pairs(ALLOC_TIME) do ALLOC_TIME[k] = nil end
+  if REPORT then
+    -- /gos debug perf's boot rows of this login (issue #484), slowest first
+    local b = {}
+    for label, row in pairs(GuildOS.State.perf.boot or {}) do b[#b + 1] = { label, row.ms, row.n, row.max } end
+    table.sort(b, function(x, y) return x[2] > y[2] end)
+    print("== boot rows of the login: ms")
+    for i = 1, math.min(15, #b) do print(string.format("  %8.1f  %s (%d, max %.1f)", b[i][2], b[i][1], b[i][3], b[i][4])) end
+  end
   local UI = GuildOS.UI
   if os.getenv("INBOX_PROFILE") == "1" then
     -- alloc-budget.lua's profile of the same stretches, per function (lua5.1 for the client's numbers)
