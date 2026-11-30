@@ -3924,11 +3924,34 @@ end
 -- Options > AddOns. Which template and which options API a client has differs, so both are asked here.
 ----------------------------------------------------------------------
 
--- The first frame template of `list` this client knows, made: (frame, template), or nil.
+-- What each template makes, by which a frame can tell it got it: a client that lacks a template makes a bare frame
+-- (and only warns), so a pcall cannot tell. Fields first, then the globals a named frame's children take.
+local TEMPLATE_MARKS = {
+    BasicFrameTemplateWithInset = { fields = { "CloseButton", "Inset", "TitleBg" }, globals = { "CloseButton", "TitleBg" } },
+    UIPanelDialogTemplate = { fields = { "Title", "CloseButton" }, globals = { "Close", "TitleBG", "DialogBG" } },
+    InterfaceOptionsCheckButtonTemplate = { fields = { "Text", "text" }, globals = { "Text" } },
+    UICheckButtonTemplate = { fields = { "Text", "text" }, globals = { "Text" } },
+}
+
+local function madeFrom(f, name, tpl)
+    local marks = TEMPLATE_MARKS[tpl]
+    if not marks then return true end
+    for _, k in ipairs(marks.fields) do if rawget(f, k) ~= nil then return true end end
+    if name then
+        for _, k in ipairs(marks.globals) do if _G[name .. k] ~= nil then return true end end
+    end
+    return false
+end
+
+-- The first frame template of `list` this client knows, made: (frame, template), or nil. A frame that came out
+-- without its template's pieces is hidden and the next template tried.
 local function firstTemplate(kind, name, parent, list)
     for _, tpl in ipairs(list) do
         local ok, f = pcall(CreateFrame, kind, name, parent, tpl)
-        if ok and f then return f, tpl end
+        if ok and f then
+            if madeFrom(f, name, tpl) then return f, tpl end
+            f:Hide()
+        end
     end
     return nil
 end

@@ -246,9 +246,10 @@ frameMT = {
 }
 -- tools/lite-boot.lua watches what the frames are dressed with (no GuildOS art in Lite).
 if ALLOC_SPY then ALLOC_SPY(M) end
-function CreateFrame(kind, name, parent)
+function CreateFrame(kind, name, parent, template)
   local f = newObj(kind or "Frame", name, parent)
   f.__name = name
+  if ALLOC_TEMPLATE and template then ALLOC_TEMPLATE(f, template, child) end   -- tools/lite-boot.lua
   return f
 end
 UIParent = newObj("Frame", "UIParent")

@@ -46,7 +46,25 @@ ALLOC_SPY = function(M)
   end
   M.SetFont = function(_, path) spied(path) end
   M.SetBackdrop = function(_, b)
-    if type(b) == "table" then spied(b.bgFile); spied(b.edgeFile); art[#art + 1] = "backdrop" end
+    if type(b) ~= "table" then return end
+    spied(b.bgFile); spied(b.edgeFile)
+    -- the game's own dialog box (Compat.StockWindow's last resort) is stock; any other backdrop is ours
+    local stock = tostring(b.bgFile):find("^Interface\\DialogFrame\\") and tostring(b.edgeFile):find("^Interface\\DialogFrame\\")
+    if not stock then art[#art + 1] = "backdrop" end
+  end
+end
+
+-- The templates the client makes: what each gives a frame (the pieces Compat reads). LITE_MISSING names one this
+-- client lacks: CreateFrame then makes a bare frame, as the game does.
+LITE_MISSING = {}
+ALLOC_TEMPLATE = function(f, template, child)
+  if LITE_MISSING[template] then return end
+  if template == "BasicFrameTemplateWithInset" then
+    f.CloseButton, f.Inset, f.TitleBg, f.TitleText = child(f), child(f), child(f), child(f)
+  elseif template == "UIPanelDialogTemplate" then
+    f.Title, f.CloseButton = child(f), child(f)
+  elseif template == "UICheckButtonTemplate" or template == "InterfaceOptionsCheckButtonTemplate" then
+    f.Text = child(f)
   end
 end
 
@@ -216,7 +234,16 @@ ALLOC_HARNESS = function(h)
     check(GuildOS:ShowDialog("LITE_BOOT_TEST", "Sure") ~= nil, "ShowDialog answers its frame")
   end)
   show("the backup's restore box", function() GuildOS.Backup:ShowRestore() end)
-  show("the Options page", function() GuildOSLiteOptions:Show() end)
+  show("a window on a client without the inset template", function()
+    LITE_MISSING.BasicFrameTemplateWithInset = true
+    local w1 = GuildOS.Compat.StockWindow("GuildOSLiteBootW1", "t", 200, 100)
+    check(w1.title ~= nil and w1.closeBtn ~= nil and w1.contentTop ~= nil, "the dialog template, when the inset one is missing")
+    LITE_MISSING.UIPanelDialogTemplate = true
+    local w2 = GuildOS.Compat.StockWindow("GuildOSLiteBootW2", "t", 200, 100)
+    check(w2.title ~= nil and w2.closeBtn ~= nil, "the game's dialog box, when both are missing")
+    LITE_MISSING = {}
+  end)
+    show("the Options page", function() GuildOSLiteOptions:Show() end)
   for _ = 1, 120 do h.stepFrame() end
   check(#h.errors() == 0, "no handler errors with the popups up: " .. tostring(h.errors()[1]))
   check(GuildOS.minimapButton ~= nil, "the minimap button is made")
