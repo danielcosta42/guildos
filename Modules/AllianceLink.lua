@@ -50,9 +50,9 @@
 --
 -- On the channel a line is "<kind><code> <guild># <text>" (protocol 2, #449): kind g for /g, a for the
 -- alliance room (Modules/AllianceChat.lua), code the speaker's guild's three characters (Code), then the
--- speaker's guild by name, so every client names it even with no directory, no mesh and no list. The name
+-- speaker's guild by name, so every client names it even with no directory and no list. The name
 -- counts only when its code is the line's. Protocol 1, "<kind><code> <text>" with kind G or A, is still read
--- (its guild named by the list, the directory, the guilds heard or the mesh). The speaker is the channel's
+-- (its guild named by the list, the directory or the guilds heard). The speaker is the channel's
 -- sender, which nobody can forge.
 --
 -- WHERE THE CODE COMES FROM, strongest first (alianca.md §3.2, §3.3):
@@ -1257,14 +1257,7 @@ function Link:GuildOfLine(code, author, kind, said, quiet)
         return nil
     end
     if not guild and pact.open then
-        -- A guild we have not met: the speaker's own presence names it.
-        local mesh = GuildOS.Mesh
-        local fromMesh = mesh and mesh.GetPeerGuild and mesh:GetPeerGuild(shortName(author))
-        if fromMesh and Link.Code(fromMesh) == code then
-            guild = fromMesh
-        else
-            guild = L["Allied guild"]   -- shown all the same, never dropped
-        end
+        guild = L["Allied guild"]   -- a guild we have not met: shown all the same, never dropped
     end
     if not guild or A:IsBlocked(guild) then
         return nil

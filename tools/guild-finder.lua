@@ -1,12 +1,12 @@
 -- The guild finder a character with no guild opens (specs/071-o-recrutamento in guildos-web, Task B1),
--- run against the real Core/Core.lua, Core/Compat.lua, Core/Utils.lua, Modules/RecruitBeacon.lua
--- and Modules/GuildFinder.lua.
+-- run against the real Core/Core.lua, Core/Compat.lua, Core/Utils.lua and Modules/GuildFinder.lua.
 --
--- The rules: a wrong faction or world drops out, every filter cuts what it should, the order is the
--- site's, a retail guild must be on a realm that can invite me, raid nights are read on the player's
--- clock (a night across midnight, a reader east of UTC), zero and one ad do not break anything, an
--- old CR2 ad still shows (heard, never verified), and nothing off the network can open a colour
--- code, run onto a second line or be cut in the middle of a character.
+-- The rules: the only source is the site's list the companion leaves (ChehulNet, and the ads it carried,
+-- are gone); with no list the screen sends the player to the site's list of guilds, a link to copy; a
+-- wrong faction or world drops out, every filter cuts what it should, the order is the site's, a retail
+-- guild must be on a realm that can invite me, raid nights are read on the player's clock (a night across
+-- midnight, a reader east of UTC), zero and one ad do not break anything, and nothing in the list can open
+-- a colour code, run onto a second line or be cut in the middle of a character.
 --
 --   luajit -e 'ADDON="."' tools/guild-finder.lua
 --
@@ -88,10 +88,9 @@ dofile(ADDON .. "/Core/Core.lua")
 dofile(ADDON .. "/Core/Compat.lua")
 dofile(ADDON .. "/Core/Utils.lua")
 dofile(ADDON .. "/Modules/GuildFinder.lua")
-dofile(ADDON .. "/Modules/RecruitBeacon.lua")
 GuildOS.db = {}
 
-local GF, RB = GuildOS.GuildFinder, GuildOS.RecruitBeacon
+local GF = GuildOS.GuildFinder
 check(GF and GF.Ads and GF.Matches and GF.Rank and GF.LocalTimes and GF.Available, "the module has the interface B2 to B4 rely on")
 
 local errors = {}
@@ -113,24 +112,33 @@ local function only(ads)
   GF:AddSource("test", function() return ads end)
 end
 
--- ── An old CR2 ad still shows ───────────────────────────────────────────
-RB:Initialize()
-RB:Ingest("CR2|Ordem do Crepusculo|H|HEALER+PALADIN|Ter e Qui|Raide duas noites|ptBR+enUS+itIT|RAID+SOCIAL+CASUAL|"
-  .. (NOW - 100) .. "|" .. (NOW + 86400) .. "|Ana-Realm", "Bruno")
-local old = GF:All()
-check(#old == 1, "the CR2 ad in RecruitBeacon's cache is a finder ad")
-local o = old[1]
-check(o.n == "Ordem do Crepusculo" and o.f == "H", "name and faction")
-check(o.heard == true and o.verified == false, "a CR2 ad is heard and never verified")
-check(table.concat(o.r, "+") == "HEALER" and table.concat(o.c, "+") == "PALADIN", "roles and classes are told apart")
-check(table.concat(o.l, "+") == "pt+en", "languages land on the site's codes, and Italian is left out")
-check(table.concat(o.fo, "+") == "RAID+SOCIAL" and o.pc == "casual", "CASUAL was a focus and is a pace now")
-check(o.dt == "Ter e Qui" and o.p == "Raide duas noites" and o.ct[1] == "Ana-Realm", "the free days, the note and the contact survive")
-check(o.w == nil and o.d == nil and o.s == nil, "an old ad has no world and no nights")
-check(GF:Schedule(o, 0) == "Ter e Qui", "the card falls back to the free-text days")
-check(#GF:Ads({}) == 1, "and it passes with no filter")
-check(#GF:Ads({ locale = "pt", faction = "H", region = "us", class = "PALADIN" }) == 1, "an ad with no world fits any world")
-check(#GF:Ads({ faction = "A" }) == 0, "but its faction still counts")
+-- ── The site's list, and nothing else ──────────────────────────────────
+local URL = "https://guildos.me/guilds"
+check(GF.GUILDS_URL == URL, "the site's public list of guilds is " .. URL)
+check(#GF.sources == 1 and GF.sources[1].name == "GOSRECR1", "the only source is the site's list the companion leaves")
+check(GF.FromCR2 == nil and GF.HeardAds == nil and GF.HeardCR3 == nil and GF.Initialize == nil,
+  "nothing of the ads ChehulNet carried is left")
+check(#GF:All() == 0, "with no companion there is no list")
+local listData
+GuildOS.CompanionImport = { RecruitDirectory = function() return listData end }
+local cjkPitch = string.rep("\228\184\173", 200)
+listData = { at = NOW - 60, ads = {
+  { n = "Ordem do Crepusculo", u = "ordem", f = "H", w = "normal:us", v = NOW - 100, x = NOW + 86400, p = "Raide duas noites" },
+  { n = "Sujo", u = "sujo", f = "H", w = "normal:us", v = NOW - 100, x = NOW + 86400, p = "a|cffff0000b\nc", ct = { "A|b" } },
+  { n = "Han", u = "han", f = "H", w = "normal:us", v = NOW - 100, x = NOW + 86400, p = cjkPitch },
+  "not an ad",
+} }
+local site = GF:All()
+check(#site == 3, "the site's list reads, and what is no ad is dropped")
+local byName = {}
+for _, a in ipairs(site) do byName[a.n] = a end
+check(byName["Ordem do Crepusculo"].verified == true and byName["Ordem do Crepusculo"].heard == false, "an ad of the site's list is verified")
+check(not byName.Sujo.p:find("|", 1, true) and not byName.Sujo.p:find("%c") and not byName.Sujo.ct[1]:find("|", 1, true),
+  "the list's colours, links and breaks come out inert")
+check(GuildOS:Utf8Len(byName.Han.p) == 120, "and a Han pitch is cut by character")
+listData = nil
+check(#GF:All() == 0, "a list the companion no longer leaves (or one too old) shows nothing")
+GuildOS.CompanionImport = nil
 
 -- ── Sources, one ad per guild ───────────────────────────────────────────
 only({ ad({ n = "Same", v = 10, p = "old" }), ad({ n = "same", v = 20, p = "new" }) })
@@ -289,32 +297,11 @@ cur = GF:Current()
 check(cur.locale == "de" and cur.class == nil and cur.world == "pvp:us" and cur.day == 3, "the filters are what was saved")
 check(GuildOSDB.guildFinder.world == "pvp:us", "and they live in GuildOSDB, for every character on the account")
 
--- ── Available, and the first guild lights the minimap ───────────────────
+-- ── Available ───────────────────────────────────────────────────────────
 check(GF:Available() == true, "available on Forever and retail")
 GuildOS.Client.isAnniversary = true
 check(GF:Available() == false, "not on Anniversary")
 GuildOS.Client.isAnniversary = false
-
-local lit = 0
-function GuildOS:GuildFinderHeard() lit = lit + 1 end
-GF.sources = {}
-GF:AddSource("CR2", GF.HeardAds)
-GuildOS.db.recruitRelay = {}
-GuildOSDB = {}
-GF:Initialize()
-guilded = true
-RB:Ingest("CR2|Guilded One|H|||x|ptBR||" .. (NOW - 50) .. "|" .. (NOW + 86400) .. "|Zed", "Zed")
-check(lit == 0, "a character in a guild is not looking: nothing lights")
-guilded = false
-GuildOS.db.recruitRelay = {}
-RB:Ingest("CR2|Wrong Side|A|||x|ptBR||" .. (NOW - 50) .. "|" .. (NOW + 86400) .. "|Zed", "Zed")
-check(lit == 0, "an ad of the other faction is not a guild to look at")
-RB:Ingest("CR2|English Only|H|||x|enUS||" .. (NOW - 50) .. "|" .. (NOW + 86400) .. "|Zed", "Zed")
-check(lit == 0, "nor one the language filter the finder opens with would hide: the button never promises a guild the screen then hides")
-RB:Ingest("CR2|Right Side|H|||x|ptBR||" .. (NOW - 50) .. "|" .. (NOW + 86400) .. "|Zed", "Zed")
-check(lit == 1, "the first guild of the session lights the minimap")
-RB:Ingest("CR2|Another|H|||x|ptBR||" .. (NOW - 50) .. "|" .. (NOW + 86400) .. "|Zed", "Zed")
-check(lit == 1, "once")
 
 -- ── The screen, pressed like a player would ────────────────────────────
 local texts, buttons, allButtons = {}, {}, {}
@@ -363,26 +350,27 @@ function GF:UtcOffset() return 0 end    -- the card's times are read at a known 
 -- Core/Data.lua's, the face aside: the titles a player names go through it (#449).
 function GuildOS:SetTitleText(fs, t) fs:SetText(t) end
 GuildOSDB = {}
-GuildOS.db.recruitRelay = {}
+local deck = {
+  ad({ n = "Alpha Guild", u = "alpha", v = NOW - 10, r = { "HEALER" }, c = { "WARRIOR", "PALADIN" }, d = { 1, 3 }, s = 1260, e = 0,
+       p = "Raide de noite", l = { "pt" }, fo = { "RAID" }, ct = { "Ana-Realm" } }),
+  ad({ n = "Beta Guild", u = "beta", v = NOW - 20, p = "Chill", l = { "en" }, ct = { "Bia" } }),
+}
 GF.sources = {}
-GF:AddSource("CR2", GF.HeardAds)
-RB:Ingest("CR2|Alpha Guild|H|HEALER+PALADIN+WARRIOR|Seg e Qua|Raide de noite|ptBR|RAID|"
-  .. (NOW - 10) .. "|" .. (NOW + 86400) .. "|Ana-Realm", "Ana")
-RB:Ingest("CR2|Beta Guild|H|||Chill|enUS||" .. (NOW - 20) .. "|" .. (NOW + 86400) .. "|Bia", "Bia")
+GF:AddSource("site", function() return deck end)
 dofile(ADDON .. "/UI/Spacing.lua"); if GuildOS.UI then rawset(GuildOS.UI, "SP", GuildOS.Spacing) end   -- the spacing standard (#449)
 dofile(ADDON .. "/UI/GuildFinder.lua")
-check(GuildOS.ShowGuildFinder and GuildOS.GuildFinderHeard, "the screen has the entries the plan names")
+check(GuildOS.ShowGuildFinder and GuildOS.ShowGuildSiteLink and GuildOS.GuildFinderHeard == nil,
+  "the screen has the entries the plan names, and nothing lights the minimap for a guild heard")
 
-alert = true
 GuildOS:ShowGuildFinder()
 local finder = GuildOS.guildFinder
-check(finder:IsShown() and alert == false, "opening it puts the minimap out")
+check(finder:IsShown(), "the finder opens")
 check(has("Alpha Guild") and has("1 of 1"), "in Portuguese only the Portuguese guild is on the deck")
-check(has("Heard in the game, not verified"), "a CR2 ad is heard, not verified")
-check(has("\226\128\156Raide de noite\226\128\157") and has("Seg e Qua"), "the pitch and the nights are on the card")
+check(has(CHECK .. "Verified by GuildOS") and not hasLike("not verified"), "the site's ad carries the seal")
+check(has("\226\128\156Raide de noite\226\128\157") and has("Mon and Wed \194\183 21:00 to 00:00"), "the pitch and the nights are on the card")
 check(hasLike("Healer, Warrior, Paladin %(you!%)"), "who the guild wants, with my class marked")
 check(buttons["Any language"].label.text == "Portuguese" .. ARROW, "the language chip says the language it is on, with the drop-down arrow")
-check(has("Not stated \194\183 Raid"), "a heard ad with no pace reads Not stated, then its focus")
+check(has("Not stated \194\183 Raid"), "an ad with no pace reads Not stated, then its focus")
 check(buttons["Any world"].shown ~= false and buttons["Any focus"].shown == false, "World is in the top row; focus, loot and trial wait behind More filters")
 check(buttons["Any trial"].shown == false and buttons["Any loot rule"].shown == false, "and so do loot and trial")
 local dotsShown = 0
@@ -463,45 +451,53 @@ for _, t in ipairs(textures) do if t.shown then shownDots = shownDots + 1 end en
 check(shownDots == 2, "two guilds, two dots")
 GF.sources[#GF.sources] = nil
 
--- nothing heard at all
-GuildOS.db.recruitRelay = {}
+-- no list at all: the site's link
+deck = {}
 finder.Refresh()
-check(has("No guild heard yet"), "no guild heard says so")
-press("Show the list at guildos.me")
-check(printed[#printed] == "Address selected — press Ctrl+C", "and offers the address to copy")
-RB:Ingest("CR2|Gamma Guild|H|||x|ptBR||" .. (NOW - 5) .. "|" .. (NOW + 86400) .. "|Cai", "Cai")
-check(has("Gamma Guild") and buttons[">"].shown == true, "a guild heard while it is open joins the deck")
+check(has("Find a guild at " .. URL), "with no list the finder says where to find a guild: " .. URL)
+check(has("The game can't open a browser: copy the link."), "and why the link is to copy")
+check(has("With the companion, the whole list at guildos.me arrives at once."), "and how the list comes into the game")
+check(not hasLike("heard") and not hasLike("network"), "nothing promises a guild heard in the game")
+local copy = buttons["Copy"]
+check(copy and copy.shown ~= false, "a Copy button")
+press("Copy")
+check(printed[#printed] == "The address is selected: Ctrl+C copies it.", "Copy selects the address for Ctrl+C")
+deck = { ad({ n = "Gamma Guild", u = "gamma", l = { "pt" } }) }
+finder.Refresh()
+check(has("Gamma Guild") and buttons[">"].shown == true, "once the companion brings the list, the deck is back")
 
 -- the ways in
-local inboxed, built = 0, 0
-GuildOS.ShowRecruitInbox = function() inboxed = inboxed + 1 end
-local realShow = GuildOS.ShowGuildFinder
+local built, linked = 0, 0
+local realShow, realLink = GuildOS.ShowGuildFinder, GuildOS.ShowGuildSiteLink
 GuildOS.ShowGuildFinder = function(self) built = built + 1; return realShow(self) end
+GuildOS.ShowGuildSiteLink = function(self) linked = linked + 1; return realLink(self) end
 finder:Hide()
 guilded = false
 GuildOS:ToggleRoster()
-check(built == 1 and finder:IsShown() and inboxed == 0, "no guild: the roster button opens the finder")
+check(built == 1 and finder:IsShown() and linked == 0, "no guild: the roster button opens the finder")
 finder:Hide()
 SlashCmdList = {}
 dofile(ADDON .. "/Core/Commands.lua")
 SlashCmdList.GUILDOS("lfg")
-check(built == 2 and finder:IsShown() and inboxed == 0, "no guild: /gos lfg opens the finder")
+check(built == 2 and finder:IsShown(), "no guild: /gos lfg opens the finder")
 guilded = true
 SlashCmdList.GUILDOS("lfg")
-check(built == 2 and inboxed == 1, "in a guild /gos lfg is still the inbox of what was heard")
+check(built == 3 and linked == 0, "in a guild /gos lfg is the finder too: there is no inbox of ads heard any more")
 guilded = false
 GuildOS.Client.isAnniversary = true
 GuildOS:ToggleRoster()
-check(built == 2 and inboxed == 2, "Anniversary does not change: the old inbox")
+check(built == 3 and linked == 1, "Anniversary: the site's list of guilds, as a link")
+local siteLink = GuildOS.guildSiteLink
+check(siteLink and siteLink:IsShown() and has("Find a guild at " .. URL), "the small window says where")
+press("Copy")
+check(printed[#printed] == "The address is selected: Ctrl+C copies it.", "and its Copy selects the address")
 GuildOS.Client.isAnniversary = false
 GuildOS.ShowGuildFinder = function() error("could not build") end
 local before = #errors
 GuildOS:ToggleRoster()
-check(inboxed == 3 and #errors == before + 1 and errors[#errors]:find("could not build", 1, true), "a finder that fails to build is recorded and the old inbox opens")
-
-check(GuildOS.GuildFinderHeard ~= nil, "the minimap entry exists")
-GuildOS:GuildFinderHeard()
-check(alert == true, "hearing a guild lights the minimap")
+check(linked == 2 and #errors == before + 1 and errors[#errors]:find("could not build", 1, true),
+  "a finder that fails to build is recorded and the site's link opens")
+GuildOS.ShowGuildFinder, GuildOS.ShowGuildSiteLink = realShow, realLink
 
 -- ── The list's age on the screen's sub-line (Task B3) ───────────────────
 GuildOS.CompanionImport = nil
@@ -519,18 +515,7 @@ listAt = NOW - 3 * 86400
 check(GF:UpdatedAgo() == "The list was updated 3 d ago.", "days")
 GuildOS.CompanionImport = nil
 
--- ── One guild, however many roads it came by (Task B3) ─
-local function bare(a) a.w, a.u = nil, nil; return a end
-only({ bare(ad({ n = "Same Name", f = "H", v = 50, heard = true, verified = false })),
-       ad({ n = "same name", u = "same-name-normal-us", v = 10 }) })
-check(#GF:All() == 1 and GF:All()[1].u == "same-name-normal-us", "an old client's CR2 gives way to the full ad of the same guild, whatever its version")
-only({ bare(ad({ n = "Same Name", f = "A", v = 50, heard = true, verified = false })),
-       ad({ n = "Same Name", u = "same-name-normal-us", f = "H" }) })
-check(#GF:All() == 2, "but one of the other faction is another guild")
-only({ bare(ad({ n = "Lonely", f = "H", heard = true, verified = false })) })
-check(#GF:All() == 1, "and a CR2 alone stays")
-
--- What the site's list says in numbers goes through the same door as what a peer says.
+-- What the site's list says in numbers is checked like any other text off it.
 for _, bad in ipairs({ "nan", "-nan", "inf", "-inf", "1e999" }) do
   local n = GF:Normalize({ n = "Numero", v = bad, x = bad, s = bad, e = bad, d = { bad, 2 }, m = { n = bad, nt = bad, a = bad } })
   check(n.v == 0 and n.x == 0, bad .. ": no version and no validity")
@@ -551,7 +536,7 @@ check(GF:Matches(everyClass, { class = "EVOKER" }), "and the last class still se
 GuildOS.Client.classes = gameClasses
 
 -- ── The request form (Task B4), over the REAL JoinRequests ──────────────────────────────────────────
--- A stand-in once hid a form that did nothing for a guild heard only by CR2; the module is the real one.
+-- The form runs over the real module.
 -- The officer's list below is drawn over a stand-in: its rules are tools/join-requests.lua's.
 function GetTime() return 1 end
 function time() return NOW end   -- GuildOS:TimeAgo reads the clock
@@ -563,7 +548,7 @@ dofile(ADDON .. "/Modules/JoinRequests.lua")
 local realJR = GuildOS.JoinRequests
 local fake = realJR
 dofile(ADDON .. "/UI/GuildFinder.lua")
--- The card is the one a CR2 made: no slug (C1).
+-- A card with no slug: the site could not tell whose guild it is, so the form refuses it with a reason.
 local oldAd = { n = "Ordem do Crepusculo", f = "H", w = "normal:us", ct = { "Zed Rocha" } }
 GuildOS:ShowJoinForm(oldAd)
 local form = GuildOS.joinForm
@@ -571,14 +556,7 @@ check(form:IsShown() and has("Ordem do Crepusculo") and has("Ask to join"), "the
 check(has("Goes to the officers: Ana, Paladin level 12, Healer"), "and who it goes with: name, class and level, role")
 check(has("Message (optional)") and buttons["Send request"] and buttons["Back"], "a message, Send request and Back")
 press("Send request")
-local sentReq = realJR:Latest(oldAd)
-check(sentReq ~= nil, "Send request on a card with no slug sends")
-check(has("Saved here"), "and with no answer says Saved here, never delivered")
--- WriteWire passes over a request with no slug: this one can never go by the companion.
-check(has("Nothing can be sent from the game this session. The request stays saved here for the next one."),
-  "a session that cannot whisper says the truth, and a card with no slug promises no companion")
-check(not hasLike("goes to Discord when you leave the game"), "not a word about Discord")
-check(buttons["Send request"].shown == false, "the form is gone once it is sent")
+check(realJR:Latest(oldAd) == nil and has("This guild cannot be asked right now."), "a card with no slug is not asked, and says so")
 -- every reason the module can refuse with has a line
 local REFUSALS = { ["in-guild"] = "You are already in a guild.", ["no-ad"] = "This guild cannot be asked right now.",
   ["too-many"] = "You already have 3 open requests.", already = "You already asked this guild." }
@@ -591,59 +569,22 @@ for why, line in pairs(REFUSALS) do
   realJR.Send = realSend
   check(has(line), "a refusal for " .. why .. " is said: " .. line)
 end
-GuildOS.joinForm.ad = oldAd
-GuildOS.joinForm.Refresh()
-GuildOS.ChehulGossip = { CanWhisper = function() return true end }
-GuildOS.joinForm.Refresh()
-check(has("Nobody from the guild is online nearby. We deliver as soon as someone shows up."),
-  "where whispers work, the line with the same promise left out")
-check(not hasLike("goes to Discord when you leave the game"), "for a card with no slug")
--- A card with a slug has the companion's road, and says so both ways.
+-- A card from the site's list: saved here, and the companion takes it to the site.
 local sluggedAd = { n = "Third Guild", u = "third-guild", f = "H", w = "normal:us", ct = { "Zed Rocha" } }
-GuildOS.ChehulGossip.PeerFor, GuildOS.ChehulGossip.Whisper = function() end, function() return false end
 GuildOS:ShowJoinForm(sluggedAd)
 press("Send request")
-check(realJR:Latest(sluggedAd), "the card with a slug is asked too")
-check(has("Nobody from the guild is online nearby. We deliver as soon as someone shows up. With the companion, the request goes to Discord when you leave the game."),
-  "and its line keeps the companion")
-GuildOS.ChehulGossip = nil
-GuildOS.joinForm.Refresh()
-check(has("Nothing can be sent from the game this session. With the companion, the request goes to Discord when you leave the game."),
-  "with no whisper too: the companion's queue is real for it")
-GuildOS:ShowJoinForm(oldAd)
-realJR:OnCRA("CRA|" .. sentReq.id .. "|officer|Ana Lima", "Ana Lima", "WHISPER")
-check(has("Delivered to Ana Lima") and has("An officer is online and has already seen your request."), "an officer's answer shows, live")
-realJR:OnCRA("CRA|" .. sentReq.id .. "|member|Bruno Reis", "Bruno Reis", "WHISPER")
-check(has("Delivered to Ana Lima"), "a member's after it does not take the officer back")
--- a second card, to see the member's text alone
-local second = { n = "Second Guild", ct = { "Zed Rocha" } }
-GuildOS:ShowJoinForm(second)
-press("Send request")
-local secondReq = realJR:Latest(second)
-realJR:OnCRA("CRA|" .. secondReq.id .. "|member|Bruno Reis", "Bruno Reis", "WHISPER")
-check(has("Delivered to a guild member")
-  and has("No officer online right now. Bruno Reis kept the request and will pass it to the next officer who logs in."), "a member's answer")
-realJR:OnCRA("CRA|" .. secondReq.id .. "|invited|Ana Lima", "Ana Lima", "WHISPER")
-check(has("Invite from Second Guild") and has("Accept in the game window that just opened."), "an invite names the window while it is fresh")
-NOW = NOW + 600
-GuildOS.joinForm.Refresh()
-check(has("The invite window has closed. Ask an officer to invite you again."), "and stops naming it when it can no longer be there")
-GuildOS:ShowJoinForm(oldAd)
-realJR:OnCRA("CRA|" .. sentReq.id .. "|declined|Ana Lima", "Ana Lima", "WHISPER")
-check(has("The guild thanked you, but is not opening spots right now"), "a refusal from the guild, as the mock says it")
-only({ ad({ n = "Ordem do Crepusculo" }), ad({ n = "Other One" }) })
-GuildOS.joinForm.Refresh()
-check(has("There is 1 other guild to look at."), "with one other guild it says so in the singular")
-only({ ad({ n = "Ordem do Crepusculo" }), ad({ n = "Other One" }), ad({ n = "Other Two" }) })
-GuildOS.joinForm.Refresh()
-check(has("There are 2 other guilds to look at."), "and in the plural for more")
+check(realJR:Latest(sluggedAd), "the card with a slug is asked")
+check(has("Saved here") and has("Nothing can be sent from the game this session. With the companion, the request goes to Discord when you leave the game."),
+  "and the form says it waits here for the companion, never that it was delivered")
+check(not hasLike("^Delivered") and not hasLike("online nearby"), "nothing about an officer online or a delivery in the game")
+check(buttons["Send request"].shown == false, "the form is gone once it is sent")
 press("Back")
 
 -- the officer's list
 local rows = {
-  { id = "r1", character = "Chehul Costa", class = "PALADIN", level = 12, role = "HEALER", note = "Jogo toda noite", at = NOW - 240, seen = NOW - 30, status = "open", source = "addon" },
+  { id = "r1", character = "Chehul Costa", class = "PALADIN", level = 12, role = "HEALER", note = "Jogo toda noite", at = NOW - 240, status = "open", source = "addon" },
   { id = "r2", character = "Marta Vilar", class = "WARRIOR", level = 9, role = "TANK", at = NOW - 3600, status = "open", source = "site" },
-  { id = "r3", character = "Davi Rocha", class = "MAGE", level = 14, role = "DPS", at = NOW - 86400, seen = NOW - 86000, status = "open", source = "addon", relayedBy = "Bruno Reis" },
+  { id = "r3", character = "Davi Rocha", class = "MAGE", level = 14, role = "DPS", at = NOW - 86400, status = "declined", decidedBy = "Bruno Reis", source = "addon" },
 }
 local invited, decided = {}, {}
 fake.List = function() return rows end
@@ -664,8 +605,9 @@ check(GuildOS.joinRequestsFrame:IsShown() and alert == false, "the list opens fr
 check(has("Join requests") and has("3 open"), "the list says how many are open")
 check(has("Paladin 12 \194\183 Healer") and has("Warrior 9 \194\183 Tank"), "each request: class, level and role")
 check(has("\226\128\156Jogo toda noite\226\128\157"), "the note, quoted")
-check(hasLike("^4m ago \194\183 online now$") and hasLike("^1h ago \194\183 came from the site$")
-  and hasLike("^1d ago \194\183 offline \194\183 delivered by Bruno Reis$"), "when, whether the player is there, where it came from")
+check(hasLike("^4m ago \194\183 came from the site$") and hasLike("^1h ago \194\183 came from the site$")
+  and hasLike("^1d ago \194\183 Declined by Bruno Reis$"), "when, where it came from, and who decided")
+check(not hasLike("online now") and not hasLike("delivered by"), "nothing claims to know who is online")
 local function labelled(label)
   local list = {}
   for _, w in ipairs(allButtons) do if w.label.text == label then list[#list + 1] = w end end

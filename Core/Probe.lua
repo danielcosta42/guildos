@@ -159,8 +159,7 @@ Probe.EVENTS = {
     "SKILL_LINES_CHANGED",
     "TRADE_ACCEPT_UPDATE", "TRADE_PLAYER_ITEM_CHANGED", "TRADE_SHOW", "TRADE_SKILL_SHOW", "UI_INFO_MESSAGE",
     "UI_ERROR_MESSAGE",   -- the game's "too fast": holds the officers' reminders (#422) and backs the WhisperQueue off (#393)
-    "UNIT_SPELLCAST_SUCCEEDED",   -- ChehulNet v16's campfire beacon: the player's camp kit (WoW: Forever)
-    "UPDATE_MOUSEOVER_UNIT", "WEEKLY_REWARDS_UPDATE", "WHO_LIST_UPDATE",
+    "WEEKLY_REWARDS_UPDATE", "WHO_LIST_UPDATE",
     "ZONE_CHANGED_NEW_AREA",
 }
 
@@ -590,8 +589,8 @@ end
 
 ----------------------------------------------------------------------
 -- /gos probe channel (specs/071-o-recrutamento in guildos-web)
--- Whether an addon message may go through a created channel, measured: the one thing the recruitment's
--- beacon would use to reach past the zone and the layer that YELL stops at. The probe joins a temporary
+-- Whether an addon message may go through a created channel, measured: what anything that must reach past the
+-- zone and the layer that YELL stops at would need. Only ever on the player's command. The probe joins a temporary
 -- channel of its own, sends one message from the command (the Enter behind it is the key press) and one
 -- from a timer, listens for its own text coming back, leaves, and keeps the result in
 -- GuildOSDB.probeChannel = { timer, click, timerSkipped, clickSkipped, heard = { timer, click }, joined, left, at, build }:

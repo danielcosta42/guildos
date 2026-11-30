@@ -789,7 +789,7 @@ do
   end
 end
 
--- Audit panels: the mesh's HELLOs and the sub-tabs refresh them.
+-- Audit panels: the sub-tabs refresh them.
 do
   local _, home = open("raids", "audit")
   if home and home.RefreshActive then steady("Raid audit", function() home.RefreshActive() end) end
@@ -828,7 +828,6 @@ end
 
 -- The member card: opened on member after member, and redrawn by a sheet or a warning.
 do
-  if GuildOS.Mesh then GuildOS.Mesh.PresenceSuffix = function() return "" end end   -- the stub has no mesh peers
   local list = {}
   for i = 1, #PEOPLE do list[i] = GuildOS.GetMemberRecord and GuildOS:GetMemberRecord(PEOPLE[i][1] .. "-MundodeForever") end
   if list[1] then

@@ -363,7 +363,7 @@ end
 
 ----------------------------------------------------------------------
 -- Who is on now: a best effort, and the screen says so. A speaker heard on the alliance channel
--- (AllianceLink calls Heard), and a GuildOS client of an allied guild on the presence mesh.
+-- (AllianceLink calls Heard).
 ----------------------------------------------------------------------
 Alliance._heard = {}
 
@@ -382,26 +382,14 @@ end
 
 -- { { name, guild } } of the allied guilds' players seen now, by guild then name. Never ours.
 function Alliance:OnlineNow(at)
-    local out, seen = {}, {}
+    local out = {}
     local pact = self:Get()
     if not pact then return out end
     local mine = self:MyGuildName()
     at = at or now()
-    for key, h in pairs(self._heard) do
+    for _, h in pairs(self._heard) do
         if at - (h.t or 0) <= Alliance.ONLINE_FOR and h.guild ~= mine and not self:IsBlocked(h.guild) then
             out[#out + 1] = { name = h.name, guild = h.guild }
-            seen[key] = true
-        end
-    end
-    local net, mesh = _G.ChehulNet, GuildOS.Mesh
-    if net and net.Peers and mesh and mesh.GetPeerGuild then
-        for short in pairs(net:Peers()) do
-            local guild = mesh:GetPeerGuild(short)
-            if guild and guild ~= mine and self:IsMemberGuild(guild) and not self:IsBlocked(guild)
-               and not seen[tostring(short):lower()] then
-                out[#out + 1] = { name = short, guild = guild }
-                seen[tostring(short):lower()] = true
-            end
         end
     end
     table.sort(out, function(a, b)

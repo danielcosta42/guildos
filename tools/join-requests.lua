@@ -1,18 +1,15 @@
 -- The join request, from both sides (specs/071-o-recrutamento in guildos-web, Tasks B4 and B5), run
--- against the real Core, Compat, Utils, LibDeflate, CompanionExport, CompanionImport, GuildFinder,
--- RecruitBeacon, ChehulGossip and JoinRequests, under a stubbed client and a stubbed mesh.
+-- against the real Core, Compat, Utils, LibDeflate, CompanionExport, CompanionImport, GuildFinder and
+-- JoinRequests, under a stubbed client. Nothing of it goes through the game: ChehulNet is gone from GuildOS.
 --
--- From the guildless side: a request is saved and repeated every 300 seconds while online; CRA
--- officer and member update the screen and do NOT stop it, invited and declined do; the screen never
--- says "delivered" without a CRA; three open at most; fourteen days and it expires; joining a guild
--- clears the queue; with no peer heard the contact names are the way; with no whisper nothing is tried;
--- the queue goes to GuildOSDB.recruitOutboxWire as a GOSOUTB1 on logout.
+-- From the guildless side: a request is saved here and nothing is whispered; it needs the site's slug; three
+-- open at most, once per guild; fourteen days and it expires; joining a guild clears the queue; the open ones
+-- go to GuildOSDB.recruitOutboxWire as a GOSOUTB1 on logout, for the companion to take to the site.
 --
--- From the guild's side: CRQ makes one row however many times it comes, a member answers CRA member and
--- relays over GUILD, an officer answers CRA officer, a decision goes over GUILD and every client answers
--- the state to the next CRQ, Invite is live only for a request heard in the last 360 seconds (or one that
--- came from the site) and only from a click, text off the network is inert, one line and cut by
--- character, and joinRequests is an optional field of the export that can fail alone.
+-- From the guild's side: the rows are the site's (GOSGILD1.joinRequests), one per person; an officer decides
+-- once and the decision goes back up with the export; Invite is live for any open row and only from a click,
+-- and the game's own line closes it; text from the site is inert, one line and cut by character; and
+-- joinRequests is an optional field of the export that can fail alone.
 --
 --   luajit -e 'ADDON="."' tools/join-requests.lua
 --
@@ -111,15 +108,12 @@ LibStub = setmetatable({
 }, { __call = function(_, name) return registry[name] end })
 GuildOSDB = {}
 
-local handler
-_G.ChehulMesh = {
-  Register = function(_, _, fn) handler = fn end,
-  Guild = function(_, prefix, payload) guildMsgs[#guildMsgs + 1] = payload; assert(prefix == "ChehulRecruit") end,
-  Group = function() end,
-  Realm = function() end,
-  Whisper = function(_, prefix, payload, target)
-    assert(prefix == "ChehulRecruit")
-    whispers[#whispers + 1] = { payload = payload, target = target }
+-- Any addon message at all is recorded: a join request sends none.
+C_ChatInfo = {
+  RegisterAddonMessagePrefix = function() return true end,
+  SendAddonMessage = function(prefix, payload, dist, target)
+    if dist == "WHISPER" then whispers[#whispers + 1] = { payload = payload, target = target }
+    else guildMsgs[#guildMsgs + 1] = payload end
     return true
   end,
 }
@@ -132,21 +126,17 @@ dofile(ADDON .. "/Libs/LibDeflate.lua")
 dofile(ADDON .. "/Modules/CompanionExport.lua")
 dofile(ADDON .. "/Modules/CompanionImport.lua")
 dofile(ADDON .. "/Modules/GuildFinder.lua")
-dofile(ADDON .. "/Modules/ChehulGossip.lua")
-dofile(ADDON .. "/Modules/RecruitBeacon.lua")
 dofile(ADDON .. "/Modules/JoinRequests.lua")
 local onDb = true
 function GuildOS:IsOfficer() return officer end
 function GuildOS:IsOnGuildDB() return GUILD ~= nil and onDb end
 GuildOS.BanList = { IsBanned = function(_, name) return banned[name] end }
 
-local JR, Gossip, RB, Import, Companion = GuildOS.JoinRequests, GuildOS.ChehulGossip, GuildOS.RecruitBeacon,
-  GuildOS.CompanionImport, GuildOS.Companion
+local JR, Import, Companion = GuildOS.JoinRequests, GuildOS.CompanionImport, GuildOS.Companion
 -- The module's invite, on a client that lets an addon invite. None that runs it does today (#256): its
 -- button is hidden there (tools/guild-finder.lua), and what it would say instead is checked below.
 local sayInvite = GuildOS.Compat.GuildInvite
 GuildOS.Compat.GuildInvite = function(name) GuildInvite(name); return true end
-local S = GuildOS.State.gossip
 local errors = {}
 GuildOS.RecordError = function(_, msg) errors[#errors + 1] = msg end
 local LibDeflate = LibStub("LibDeflate")
@@ -157,11 +147,8 @@ local function reset()
   GUILD, officer, canInvite = nil, false, true
   whispers, guildMsgs, invites, banned, printed = {}, {}, {}, {}, {}
   NOW = 1793750400 + 20 * DAY
-  for k in pairs(S.peers) do S.peers[k] = nil end
-  S.whisper = "space"
   GuildOSInbox = nil
   onDb, specRole = true, nil
-  -- The guild's roster: two officers (rank 0 and 1), a plain member of rank 5.
   roster = { { "Ana Lima", 0 }, { "Chehul Costa", 1 }, { "Bruno Reis", 5 }, { "Eve Costa", 4 } }
   Import._blockRaw, Import._blockData = nil, nil
 end
@@ -183,103 +170,60 @@ end
 
 local ASHEN = { n = "Ashen Vow", u = "ashen-vow", ct = { "Bia Reis", "Caio Dias" }, f = "H", w = "normal:us" }
 local function adNamed(n) return { n = n, u = n:lower():gsub("%s", "-"), ct = { "Dora Lima" } } end
-local function ticker300()
-  for _, t in ipairs(tickers) do if t.interval == 300 then return t end end
-end
+local function nothingSent() return #whispers == 0 and #guildMsgs == 0 end
 
 -- ── The interface the rest relies on ────────────────────────────────────
 reset()
-Gossip:Initialize()
-RB:Initialize()
 JR:Initialize()
-check(JR and JR.Send and JR.Outbox and JR.Status and JR.OnCRA and JR.OnCRQ and JR.ForExport and JR.Decide
-  and JR.OpenCount and JR.List, "the module has the interface the plan names")
-check(handler, "RecruitBeacon's handler is on the mesh")
+check(JR and JR.Send and JR.Outbox and JR.Status and JR.ForExport and JR.Decide and JR.Refresh
+  and JR.OpenCount and JR.List and JR.Invite and JR.CanInvite, "the module has the interface the plan names")
+check(JR.OnCRQ == nil and JR.OnCRA == nil and JR.Deliver == nil and JR.Tick == nil and JR.CanReach == nil,
+  "and nothing of the in-game delivery ChehulNet carried")
+check(#tickers == 0, "no timer repeats anything")
+check(_G.ChehulMesh == nil and _G.ChehulNet == nil and GuildOS.ChehulGossip == nil, "no mesh, no gossip")
 
--- ── B4: a request leaves, and is repeated ───────────────────────────────
-Gossip:Note("Ana Lima", "Ashen Vow", true)
+-- ── B4: a request is saved for the companion ────────────────────────────
 local req, why = JR:Send(ASHEN, "Jogo toda noite")
 check(req and req.id and req.id:match("^%w%w%w%w%w%w%w%w%w%w$"), "a request has a ten-character alphanumeric id: " .. tostring(why))
 check(req.character == "Chehul Costa" and req.class == "PALADIN" and req.level == 12 and req.role == "HEALER", "it carries who asks")
 check(#JR:Outbox() == 1 and JR:Outbox()[1].id == req.id, "and is saved")
-local wirePayload = "CRQ|" .. req.id .. "|Chehul Costa|PALADIN|12|HEALER|Ashen Vow|Jogo toda noite"
-check(#whispers == 1 and whispers[1].target == "Ana Lima" and whispers[1].payload == wirePayload, "it goes at once to the officer heard from that guild")
-check(JR:Status(req.id) == "stored", "with no answer the screen says it is only kept here")
-local tick = ticker300()
-check(tick, "and a timer repeats it every 300 seconds")
-tick.fn()
-check(#whispers == 4 and whispers[2].payload == wirePayload, "the same message again, the same id (the peer has not answered: the contact names too)")
+check(nothingSent(), "nothing goes out in the game")
+check(JR:Status(req.id) == "stored", "the screen says it is kept here")
+check(JR:Status("ZZZZZZZZZZ") == nil, "a request I never made has no state")
+check(req.note == "Jogo toda noite", "with its note")
+check(JR:Send(ASHEN) == nil and select(2, JR:Send(ASHEN)) == "already", "one per guild")
 
--- CRA officer and member: the screen changes, the repetition does not stop.
-handler("CRA|" .. req.id .. "|officer|Ana Lima", "Ana Lima", "WHISPER")
-local state, by = JR:Status(req.id)
-check(state == "officer" and by == "Ana Lima", "CRA officer: delivered to an officer, and who")
-tick.fn()
-check(#whispers == 5, "and it keeps repeating, to the peer that answered alone")
-handler("CRA|" .. req.id .. "|member|Bruno Reis", "Bruno Reis", "WHISPER")
-check(JR:Status(req.id) == "officer", "a member's CRA after an officer's does not take the officer back")
-tick.fn()
-check(#whispers == 6, "CRA member does not stop it either")
-handler("CRA|ZZZZZZZZZZ|invited|Eve", "Eve", "WHISPER")
-check(JR:Status("ZZZZZZZZZZ") == nil and JR:Status(req.id) == "officer", "a CRA for a request I never made is nothing")
-handler("CRA|" .. req.id .. "|officer|Eve\ncff00ff00" .. string.rep("公", 80), "Eve", "WHISPER")
-local _, eveBy = JR:Status(req.id)
-check(utf8ok(eveBy) and not eveBy:find("%c") and GuildOS:Utf8Len(eveBy) <= 40, "who answered is inert, one line and cut by character")
-handler("CRA|" .. req.id .. "|invited|Ana Lima", "Ana Lima", "WHISPER")
-check(JR:Status(req.id) == "invited", "CRA invited ends it")
-tick.fn()
-check(#whispers == 6, "and nothing is sent after")
-handler("CRA|" .. req.id .. "|officer|Ana Lima", "Ana Lima", "WHISPER")
-check(JR:Status(req.id) == "invited", "a late officer does not reopen it")
-
--- declined stops too
+-- the site's slug is the way to the guild
 reset()
-Gossip:Note("Ana Lima", "Ashen Vow", true)
-req = JR:Send(ASHEN)
-handler("CRA|" .. req.id .. "|declined|Ana Lima", "Ana Lima", "WHISPER")
-whispers = {}
-ticker300().fn()
-check(JR:Status(req.id) == "declined" and #whispers == 0, "CRA declined ends it")
-check(req.note == nil, "a request with no note has none")
+check(JR:Send(nil) == nil and select(2, JR:Send({ u = "x" })) == "no-ad", "an ad with no name is refused, with a reason")
+check(select(2, JR:Send({ n = "Old Guild" })) == "no-ad" and #JR:Outbox() == 0,
+  "and so is one with no slug: the site could not tell whose guild it is")
 
--- three open at most, and once per guild
+-- three open at most
 reset()
 check(JR:Send(adNamed("One")) and JR:Send(adNamed("Two")) and JR:Send(adNamed("Three")), "three open requests are fine")
 local fourth, reason = JR:Send(adNamed("Four"))
 check(fourth == nil and reason == "too-many", "the fourth is refused")
 local again, reason2 = JR:Send(adNamed("One"))
 check(again == nil and reason2 == "already", "and so is a second to the same guild")
-local o3 = JR:Outbox()
-handler("CRA|" .. o3[1].id .. "|declined|X", "X", "WHISPER")
-check(JR:Send(adNamed("Four")) ~= nil, "a closed one makes room")
 
 -- text the player typed, and a long one
 reset()
 req = JR:Send(ASHEN, "a|cffff0000b\nc" .. string.rep("公会", 100))
 check(not req.note:find("|", 1, true) and not req.note:find("%c") and utf8ok(req.note) and GuildOS:Utf8Len(req.note) == 120, "a note is inert, one line and 120 characters")
+reset()
+check(JR:Send(ASHEN).note == nil, "a request with no note has none")
 
 -- fourteen days
 reset()
-Gossip:Note("Ana Lima", "Ashen Vow", true)
 req = JR:Send(ASHEN)
 NOW = NOW + 14 * DAY + 1
-whispers = {}
-ticker300().fn()
-check(JR:Status(req.id) == "expired" and #whispers == 0, "after fourteen days it is expired and not repeated")
+check(JR:Status(req.id) == "expired", "after fourteen days it is expired")
 check(JR:Send(ASHEN) ~= nil, "and the guild can be asked again")
-
--- no peer heard: the contact names; no whisper: nothing
 reset()
-req = JR:Send(ASHEN, "oi")
-local targets = {}
-for _, w in ipairs(whispers) do targets[#targets + 1] = w.target end
-check(table.concat(targets, ",") == "Bia Reis,Caio Dias", "with nobody heard the ad's contact names are the way: " .. table.concat(targets, ","))
-reset()
-S.whisper = nil
-req = JR:Send(ASHEN, "oi")
-check(#whispers == 0 and req and JR:Status(req.id) == "stored", "with no whisper that works nothing is tried, and it is kept")
-ticker300().fn()
-check(#whispers == 0, "not by the timer either")
+JR:Send(adNamed("One")); JR:Send(adNamed("Two")); JR:Send(adNamed("Three"))
+NOW = NOW + 14 * DAY + 1
+check(JR:Send(adNamed("Four")) ~= nil, "an expired one makes room")
 
 -- joining a guild clears the queue
 reset()
@@ -291,7 +235,6 @@ check(JR:Send(ASHEN) == nil, "and a character in a guild asks nobody")
 
 -- the queue for the companion
 reset()
-Gossip:Note("Ana Lima", "Ashen Vow", true)
 req = JR:Send(ASHEN, "Jogo toda noite")
 JR:Send(adNamed("Two"))
 fire("PLAYER_LOGOUT")
@@ -307,170 +250,199 @@ local first
 for _, r in ipairs(out.requests) do if r.id == req.id then first = r end end
 check(first and first.slug == "ashen-vow" and first.character == "Chehul Costa" and first.class == "PALADIN" and first.level == 12
   and first.role == "HEALER" and first.note == "Jogo toda noite" and first.at == NOW, "with each request as the contract says")
-handler("CRA|" .. req.id .. "|declined|Ana Lima", "Ana Lima", "WHISPER")
+NOW = NOW + 14 * DAY + 1
 fire("PLAYER_LOGOUT")
-check(#decode(GuildOSDB.recruitOutboxWire).requests == 1, "an answered request is not sent again")
-for _, r in ipairs(JR:Outbox()) do handler("CRA|" .. r.id .. "|declined|Ana Lima", "Ana Lima", "WHISPER") end
-fire("PLAYER_LOGOUT")
-check(GuildOSDB.recruitOutboxWire == nil, "and with nothing open there is no string")
+check(GuildOSDB.recruitOutboxWire == nil, "with nothing open there is no string")
+check(nothingSent(), "and nothing ever went out in the game")
 
--- ── B5: the guild's side ────────────────────────────────────────────────
-local function crq(id, name, over)
-  over = over or {}
-  return table.concat({ "CRQ", id, name or "Marta Vilar", over.class or "WARRIOR", over.level or "9", over.role or "TANK",
-    over.guild or "Ashen Vow", over.note or "Procuro guilda" }, "|")
+-- M6: the role comes from the spec when nothing was chosen.
+reset(); GuildOS.db.profile = { prefRoles = {} }
+check(JR:Me().role == nil, "no choice and no spec: absent")
+specRole = "TANK"
+check(JR:Me().role == "TANK", "the spec's role fills it in")
+specRole = "DAMAGER"
+check(JR:Me().role == "DPS", "a damage spec is DPS")
+GuildOS.db.profile = { prefRoles = { HEALER = true } }
+check(JR:Me().role == "HEALER", "a chosen role wins")
+
+-- ── B5: the guild's side, from the site's block ─────────────────────────
+local function block(requests)
+  local json = Companion.EncodeJson({ fmt = "GOSGILD1", v = 1, guild = "Ashen Vow", at = NOW - 60, joinRequests = requests })
+  return "GOSGILD1:" .. LibDeflate:EncodeForPrint(LibDeflate:CompressDeflate(json))
 end
 local function find(id)
   for _, r in ipairs(JR:List()) do if r.id == id then return r end end
 end
-local function guildSaw(text)
-  for _, m in ipairs(guildMsgs) do if m == text then return true end end
-  return false
+local UUID = "550e8400-e29b-41d4-a716-446655440000"
+-- Rows as the site sends them: { id, character, ... } with source "site" and status "open" unless said.
+local function siteRows(list)
+  local rows = {}
+  for i, r in ipairs(list) do
+    rows[i] = { id = r.id, character = r.character or "Davi Rocha", class = r.class, level = r.level, role = r.role,
+      note = r.note, source = r.source or "site", status = r.status or "open", at = r.at or (NOW - 60) }
+  end
+  Import._blockRaw, Import._blockData = nil, nil
+  GuildOSInbox = { block(rows) }
+  JR:Refresh()
 end
 
-reset()
-GUILD, officer = "Ashen Vow", false
-local msg = crq("abc123DEF4")
-handler(msg, "Marta Vilar", "WHISPER")
-local row = find("abc123DEF4")
-check(row and row.character == "Marta Vilar" and row.class == "WARRIOR" and row.level == 9 and row.role == "TANK"
-  and row.note == "Procuro guilda" and row.status == "open" and row.source == "addon", "a CRQ makes a row")
-check(whispers[1] and whispers[1].target == "Marta Vilar" and whispers[1].payload == "CRA|abc123DEF4|member|Chehul Costa",
-  "a member answers CRA member")
-check(guildSaw(msg), "and passes it on over GUILD")
-check(GuildOS.db.joinRequests and GuildOS.db.joinRequests.abc123DEF4, "kept in db.joinRequests by id")
-NOW = NOW + 100
-local before = #guildMsgs
-handler(msg, "Marta Vilar", "WHISPER")
-check(#JR:List() == 1 and find("abc123DEF4").seen == NOW, "the same CRQ again is one row, heard again")
-check(#guildMsgs == before, "(not relayed again so soon: see the relay gap below)")
-
--- a copy over GUILD: stored, not answered, not passed on again
-local whispersBefore, guildBefore = #whispers, #guildMsgs
-handler(crq("ghi789JKL0", "Davi Rocha", { class = "MAGE", level = "14", role = "DPS" }), "Bruno Reis", "GUILD")
-local viaBruno = find("ghi789JKL0")
-check(viaBruno and viaBruno.relayedBy == "Bruno Reis", "a request relayed over GUILD is kept, with who relayed it")
-check(#whispers == whispersBefore and #guildMsgs == guildBefore, "and neither answered nor relayed again")
-
--- an officer answers as one
 reset()
 GUILD, officer = "Ashen Vow", true
-handler(crq("officer123"), "Marta Vilar", "WHISPER")
-check(whispers[1].payload == "CRA|officer123|officer|Chehul Costa", "an officer answers CRA officer")
-check(JR:OpenCount() == 1, "and has one open")
+GuildOSInbox = { block({
+  { id = UUID, character = "Davi Rocha", class = "MAGE", level = 14, role = "DPS", note = "Procuro", source = "site", status = "open", at = NOW - 3600 },
+  { id = "gam1234567", character = "Marta Vilar", class = "WARRIOR", level = 9, role = "TANK", source = "addon", status = "open", at = NOW - 100 },
+  { id = "siteOldBBB2", character = "Gone Away", source = "site", status = "declined", at = NOW - 9000 },
+  { id = "siteDupCCC3", character = "Davi Rocha", source = "site", status = "open", at = NOW - 50 },
+  { id = "siteBadDDD4", character = "|cffff0000Eve", class = "NOTACLASS", level = 14, role = "BARD", source = "site", status = "open", at = NOW - 20 },
+}) }
+local site = Import:SiteJoinRequests()
+check(site and #site == 5 and site[1].id == UUID, "the block's requests are read")
+JR:Refresh()
+local davi = find(UUID)
+check(davi and davi.source == "site" and davi.status == "open" and davi.character == "Davi Rocha" and davi.class == "MAGE" and davi.level == 14, "a request from the site becomes a row")
+check(find("gam1234567") and find("gam1234567").source == "addon", "one made in the game comes the same way, and says so")
+check(find("siteOldBBB2") == nil, "a closed request this client never had is not added")
+check(find("siteDupCCC3") == nil, "a site request for somebody who already has one open is not a second row")
+local eve = find("siteBadDDD4")
+check(eve and not eve.character:find("|", 1, true) and eve.class == nil and eve.role == nil, "and what the site sent is cleaned the same way")
+check(GuildOS.db.joinRequests and GuildOS.db.joinRequests[UUID], "kept in db.joinRequests by id")
+local n = #JR:List()
+JR:Refresh()
+check(#JR:List() == n, "reading it again adds nothing")
+Import._blockRaw, Import._blockData = nil, nil
+GuildOSInbox = { block({ { id = "gam1234567", character = "Marta Vilar", source = "addon", status = "declined", at = NOW - 100 } }) }
+JR:Refresh()
+check(find("gam1234567").status == "declined" and find("gam1234567").decidedBy == "Discord", "a decision made in Discord closes the row here")
+check(nothingSent(), "and none of it says anything in the game")
 
--- who is ignored
+-- text from the site
 reset()
 GUILD = "Ashen Vow"
-banned["Marta Vilar"] = true
-handler(crq("ban1234567"), "Marta Vilar", "WHISPER")
-check(#JR:List() == 0 and #whispers == 0, "somebody on the ban list is ignored")
-banned = {}
-handler(crq("other12345", "Marta Vilar", { guild = "Another Guild" }), "Marta Vilar", "WHISPER")
-check(#JR:List() == 0, "a request for another guild is not mine")
-handler(crq("forged1234", "Third Party"), "Marta Vilar", "WHISPER")
-check(#JR:List() == 0, "a whisper that names somebody else is not their request")
-for _, bad in ipairs({ "CRQ|short|Marta Vilar|WARRIOR|9|TANK|Ashen Vow|x", "CRQ|abc123DEF4|Marta Vilar", "CRQ|abc123DEF4|Marta Vilar|WARRIOR|9|TANK|Ashen Vow|a|b",
-    "CRQ|abc123DEF4||WARRIOR|9|TANK|Ashen Vow|x", "CRQ|" .. string.rep("a", 11) .. "|Marta Vilar|WARRIOR|9|TANK|Ashen Vow|x" }) do
-  handler(bad, "Marta Vilar", "WHISPER")
-end
-check(#JR:List() == 0, "malformed ones are not requests")
-handler(crq("junk123456", "Marta Vilar", { class = "NOTACLASS", level = "abc", role = "BARD" }), "Marta Vilar", "WHISPER")
-local junk = find("junk123456")
-check(junk and junk.class == nil and junk.level == nil and junk.role == nil, "a class, level or role outside the closed sets is absent, never kept")
-
--- text off the network
-reset()
-GUILD = "Ashen Vow"
-local han = string.rep("公会招募", 60)
-handler(crq("han1234567", "Marta" .. string.rep("公", 60), { note = han }), "Bruno Reis", "GUILD")
-local hanRow = find("han1234567")
+siteRows({ { id = "han1234567", character = "Marta" .. string.rep("公", 60), note = string.rep("公会招募", 60) },
+           { id = "ctl1234567", character = "Bad\nName", note = "one\r\ntwo\ttab" } })
+local hanRow, ctl = find("han1234567"), find("ctl1234567")
 check(hanRow and GuildOS:Utf8Len(hanRow.note) == 120 and utf8ok(hanRow.note) and utf8ok(hanRow.character) and GuildOS:Utf8Len(hanRow.character) <= 48,
   "a name and a note are cut by character")
-handler(crq("ctl1234567", "Bad\nName", { note = "one\r\ntwo\ttab" }), "Bruno Reis", "GUILD")
-local ctl = find("ctl1234567")
 check(ctl and not ctl.character:find("%c") and not ctl.note:find("%c"), "and carry no line break")
 
 -- decisions
 reset()
 GUILD, officer = "Ashen Vow", true
-handler(crq("dec1234567"), "Marta Vilar", "WHISPER")
-whispers, guildMsgs = {}, {}
-check(JR:Decide("dec1234567", "declined") == true, "an officer declines")
-local d = find("dec1234567")
+siteRows({ { id = UUID } })
+check(JR:Decide(UUID, "declined") == true, "an officer declines")
+local d = find(UUID)
 check(d.status == "declined" and d.decidedBy == "Chehul Costa", "the row is closed, and says by whom")
-check(guildSaw("CRA|dec1234567|declined|Chehul Costa"), "the decision goes over GUILD")
-check(JR:Decide("dec1234567", "invited") == false and find("dec1234567").status == "declined", "the first decision wins")
-whispers = {}
-handler(crq("dec1234567"), "Marta Vilar", "WHISPER")
-check(find("dec1234567").status == "declined", "a repeated CRQ does not reopen it")
-check(whispers[1] and whispers[1].payload == "CRA|dec1234567|declined|Chehul Costa", "and is answered with the state")
-check(JR:Decide("nope", "declined") == false and JR:Decide("dec1234567", "joined") == false, "an unknown id or a state that is not a decision does nothing")
+check(nothingSent(), "nothing goes out in the game: the export tells the site")
+check(JR:Decide(UUID, "invited") == false and find(UUID).status == "declined", "the first decision wins")
+check(said("This request is already closed."), "and the second says why")
+check(JR:Decide("nope", "declined") == false and JR:Decide(UUID, "joined") == false, "an unknown id or a state that is not a decision does nothing")
+check(JR:ForExport()[1].status == "declined", "decisions about site requests go back up")
 
--- another officer's decision over GUILD closes my row
-reset()
-GUILD = "Ashen Vow"
-handler(crq("peer123456"), "Marta Vilar", "WHISPER")
-handler("CRA|peer123456|invited|Ana Lima", "Ana Lima", "GUILD")
-check(find("peer123456").status == "invited" and find("peer123456").decidedBy == "Ana Lima", "a decision heard on GUILD closes the row here")
-handler("CRA|peer123456|declined|Eve", "Eve", "GUILD")
-check(find("peer123456").status == "invited", "and the first one stands")
-handler(crq("peer654321"), "Marta Vilar", "WHISPER")
-handler("CRA|peer654321|invited|Eve", "Eve", "WHISPER")
-check(find("peer654321").status == "open", "a decision not heard on GUILD is not a decision")
-handler("CRA|peer654321|officer|Eve", "Eve", "GUILD")
-check(find("peer654321").status == "open", "nor is an answer that is not one")
-
--- Invite: a click, a live request, a right to invite
+-- Invite: a click, an open row, a right to invite
 reset()
 GUILD, officer = "Ashen Vow", true
-handler(crq("inv1234567"), "Marta Vilar", "WHISPER")
-check(JR:CanInvite("inv1234567") == true, "a request heard now can be invited")
-NOW = NOW + 359
-check(JR:CanInvite("inv1234567") == true, "still, at 359 seconds")
-NOW = NOW + 2
-check(JR:CanInvite("inv1234567") == false, "not after 360: whoever is online repeats it, so silence is offline")
-NOW = NOW - 2
+siteRows({ { id = UUID, character = "Marta Vilar" } })
+check(JR:CanInvite(UUID) == true, "an open request can be invited")
+NOW = NOW + 3 * DAY
+check(JR:CanInvite(UUID) == true, "even when nobody has heard from the player in days: the game says if they are gone")
 canInvite = false
-check(JR:CanInvite("inv1234567") == false and JR:Invite("inv1234567") == false and #invites == 0, "without the right to invite nothing is invited")
+check(JR:CanInvite(UUID) == false and JR:Invite(UUID) == false and #invites == 0, "without the right to invite nothing is invited")
 canInvite = true
-guildMsgs = {}
-check(JR:Invite("inv1234567") == true and invites[1] == "Marta Vilar", "Invite hands the game the name as it was given")
-check(find("inv1234567").status == "open" and not guildSaw("CRA|inv1234567|invited|Chehul Costa"),
-  "and the row stays open until the game says the invite went (I3)")
+check(JR:Invite(UUID) == true and invites[1] == "Marta Vilar", "Invite hands the game the name as it was given")
+check(find(UUID).status == "open", "and the row stays open until the game says the invite went (I3)")
 fire("CHAT_MSG_SYSTEM", "You have invited Marta Vilar to join your guild.")
-check(find("inv1234567").status == "invited" and guildSaw("CRA|inv1234567|invited|Chehul Costa"), "the game's line closes it, and it is told")
-check(JR:Invite("inv1234567") == false and #invites == 1, "once")
+check(find(UUID).status == "invited", "the game's line closes it")
+check(JR:Invite(UUID) == false and #invites == 1, "once")
 check(JR:CanInvite("nope") == false, "an unknown request is not invitable")
 printed = {}
 check(sayInvite("Marta Vilar") == false and #invites == 1 and said("Type /ginvite Marta Vilar to invite them."),
   "off Anniversary nothing is invited: the /ginvite line is said instead (#256)")
 
+-- I3: Invite closes the row only when the game says the invite went.
+reset(); GUILD, officer = "Ashen Vow", true
+siteRows({ { id = UUID, character = "Marta Vilar" } })
+JR:Invite(UUID)
+NOW = NOW + 30
+fire("CHAT_MSG_SYSTEM", "You have invited Marta Vilar to join your guild.")
+check(find(UUID).status == "open", "a confirmation that comes late closes nothing")
+check(JR:Invite(UUID) == true and #invites == 2, "and the officer can try again")
+fire("CHAT_MSG_SYSTEM", "You have invited Somebody Else to join your guild.")
+check(find(UUID).status == "open", "a confirmation for another name closes nothing")
+issecretvalue = function(v) return v == "SECRET" end
+fire("CHAT_MSG_SYSTEM", "SECRET")
+issecretvalue = nil
+check(find(UUID).status == "open", "nor does a line the client keeps secret")
+fire("CHAT_MSG_SYSTEM", "You have invited Marta Vilar to join your guild.")
+check(find(UUID).status == "invited", "the right line, in time, does")
+
+-- The invite's confirmation names the same person, whole.
+reset(); GUILD, officer = "Ashen Vow", true
+siteRows({ { id = "pre2222222", character = "Ana Lima" } })
+JR:Invite("pre2222222")
+fire("CHAT_MSG_SYSTEM", "You have invited Ana to join your guild.")
+check(find("pre2222222").status == "open", "'Ana' is not 'Ana Lima': nothing closes")
+fire("CHAT_MSG_SYSTEM", "You have invited Ana-Lima to join your guild.")
+check(find("pre2222222").status == "invited", "the hyphen is the same person")
+reset(); GUILD, officer = "Ashen Vow", true
+siteRows({ { id = "pre3333333", character = "Ana" } })
+JR:Invite("pre3333333")
+fire("CHAT_MSG_SYSTEM", "You have invited Ana-Gallywix to join your guild.")
+check(find("pre3333333").status == "open", "a name with something after it is another person")
+fire("CHAT_MSG_SYSTEM", "You have invited ana to join your guild.")
+check(find("pre3333333").status == "invited", "case does not matter")
+
+-- I4: on retail the realm travels with the name, and the invite takes it as the game wants it.
+reset(); GUILD, officer = "Ashen Vow", true
+GuildOS.Client.isRetail, GuildOS.Client.has.surnames = true, false
+check(JR:Me().character:find("^Chehul%-"), "on retail the name asked with carries its realm: " .. JR:Me().character)
+siteRows({ { id = "rt11111111", character = "Ana-Gallywix" }, { id = "rt22222222", character = "Ana-Normal" } })
+check(find("rt11111111") and find("rt22222222"), "two Anas of different realms are two people")
+JR:Invite("rt11111111"); JR:Invite("rt22222222")
+check(invites[1] == "Ana-Gallywix" and invites[2] == "Ana", "the invite keeps a connected realm and drops this one's")
+fire("CHAT_MSG_SYSTEM", "You have invited Ana-Normal to join your guild.")
+check(find("rt11111111").status == "open", "retail: the same name on another realm is somebody else")
+fire("CHAT_MSG_SYSTEM", "You have invited Ana-Gallywix to join your guild.")
+check(find("rt11111111").status == "invited", "retail: name and realm both given and the same")
+GuildOS.Client.isRetail, GuildOS.Client.has.surnames = false, true
+
+-- Who can invite and is no officer: the invite goes, the row stays open, and the game's line says why.
+reset(); GUILD, officer, canInvite = "Ashen Vow", false, true
+siteRows({ { id = "rig1234567", character = "Marta Vilar" } })
+check(JR:CanDecide() == false, "a member decides nothing")
+check(JR:CanInvite("rig1234567") == true and JR:Invite("rig1234567") == true and #invites == 1, "but the game's right to invite is theirs")
+fire("CHAT_MSG_SYSTEM", "You have invited Marta Vilar to join your guild.")
+check(find("rig1234567").status == "open", "the row stays open")
+check(said("Only an officer can close a request: this one stays open."), "and the reason is printed")
+officer = true
+printed = {}
+check(JR:Decide("rig1234567", "declined") == true and #printed == 0, "an officer decides, and says nothing when it goes")
+printed = {}
+check(JR:Decide("rig1234567", "nonsense") == false and #printed == 0, "what is no decision is nobody's to hear about")
+GUILD = nil
+check(JR:CanDecide() == false, "with no guild nothing is decided")
+
 -- bounded
 reset()
 GUILD, officer = "Ashen Vow", true
-for i = 1, 50 do
-  handler(crq(string.format("id%08d", i), "Player " .. i), "Player " .. i, "WHISPER")
-  NOW = NOW + 1
-end
+local fifty = {}
+for i = 1, 50 do fifty[i] = { id = string.format("id%08d", i), character = "Player " .. i, at = NOW - 1000 + i } end
+siteRows(fifty)
 check(#JR:List() == 50, "fifty are kept")
 for i = 1, 3 do JR:Decide(string.format("id%08d", i), "declined") end
-handler(crq("id00000051", "Player 51"), "Player 51", "WHISPER")
+siteRows({ { id = "id00000051", character = "Player 51" } })
 check(#JR:List() == 50 and find("id00000051") and not find("id00000001"), "the 51st pushes out the oldest closed one")
 for i = 4, 50 do JR:Decide(string.format("id%08d", i), "declined") end
 JR:Decide("id00000051", "declined")
-handler(crq("id00000052", "Player 52"), "Player 52", "WHISPER")
-check(#JR:List() == 50 and find("id00000052") and not find("id00000002"), "closed ones go oldest first")
 reset()
 GUILD = "Ashen Vow"
-for i = 1, 50 do handler(crq(string.format("id%08d", i), "Player " .. i), "Player " .. i, "WHISPER") end
-handler(crq("id00000099", "Player 99"), "Player 99", "WHISPER")
+siteRows(fifty)
+siteRows({ { id = "id00000099", character = "Player 99" } })
 check(#JR:List() == 50 and not find("id00000099"), "fifty open: the new one waits for room, nothing open is dropped")
 
 -- fourteen days, on this side
 reset()
 GUILD = "Ashen Vow"
-handler(crq("old1234567"), "Marta Vilar", "WHISPER")
+siteRows({ { id = "old1234567", character = "Marta Vilar" } })
 NOW = NOW + 14 * DAY + 1
 JR:Prune()
 check(find("old1234567").status == "expired" and JR:OpenCount() == 0, "a request nobody answered expires in fourteen days")
@@ -478,8 +450,8 @@ check(find("old1234567").status == "expired" and JR:OpenCount() == 0, "a request
 -- ── The export: an optional field, in v13 ───────────────────────────────
 reset()
 GUILD, officer = "Ashen Vow", true
-handler(crq("exp1234567"), "Marta Vilar", "WHISPER")
-handler(crq("exp7654321", "Davi Rocha", { class = "MAGE", level = "14", role = "DPS", note = "" }), "Davi Rocha", "WHISPER")
+siteRows({ { id = "exp1234567", character = "Marta Vilar", class = "WARRIOR", level = 9, role = "TANK", note = "Procuro guilda" },
+           { id = "exp7654321", character = "Davi Rocha", class = "MAGE", level = 14, role = "DPS" } })
 JR:Decide("exp7654321", "declined")
 local list = JR:ForExport()
 local byId = {}
@@ -495,7 +467,6 @@ NOW = NOW + 15 * DAY
 JR:Prune()
 local later = JR:ForExport()
 check(#later == 1 and later[1].id == "exp7654321", "an expired request is not told to the site: it has its own clock")
-JR:Decide("exp1234567", "declined")
 for _, r in pairs(GuildOS.db.joinRequests) do r.status = "expired" end
 check(JR:ForExport() == nil, "and with nothing to tell the field is absent")
 
@@ -503,7 +474,7 @@ reset()
 GUILD, officer = "Ashen Vow", true
 GuildOS.Client.isAnniversary = false
 roster = {}   -- the export walks the roster and needs members it has no data for
-handler(crq("exp1234567"), "Marta Vilar", "WHISPER")
+siteRows({ { id = "exp1234567", character = "Marta Vilar" } })
 local payload = Companion:BuildPayload()
 check(payload and payload.v >= 13, "the payload that carries joinRequests is v13")
 check(payload.joinRequests and #payload.joinRequests == 1 and payload.joinRequests[1].id == "exp1234567", "joinRequests rides the export")
@@ -514,237 +485,35 @@ check(ok and broken and broken.joinRequests == nil and broken.members ~= nil and
 check(#errors >= 1 and errors[#errors]:find("joinRequests", 1, true), "and the error is recorded")
 JR.ForExport = realExport
 
--- ── The site's joinRequests in the block ────────────────────────────────
-local function block(requests)
-  local json = Companion.EncodeJson({ fmt = "GOSGILD1", v = 1, guild = "Ashen Vow", at = NOW - 60, joinRequests = requests })
-  return "GOSGILD1:" .. LibDeflate:EncodeForPrint(LibDeflate:CompressDeflate(json))
-end
-reset()
-GUILD, officer = "Ashen Vow", true
-handler(crq("sit1234567"), "Marta Vilar", "WHISPER")
-GuildOSInbox = { block({
-  { id = "550e8400-e29b-41d4-a716-446655440000", character = "Davi Rocha", class = "MAGE", level = 14, role = "DPS", note = "Procuro", source = "site", status = "open", at = NOW - 3600 },
-  { id = "sit1234567", character = "Marta Vilar", class = "WARRIOR", level = 9, role = "TANK", source = "addon", status = "declined", at = NOW - 100 },
-  { id = "siteOldBBB2", character = "Gone Away", source = "site", status = "declined", at = NOW - 9000 },
-  { id = "siteDupCCC3", character = "Davi Rocha", source = "site", status = "open", at = NOW - 50 },
-  { id = "siteBadDDD4", character = "|cffff0000Eve", class = "NOTACLASS", level = 14, role = "BARD", source = "site", status = "open", at = NOW - 20 },
-}) }
-local site = Import:SiteJoinRequests()
-check(site and #site == 5 and site[1].id == "550e8400-e29b-41d4-a716-446655440000", "the block's requests are read")
-JR:Refresh()
-local davi = find("550e8400-e29b-41d4-a716-446655440000")
-check(davi and davi.source == "site" and davi.status == "open" and davi.character == "Davi Rocha" and davi.class == "MAGE" and davi.level == 14, "a request from the site becomes a row")
-check(find("sit1234567").status == "declined" and find("sit1234567").decidedBy == "Discord", "a decision made in Discord closes the row here")
-check(find("siteOldBBB2") == nil, "a closed request this client never had is not added")
-check(find("siteDupCCC3") == nil, "a site request for somebody who already has one open is not a second row")
-local eve = find("siteBadDDD4")
-check(eve and not eve.character:find("|", 1, true) and eve.class == nil and eve.role == nil, "and what the site sent is cleaned the same way")
-local n = #JR:List()
-JR:Refresh()
-check(#JR:List() == n, "reading it again adds nothing")
-check(JR:CanInvite("550e8400-e29b-41d4-a716-446655440000") == true, "a site request can always be invited")
-NOW = NOW + 3 * DAY
-GuildOSInbox = { block({}) }
-Import._blockRaw = nil
-check(JR:CanInvite("550e8400-e29b-41d4-a716-446655440000") == true, "even when nobody has heard from the player in days")
-check(JR:Decide("550e8400-e29b-41d4-a716-446655440000", "declined") and find("550e8400-e29b-41d4-a716-446655440000").status == "declined", "and decided here")
-check(JR:ForExport()[1] ~= nil, "decisions about site requests go back up")
-
 -- A screen that listens hears the changes, and one that errors costs the others nothing.
 reset()
 GUILD, officer = "Ashen Vow", true
 local heardChanges = 0
 JR:Listen(function() error("a screen that breaks") end)
 JR:Listen(function() heardChanges = heardChanges + 1 end)
-handler(crq("lis1234567"), "Marta Vilar", "WHISPER")
+siteRows({ { id = "lis1234567", character = "Marta Vilar" } })
 JR:Decide("lis1234567", "declined")
 check(heardChanges == 2, "a screen hears a request come and a request decided, whatever the other screen does")
-
--- ── Fix round 1 ─────────────────────────────────────────────────────────
-local UUID = "550e8400-e29b-41d4-a716-446655440000"
-local UUID2 = "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
-local function openSite(id, character)
-  Import._blockRaw = nil
-  GuildOSInbox = { block({ { id = id, character = character or "Davi Rocha", source = "site", status = "open", at = NOW - 60 } }) }
-  JR:Refresh()
-end
-
--- C1: a guild heard only by an old CR2 has no slug, and can still be asked.
-reset()
-RB:Ingest("CR2|Old Guild|H|||oi|enUS||" .. (NOW - 50) .. "|" .. (NOW + 86400) .. "|Zed Rocha", "Zed")
-local cr2ad
-for _, a in ipairs(GuildOS.GuildFinder:All()) do if a.n == "Old Guild" then cr2ad = a end end
-check(cr2ad and cr2ad.u == nil, "a card heard only by CR2 has no slug")
-local c1, c1why = JR:Send(cr2ad, "oi")
-check(c1 and c1why == nil, "and can still be asked: " .. tostring(c1why))
-check(JR:Latest(cr2ad) == c1 and select(2, JR:Send(cr2ad)) == "already", "one per guild, by name when there is no slug")
-check(whispers[1] and whispers[1].target == "Zed Rocha", "it goes to the contact the ad names")
-fire("PLAYER_LOGOUT")
-check(GuildOSDB.recruitOutboxWire == nil, "and the wire leaves out what the site cannot name by slug")
-check(JR:Send(nil) == nil and select(2, JR:Send({ u = "x" })) == "no-ad", "an ad with no name is refused, with a reason")
-
--- C2: a plain member's CRA decides nothing, and so does a plain member's click.
-reset(); GUILD, officer = "Ashen Vow", true
-handler(crq("for1234567"), "Marta Vilar", "WHISPER")
-handler("CRA|for1234567|declined|Ana Lima", "Eve Costa", "GUILD")
-check(find("for1234567").status == "open" and JR:ForExport()[1].status == "open", "a member's CRA over GUILD decides nothing, and the export does not tell the site it did")
-handler("CRA|for1234567|declined|Ana Lima", "Not On Roster", "GUILD")
-check(find("for1234567").status == "open", "nor does somebody who is not on the roster")
-officer = false
-check(JR:Decide("for1234567", "declined") == false and find("for1234567").status == "open", "a client that is not an officer's cannot decide")
-officer = true
-handler("CRA|for1234567|declined|Ana Lima", "Ana Lima", "GUILD")
-check(find("for1234567").status == "declined", "an officer's CRA does")
-
--- I1: a site request has a UUID for an id, and its decision crosses GUILD both ways.
-reset(); GUILD, officer = "Ashen Vow", true
-openSite(UUID)
-check(find(UUID) and find(UUID).source == "site", "a request with a UUID id becomes a row")
-handler("CRA|" .. UUID .. "|declined|Ana Lima", "Ana Lima", "GUILD")
-check(find(UUID).status == "declined", "another officer's decision on it closes it here")
-openSite(UUID2, "Marta Vilar")
-guildMsgs = {}
-check(JR:Decide(UUID2, "declined") and guildSaw("CRA|" .. UUID2 .. "|declined|Chehul Costa"), "and a decision made here is told to the guild")
-
--- I2: a decided request does not come back to life.
-reset(); GUILD, officer = "Ashen Vow", true
-handler(crq("reo1234567"), "Marta Vilar", "WHISPER")
-JR:Decide("reo1234567", "declined")
-whispers, guildMsgs = {}, {}
-handler(crq("reo1234567"), "Bruno Reis", "GUILD")
-check(guildSaw("CRA|reo1234567|declined|Chehul Costa"), "a relayed CRQ for a closed row makes the decider say so over GUILD")
-check(whispers[1] and whispers[1].target == "Marta Vilar" and whispers[1].payload == "CRA|reo1234567|declined|Chehul Costa", "and tell the person")
-whispers, guildMsgs = {}, {}
-handler(crq("reo1234567"), "Bruno Reis", "GUILD")
-check(#guildMsgs == 0 and #whispers == 0, "at most once per repetition")
-NOW = NOW + JR.REPEAT_SECONDS
-handler(crq("reo1234567"), "Bruno Reis", "GUILD")
-check(guildSaw("CRA|reo1234567|declined|Chehul Costa"), "and again on the next one")
-GuildOS.db.joinRequests = {}   -- a client that was offline when it was decided
-officer = false
-handler(crq("reo1234567"), "Bruno Reis", "GUILD")
-check(find("reo1234567").status == "open", "it makes the row from the relay")
-handler("CRA|reo1234567|declined|Chehul Costa", "Ana Lima", "GUILD")
-check(find("reo1234567").status == "declined", "and the officer's word closes it")
-
--- I3: Invite closes the row only when the game says the invite went.
-reset(); GUILD, officer = "Ashen Vow", true
-handler(crq("inw1234567"), "Marta Vilar", "WHISPER")
-JR:Invite("inw1234567")
-NOW = NOW + 30
-fire("CHAT_MSG_SYSTEM", "You have invited Marta Vilar to join your guild.")
-check(find("inw1234567").status == "open", "a confirmation that comes late closes nothing")
-check(JR:Invite("inw1234567") == true and #invites == 2, "and the officer can try again")
-fire("CHAT_MSG_SYSTEM", "You have invited Somebody Else to join your guild.")
-check(find("inw1234567").status == "open", "a confirmation for another name closes nothing")
-issecretvalue = function(v) return v == "SECRET" end
-fire("CHAT_MSG_SYSTEM", "SECRET")
-issecretvalue = nil
-check(find("inw1234567").status == "open", "nor does a line the client keeps secret")
-fire("CHAT_MSG_SYSTEM", "You have invited Marta Vilar to join your guild.")
-check(find("inw1234567").status == "invited", "the right line, in time, does")
-reset(); GUILD, officer = "Ashen Vow", true
-openSite(UUID)
-JR:Invite(UUID)
-check(invites[1] == "Davi Rocha" and find(UUID).status == "open", "a request from the site stays open too: the person may be offline")
-
--- I4: on retail the realm travels with the name, and the invite takes it as the game wants it.
-reset(); GUILD, officer = "Ashen Vow", true
-GuildOS.Client.isRetail, GuildOS.Client.has.surnames = true, false
-check(JR:Me().character:find("^Chehul%-"), "on retail the name asked with carries its realm: " .. JR:Me().character)
-handler(crq("rt11111111", "Ana-Gallywix"), "Ana-Gallywix", "WHISPER")
-handler(crq("rt22222222", "Ana-Normal"), "Ana-Normal", "WHISPER")
-check(find("rt11111111") and find("rt22222222"), "two Anas of different realms are two people")
-JR:Invite("rt11111111"); JR:Invite("rt22222222")
-check(invites[1] == "Ana-Gallywix" and invites[2] == "Ana", "the invite keeps a connected realm and drops this one's")
-GuildOS.Client.isRetail, GuildOS.Client.has.surnames = false, true
-
--- I5: asked on the site, then in the game.
-reset(); GUILD, officer = "Ashen Vow", true
-openSite(UUID)
-handler(crq("gam1234567", "Davi Rocha"), "Davi Rocha", "WHISPER")
-check(whispers[1] and whispers[1].payload == "CRA|gam1234567|officer|Chehul Costa", "a game request from somebody with a site one open is answered under its own id")
-check(find(UUID).seen == NOW and find(UUID).gameId == "gam1234567" and not find("gam1234567"), "and the site row is the one kept, heard now")
-whispers = {}
-JR:Decide(UUID, "declined")
-check(whispers[1] and whispers[1].payload == "CRA|gam1234567|declined|Chehul Costa", "its decision reaches the person under that id")
-
--- M1: a peer that never answers does not hold the contact names.
-reset()
-Gossip:Note("Old Addon", "Ashen Vow", true)
-req = JR:Send(ASHEN, "oi")
-check(#whispers == 1 and whispers[1].target == "Old Addon", "first the peer")
-whispers = {}
-ticker300().fn()
-local seenTargets = {}
-for _, w in ipairs(whispers) do seenTargets[#seenTargets + 1] = w.target end
-check(table.concat(seenTargets, ",") == "Old Addon,Bia Reis,Caio Dias", "with no answer the next round tries the contact names too: " .. table.concat(seenTargets, ","))
-handler("CRA|" .. req.id .. "|member|Old Addon", "Old Addon", "WHISPER")
-whispers = {}
-ticker300().fn()
-check(#whispers == 1, "an answer ends the extra tries")
-
--- M2: guild names compare without case.
-reset(); GUILD = "Ashen Vow"
-handler(crq("cas1234567", "Marta Vilar", { guild = "ASHEN vow" }), "Marta Vilar", "WHISPER")
-check(find("cas1234567"), "a CRQ whose guild name differs in case is still mine")
-reset()
-Gossip:Note("Ana Lima", "ASHEN VOW", true)
-JR:Send(ASHEN)
-check(whispers[1] and whispers[1].target == "Ana Lima", "and so is a peer's guild")
-
--- M3: the queue does not outlive the asking.
-reset()
-JR:Send(ASHEN)
-GUILD = "Ashen Vow"
-ticker300().fn()
-check(#JR:Outbox() == 0, "a tick in a guild clears the queue, event or not")
 
 -- M4: nothing is written to a db that is not this guild's.
 reset(); GUILD, officer = "Ashen Vow", true
 onDb = false
-handler(crq("ndb1234567"), "Marta Vilar", "WHISPER")
-check(next(GuildOS.db.joinRequests or {}) == nil and #whispers == 0, "off the guild's db a request is nobody's")
+siteRows({ { id = "ndb1234567", character = "Marta Vilar" } })
+check(next(GuildOS.db.joinRequests or {}) == nil, "off the guild's db a request is nobody's")
 
 -- M5: a corrupt row breaks no screen.
 reset(); GUILD = "Ashen Vow"
 GuildOS.db.joinRequests = { bad = "x", worse = { id = "w", status = "open" } }
 check(pcall(JR.OpenCount, JR) and JR:OpenCount() == 0 and #JR:List() == 0, "a row that is not a row is dropped")
 
--- M6: the role comes from the spec when nothing was chosen.
-reset(); GuildOS.db.profile = { prefRoles = {} }
-check(JR:Me().role == nil, "no choice and no spec: absent")
-specRole = "TANK"
-check(JR:Me().role == "TANK", "the spec's role fills it in")
-specRole = "DAMAGER"
-check(JR:Me().role == "DPS", "a damage spec is DPS")
-GuildOS.db.profile = { prefRoles = { HEALER = true } }
-check(JR:Me().role == "HEALER", "a chosen role wins")
-
--- M7: whether the game can whisper is a fact the screen can ask.
-reset()
-check(JR:CanReach() == true, "with a whisper that works the guild can be reached from the game")
-S.whisper = nil
-check(JR:CanReach() == false, "and without one it cannot")
-
 -- M9: a request from the site lights the officer's notice, once.
 reset(); GUILD, officer = "Ashen Vow", true
 local noticed = {}
 GuildOS.JoinRequestsHeard = function(_, r) noticed[#noticed + 1] = r.id end
-openSite(UUID)
+siteRows({ { id = UUID } })
 JR:Refresh()
-check(#noticed == 1 and noticed[1] == UUID, "a new site request gives the same notice, once")
+check(#noticed == 1 and noticed[1] == UUID, "a new site request gives the notice, once")
 GuildOS.JoinRequestsHeard = nil
-
--- A request from the game that comes back in the block stays one from the game: heard or not is what
--- says whether the person is there, and the line says where it came from.
-reset(); GUILD, officer = "Ashen Vow", true
-GuildOSInbox = { block({ { id = "gam1234567", character = "Davi Rocha", source = "addon", status = "open", at = NOW - 3600 } }) }
-JR:Refresh()
-check(find("gam1234567") and find("gam1234567").source == "addon", "the block's source is the row's")
-check(JR:CanInvite("gam1234567") == false, "nobody has heard from them: Invite waits")
-handler(crq("gam1234567", "Davi Rocha"), "Davi Rocha", "WHISPER")
-check(JR:CanInvite("gam1234567") == true, "and comes alive when they are heard")
 
 -- The block's numbers: text that reads as NaN or inf is no time, and never reaches a row.
 for _, bad in ipairs({ "nan", "-nan", "inf", "-inf", "1e999" }) do
@@ -771,152 +540,9 @@ for _, bad in ipairs({ "nan", "-nan", "inf", "-inf", "1e999" }) do
   check(Import:RecruitDirectory() == nil, bad .. ": nor a list")
 end
 
--- Who can invite and is no officer: the invite goes, the row stays open, and the game's line says why.
-reset(); GUILD, officer, canInvite = "Ashen Vow", false, true
-handler(crq("rig1234567", "Marta Vilar"), "Marta Vilar", "WHISPER")
-check(JR:CanDecide() == false, "a member decides nothing")
-check(JR:CanInvite("rig1234567") == true and JR:Invite("rig1234567") == true and #invites == 1, "but the game's right to invite is theirs")
-fire("CHAT_MSG_SYSTEM", "You have invited Marta Vilar to join your guild.")
-check(find("rig1234567").status == "open", "the row stays open")
-check(said("Only an officer can close a request: this one stays open."), "and the reason is printed")
-printed = {}
-check(JR:Decide("rig1234567", "declined") == false, "Decline from anywhere is refused")
-check(said("Only an officer can close a request: this one stays open."), "out loud")
-officer = true
-check(JR:CanDecide() == true, "an officer decides")
-printed = {}
-check(JR:Decide("rig1234567", "declined") == true and #printed == 0, "and says nothing when it goes")
-check(JR:Decide("rig1234567", "invited") == false, "the first decision stands")
-check(said("This request is already closed."), "and the second says why")
-printed = {}
-check(JR:Decide("rig1234567", "nonsense") == false and #printed == 0, "what is no decision is nobody's to hear about")
-GUILD = nil
-check(JR:CanDecide() == false, "with no guild nothing is decided")
-
--- M10 and M11: a request is relayed once per repetition, and drops are counted.
-reset(); GUILD, officer = "Ashen Vow", false
-handler(crq("rel1234567"), "Marta Vilar", "WHISPER")
-local relayed = #guildMsgs
-NOW = NOW + 100
-handler(crq("rel1234567"), "Marta Vilar", "WHISPER")
-check(#guildMsgs == relayed and find("rel1234567").seen == NOW, "heard again within the gap: seen is fresh, nothing is relayed")
-NOW = NOW + 200
-handler(crq("rel1234567"), "Marta Vilar", "WHISPER")
-check(#guildMsgs == relayed + 1, "and relayed again at the next repetition")
-local before = JR:Stats()
-handler(crq("dr11111111", "Third Party"), "Marta Vilar", "WHISPER")
-handler(crq("dr22222222", "Marta Vilar", { guild = "Another Guild" }), "Marta Vilar", "WHISPER")
-local after = JR:Stats()
-check(after.name == before.name + 1 and after.guild == before.guild + 1, "a name that is not the sender's and a guild that is not mine are counted")
-
--- B6 fix 1: a request decided while the person was offline does not come back as a new open one.
-reset(); GUILD, officer = "Ashen Vow", true
-local B6_NOTICED = {}
-GuildOS.JoinRequestsHeard = function(_, r) B6_NOTICED[#B6_NOTICED + 1] = r.id end
-openSite(UUID)
-handler(crq("gam7654321", "Davi Rocha"), "Davi Rocha", "WHISPER")
-check(find(UUID).gameId == "gam7654321", "the site's row keeps the game's id")
-JR:Decide(UUID, "declined")
-whispers, guildMsgs, B6_NOTICED = {}, {}, {}
-handler(crq("gam7654321", "Davi Rocha"), "Davi Rocha", "WHISPER")
-check(#JR:List() == 1 and find(UUID).status == "declined" and not find("gam7654321"), "the person comes back under the game's id: still one row, still declined")
-check(#B6_NOTICED == 0 and JR:OpenCount() == 0, "and no officer is told about a new request")
-check(whispers[1] and whispers[1].target == "Davi Rocha" and whispers[1].payload == "CRA|gam7654321|declined|Chehul Costa",
-  "the person is told the decision under the id they know")
-NOW = NOW + JR.REPEAT_SECONDS
-handler(crq("gam7654321", "Davi Rocha"), "Bruno Reis", "GUILD")
-check(guildSaw("CRA|" .. UUID .. "|declined|Chehul Costa") and #JR:List() == 1, "a relayed copy makes the decider say it again")
-check(whispers[#whispers].payload == "CRA|gam7654321|declined|Chehul Costa", "to the person under the game's id")
--- the id is the game's, the name must still be the row's: an id says nothing about whose it is
-whispers, guildMsgs = {}, {}
-NOW = NOW + JR.REPEAT_SECONDS
-handler(crq("gam7654321", "Somebody Else"), "Somebody Else", "WHISPER")
-check(find(UUID).status == "declined" and JR:OpenCount() == 1 and find("gam7654321"), "the id of another person's row is not a way into it")
-GuildOS.JoinRequestsHeard = nil
-
--- B6 fix 2: the invite's confirmation names the same person, whole.
-reset(); GUILD, officer = "Ashen Vow", true
-handler(crq("pre2222222", "Ana Lima"), "Ana Lima", "WHISPER")
-JR:Invite("pre2222222")
-fire("CHAT_MSG_SYSTEM", "You have invited Ana to join your guild.")
-check(find("pre2222222").status == "open", "'Ana' is not 'Ana Lima': nothing closes")
-fire("CHAT_MSG_SYSTEM", "You have invited Ana-Lima to join your guild.")
-check(find("pre2222222").status == "invited", "the hyphen is the same person")
-reset(); GUILD, officer = "Ashen Vow", true
-handler(crq("pre3333333", "Ana"), "Ana", "WHISPER")
-JR:Invite("pre3333333")
-fire("CHAT_MSG_SYSTEM", "You have invited Ana-Gallywix to join your guild.")
-check(find("pre3333333").status == "open", "a name with something after it is another person")
-fire("CHAT_MSG_SYSTEM", "You have invited ana to join your guild.")
-check(find("pre3333333").status == "invited", "case does not matter")
-GuildOS.Client.isRetail, GuildOS.Client.has.surnames = true, false
-reset(); GUILD, officer = "Ashen Vow", true
-handler(crq("rt33333333", "Ana-Gallywix"), "Ana-Gallywix", "WHISPER")
-JR:Invite("rt33333333")
-fire("CHAT_MSG_SYSTEM", "You have invited Ana-Normal to join your guild.")
-check(find("rt33333333").status == "open", "retail: the same name on another realm is somebody else")
-fire("CHAT_MSG_SYSTEM", "You have invited Ana-Gallywix to join your guild.")
-check(find("rt33333333").status == "invited", "retail: name and realm both given and the same")
-reset(); GUILD, officer = "Ashen Vow", true
-handler(crq("rt44444444", "Ana-Normal"), "Ana-Normal", "WHISPER")
-JR:Invite("rt44444444")
-fire("CHAT_MSG_SYSTEM", "You have invited Ana to join your guild.")
-check(find("rt44444444").status == "invited", "retail: the game leaves this realm off, and a side with no realm compares the name")
-GuildOS.Client.isRetail, GuildOS.Client.has.surnames = false, true
-
--- B6: what the Audit panel reads, kept in GuildOSDB and nowhere else.
-reset(); GUILD, officer = "Ashen Vow", true
-local beforeAudit = Gossip:Audit().requests
-handler(crq("aud1111111", "Marta Vilar"), "Marta Vilar", "WHISPER")
-JR:Invite("aud1111111")
-fire("CHAT_MSG_SYSTEM", "You have invited Marta Vilar to join your guild.")
-local audit = Gossip:Audit()
-check(audit.requests.confirmed == beforeAudit.confirmed + 1 and audit.requests.invites == beforeAudit.invites + 1,
-  "the invite and its confirmation are counted: " .. tostring(audit.requests.confirmed))
-check(audit.requests.open == 0 and audit.requests.dropped.name >= 0 and audit.requests.dropped.guild >= 0, "with the drops")
-check(audit.requests.asked == 0 and audit.requests.delivered == 0, "a guildless character's open and delivered requests are counted too")
-check(audit.gossip.rounds ~= nil and audit.gossip.adsIn ~= nil and audit.gossip.adsOut ~= nil and audit.gossip.peers ~= nil
-  and audit.gossip.dropped ~= nil, "the gossip's rounds, ads by origin, known peers and discards")
-check(audit.gossip.whisper == "space", "and the spelling the whisper test kept")
-check(GuildOSDB.recruitAudit and GuildOSDB.recruitAudit.requests.confirmed == audit.requests.confirmed, "all of it in GuildOSDB")
-S.whisper = nil
-check(Gossip:Audit().gossip.whisper == false, "no spelling came back: said so")
-S.whisper = "space"
-GuildOSDB.probeChannel = { timer = true, click = false, heard = { timer = true, click = false }, at = 5 }
-local audit_ui = io.open(ADDON .. "/UI/AuditPanel.lua", "rb"):read("*a")
-check(audit_ui:find('L["Senders refused as officers: %d"], g.officerRefused or 0', 1, true), "the panel shows who the officer check refused")
-check(Gossip:Audit().channel.timer == true and Gossip:Audit().channel.heard.click == false, "the channel probe's result rides along")
-GuildOSDB.probeChannel = nil
-check(Gossip:Audit().channel == false, "and its absence is said")
-local oldJR = GuildOS.JoinRequests
-GuildOS.JoinRequests = nil
-check(pcall(Gossip.Audit, Gossip), "no counter to read costs nothing")
-GuildOS.JoinRequests = oldJR
-local realStats = JR.Stats
-JR.Stats = function() error("an old save") end
-check(pcall(Gossip.Audit, Gossip), "a counter that raises costs nothing either")
-JR.Stats = realStats
-
--- B6: the guildless side's numbers.
-reset()
-Gossip:Note("Ana Lima", "Ashen Vow", true)
-local mine = JR:Send(ASHEN, "oi")
-check(Gossip:Audit().requests.asked == 1 and Gossip:Audit().requests.delivered == 0, "one asked, none delivered")
-handler("CRA|" .. mine.id .. "|officer|Ana Lima", "Ana Lima", "WHISPER")
-check(Gossip:Audit().requests.asked == 1 and Gossip:Audit().requests.delivered == 1, "an answer that says officer is a delivery")
-
--- B6 fix round 1: the game's id finds a row by the whole name, not by a prefix of it.
-reset(); GUILD, officer = "Ashen Vow", true
-openSite(UUID, "Ana Lima")
-handler(crq("gam8888888", "Ana Lima"), "Ana Lima", "WHISPER")
-JR:Decide(UUID, "declined")
-whispers = {}
-handler(crq("gam8888888", "Ana"), "Ana", "WHISPER")
-check(find(UUID).status == "declined" and find(UUID).gameId == "gam8888888", "'Ana' holding the id does not touch the row of 'Ana Lima'")
-check(not (whispers[1] and whispers[1].payload:find("declined", 1, true)), "and is not told its decision")
-
 -- M12: the recruiting tab hides the section where the module never starts.
 local roster_ui = io.open(ADDON .. "/UI/RosterFrame.lua", "rb"):read("*a")
 check(roster_ui:find("isAnniversary", roster_ui:find("Join requests", 1, true), true), "the join requests section of the recruiting tab checks for Anniversary")
+check(nothingSent(), "and the last of it sent no addon message either")
 
 print(("join-requests: %d checks passed"):format(checks))

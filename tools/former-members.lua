@@ -258,7 +258,6 @@ check(FM:Open(byName.Miraelle), "an alt's card opens")
 all = texts(frame)
 check(has(all, L["Linked characters"]) and has(all, "Aelwyn"), "the alt group")
 -- A present member's card still has its sections.
-if GuildOS.Mesh then GuildOS.Mesh.PresenceSuffix = function() return "" end end   -- the stub has no mesh peers
 local rec = GuildOS:GetMemberRecord("Kaelis")
 check(rec ~= nil, "a present member's record")
 GuildOS:ShowMemberDetail(rec)

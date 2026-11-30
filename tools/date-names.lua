@@ -109,14 +109,13 @@ check(#rawDates('x = GuildOS:LocalDate("%a %H:%M", t); y = update("%a")') == 0,
 check(#rawDates('-- date("%a") in a comment\nx = date("%H", t) .. ("%a"):upper()') == 0,
   "a comment, and a string after the call closed, are not the call's")
 
--- Every file the TOC loads, outside Libs. ChehulNet is shared verbatim with other addons (issue #280).
-local EXEMPT = { ["Modules/ChehulNet.lua"] = true }
+-- Every file the TOC loads, outside Libs.
 local toc = assert(read(ADDON .. "/GuildOS.toc"), "no GuildOS.toc")
 local scanned, found = 0, {}
 for tocLine in toc:gmatch("[^\r\n]+") do
   local rel = tocLine:match("^%s*([^#]%S*%.lua)%s*$")
   rel = rel and rel:gsub("\\", "/")
-  if rel and not rel:find("^Libs/") and not EXEMPT[rel] then
+  if rel and not rel:find("^Libs/") then
     local src = read(ADDON .. "/" .. rel)
     check(src ~= nil, rel .. " is on disk")
     scanned = scanned + 1

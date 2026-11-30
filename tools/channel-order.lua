@@ -399,10 +399,8 @@ end
 
 -- ── 10. Every join of ours goes through GuildOS:JoinChannelLate ───────────
 do
-  -- Exempt: Compat (the calls), Core.lua (the gate), the shared ChehulNet copy, and Modules/ChehulGossip.lua, which
-  -- the ChehulNet removal takes out of GuildOS.
-  local EXEMPT = { ["Core/Compat.lua"] = true, ["Core/Core.lua"] = true, ["Modules/ChehulNet.lua"] = true,
-                   ["Modules/ChehulGossip.lua"] = true }
+  -- Exempt: Compat (the calls) and Core.lua (the gate).
+  local EXEMPT = { ["Core/Compat.lua"] = true, ["Core/Core.lua"] = true }
   local scanned = 0
   local function scan(path)
     local f = io.open(ADDON .. "/" .. path)
