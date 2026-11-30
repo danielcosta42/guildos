@@ -23,6 +23,7 @@ local function newId()
 end
 
 local function keyOf(name)
+    name = GuildOS:SenderName(name)   -- Forever's sender "Ana-Costa" is "Ana Costa" (#482); elsewhere as given
     local short = (name or ""):match("^([^-]+)") or name
     -- Retail: the sender's own realm, or two connected-realm namesakes are one person (ADR-0026).
     local realm = GuildOS.Client.isRetail and (name or ""):match("^[^-]+%-(.+)$") or GetRealmName()

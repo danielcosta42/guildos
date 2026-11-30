@@ -545,7 +545,7 @@ end
 -- raiders who share one are never taken for each other.
 function LootMaster:SenderRaidIndex(sender)
     if GuildOS.Compat.IsSecret(sender) or type(sender) ~= "string" or sender == "" then return nil end
-    local name = sender:match("^([^%-]+)") or sender
+    local name = GuildOS:ShortName(sender) or sender   -- Forever's "Ana-Costa" is the raider "Ana Costa" (#482)
     local loose, matches = nil, 0
     for i = 1, GetNumGroupMembers() or 0 do
         local uName, uSecond = GuildOS.Compat.UnitIdentity("raid" .. i)
@@ -1502,6 +1502,14 @@ function LootMaster:ShowCouncilResultFrame(winner, itemLink, lootSlot, allCandid
     self.councilFrame = f
 end
 
+-- Whether an addon message is this client's own, by member key: on WoW: Forever the sender is "Ana-Costa" and the
+-- player "Ana Costa": a cut at the hyphen never matched, so with an officer named "Ana" an officer's own award was
+-- recorded a second time, and the real officer's UNDO and award were refused (#482).
+local function fromMe(sender)
+    return type(sender) == "string" and GuildOS:SenderKey(sender) == GuildOS:GetPlayerKey(GuildOS.Compat.PlayerName())
+end
+LootMaster._FromMe = fromMe
+
 ----------------------------------------------------------------------
 -- Handle incoming addon messages
 ----------------------------------------------------------------------
@@ -1584,8 +1592,7 @@ function LootMaster:OnAddonMessage(prefix, msg, channel, sender)
     elseif cmd == "UNDO" then
         -- An officer took an award back (issue #294): forget it here too.
         local who, id, at = rest:match("^([^|]+)|(%d+)|(%d+)$")
-        local senderName = sender and sender:match("^([^-]+)") or ""
-        if who and senderName ~= GuildOS.Compat.PlayerName() and GuildOS:IsOfficerByName(senderName) then
+        if who and not fromMe(sender) and GuildOS:IsOfficerByName(sender) then
             LootMaster.ForgetAward(who, tonumber(id), tonumber(at))
         end
 
@@ -1604,9 +1611,8 @@ function LootMaster:OnAddonMessage(prefix, msg, channel, sender)
 
             -- Record to loot history only if the sender is an officer and not ourselves
             -- (the awarder already recorded locally in AwardLoot).
-            local senderName = sender and sender:match("^([^-]+)") or ""
-            if senderName ~= GuildOS.Compat.PlayerName()
-                and GuildOS:IsOfficerByName(senderName)
+            if not fromMe(sender)
+                and GuildOS:IsOfficerByName(sender)
                 and GuildOS.LootTracker
             then
                 local itemName = GuildOS.Compat.GetItemInfo(link)
@@ -2660,7 +2666,7 @@ function LootMaster:OnWonMessage(rest, sender)
             -- core's this client never heard): counters moved by a guess would be wrong, so none are, and
             -- the officer is told.
             GuildOS:Print(string.format(L["%s awarded an item by a loot rule this client does not have: %s's counters were not changed here."],
-                sender:match("^([^-]+)") or sender, name))
+                GuildOS:ShortName(sender) or sender, name))
             return
         end
     end

@@ -368,6 +368,13 @@ function GuildOS:SenderKey(sender)
     return self:KeyOfRosterName(self:SenderName(sender))
 end
 
+-- The realm a sender names, as GetMemberRecord and the roster lookup take it: what follows the first hyphen, or nil.
+-- On WoW: Forever that hyphen is the surname's space (SenderName) and no realm sets players apart, so it is nil.
+function GuildOS:SenderRealm(sender)
+    if type(sender) ~= "string" or hasSurnames() then return nil end
+    return sender:match("^[^-]+%-(.+)$")
+end
+
 -- A number off the network, or nil. tonumber takes "nan" and "inf" as text and reads "1e999" as inf. NaN answers
 -- false to every comparison, so it passes any check written as a refusal, and inf passes any "> 0"; and neither may
 -- ever reach a saved table, where a NaN is an unknown risk to the whole GuildOSDB file.

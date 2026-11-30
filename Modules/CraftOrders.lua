@@ -547,7 +547,7 @@ function CraftOrders:Notify(act, o, by)
 end
 
 function CraftOrders:OnEnvelope(env, sender)
-    local by = keyOf(sender)
+    local by = GuildOS:SenderKey(sender)   -- Forever's "Ana-Costa" is the roster's "Ana Costa" (#482)
     local data = env and env.data
     if not by or by == self:MyKey() or type(data) ~= "table" then return end
     if env.act == "ask" then

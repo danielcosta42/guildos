@@ -42,6 +42,7 @@ GuildOS = {
 function GuildOS:SafeCall(fn, ...) return pcall(fn, ...) end
 function GuildOS:Print() end
 function GuildOS:GetPlayerKey(n, r) return n .. "-" .. r end
+function GuildOS:SenderName(s) return s end   -- a client without surnames: the sender as given
 local officer = true
 function GuildOS:IsOfficer() return officer end
 -- Who creates events (#283): here the officer, as before the guild could open it to more ranks.

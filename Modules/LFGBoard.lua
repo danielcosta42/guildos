@@ -348,9 +348,9 @@ end
 -- anybody (issue #341; `channel` is nil only from a harness that passes none).
 function LFGBoard:HandleEntry(sender, data, channel)
     if not sender or (channel ~= nil and channel ~= "GUILD") then return end
-    local short = sender:match("^([^-]+)") or sender
-    local realm = sender:match("-(.+)$") or GetRealmName()
-    local key = GuildOS:GetPlayerKey(short, realm)
+    -- The roster's name and key: on WoW: Forever "Ana-Costa" is "Ana Costa", never "Ana" (2.9.6, #482).
+    local short, key = GuildOS:ShortName(sender), GuildOS:SenderKey(sender)
+    if not key then return end
     GuildOS.db.lfgBoard = GuildOS.db.lfgBoard or {}
     -- Taking a listing down is heard whatever the cooldown says, as a group's (Groups:HandleGroup):
     -- it changes something only when we hold that listing, once. Dropped, it left a player who listed
