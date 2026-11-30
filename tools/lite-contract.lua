@@ -5,8 +5,8 @@
 -- penalty, a loot award, a loot priority and a soft reserve.
 --
 -- And Lite's own rule (the site's hazards, issue #480): a fresh Lite (a database made this session, nothing set)
--- never sends `rosterComplete`, unstamped `attendanceRules`, or an empty lootBook `prios` or `reserves`: it leaves
--- them out. The full addon's fresh export, built the same way, is printed beside it for comparison.
+-- never sends `rosterComplete`, unstamped `attendanceRules`, or an empty lootBook `prios`, `reserves`, `points`
+-- (no standings) or `tmb` (no pools): it leaves them out. The full addon's fresh export, built the same way, is printed beside it for comparison.
 --
 --   luajit -e 'ADDON="."' tools/lite-contract.lua
 --
@@ -40,6 +40,11 @@ if MODE then
         itemId = 19019, itemName = "Thunderfury", quality = 5, player = "Member2", playerKey = "Member2-Forever",
         timestamp = start + 650, raid = "Molten Core" })
       G.db.lootPrios[19019] = { { name = "Member2", class = "MAGE", order = 1 } }
+      G.db.points = G.db.points or {}
+      G.db.points.standings = { ["Member2-Forever"] = { name = "Member2", class = "MAGE", current = 50, earned = 60, spent = 10 } }
+      G.db.cores = G.db.cores or {}
+      G.db.cores.Main = G.db.cores.Main or {}
+      G.db.cores.Main.lootMaster = { tmbList = { { player = "Member2", item = "Thunderfury", priority = 1 } } }
       G.db.softRes = { meta = { source = "softres", listId = "abc", importedAt = now - 100 },
         items = { [19019] = { { name = "Member3", class = "WARRIOR", plusOnes = 0 } } } }
     end
@@ -107,7 +112,8 @@ local n = 0
 for _ in pairs(full) do n = n + 1 end
 check(n > 40, "the fixture's payload is a rich one (" .. n .. " key paths)")
 for _, p in ipairs({ ".rosterComplete", ".attendanceRules", ".attendanceRulesAt", ".lootBook.prios.items[].order[]",
-  ".lootBook.reserves.items[].name", ".sessions[].encounters[].name", ".loot[].itemId", ".members[]" }) do
+  ".lootBook.reserves.items[].name", ".lootBook.points.pools[].standings[].key",
+  ".lootBook.tmb.pools[].entries[].item", ".sessions[].encounters[].name", ".loot[].itemId", ".members[]" }) do
   check(full[p], "the fixture has " .. p)
 end
 local onlyFull, onlyLite = diff(full, lite), diff(lite, full)
@@ -116,8 +122,10 @@ check(#onlyLite == 0, "Lite's payload has no key the full addon's lacks: " .. ta
 
 -- A fresh Lite leaves out what the site would take as a whole, empty record.
 local fullFresh, liteFresh = keys("fullfresh"), keys("litefresh")
-check(fullFresh[".attendanceRules"] and fullFresh[".rosterComplete"], "the full addon's fresh export has them (the site's hazards)")
-for _, p in ipairs({ ".rosterComplete", ".attendanceRules", ".lootBook.prios", ".lootBook.reserves" }) do
+check(fullFresh[".attendanceRules"] and fullFresh[".rosterComplete"] and fullFresh[".lootBook.points"],
+  "the full addon's fresh export has them (the site's hazards)")
+for _, p in ipairs({ ".rosterComplete", ".attendanceRules", ".lootBook.prios", ".lootBook.reserves",
+  ".lootBook.points", ".lootBook.tmb" }) do
   check(not liteFresh[p], "a fresh Lite never sends " .. p)
 end
 local leftOut = diff(fullFresh, liteFresh)

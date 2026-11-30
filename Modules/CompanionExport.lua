@@ -847,10 +847,29 @@ local function officerRanks()
 end
 
 -- The loot book, each set behind its module's switch; nil when this client has none of them on.
--- GuildOS Lite (issue #480) never sends a guild-wide list empty: an empty `items` with `complete` wipes the record the
--- site holds, whoever wrote it, and a fresh Lite (no migration, nothing heard yet) has nothing to say about it. It
--- leaves the list out until it holds one; the full addon is unchanged.
-local LITE_NEVER_EMPTY = { prios = true, reserves = true }
+-- GuildOS Lite (issue #480) never sends a guild-wide set empty: an empty set marked `complete` wipes or prunes the
+-- record the site holds, and a fresh Lite (no migration, nothing heard yet) has nothing to say about it. Lite sends
+-- only the pools that hold something, and leaves the set out while none does; the full addon is unchanged.
+-- [field] = (list field, the field of each element that must not be empty), or the list alone.
+local LITE_NEVER_EMPTY = {
+    prios = { "items" }, reserves = { "items" },
+    points = { "pools", "standings" }, tmb = { "pools", "entries" },
+}
+
+local function liteKeeps(field, v)
+    local rule = LITE_NEVER_EMPTY[field]
+    if not (GuildOS.IS_LITE and rule) then return v end
+    local list = type(v) == "table" and v[rule[1]]
+    if type(list) ~= "table" then return nil end
+    if rule[2] then
+        local kept = {}
+        for _, e in ipairs(list) do
+            if type(e) == "table" and type(e[rule[2]]) == "table" and #e[rule[2]] > 0 then kept[#kept + 1] = e end
+        end
+        v[rule[1]], list = kept, kept
+    end
+    return #list > 0 and v or nil
+end
 
 local function lootBook()
     local book, any = {}, false
@@ -858,7 +877,7 @@ local function lootBook()
     local function put(field, on, fn)
         if not on then return end
         local v = optional("lootBook." .. field, fn, Companion)
-        if v and GuildOS.IS_LITE and LITE_NEVER_EMPTY[field] and (type(v.items) ~= "table" or #v.items == 0) then v = nil end
+        if v then v = liteKeeps(field, v) end
         if v then book[field] = v; any = true end
     end
     put("points", GuildOS.Points and enabled("dkp"), Companion.BookPoints)
