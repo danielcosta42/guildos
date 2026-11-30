@@ -324,16 +324,24 @@ function MemberHistory.EnsureOpen(h, key, t)
     return true
 end
 
+-- When a key's member left, for the ceiling: nil for a present member (an open passage) or one with a permanent note,
+-- whom the ceiling never drops; 0 for a record with no passage.
+local function formerAt(r)
+    local s = type(r) == "table" and r.stints
+    local last = s and s[#s]
+    if type(r) == "table" and type(r.note) == "table" then return nil end
+    if last and not last.leftAt then return nil end
+    return last and last.leftAt or 0
+end
+
 -- Drops the former members who left longest ago until `h` holds at most `max` keys. Present members
 -- (an open passage) stay, whatever the count. How many went.
 function MemberHistory.Cap(h, max)
     local n, former = 0, {}
     for key, r in pairs(h) do
         n = n + 1
-        local s = type(r) == "table" and r.stints
-        local last = s and s[#s]
-        local noted = type(r) == "table" and type(r.note) == "table"
-        if (not last or last.leftAt) and not noted then former[#former + 1] = { key = key, at = last and last.leftAt or 0 } end
+        local at = formerAt(r)
+        if at then former[#former + 1] = { key = key, at = at } end
     end
     if n <= max then return 0 end
     table.sort(former, function(a, b) return a.at < b.at end)
@@ -344,6 +352,39 @@ function MemberHistory.Cap(h, max)
         n, removed = n - 1, removed + 1
     end
     return removed
+end
+
+-- The ceiling held as a key is added (issue #484): the synced events, the records of the other officers' diffs and the
+-- notes add keys between two diffs, and a history at its ceiling read 1513, then 1519 of 1500 keys within a session.
+-- One pass counts the keys; over `max` by a few, each key too many is the former member who left longest ago (one more
+-- pass each, no table made), else Cap. How many went.
+MemberHistory.INSERT_SCANS = 4
+function MemberHistory.CapOnInsert(h, max)
+    if type(h) ~= "table" or type(max) ~= "number" then return 0 end
+    local n = 0
+    for _ in pairs(h) do n = n + 1 end
+    if n <= max then return 0 end
+    if n - max > MemberHistory.INSERT_SCANS then return MemberHistory.Cap(h, max) end
+    local removed = 0
+    while n > max do
+        local oldest, oldestAt
+        for key, r in pairs(h) do
+            local at = formerAt(r)
+            if at and (not oldestAt or at < oldestAt) then oldest, oldestAt = key, at end
+        end
+        if not oldest then break end   -- every key a present member or a noted one: they all stay
+        h[oldest] = nil
+        n, removed = n - 1, removed + 1
+    end
+    return removed
+end
+
+-- `fn(h, ...)` on the db's history; when it added a key for `key`, the ceiling held. What `fn` returned.
+local function capped(h, key, fn, ...)
+    local had = h[key] ~= nil
+    local res = fn(h, key, ...)
+    if not had and h[key] ~= nil then MemberHistory.CapOnInsert(h, MemberHistory.MAX_KEYS) end
+    return res
 end
 
 ----------------------------------------------------------------------
@@ -626,12 +667,15 @@ function MemberHistory:SetNote(key, text)
     if not h then return false end
     local clean = MemberHistory.CleanNote(text)
     if not clean then return false end
+    local had = h[key] ~= nil
     local r = recOf(h, key, true)
     local held = type(r.note) == "table" and r.note or nil
     if (held and held.text or "") == clean then return false end
     local now = GetServerTime()
     r.note = { text = clean, author = GuildOS.Compat.PlayerName(), ts = now,
                rev = math.max(now, (held and tonumber(held.rev) or 0) + 1) }
+    -- The ceiling, once the key holds its note (a noted key is never the one dropped).
+    if not had then MemberHistory.CapOnInsert(h, MemberHistory.MAX_KEYS) end
     publishNotes({ noteWire(key, r.note) })
     if GuildOS.RosterLog then GuildOS.RosterLog:Refresh() end
     return true
@@ -641,7 +685,7 @@ end
 function MemberHistory:ApplyNotes(list, sender)
     local h = store()
     if type(list) ~= "table" or not h then return 0 end
-    local n = 0
+    local n, added = 0, false
     for i = 1, math.min(#list, MemberHistory.NOTE_BATCH * 2) do
         local it = list[i]
         local k = type(it) == "table" and type(it.k) == "string" and it.k ~= "" and #it.k <= 64
@@ -649,6 +693,7 @@ function MemberHistory:ApplyNotes(list, sender)
         local rev = k and GuildOS.Finite(it.r)
         local text = k and type(it.x) == "string" and #it.x <= MemberHistory.NOTE_MAX * 2 and MemberHistory.CleanNote(it.x)
         if k and rev and rev >= 1 and text then
+            if h[k] == nil then added = true end
             local r = recOf(h, k, true)
             local held = type(r.note) == "table" and r.note or nil
             if not held or rev > (tonumber(held.rev) or 0) then
@@ -659,6 +704,7 @@ function MemberHistory:ApplyNotes(list, sender)
             end
         end
     end
+    if added then MemberHistory.CapOnInsert(h, MemberHistory.MAX_KEYS) end
     return n
 end
 
@@ -703,14 +749,14 @@ function MemberHistory:FromAudit(evt)
     local h, key, t = GuildOS.db.memberHistory, self:KeyOf(evt.target), tonumber(evt.timestamp)
     if not (key and t) then return nil end
     if evt.action == "join" then
-        local res = MemberHistory.ApplyJoin(h, key, t, false)
+        local res = capped(h, key, MemberHistory.ApplyJoin, t, false)
         -- A join's officer is who invited them (the game's guild event log, Modules/GuildEventLog.lua).
         if evt.author then MemberHistory.SetInviter(h, key, t, evt.author, tonumber(evt.tol)) end
         return res
     elseif evt.action == "leave" or evt.action == "kick" then
-        return MemberHistory.ApplyLeave(h, key, t, evt.action, evt.action == "kick" and evt.author or nil, false)
+        return capped(h, key, MemberHistory.ApplyLeave, t, evt.action, evt.action == "kick" and evt.author or nil, false)
     elseif evt.action == "promote" or evt.action == "demote" then
-        return MemberHistory.ApplyRank(h, key, t, nil, evt.detail, evt.author, false)
+        return capped(h, key, MemberHistory.ApplyRank, t, nil, evt.detail, evt.author, false)
     end
     return nil
 end
@@ -844,11 +890,11 @@ function MemberHistory:_TakeRecord(raw)
     seen[id] = true
     local h = GuildOS.db.memberHistory
     if rec.a == "j" then
-        MemberHistory.ApplyJoin(h, rec.k, rec.t, rec.e)
+        capped(h, rec.k, MemberHistory.ApplyJoin, rec.t, rec.e)
     elseif rec.a == "l" then
-        MemberHistory.ApplyLeave(h, rec.k, rec.t, rec.h, rec.b, rec.e)
+        capped(h, rec.k, MemberHistory.ApplyLeave, rec.t, rec.h, rec.b, rec.e)
     else
-        MemberHistory.ApplyRank(h, rec.k, rec.t, rec.f, rec.to, rec.b, rec.e)
+        capped(h, rec.k, MemberHistory.ApplyRank, rec.t, rec.f, rec.to, rec.b, rec.e)
     end
 end
 

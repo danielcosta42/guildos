@@ -1942,6 +1942,7 @@ function GuildOS:DeleteGuildDB(key)
     GuildOSDB[key] = nil
     sizeOf[key] = nil
     if type(GuildOSDB._staleDbTold) == "table" then GuildOSDB._staleDbTold[key] = nil end
+    if type(GuildOSDB._copyTold) == "table" then GuildOSDB._copyTold[key] = nil end
     return true
 end
 
@@ -2163,6 +2164,40 @@ function GuildOS:AskMergeGuildDB(key)
     local current = self:GuildDBLabel({ name = cname, realm = crealm, noGuild = cname == "_noguild" })
     GuildOS:ShowDialog("GUILDOS_MERGE_GUILD_DB", label, current, { key = key, label = label })
     return true
+end
+
+-- The older copies of this guild not merged yet (#460), sorted: listed in Settings › Data and support only, where nobody
+-- looked (issue #484: "Filhos da Horda (?)", there since the realm key changed).
+function GuildOS:UnmergedCopies()
+    local out = {}
+    if type(GuildOSDB) ~= "table" or not (self.guildKey and self.db) then return out end
+    for k, v in pairs(GuildOSDB) do
+        if GuildOS.IsGuildDBKey(k, v) and k ~= self.guildKey and v._mergedInto ~= self.guildKey and self:IsMergeableCopy(k) then
+            out[#out + 1] = k
+        end
+    end
+    table.sort(out)
+    return out
+end
+
+-- One chat line a copy, once on this account (GuildOSDB._copyTold[key]; a copy deleted is forgotten there): where to
+-- merge it. How many were told now.
+function GuildOS:TellUnmergedCopies()
+    if type(GuildOSDB) ~= "table" then return 0 end
+    local told = type(GuildOSDB._copyTold) == "table" and GuildOSDB._copyTold or nil
+    local n = 0
+    for _, k in ipairs(self:UnmergedCopies()) do
+        if not (told and told[k]) then
+            local name, realm = splitDBKey(k)
+            self:Print(string.format(L["An older copy of this guild's data is on this account: %s. Merge it in Settings › Data and support."],
+                self:GuildDBLabel({ key = k, name = name, realm = realm, noGuild = name == "_noguild" })))
+            told = told or {}
+            GuildOSDB._copyTold = told
+            told[k] = true
+            n = n + 1
+        end
+    end
+    return n
 end
 
 -- The digest's line, once per database (GuildOSDB._staleDbTold): how many of the account's other guild

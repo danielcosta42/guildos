@@ -5293,3 +5293,7 @@ L["Background messages on the hidden channels are off: /gos debug probe channel 
 
 -- A character that changed guild mid-session holds the old guild's db until a reload (#471; Modules/AllianceLink.lua)
 L["This character changed guild: type /reload first."] = "이 캐릭터는 길드를 옮겼습니다: 먼저 /reload를 입력하세요."
+
+-- /gos debug perf's rows of the load, and an older copy of this guild's data said once (#484; Core/Core.lua, Core/Utils.lua)
+L["Since load:"] = "로드 이후:"
+L["An older copy of this guild's data is on this account: %s. Merge it in Settings › Data and support."] = "이 계정에 이 길드 데이터의 이전 사본이 있습니다: %s. 설정 › 데이터 및 지원에서 병합하세요."

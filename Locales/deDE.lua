@@ -5413,3 +5413,7 @@ L["Background messages on the hidden channels are off: /gos debug probe channel 
 
 -- A character that changed guild mid-session holds the old guild's db until a reload (#471; Modules/AllianceLink.lua)
 L["This character changed guild: type /reload first."] = "Dieser Charakter hat die Gilde gewechselt: gib zuerst /reload ein."
+
+-- /gos debug perf's rows of the load, and an older copy of this guild's data said once (#484; Core/Core.lua, Core/Utils.lua)
+L["Since load:"] = "Seit dem Laden:"
+L["An older copy of this guild's data is on this account: %s. Merge it in Settings › Data and support."] = "Auf diesem Account gibt es eine ältere Kopie der Daten dieser Gilde: %s. Führe sie unter Einstellungen › Daten und Support zusammen."

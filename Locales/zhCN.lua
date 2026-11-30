@@ -5293,3 +5293,7 @@ L["Background messages on the hidden channels are off: /gos debug probe channel 
 
 -- A character that changed guild mid-session holds the old guild's db until a reload (#471; Modules/AllianceLink.lua)
 L["This character changed guild: type /reload first."] = "该角色已更换公会：请先输入 /reload。"
+
+-- /gos debug perf's rows of the load, and an older copy of this guild's data said once (#484; Core/Core.lua, Core/Utils.lua)
+L["Since load:"] = "自加载以来："
+L["An older copy of this guild's data is on this account: %s. Merge it in Settings › Data and support."] = "此账号上有本公会数据的旧副本：%s。请在 设置 › 数据与支持 中合并它。"

@@ -638,6 +638,16 @@ end
 -- stored. Pasting by hand stays the fallback for when the companion is not
 -- running. See specs/009-a-volta-para-o-jogo/spec.md in guildos-web.
 ----------------------------------------------------------------------
+-- A roster the login's slices already parsed (ReadInboxSliced), taken once; else parsed now.
+function Import:_ParseOnce(raw)
+    local held = self._parsed and self._parsed[raw]
+    if held then
+        self._parsed[raw] = nil
+        return held[1], held[2]
+    end
+    return self:Parse(raw)
+end
+
 function Import:ConsumeInbox()
     -- A table of strings from a current companion, a bare string from one that
     -- has not been updated. The two halves ship separately, so both shapes have
@@ -674,7 +684,7 @@ function Import:ConsumeInbox()
     for _, raw in ipairs(raws) do
         -- Only a string with a roster's prefix is one (Parse's own first test): the alliance's quarter-megabyte block
         -- is not trimmed and copied at login to be told so (#449).
-        local roster = raw:find(WIRE_PREFIX, 1, true) and self:Parse(raw) or nil
+        local roster = raw:find(WIRE_PREFIX, 1, true) and self:_ParseOnce(raw) or nil
         -- Another guild's raid (the owner's own list, read on a character of another guild) is not read at all: not
         -- kept, not matched to a night, not on the calendar, no button and no prompt (OfThisGuild, issue #400). An
         -- inbox of nothing else is, to this character, an inbox with no raid, and that is said (SayForeign).
@@ -2427,6 +2437,45 @@ function Import:ReadInbox()
     if GuildOS.Compat and GuildOS.Compat.After then
         GuildOS.Compat.After(Import.ALLY_WARM_DELAY, function() GuildOS:SafeCall(Import.WarmAlliance, Import) end)
     end
+end
+
+-- At login (Core's InitModules, issue #484): the inbox's rosters parsed one a frame, then ReadInbox, which takes them
+-- as they were parsed. Ten raids decoded and parsed at once were one frame of some 100 ms in the stub's big guild
+-- (tools/inbox-perf.lua); now each is a frame of its own, of about a tenth of that. A client with no timer reads it
+-- all at once, as before.
+function Import:ReadInboxSliced()
+    local Perf = GuildOS.Perf
+    if not (C_Timer and C_Timer.After) then
+        local t = Perf:Start()
+        self:ReadInbox()
+        Perf:Boot("boot CompanionImport:ReadInbox", t)
+        return
+    end
+    local raws, inbox = {}, _G.GuildOSInbox
+    if type(inbox) == "table" then
+        for _, v in ipairs(inbox) do
+            if type(v) == "string" and v:find(WIRE_PREFIX, 1, true) then raws[#raws + 1] = v end
+        end
+    end
+    local parsed = {}
+    self._parsed = parsed
+    local i = 0
+    local function step()
+        i = i + 1
+        local raw = raws[i]
+        if raw then
+            local t = Perf:Start()
+            GuildOS:SafeCall(function() parsed[raw] = { Import:Parse(raw) } end)
+            Perf:Boot("boot inbox roster", t)
+            GuildOS.Compat.After(0, step)
+            return
+        end
+        local t = Perf:Start()
+        Import:ReadInbox()
+        if Import._parsed == parsed then Import._parsed = nil end
+        Perf:Boot("boot CompanionImport:ReadInbox", t)
+    end
+    step()
 end
 
 local INBOX_TRUST = 86400   -- the companion rewrites the inbox every hour: a day older is one that stopped

@@ -480,4 +480,48 @@ do
   drainPaced()
 end
 
+-- ── 10. The ceiling held on insert (issue #484): 1513, then 1519 of 1500 keys within a session ──
+do
+  -- Pure: over by a few, the former members who left longest ago go, one a key too many; present and noted ones stay.
+  local hc = {}
+  for i = 1, 10 do hc["F" .. i] = { stints = { { joinAt = 1, leftAt = 100 + i } }, ranks = {} } end
+  hc.P = { stints = { { joinAt = 1 } }, ranks = {} }
+  hc.N = { stints = { { joinAt = 1, leftAt = 2 } }, ranks = {}, note = { text = "kept", rev = 1 } }
+  check(MH.CapOnInsert(hc, 12) == 0, "at the ceiling: nothing goes")
+  hc.F0 = { stints = { { joinAt = 1, leftAt = 50 } }, ranks = {} }
+  check(MH.CapOnInsert(hc, 12) == 1 and hc.F0 == nil and hc.F1 and hc.P and hc.N, "one over: the one who left longest ago goes")
+  hc.X1 = { stints = { { joinAt = 1, leftAt = 300 } }, ranks = {} }
+  hc.X2 = { stints = { { joinAt = 1, leftAt = 301 } }, ranks = {} }
+  check(MH.CapOnInsert(hc, 12) == 2 and hc.F1 == nil and hc.F2 == nil and hc.X1 and hc.X2, "two over: the two oldest go")
+  local many = {}
+  for i = 1, 40 do many["K" .. i] = { stints = { { joinAt = 1, leftAt = i } }, ranks = {} } end
+  check(MH.CapOnInsert(many, 20) == 20 and many.K20 == nil and many.K21 ~= nil, "far over: as Cap")
+  local present = { A = { stints = { { joinAt = 1 } } }, B = { stints = { { joinAt = 2 } } } }
+  check(MH.CapOnInsert(present, 1) == 0 and present.A and present.B, "present members only: nobody goes")
+
+  -- Through the history's own doors, at a ceiling of 50: a synced event, another officer's record and a note each
+  -- add a key past it, and the history stays at 50.
+  local rawMax = MH.MAX_KEYS
+  local hh = db.memberHistory
+  for k in pairs(hh) do hh[k] = nil end
+  MH.MAX_KEYS = 50
+  for i = 1, 50 do hh["Old" .. i] = { stints = { { joinAt = 1000 + i, leftAt = 2000 + i } }, ranks = {} } end
+  local function keys() local n = 0 for _ in pairs(hh) do n = n + 1 end return n end
+  MH:FromAudit({ action = "join", target = "Newcomer", timestamp = now - 30 })
+  check(keys() == 50 and hh[K("Newcomer")] and hh.Old1 == nil, "a synced join past the ceiling: the oldest former goes")
+  MH:OnSync({ r = { k = K("Synced"), a = "j", t = now - 20 } })
+  check(keys() == 50 and hh[K("Synced")] and hh.Old2 == nil, "another officer's record: the same")
+  MH:OnSync({ rs = { { k = K("Batch1"), a = "j", t = now - 10 }, { k = K("Batch2"), a = "j", t = now - 9 },
+    { k = K("Batch3"), a = "j", t = now - 8 } } })
+  check(keys() == 50 and hh[K("Batch3")] and hh.Old5 == nil and hh.Old6 ~= nil, "a batch of three: three go")
+  MH:ApplyNotes({ { k = K("Noted"), x = "a note", a = "Off2", t = now, r = now } }, "Off2")
+  check(keys() == 50 and hh[K("Noted")] and hh[K("Noted")].note and hh.Old6 == nil, "a note on a new key: the same, the note kept")
+  check(MH:SetNote(K("Second"), "mine") and keys() == 50 and hh[K("Second")].note and hh.Old7 == nil,
+    "this officer's note on a new key: the same")
+  check(MH:FromAudit({ action = "promote", target = "Newcomer", author = "Off", detail = "Raider", timestamp = now }) ~= nil
+    and keys() == 50 and hh.Old8 ~= nil, "a key already held: nothing goes")
+  MH.MAX_KEYS = rawMax
+  for k in pairs(hh) do hh[k] = nil end
+end
+
 print(string.format("member-history: %d checks passed", checks))
