@@ -427,10 +427,9 @@ def plan(rgba):
     why = ""
     if not passes(q, w, h):
         why = "%s %.1f/%.1f dB, max %d/%d" % (fmt, q["psnr_rgb"], q["psnr_a"], q["max_rgb"], q["max_a"])
-        if build_palette(rgba) is None:
-            return "tga", None, q, why + "; over 256 colours"
-        fmt, data = "palette", write_blp(rgba, "palette")
-        q = quality(rgba, parse_blp(data)["levels"][0])
+        # Palettized BLP2 drew as a green (missing) texture on WoW: Forever (#491), so a texture DXT can't
+        # carry well stays a TGA. The palette writer is kept for reading and the self-test only.
+        return "tga", None, q, why
     if len(data) >= MAX_SHARE * tga:
         return "tga", None, q, (why + "; " if why else "") + "%s %d B vs TGA %d B" % (fmt, len(data), tga)
     return fmt, data, q, why
