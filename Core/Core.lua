@@ -245,6 +245,8 @@ function GuildOS:_ResolveGuildDB()
 
     if not GuildOSDB[dbKey] then
         GuildOSDB[dbKey] = {}
+        -- GuildOS Lite (issue #480): a database made now has read no roster whole yet (CompanionExport).
+        if self.IS_LITE then self.liteFreshDB = true end
     end
 
     -- Apply defaults

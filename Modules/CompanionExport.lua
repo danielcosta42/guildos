@@ -847,12 +847,18 @@ local function officerRanks()
 end
 
 -- The loot book, each set behind its module's switch; nil when this client has none of them on.
+-- GuildOS Lite (issue #480) never sends a guild-wide list empty: an empty `items` with `complete` wipes the record the
+-- site holds, whoever wrote it, and a fresh Lite (no migration, nothing heard yet) has nothing to say about it. It
+-- leaves the list out until it holds one; the full addon is unchanged.
+local LITE_NEVER_EMPTY = { prios = true, reserves = true }
+
 local function lootBook()
     local book, any = {}, false
     local function enabled(id) return GuildOS.IsFeatureEnabled ~= nil and GuildOS:IsFeatureEnabled(id) end
     local function put(field, on, fn)
         if not on then return end
         local v = optional("lootBook." .. field, fn, Companion)
+        if v and GuildOS.IS_LITE and LITE_NEVER_EMPTY[field] and (type(v.items) ~= "table" or #v.items == 0) then v = nil end
         if v then book[field] = v; any = true end
     end
     put("points", GuildOS.Points and enabled("dkp"), Companion.BookPoints)
@@ -1112,11 +1118,17 @@ function Companion:BuildPayload()
     local sessions, deletedSessions = raidSessions()
 
     local payload = envelope(guildName, count, members)
-    payload.rosterComplete = GuildOS:WholeRoster() and true or nil
+    -- GuildOS Lite (issue #480): not from a guild database made this session, whose roster nobody has read whole
+    -- before: the site marks as departed everyone a "complete" roster lacks.
+    local liteFresh = GuildOS.IS_LITE and GuildOS.liteFreshDB
+    payload.rosterComplete = not liteFresh and GuildOS:WholeRoster() and true or nil
     payload.loot = loot
     payload.sessions = sessions
     payload.deletedSessions = deletedSessions
     payload.attendanceRules, payload.attendanceRulesAt = attendanceRules(sessions)
+    -- GuildOS Lite (issue #480): the penalties only with an officer's stamp. Unstamped they are the defaults (or a
+    -- choice nobody stamped), and the site writes them over the guild's custom ones.
+    if GuildOS.IS_LITE and not payload.attendanceRulesAt then payload.attendanceRules = nil end
     -- v12, WoW: Forever only: absent where the module does not exist (issue #205).
     payload.journal = GuildOS.Journal and GuildOS:IsFeatureEnabled("journal")
         and optional("journal", GuildOS.Journal.ForExport, GuildOS.Journal) or nil
