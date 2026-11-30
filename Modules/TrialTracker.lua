@@ -798,13 +798,13 @@ local function sendState()
     st.queued = st.queued or {}     -- [key] = the payload waiting in the paced queue
     st.sentSeq = st.sentSeq or {}   -- [key] = the order of its last send (st.seq): what a backfill already covered
     st.everSent = st.everSent or {} -- [key] = { sig, ... }: the last EVER_SENT payloads this session sent of it
-    st.echoed = st.echoed or {}     -- [key] = { sig, ... }: of those, the ones already sent again to answer another copy
+    st.echoed = st.echoed or {}     -- [key] = { ours .. "\0" .. theirs, ... }: a copy of theirs already answered with ours
     return st
 end
 
--- The payloads of `k` this session already sent (the last EVER_SENT of them), and those of them it already sent
--- again once to answer a different copy. A copy heard different from ours is answered with ours once (whoever sent
--- it may have missed ours: offline then, say); after that, not again: two officers whose copies the merge does not
+-- The payloads of `k` this session already sent (the last EVER_SENT of them), and which copies of the others' it
+-- already answered with which of ours. Each copy heard different from ours is answered with ours once (whoever sent
+-- it may have missed ours: offline then, say); the same copy again, not: two officers whose copies the merge does not
 -- settle trade them a couple of times, not every pass until the trial is pruned.
 TrialTracker.EVER_SENT = 4
 local function remember(lists, k, sig)
@@ -1002,11 +1002,12 @@ function TrialTracker:_Heard(k, act, d, got)
     local ours = payloadSig(domain, ourAct, data)
     if got == ours then
         dirty()[k] = nil
-    elseif holds(st.everSent, k, ours) and holds(st.echoed, k, ours) then
+    elseif holds(st.everSent, k, ours) and holds(st.echoed, k, ours .. "\0" .. got) then
         st.sent[k] = ours
         dirty()[k] = nil
     else
-        if holds(st.everSent, k, ours) then remember(st.echoed, k, ours) end
+        -- The answer is to this copy of theirs: another (the sender changed it, still without ours) gets one too.
+        if holds(st.everSent, k, ours) then remember(st.echoed, k, ours .. "\0" .. got) end
         dirty()[k] = true
     end
 end
@@ -1039,8 +1040,6 @@ function TrialTracker:OnTrialSync(env)
     self:RefreshUI()
 end
 
--- A copy of one trial off the network, merged into what is held. A copy no newer than this key's tombstone is
--- dropped; a newer one (somebody put on trial again) clears the tombstone.
 -- A received copy as this client holds one: notes and snapshots tables, the snapshots capped.
 function TrialTracker.Normalize(incoming)
     if type(incoming.notes) ~= "table" then incoming.notes = {} end
@@ -1048,6 +1047,8 @@ function TrialTracker.Normalize(incoming)
     TrialTracker.CapSnapshots(incoming)
 end
 
+-- A copy of one trial off the network, merged into what is held. A copy no newer than this key's tombstone is
+-- dropped; a newer one (somebody put on trial again) clears the tombstone.
 function TrialTracker:Receive(key, incoming)
     if type(incoming) ~= "table" then return end
     self.Normalize(incoming)
@@ -1107,6 +1108,7 @@ function TrialTracker:Merge(existing, incoming)
     if eu and iu then
         local es, is = tonumber(existing.startDate) or 0, tonumber(incoming.startDate) or 0
         local keep, other = existing, incoming
+        -- On a tie the winner is whichever writes out first: the same on every client, and it means nothing else.
         if is < es or (is == es and tieFirst(incoming, existing)) then keep, other = incoming, existing end
         self:MergeNotes(keep, other)
         if type(other.snapshots) == "table" and (type(keep.snapshots) ~= "table" or #other.snapshots > #keep.snapshots) then
@@ -1129,6 +1131,7 @@ function TrialTracker:Merge(existing, incoming)
     end
     local it, et = self.LastActivity(incoming), self.LastActivity(existing)
     local keep, other = existing, incoming
+    -- A tie: the same deterministic, meaningless pick (tieFirst), so both clients keep the same copy.
     if it > et or (it == et and tieFirst(incoming, existing)) then keep, other = incoming, existing end
     self:MergeNotes(keep, other)
     if it == et and type(other.snapshots) == "table" and type(keep.snapshots) == "table" and #other.snapshots > #keep.snapshots then
@@ -1158,5 +1161,13 @@ function TrialTracker:MergeNotes(existing, incoming)
 
     -- Re-sort notes by timestamp (anything that is not a note sorts first, as time 0)
     local function at(n) return type(n) == "table" and tonumber(n.timestamp) or 0 end
-    table.sort(existing.notes, function(a, b) return at(a) < at(b) end)
+    -- Equal times by author, then text: table.sort is not stable, and two clients must end in the same order.
+    local function str(n, f) return type(n) == "table" and tostring(n[f] or "") or "" end
+    table.sort(existing.notes, function(a, b)
+        local ta, tb = at(a), at(b)
+        if ta ~= tb then return ta < tb end
+        local aa, ab = str(a, "author"), str(b, "author")
+        if aa ~= ab then return aa < ab end
+        return str(a, "text") < str(b, "text")
+    end)
 end

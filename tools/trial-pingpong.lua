@@ -7,7 +7,9 @@
 --     syncs on both clients: three sends of that trial at most (the two, and one answer);
 --   * both clients end with the same trial (the earlier `leftAt`), nothing left to send, and stay so;
 --   * the same with copies the merge could never settle (one differing in a field nobody reads): each answers the
---     other's with its own once (the other may have missed it), then neither answers again: four sends at most.
+--     other's with its own once (the other may have missed it), then neither answers again: four sends at most;
+--   * a decision lost twice on the way (the send, and the answer to the other's change): the other's next change
+--     is answered again, and both end with the decision.
 --
 -- One addon runs under tools/alloc-budget.lua's stubbed WoW: Forever client (the player an officer). Client B is
 -- the same code over its own trials, tombstones, unsent marks and session state, swapped in for its turns; what
@@ -80,12 +82,13 @@ function ALLOC_HARNESS(H)
     return true
   end
   -- What one client publishes on the trials' domains reaches the other, a moment later.
-  local inbox, sends, seq = {}, {}, 0
+  local inbox, sends, seq, lose = {}, {}, 0, 0
   local rawPublish = SS.Publish
   SS.Publish = function(self, dom, act, data, opts)
     if dom ~= "trial" and dom ~= "trialg" then return rawPublish(self, dom, act, data, opts) end
     seq = seq + 1
     sends[#sends + 1] = { from = cur.name, dom = dom, act = act, k = data.k, t = GetTime() }
+    if lose > 0 then lose = lose - 1; return "id" .. seq end   -- sent, and lost on the way (a loading screen)
     inbox[#inbox + 1] = { to = cur == A and B or A, dom = dom, act = act, data = deepcopy(data) }
     return "id" .. seq
   end
@@ -196,6 +199,60 @@ function ALLOC_HARNESS(H)
   local _, bd2 = copyOf(B, key2)
   check(not ad2 and not bd2, "and neither has anything left to send")
   check(#sends - was == n2 + 0, "no other trial went meanwhile: " .. (#sends - was - n2))
+
+  -- ── A decision lost twice on the way ──
+  -- A approves and sends it: B misses it. B changes its copy and sends it; A answers with its decision: B misses
+  -- that too. B changes its copy again: A answers again (another copy of B's), and both end approved.
+  local key3 = GuildOS:KeyOfRosterName(ROSTER_ROWS[7].name)   -- on the roster: no pass changes it
+  for _, c in ipairs({ A, B }) do
+    enter(c)
+    db.trials[key3] = trial()
+    TT:_SeedSent()
+  end
+  enter(A)
+  local function sendsFrom(name, k)
+    local n = 0
+    for _, s in ipairs(sends) do if s.k == k and s.from == name then n = n + 1 end end
+    return n
+  end
+  local t3 = db.trials[key3]
+  t3.status, t3.resolvedDate, t3.resolvedBy = TT.STATUS.APPROVED, GetServerTime(), "A"
+  lose = 1
+  TT:BroadcastTrials(key3)
+  check(sendsFrom("A", key3) == 1 and lose == 0, "A's decision went, and was lost")
+  local function bChanges(ilvl)
+    local was = cur
+    enter(B)
+    local tb3 = db.trials[key3]
+    tb3.snapshots[#tb3.snapshots + 1] = { timestamp = GetServerTime(), ilvl = ilvl }
+    TT:BroadcastTrials(key3)
+    enter(was)
+  end
+  seconds(40)
+  bChanges(51)
+  check(sendsFrom("B", key3) == 1, "B sent its own change (Y1)")
+  deliver()   -- A hears Y1
+  local fromA = sendsFrom("A", key3)
+  lose = 1
+  for _ = 1, 120 do
+    seconds(1); pass(A)
+    if sendsFrom("A", key3) > fromA then break end
+  end
+  check(sendsFrom("A", key3) == fromA + 1 and lose == 0, "A answered Y1 with its decision, and that was lost too")
+  deliver()
+  seconds(40)
+  bChanges(52)   -- Y2
+  deliver()
+  run(10)
+  local a3, ad3 = copyOf(A, key3)
+  local b3, bd3 = copyOf(B, key3)
+  print(string.format("trial-pingpong: a decision lost twice: %d sends, A %s, B %s", count(key3), a3.status, b3.status))
+  check(a3.status == TT.STATUS.APPROVED and b3.status == TT.STATUS.APPROVED,
+    "a decision lost twice still reaches the other officer: A " .. a3.status .. ", B " .. b3.status)
+  check(not ad3 and not bd3, "and neither has anything left to send")
+  local n3 = count(key3)
+  run(10)
+  check(count(key3) == n3, "and it stays so: " .. (count(key3) - n3) .. " more sends")
 
   -- ── Merge on a tie, either way round ──
   local function leftCopy(at, by)

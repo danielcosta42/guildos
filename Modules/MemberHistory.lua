@@ -784,10 +784,11 @@ function MemberHistory:_FlushBatch(batch)
     if not SS.PublishPaced then SS:Publish("audit", "hist", data); return end
     if SS:PublishPaced("audit", "hist", data) then return end
     -- The paced queue was full: the batch tries once more FLUSH_RETRY seconds on, when the queue has drained some.
-    -- Refused again, its records still wait in memberHistoryOut for this client's next backfill.
+    -- Refused again, it is not sent this session: only the last OUTBOX records (memberHistoryOut) go again at this
+    -- client's next backfill, so a big diff's older ones may reach the others only through their own diffs.
     GuildOS.Compat.After(self.FLUSH_RETRY, function()
         local S = GuildOS.SyncService
-        if S and S.PublishPaced and GuildOS:IsOfficer() then S:PublishPaced("audit", "hist", data) end
+        if S and S.PublishPaced and IsInGuild() and GuildOS:IsOfficer() then S:PublishPaced("audit", "hist", data) end
     end)
 end
 
