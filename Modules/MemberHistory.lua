@@ -45,6 +45,7 @@ MemberHistory.MAX_KEYS = 1500
 MemberHistory.SCHEMA = 1           -- db.schema.history: 1 = MAX_KEYS 1500 applied
 MemberHistory.OUTBOX = 25          -- records re-sent at login (like the Roster Log's backfill)
 MemberHistory.SCAN_GAP = 60        -- seconds between two roster diffs (issue #324: a big guild's bursts)
+MemberHistory.FLUSH_RETRY = 10     -- seconds before a batch the paced queue refused (full) tries once more
 MemberHistory.SETTLE_SECONDS = 45  -- after login: the other officers' audit backfill arrives first
 MemberHistory.SLICE = 25           -- changes of one diff applied a frame (2.9.5)
 MemberHistory.HIST_BATCH = 16      -- records of one diff per envelope to the officers (2.9.5)
@@ -780,7 +781,14 @@ function MemberHistory:_FlushBatch(batch)
     local SS = GuildOS.SyncService
     if not (SS and GuildOS:IsOfficer()) then return end
     local data = #list == 1 and { r = list[1] } or { rs = list }
-    if SS.PublishPaced then SS:PublishPaced("audit", "hist", data) else SS:Publish("audit", "hist", data) end
+    if not SS.PublishPaced then SS:Publish("audit", "hist", data); return end
+    if SS:PublishPaced("audit", "hist", data) then return end
+    -- The paced queue was full: the batch tries once more FLUSH_RETRY seconds on, when the queue has drained some.
+    -- Refused again, its records still wait in memberHistoryOut for this client's next backfill.
+    GuildOS.Compat.After(self.FLUSH_RETRY, function()
+        local S = GuildOS.SyncService
+        if S and S.PublishPaced and GuildOS:IsOfficer() then S:PublishPaced("audit", "hist", data) end
+    end)
 end
 
 -- At login (CommSystem's request answer, through RosterLog:Backfill): the last records again, one envelope each as

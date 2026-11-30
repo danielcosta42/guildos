@@ -452,4 +452,32 @@ RL:_Insert({ action = "warn", target = "Pip", author = "Off", timestamp = now - 
 check(RL:Hide("w-pip") and not RL:_Insert({ action = "warn", target = "Pip", author = "Off", timestamp = now - 5, id = "w-pip" }),
   "a deleted line is refused when it comes back")
 
+-- ── 9. A diff's batch the paced queue refused (full) tries once more, FLUSH_RETRY on ──
+do
+  drainPaced()
+  local rawPaced, calls, refuse = SS.PublishPaced, {}, 1
+  SS.PublishPaced = function(self, dom, act, data, opts, cb)
+    if dom == "audit" and act == "hist" then
+      calls[#calls + 1] = data
+      if refuse > 0 then refuse = refuse - 1; return false end
+    end
+    return rawPaced(self, dom, act, data, opts, cb)
+  end
+  for i = #afters, 1, -1 do afters[i] = nil end
+  local batch = { { k = "Q1", a = "j", t = now }, { k = "Q2", a = "j", t = now } }
+  MH:_FlushBatch(batch)
+  check(#calls == 1 and #batch == 0 and #afters == 1, "refused: one retry waits")
+  afters[1]()
+  check(#calls == 2 and calls[2] == calls[1] and #calls[2].rs == 2, "the retry sends the same batch")
+  refuse = 1
+  for i = #afters, 1, -1 do afters[i] = nil end
+  MH:_FlushBatch({ { k = "Q3", a = "j", t = now } })
+  refuse = 1
+  afters[1]()
+  check(#calls == 4 and #afters == 1, "refused twice: no third try (the next backfill has it)")
+  SS.PublishPaced = rawPaced
+  for i = #afters, 1, -1 do afters[i] = nil end
+  drainPaced()
+end
+
 print(string.format("member-history: %d checks passed", checks))
