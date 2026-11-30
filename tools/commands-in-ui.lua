@@ -147,6 +147,7 @@ local CHAT_ONLY = {
   altlimit = "an audit printed in chat, as GRM's /grm altlimit (issue #424)",
   ["myalts reset"] = "forgets the login prompt's answers; Detect my alts on one's sheet asks whatever was answered (#449)",
   ["debug attune"] = "debug: the attunement quests, one by one", ["debug dumpquests"] = "debug: a quest-id dump",
+  lite = "GuildOS Lite's status, printed: Lite has no window, and in the full addon it says whether Lite rests beside it (#480)",
 }
 
 -- The verbs the router matches: `msg == "x"` and `msg:match("^x")`. Any other way of telling one
