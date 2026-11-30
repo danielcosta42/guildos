@@ -731,7 +731,7 @@ g = GuildOS.db.settings.window
 check(f.band == "full" and f.titleBar.h == 50, "at 1000px the title bar is 50px")
 do
   local F = GuildOS.Fonts
-  check(f.crest.shown and f.crest.letter.text == "C" and f.crest.orb.texture:find("Salao\\orb.tga", 1, true),
+  check(f.crest.shown and f.crest.letter.text == "C" and f.crest.orb.texture:find("Salao\\orb$"),
     "left: the round crest with the guild's initial")
   check(f.crest.tabBg and not f.crest.tabBg.shown and not f.crest.tabEmblem.shown,
     "a client that gives no tabard keeps the initial, the tabard's layers hidden (#449)")
@@ -762,7 +762,7 @@ do
   check(#L.points == 1 and L.points[1][1] == "RIGHT" and L.points[1][2] == cr and L.points[1][3] == "CENTER"
       and L.points[1][4] == 0 and L.points[1][5] == 0 and #R.points == 1 and R.points[1][1] == "LEFT"
       and R.points[1][2] == cr and R.points[1][3] == "CENTER", "centred: the halves meet on the crest's centre")
-  check(cr.tabBg.texture:find("Salao\\circle.tga", 1, true) and #masks == 0,
+  check(cr.tabBg.texture:find("Salao\\circle$") and #masks == 0,
     "on the round disc; no SetMask on a half (it would stretch the circle to the half)")
   check(cr.tabMask == nil and #added == 0, "a client without mask textures: the halves unmasked, inside the ring")
   -- With mask textures: one round mask over the disc, under both halves.
@@ -770,7 +770,7 @@ do
   local crest2 = CreateFrame("Frame", nil, UIParent)
   crest2:SetSize(34, 34)
   UI:TabardLayers(crest2)
-  check(crest2.tabMask and crest2.tabMask.texture:find("Salao\\circle.tga", 1, true) and #crest2.tabMask.points == 2
+  check(crest2.tabMask and crest2.tabMask.texture:find("Salao\\circle$") and #crest2.tabMask.points == 2
       and crest2.tabMask.points[1][4] == 3, "the disc's mask, inside the ring")
   added = {}
   UI:DrawTabard(crest2)
@@ -812,7 +812,7 @@ do
   check(cr.tabard == nil and cr.letter.shown and not cr.tabEmblem.shown, "no tabard: the initial again")
   check(f.nameText.text == "Chama" and f.nameText.font.file == F.title and same(f.nameText.color, C.gold),
     "the guild's name in Cinzel and gold")
-  check(f.titleBar.__styleBg and f.titleBar.__styleBg.texture:find("titlebar.tga", 1, true), "the bar's warm gradient")
+  check(f.titleBar.__styleBg and f.titleBar.__styleBg.texture:find("\\titlebar$"), "the bar's warm gradient")
   check(same(f.metaText.color, C.textSoft) and f.metaText.font.file == F.ui and same(f.syncText.color, C.label),
     "the line under the name in the soft ink, the sync line in the footer's")
   local label = tabOf(f, "members").label

@@ -559,7 +559,7 @@ do
   local h = newFrame("Frame", UIParent)
   local m0 = #allFrames
   P:Draw(h, "raids", 520, 180)
-  check(#allFrames - m0 == 2 and h.__pic.art.shown and h.__pic.path:find("onboarding\\raids%.tga$"),
+  check(#allFrames - m0 == 2 and h.__pic.art.shown and h.__pic.path:find("onboarding\\raids$"),
     "a picture is its painting and its line: two regions")
   P:Draw(h, "officers", 396, 128)
   P:Draw(h, "officers", 396, 128)

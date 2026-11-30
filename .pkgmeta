@@ -20,6 +20,9 @@ ignore:
   - "*.md"
   # The lock of the ChehulNet copies (danielcosta42/chehulnet, issue #280): only CI reads it.
   - chehulnet.lock
+  # The logo's source art (Media/README.md: minimap-logo is cut from it). It stays in git; the game never loads
+  # it, and it was 800 KB of every download.
+  - GuildOSM.png
 
 # This release alone, in English (#272); CHANGELOG.md keeps the whole history.
 manual-changelog:

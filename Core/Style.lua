@@ -32,17 +32,18 @@ local INFO = {
     engenhoca = { name = L["Engenhoca"] },
 }
 
--- Every texture the look draws, by name: Media/Salao/<name>.tga (tools/salao_art.py; tools/salao-art.lua
--- checks each one is on disk, a 32-bit TGA with power-of-two sides).
+-- Every texture the look draws, by name: Media/Salao/<name>, a .blp or a .tga (tools/salao_art.py draws the TGA,
+-- tools/tga2blp.py turns it into a BLP where that keeps the picture). The path has no extension: the client
+-- finds the .blp, or else the .tga. tools/salao-art.lua checks each one is on disk, power-of-two sides.
 local DIR = "Interface\\AddOns\\GuildOS\\Media\\Salao\\"
 Style.ART_DIR = DIR
 Style.ART = {}
 local NAMES = { "wood", "grain", "glow", "titlebar", "card", "card-line", "shadow", "button", "button-soft",
                 "button-line", "pill", "pill-line", "orb", "disc", "circle", "ring", "ring-dash", "halo", "fade",
                 "snow", "garland", "icon-search", "icon-gear", "mark-crest", "mark-warn", "mark-banner" }
-for _, name in ipairs(NAMES) do Style.ART[name] = DIR .. name .. ".tga" end
+for _, name in ipairs(NAMES) do Style.ART[name] = DIR .. name end
 
--- A skin's own art: the textures it draws differently, in Media/<Dir>/<name>.tga (tools/engenhoca_art.py for the
+-- A skin's own art: the textures it draws differently, in Media/<Dir>/<name> (tools/engenhoca_art.py for the
 -- Engenhoca); every other name keeps the Salão's file. The same names, and the same sizes and slices where a box,
 -- a bar or a disc is cut from them, so every screen draws in any skin.
 Style.SKIN_ART = {
@@ -55,10 +56,10 @@ Style.SKIN_ART = {
 
 -- Point Style.ART at the skin's files, in place.
 local function pointArt(id)
-    for _, name in ipairs(NAMES) do Style.ART[name] = DIR .. name .. ".tga" end
+    for _, name in ipairs(NAMES) do Style.ART[name] = DIR .. name end
     local own = Style.SKIN_ART[id]
     if own then
-        for _, name in ipairs(own.names) do Style.ART[name] = own.dir .. name .. ".tga" end
+        for _, name in ipairs(own.names) do Style.ART[name] = own.dir .. name end
     end
 end
 
