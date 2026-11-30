@@ -20,6 +20,7 @@
 -- TBC content on TBC Anniversary; on WoW: Forever one table of its own, Onyxia's Lair (Ricki): the
 -- Drakefire Amulet's quest chains. On retail this module does not exist, and every reader already
 -- treats a missing module as absent (ADR-0014).
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 if GuildOS.Client.isRetail then return end
 local ANNIVERSARY = GuildOS.Client.isAnniversary

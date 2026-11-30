@@ -35,6 +35,7 @@
 --   WhisperQueue:QuietMesh(seconds) / :RestoreMesh() the mesh's relay and realm flush off for a while (the error)
 --   WhisperQueue.MeshGate(target, parts, prefix)     ChehulMesh.whisperGate (v12): a mesh whisper paid from here
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local Q = {}
 GuildOS.WhisperQueue = Q

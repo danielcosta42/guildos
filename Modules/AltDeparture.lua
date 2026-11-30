@@ -16,6 +16,7 @@
 -- while the login settles or while the chat is in lockdown (Compat.IsSecret). Session state only.
 -- The logic is here; UI/AltDepartureDialog.lua only lays it out.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local AltDeparture = {}
 GuildOS.AltDeparture = AltDeparture
 local L = GuildOS.L

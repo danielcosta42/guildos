@@ -11,6 +11,7 @@
 ----------------------------------------------------------------------
 -- Retail has no resistance gear (ADR-0026): absent there, and the scan and its sync with it
 -- (DataCollector, /gos resscan; issue #184).
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 if GuildOS.Client.isRetail then return end
 
 local Resistances = {}

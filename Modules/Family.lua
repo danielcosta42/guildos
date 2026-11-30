@@ -49,6 +49,7 @@
 -- guild and rank is its own claim (only ours is checked against our roster): enough for the chat and the invite
 -- jobs, not for the points (their PR has to verify it).
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local Family = {}
 GuildOS.Family = Family

@@ -21,6 +21,7 @@
 -- Pure: no UI, no chat, no events.
 ----------------------------------------------------------------------
 
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local LootRule = {}
 GuildOS.LootRule = LootRule
 local L = GuildOS.L

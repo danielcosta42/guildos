@@ -39,6 +39,7 @@
 -- Pure of frames: the window is UI/LootCouncil.lua, and reads `View`.
 ----------------------------------------------------------------------
 -- Not on retail, which has no master looter (ADR-0026): there the item's holder or an officer awards.
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 if GuildOS.Client.isRetail then return end
 
 local Council = {}

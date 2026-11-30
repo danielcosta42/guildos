@@ -6,6 +6,7 @@
 -- on its own page is not here. While the table is empty the addon works and records nothing.
 ----------------------------------------------------------------------
 -- Not here, not confirmed as Winter Veil on its page: "The Hero of the Day" (8763 Alliance, 8799 Horde).
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 GuildOS.WinterVeilQuests = {
     [6961] = "Great-father Winter is Here!",  -- Horde; https://www.wowhead.com/tbc/quest=6961 (Winter Veil event shown on the page)
     [7022] = "Greatfather Winter is Here!",  -- Alliance; https://www.wowhead.com/tbc/quest=7022 (Winter Veil event shown on the page)

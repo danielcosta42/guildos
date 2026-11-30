@@ -38,6 +38,7 @@
 -- unlink made there, or a stale table: no way to tell) stays on this client's view but is left out of what this
 -- client sends old clients and of its backfill, so it does not undo that unlink on them.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local AltSync = {}
 GuildOS.AltSync = AltSync
 

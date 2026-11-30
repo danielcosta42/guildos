@@ -3,6 +3,7 @@
 -- Aggregation over db.altLinks (main/alt grouping + "True Roster"
 -- unique-player counts). Linking itself lives in Core/Utils (LinkAlt).
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local AltRoster = {}
 GuildOS.AltRoster = AltRoster
 

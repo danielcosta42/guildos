@@ -18,6 +18,7 @@
 -- Addresses ADR-0010 (central type inventory) and ADR-0012 (protocol
 -- versioning) for all *new* domains.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local SyncService = {}
 GuildOS.SyncService = SyncService
 

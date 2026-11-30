@@ -11,6 +11,7 @@
 --   req   WHISPER        { l = { line, ... } }
 --   list  WHISPER|GUILD  { l = line, h = hash, r = { ids }, x = { extra ids } }
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 if GuildOS.Client.isAnniversary then return end
 
 local ProfSync = {}

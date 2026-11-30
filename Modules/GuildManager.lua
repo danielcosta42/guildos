@@ -4,6 +4,7 @@
 -- Info editing, inactivity reports, promotion suggestions, and a local
 -- action log. Business logic only — no UI frames (Rule 2 / Rule 10).
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local GuildManager = {}
 GuildOS.GuildManager = GuildManager
 local L = GuildOS.L

@@ -4,6 +4,7 @@
 -- registered by modules at Initialize; nothing runs until /gos selftest.
 -- Ships tiny; matches the existing /gos debug diagnostic pattern.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local SelfTest = {}
 GuildOS.SelfTest = SelfTest
 

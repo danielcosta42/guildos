@@ -4,6 +4,7 @@
 -- DataCollector already stores per member (db.members[key].gc, read through GuildOS:MemberGear).
 -- Business logic only — no UI (Rule 2 / Rule 10).
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local GearAudit = {}
 GuildOS.GearAudit = GearAudit
 

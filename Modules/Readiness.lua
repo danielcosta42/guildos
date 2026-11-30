@@ -5,6 +5,7 @@
 -- enchants, item level, and (when checked in raid) consumables.
 -- No new sync, no persistence. Business logic only (Rule 2 / Rule 10).
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local Readiness = {}
 GuildOS.Readiness = Readiness
 

@@ -4,6 +4,7 @@
 -- This file is the authoritative list of every translatable string; loads
 -- unconditionally. Translators copy keys from here into their locale file.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local L = GuildOS.L
 
 -- Populated during i18n conversion.

@@ -3,6 +3,7 @@
 -- Collects talent spec data for the local player and, for group
 -- members, via the Inspect API (NotifyInspect + INSPECT_READY).
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local SpecChecker = {}  -- luacheck: ignore 111
 GuildOS.SpecChecker = SpecChecker

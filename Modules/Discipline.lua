@@ -21,6 +21,7 @@
 --
 -- Nothing here punishes anybody: a step only suggests (issue #403 asks the officer to confirm).
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local Discipline = {}
 GuildOS.Discipline = Discipline
 local L = GuildOS.L

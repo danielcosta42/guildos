@@ -27,6 +27,7 @@
 --     order of specs/071; lists '+'-joined, d ','-joined, '|' never inside a field. Whisper and GUILD
 --     only. It has no removal: it leaves by x, and x is cut to 72 hours ahead on the way in.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local RB = {}
 GuildOS.RecruitBeacon = RB
 

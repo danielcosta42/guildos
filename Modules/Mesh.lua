@@ -15,6 +15,7 @@
 -- the wire calls into us. Reads _G.ChehulNet / _G.ChehulMesh lazily so it never
 -- depends on mesh load order.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local Mesh = {}
 GuildOS.Mesh = Mesh
 

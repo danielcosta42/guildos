@@ -9,6 +9,7 @@
 -- companion's block) hands over its own records and a normalizer turns them into that shape, so a new
 -- source never changes a filter or the screen.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local GF = {}
 GuildOS.GuildFinder = GF
 

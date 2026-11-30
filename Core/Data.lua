@@ -10,6 +10,7 @@
 -- game's yellow and a softer gold for what is chosen, a crimson primary
 -- button. Violet only ever means epic item quality. Class and item-quality
 -- colours never live here; they come from the game.
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local function rgb(r, g, b, a) return { r = r, g = g, b = b, a = a or 1 } end
 local function hex(h, a)
     return rgb(tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255, tonumber(h:sub(5, 6), 16) / 255, a)

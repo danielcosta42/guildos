@@ -7,6 +7,7 @@ local ADDON_NAME, ns = ...
 
 -- Safety net: Config.lua should have run first, but guard defensively.
 _G.GuildOS = _G.GuildOS or {}
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 
 -- Attach the file-local namespace table (only accessible from this file)
 GuildOS.ns = ns

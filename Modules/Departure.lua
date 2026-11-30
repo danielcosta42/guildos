@@ -26,6 +26,7 @@
 --   db.departure = { handled = { [memberKey] = { at, by, ts, f, d } } }   -- claims kept HANDLED_KEEP seconds
 --   GuildOS.State.departure = { list = { happening... }, byKey = {} }       -- this session's happenings
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local Departure = {}
 GuildOS.Departure = Departure
 local L = GuildOS.L

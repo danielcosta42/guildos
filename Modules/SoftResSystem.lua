@@ -5,6 +5,7 @@
 -- the legacy CSV format (ItemId,Name,Class,Note,Plus).
 ----------------------------------------------------------------------
 -- Not on retail, which is personal loot only (ADR-0026): absent there, as TBC content is elsewhere.
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 if GuildOS.Client.isRetail then return end
 
 local SoftRes = {}

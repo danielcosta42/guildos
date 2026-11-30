@@ -6,6 +6,7 @@
 -- the "Plan A" synced addon board — it does NOT depend on C_Calendar (which is
 -- unreliable on the Anniversary client).
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local Calendar = {}
 GuildOS.Calendar = Calendar
 local L = GuildOS.L

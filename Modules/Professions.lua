@@ -9,6 +9,7 @@
 -- recipes panel, tooltips, CraftNet and the alliance directory read these lists through
 -- RecipeTracker:RecipesOf / EachList and the lazy CraftersOf index: no per-member copy (memoria.md).
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 if GuildOS.Client.isAnniversary then return end
 

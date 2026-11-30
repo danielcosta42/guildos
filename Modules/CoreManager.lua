@@ -6,6 +6,7 @@
 -- The "active core" is always the current RaidTracker groupTag.
 -- CoreManager enriches that existing concept with per-core configs.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local CoreManager = {}
 GuildOS.CoreManager = CoreManager
 local L = GuildOS.L

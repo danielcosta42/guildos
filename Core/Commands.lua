@@ -4,6 +4,7 @@
 ----------------------------------------------------------------------
 
 -- Primary slash command: /guildos and /gos
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 SLASH_GUILDOS1 = "/guildos"
 SLASH_GUILDOS2 = "/gos"
 

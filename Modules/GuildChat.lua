@@ -18,6 +18,7 @@
 -- for the same line, and only the guild can say it. Line breaks go: one
 -- line of chat is one line of the feed.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local GuildChat = {}
 GuildOS.GuildChat = GuildChat

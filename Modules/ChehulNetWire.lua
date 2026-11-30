@@ -3,6 +3,7 @@
 -- Kept thin on purpose: the GuildOS-side logic (what to advertise, what to do
 -- with peers) lives in GuildOS.Mesh (Modules/Mesh.lua). Both callbacks read the
 -- facade lazily, so they are safe even though Mesh.lua loads after this file.
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local CN = _G.ChehulNet
 if not CN then
     return

@@ -9,6 +9,7 @@
 -- call even if a future loader has already created the table.
 --
 _G.GuildOS = _G.GuildOS or {}
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 -- When the addon's own files start loading (issue #484): /gos debug perf's "boot files" runs from here to the TOC's
 -- last file (UI/Features.lua), and "boot SavedVariables" from there to ADDON_LOADED.
 GuildOS._loadStart = debugprofilestop and debugprofilestop() or nil
