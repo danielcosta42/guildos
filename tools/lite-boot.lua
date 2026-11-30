@@ -324,7 +324,45 @@ ALLOC_HARNESS = function(h)
     check(GuildOS:ShowDialog("LITE_BOOT_TEST", "Sure") ~= nil, "ShowDialog answers its frame")
   end)
   show("the backup's restore box", function() GuildOS.Backup:ShowRestore() end)
-  show("a window on a client without the inset template", function()
+  show("the alt prompt", function()
+    check(GuildOS:ShowAltPrompt({ list = { "Member7-Forever", "Member8-Forever" }, choices = { "Member6-Forever", "Member7-Forever" },
+      main = "Member6-Forever" }, true) ~= nil, "the alt prompt answers its window")
+  end)
+  show("alts still in the guild", function()
+    check(GuildOS:ShowAltRemovedDialog({ { name = "Member9", keys = { "Member9-Forever", "Member10-Forever" },
+      others = { { key = "Member10-Forever", name = "Member10" } } } }) ~= nil, "the alts' window opens")
+  end)
+  show("a main who left", function()
+    check(GuildOS:ShowMainLeftDialog({ name = "Member11", key = "Member11-Forever",
+      others = { { key = "Member12-Forever", name = "Member12" } } }) ~= nil, "the main-left window opens")
+  end)
+  show("who left the guild", function()
+    local DP = GuildOS.Departure
+    local shown0 = DP.Shown
+    local h = { key = "Member13-Forever", name = "Member13", how = "leave", at = GetServerTime() }
+    DP.Shown = function() return { h } end
+    check(GuildOS:ShowDeparturePopup() ~= nil, "the departure window opens")
+    DP.Shown = shown0
+  end)
+  show("welcome back", function()
+    check(GuildOS:ShowWelcomeBackNotice({ title = "Welcome back", lines = { "Member14 is back.", "Last left 3 days ago." } }) ~= nil,
+      "the welcome-back notice opens")
+  end)
+  show("a join request's notice", function()
+    GuildOS:JoinRequestsHeard({ character = "Newcomer", class = "MAGE", level = 60, note = "hi" })
+    for _ = 1, 120 do h.stepFrame() end
+    check(GuildOS:_JoinRequestToastNow({ character = "Newcomer" }) ~= nil, "the join request notice shows")
+  end)
+  show("the warn window, and a warning filed", function()
+    local w = GuildOS:ShowWarnDialog("Member2-Forever", "Member2", { reason = "conduct" })
+    check(w ~= nil, "the warn window opens")
+    local before = #GuildOS.Discipline:Record("Member2-Forever")
+    w.silent:SetChecked(true)
+    w.warnBtn:GetScript("OnClick")(w.warnBtn)
+    check(#GuildOS.Discipline:Record("Member2-Forever") == before + 1, "Warn files the warning through Discipline")
+  end)
+  show("/gos lite", function() SlashCmdList.GUILDOS("lite") end)
+    show("a window on a client without the inset template", function()
     LITE_MISSING.BasicFrameTemplateWithInset = true
     local w1 = GuildOS.Compat.StockWindow("GuildOSLiteBootW1", "t", 200, 100)
     check(w1.title ~= nil and w1.closeBtn ~= nil and w1.contentTop ~= nil, "the dialog template, when the inset one is missing")
@@ -336,6 +374,8 @@ ALLOC_HARNESS = function(h)
     show("the Options page", function() GuildOSLiteOptions:Show() end)
   for _ = 1, 120 do h.stepFrame() end
   check(#h.errors() == 0, "no handler errors with the popups up: " .. tostring(h.errors()[1]))
+  local ring = GuildOS.State.errors or {}
+  check(#ring == 0, "no error caught while the popups and the Options page were built: " .. tostring(ring[1] and ring[1].msg))
   check(GuildOS.minimapButton ~= nil, "the minimap button is made")
   local uiHeap = h.fullKB() - baseKB
   local paths = {}

@@ -78,8 +78,45 @@ local function Migrate(src, dst, now)
 end
 GuildOSLite_Migrate = Migrate   -- tools/lite-boot.lua
 
+-- /gos lite (issue #480): what Lite is doing, line by line. `alone`: Lite runs (else it rests beside the full addon).
+local function statusLines(alone)
+    local G = GuildOS
+    local L = G and G.L or setmetatable({}, { __index = function(_, k) return k end })
+    local function when(at)
+        at = tonumber(at)
+        if not at or at <= 0 then return L["never"] end
+        return (G and G.DateText) and G:DateText(at, " %H:%M") or date("%Y-%m-%d %H:%M", at)
+    end
+    local out = {}
+    out[#out + 1] = string.format(alone and L["GuildOS Lite %s: running."]
+        or L["GuildOS Lite %s: resting, the full GuildOS is loaded and does everything."], tostring(G and G.VERSION or "?"))
+    local db = GuildOSLiteDB
+    local m = type(db) == "table" and db.__migrated
+    if type(m) == "table" then
+        out[#out + 1] = string.format(L["Copied from the full GuildOS: %s, %d guild database(s)."], when(m.at), tonumber(m.guilds) or 0)
+    else
+        out[#out + 1] = L["Nothing copied from the full GuildOS."]
+    end
+    if type(db) == "table" and db.__liteRan then out[#out + 1] = L["Lite has run on its own: its database is its own now."] end
+    if not alone or not G then return out end
+    local Co, I = G.Companion, G.CompanionImport
+    out[#out + 1] = string.format(L["Publishing to guildos.me: %s. Export written: %s."],
+        (Co and Co:IsEnabled()) and L["on"] or L["off"], when(type(GuildOSDB) == "table" and GuildOSDB.__companionAt))
+    local ack = I and I:Ack()
+    out[#out + 1] = string.format(L["The companion's inbox (Interface/AddOns/GuildOSLite/Inbox.lua): %s, written %s."],
+        (I and I:InboxHasBlocks()) and L["has data"] or L["empty"], when(ack))
+    local F = G.Family
+    local fam = F and G.db and F:Get()
+    out[#out + 1] = fam and string.format(L["Family: %s, %d guilds; its channel: %s."], fam.main or "?", #(fam.guilds or {}),
+        F:ChannelIndex() and L["joined"] or L["not joined (/gos family join)"])
+        or L["Family: none heard yet. guildos.me sends it through the companion, or an officer's GuildOS relays it."]
+    return out
+end
+
 if gate then
     GuildOSInbox, GuildOSInboxAck = gate.inbox, gate.ack
+    -- /gos lite from the full addon (Core/Commands.lua): Lite says it rests.
+    GuildOSLite_Status = function() return statusLines(false) end
     local f = CreateFrame("Frame")
     f:RegisterEvent("PLAYER_LOGIN")
     f:RegisterEvent("PLAYER_LOGOUT")
@@ -98,6 +135,10 @@ if gate then
 end
 
 -- Alone.
+function GuildOS:LiteStatus()
+    for _, line in ipairs(statusLines(true)) do self:Print(line) end
+end
+
 local f = CreateFrame("Frame")
 f:RegisterEvent("ADDON_LOADED")
 f:SetScript("OnEvent", function(self, _, name)

@@ -415,6 +415,15 @@ local function handleCommand(msg)
     elseif msg == "myalts reset" then
         -- The account's answers to the login prompt forgotten (#449): it may ask about each character again.
         if GuildOS.AltAutoDetect then GuildOS.AltAutoDetect:ResetAnswers() end
+    elseif msg == "lite" then
+        -- GuildOS Lite's status (issue #480): Lite's own report, or Lite's word that it rests beside the full addon.
+        if GuildOS.LiteStatus then
+            GuildOS:LiteStatus()
+        elseif type(GuildOSLite_Status) == "function" then
+            for _, line in ipairs(GuildOSLite_Status()) do GuildOS:Print(line) end
+        else
+            GuildOS:Print(L["GuildOS Lite is not enabled."])
+        end
     elseif msg == "sync" then
         if GuildOS.CommSystem then
             GuildOS.CommSystem:FullSync()

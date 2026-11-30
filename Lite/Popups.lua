@@ -537,6 +537,6 @@ local function fullOnly()
     GuildOS:Print(L["That screen is in the full GuildOS. GuildOS Lite keeps the data and guildos.me working; type /gos for its settings."])
 end
 for _, name in ipairs({ "ShowCalendar", "ShowCoreSignupFrame", "ShowCraftFinder", "ShowCraftFor", "ShowRecruitBeacon",
-    "ShowTradeCouncil", "ShowWarnDialog", "ShowWishlistFrame", "ToggleGuildMap", "TogglePugInspector" }) do
+    "ShowTradeCouncil", "ShowWishlistFrame", "ToggleGuildMap", "TogglePugInspector" }) do
     if GuildOS[name] == nil then GuildOS[name] = fullOnly end
 end

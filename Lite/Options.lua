@@ -208,6 +208,183 @@ local function build()
               { L["Trim to plan"], function() slash("roster trim") end, w = 110 },
               { L["Raid plan"], function() slash("roster plan") end, w = 110 } })
     buttons({ { L["Paste a roster or cores code"], function() GuildOS:ShowImportPopup() end, w = 230 } })
+
+    -- ── Officers: what the site cannot write (attendance penalties, points, warnings) and the join requests ──
+    header(L["Officers"])
+    local offNote = line()
+    onRefresh(function() offNote:SetText(GuildOS:IsOfficer() and "" or L["|cffFF4444Officers only.|r"]) end)
+
+    -- The pool or scope picked: "" the guild's, else a core's name.
+    local function scopes()
+        local opts = { { value = "", text = L["Guild"] } }
+        local names = {}
+        for name in pairs(GuildOS.db and GuildOS.db.cores or {}) do names[#names + 1] = name end
+        table.sort(names)
+        for _, name in ipairs(names) do opts[#opts + 1] = { value = name, text = name } end
+        return opts
+    end
+    local function label(s2, x)
+        local fs = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        fs:SetPoint("TOPLEFT", x or PAD, y)
+        fs:SetText(s2)
+        return fs
+    end
+
+    -- Attendance penalties (CoreManager:SetPenalty: stamped and synced to the other officers and the site).
+    local CM = GuildOS.CoreManager
+    if CM and CM.SetPenalty then
+        line("GameFontNormalSmall"):SetText(L["Attendance penalties (%)"])
+        local scopeDD = UI:CreateDropdown(c, 180, 22)
+        scopeDD:SetPoint("TOPLEFT", PAD + 4, y)
+        y = y - ROW
+        local KEYS = { { "LATE", L["Late"] }, { "LEFT_EARLY", L["Left early"] } }
+        if GuildOS.ConsumableChecker then KEYS[#KEYS + 1] = { "NO_CONSUMES", L["No consumables"] } end
+        local boxes, x = {}, PAD + 4
+        for _, k in ipairs(KEYS) do
+            label(k[2], x)
+            local box = UI:CreateInput(c, 50, 22, { numeric = true, max = 3 })
+            box:SetPoint("TOPLEFT", x + 6, y - 14)
+            boxes[k[1]] = box
+            x = x + 110
+        end
+        local save = UI:CreateButton(c, L["Save"], 80, 22)
+        save:SetPoint("TOPLEFT", x, y - 14)
+        y = y - ROW - 18
+        local function load()
+            local p = CM:GetPenalties(scopeDD:GetValue() or "")
+            for key, box in pairs(boxes) do box:SetText(tostring(p[key] or 0)) end
+        end
+        scopeDD.onSelect = load
+        save:SetScript("OnClick", function()
+            if not GuildOS:IsOfficer() then GuildOS:Print(L["|cffFF4444Officers only.|r"]); return end
+            for key, box in pairs(boxes) do
+                local v = tonumber(box:GetText())
+                if v then CM:SetPenalty(key, v, scopeDD:GetValue() or "") end
+                box:ClearFocus()
+            end
+            load()
+            GuildOS:Print(L["Attendance penalties saved."])
+        end)
+        onRefresh(function()
+            local was = scopeDD:GetValue()
+            scopeDD:SetOptions(scopes())
+            scopeDD:SetValue(was or "")
+            load()
+        end)
+    end
+
+    -- Points (Points:AwardRow in the pool picked, as the Loot window's Accounts tab gives them).
+    local P = GuildOS.Points
+    if P then
+        line("GameFontNormalSmall"):SetText(L["Points"])
+        local poolDD = UI:CreateDropdown(c, 180, 22)
+        poolDD:SetPoint("TOPLEFT", PAD + 4, y)
+        y = y - ROW
+        label(L["Player"], PAD + 4); label(L["Points (+/-)"], PAD + 160); label(L["Reason"], PAD + 250)
+        local who = UI:CreateInput(c, 140, 22, { max = 48 })
+        who:SetPoint("TOPLEFT", PAD + 10, y - 14)
+        local amount = UI:CreateInput(c, 70, 22, { max = 7 })
+        amount:SetPoint("TOPLEFT", PAD + 166, y - 14)
+        local reason = UI:CreateInput(c, 150, 22, { max = 60 })
+        reason:SetPoint("TOPLEFT", PAD + 256, y - 14)
+        local apply = UI:CreateButton(c, L["Apply"], 80, 22)
+        apply:SetPoint("TOPLEFT", PAD + 414, y - 14)
+        y = y - ROW - 18
+        local balance = line()
+        local function scope() return poolDD:GetValue() or "" end
+        local function showBalance()
+            local name = strtrim(who:GetText() or "")
+            if name == "" or not GuildOS.db then balance:SetText(""); return end
+            local ok, v = pcall(P.InCore, P, scope(), P.Get, P, P:KeyOf(name))
+            balance:SetText(ok and string.format(L["%s has %s points in this pool."], name, tostring(v or 0)) or "")
+        end
+        who:HookScript("OnTextChanged", showBalance)
+        poolDD.onSelect = showBalance
+        apply:SetScript("OnClick", function()
+            local n = tonumber(amount:GetText())
+            if not n or n == 0 then GuildOS:Print(L["Type how many points."]); return end
+            local e, why = P:InCore(scope(), P.AwardRow, P, { name = who:GetText(), amount = math.abs(n),
+                note = reason:GetText(), charge = n < 0 })
+            if e then
+                GuildOS:Print(string.format(L["%s: %+d points (%s)"], e.name or who:GetText(), e.delta or n, e.reason or ""))
+                amount:SetText(""); reason:SetText("")
+            elseif why == "name" then
+                GuildOS:Print(L["Type who first."])
+            end
+            showBalance()
+        end)
+        onRefresh(function()
+            local was = poolDD:GetValue()
+            poolDD:SetOptions(scopes())
+            poolDD:SetValue(was or "")
+            showBalance()
+        end)
+    end
+
+    -- A warning (Discipline): the member and the reason, then the Warn window (as /gos warn).
+    local D = GuildOS.Discipline
+    if D then
+        line("GameFontNormalSmall"):SetText(L["Warn a member"])
+        local who = UI:CreateInput(c, 140, 22, { max = 48 })
+        who:SetPoint("TOPLEFT", PAD + 10, y)
+        local why = UI:CreateDropdown(c, 180, 22)
+        why:SetPoint("TOPLEFT", PAD + 166, y)
+        local reasons = {}
+        for _, r in ipairs(D.REASONS) do reasons[#reasons + 1] = { value = r, text = D.ReasonText(r) } end
+        why:SetOptions(reasons)
+        why:SetValue("conduct")
+        local go = UI:CreateButton(c, L["Warn"], 80, 22)
+        go:SetPoint("TOPLEFT", PAD + 356, y)
+        y = y - ROW - 4
+        go:SetScript("OnClick", function()
+            local name = strtrim(who:GetText() or "")
+            local key, shown = GuildOS:RosterKey(name)
+            if not key then GuildOS:Print(string.format(L["%s is not on the guild roster."], name)); return end
+            GuildOS:ShowWarnDialog(key, shown or name, { reason = why:GetValue() })
+        end)
+    end
+
+    -- The join requests (JoinRequests): who asked, Invite and Decline.
+    local JR = GuildOS.JoinRequests
+    if JR then
+        line("GameFontNormalSmall"):SetText(L["Join requests"])
+        local rows = {}
+        for i = 1, 5 do
+            local r = CreateFrame("Frame", nil, c)
+            r:SetSize(560, 22)
+            r:SetPoint("TOPLEFT", PAD + 4, y)
+            r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            r.text:SetPoint("LEFT", 0, 0)
+            r.text:SetWidth(360)
+            r.text:SetJustifyH("LEFT")
+            r.invite = UI:CreateButton(r, L["Invite"], 80, 20)
+            r.invite:SetPoint("LEFT", 370, 0)
+            r.decline = UI:CreateButton(r, L["Decline"], 80, 20)
+            r.decline:SetPoint("LEFT", r.invite, "RIGHT", 6, 0)
+            rows[i] = r
+            y = y - 24
+        end
+        local none = line()
+        local function fill()
+            local list = JR:List() or {}
+            none:SetText(#list == 0 and L["Nobody has asked to join yet."] or "")
+            for i, r in ipairs(rows) do
+                local q = list[i]
+                r:SetShown(q ~= nil)
+                if q then
+                    r.text:SetText(string.format("%s  %s %s  %s", q.character or "?", q.class or "", q.level or "",
+                        q.status == "open" and "" or ("(" .. tostring(q.status) .. ")")))
+                    local open = q.status == "open"
+                    r.invite:SetShown(open); r.decline:SetShown(open and JR:CanDecide())
+                    r.invite:SetEnabled(open and JR:CanInvite(q.id))
+                    r.invite:SetScript("OnClick", function() JR:Invite(q.id); fill() end)
+                    r.decline:SetScript("OnClick", function() JR:Decide(q.id, "declined"); fill() end)
+                end
+            end
+        end
+        JR:Listen(function() if panel:IsVisible() then GuildOS:SafeCall(fill) end end)
+        onRefresh(function() GuildOS:SafeCall(JR.Refresh, JR); fill() end)
+    end
     c:SetHeight(-y + PAD)
 end
 
