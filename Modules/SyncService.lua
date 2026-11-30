@@ -275,6 +275,54 @@ function SyncService:Publish(domain, action, data, opts)
 end
 
 ----------------------------------------------------------------------
+-- Publish, paced (2.9.5): the envelope waits its turn in one queue and the queue sends one every PACE seconds, the
+-- first at once. For the officers' backfills and a roster diff's records: dozens of envelopes, each serialized and
+-- compressed, all in one frame were a 25 to 240 ms stutter at login. Same arguments as Publish; the envelope is
+-- the same and goes to the same channel. Without a timer (off the game) it is sent at once.
+----------------------------------------------------------------------
+SyncService.PACE = 0.15
+SyncService.PACED_MAX = 400   -- envelopes waiting at most; past it the oldest give way
+
+function SyncService:PublishPaced(domain, action, data, opts)
+    if not (C_Timer and C_Timer.After) then return self:Publish(domain, action, data, opts) end
+    local q = self._paced
+    if not q then
+        q = { head = 1, tail = 0 }
+        self._paced = q
+    end
+    q.tail = q.tail + 1
+    q[q.tail] = { domain, action, data, opts }
+    if q.tail - q.head + 1 > self.PACED_MAX then
+        q[q.head] = nil
+        q.head = q.head + 1
+    end
+    if not q.running then
+        q.running = true
+        self:_PacedStep()
+    end
+end
+
+function SyncService:_PacedStep()
+    local q = self._paced
+    local item = q and q[q.head]
+    if not item then
+        if q then q.running, q.head, q.tail = false, 1, 0 end
+        return
+    end
+    q[q.head] = nil
+    q.head = q.head + 1
+    GuildOS:SafeCall(self.Publish, self, item[1], item[2], item[3], item[4])
+    -- The next one PACE seconds on, even when none waits yet: one queued meanwhile waits its turn too.
+    GuildOS.Compat.After(self.PACE, function() self:_PacedStep() end)
+end
+
+-- How many envelopes wait in the paced queue (tests, /gos perf).
+function SyncService:PacedPending()
+    local q = self._paced
+    return q and (q.tail - q.head + 1) or 0
+end
+
+----------------------------------------------------------------------
 -- ACK retry: resend the IDENTICAL envelope (same id) so a receiver that
 -- already applied it dedups it (no double-apply) but one that missed it
 -- gets a second chance. Gives up after one retry.

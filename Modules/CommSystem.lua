@@ -595,8 +595,10 @@ function CommSystem:HandleBroadcast(sender, data, channel)
     local realm = playerData.realm
     if (not realm or realm == "") and not GuildOS:GetClientRealm() then realm = sender:match("^[^-]+%-(.+)$") end
     -- The name is the sender's: a broadcast is always its own author's data, and on WoW: Forever
-    -- 0.56.0 sends only the first name while the sender carries the surname (issue #26).
-    local name = sender:match("^([^-]+)") or playerData.name
+    -- 0.56.0 sends only the first name while the sender carries the surname (issue #26). There the sender is
+    -- "First-Surname" (#448): ShortName turns it into the roster's "First Surname", where a cut at the hyphen
+    -- filed the member under the first name alone, a key no roster line has (2.9.5). Elsewhere it is that cut.
+    local name = GuildOS:ShortName(sender) or playerData.name
     playerData.name = name
     local key = GuildOS:GetPlayerKey(name, realm)
 

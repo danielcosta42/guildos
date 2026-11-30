@@ -46,6 +46,9 @@ MemberHistory.SCHEMA = 1           -- db.schema.history: 1 = MAX_KEYS 1500 appli
 MemberHistory.OUTBOX = 25          -- records re-sent at login (like the Roster Log's backfill)
 MemberHistory.SCAN_GAP = 60        -- seconds between two roster diffs (issue #324: a big guild's bursts)
 MemberHistory.SETTLE_SECONDS = 45  -- after login: the other officers' audit backfill arrives first
+MemberHistory.SLICE = 25           -- changes of one diff applied a frame (2.9.5)
+MemberHistory.HIST_BATCH = 16      -- records of one diff per envelope to the officers (2.9.5)
+MemberHistory.HIST_BATCH_MAX = 40  -- records taken from one envelope off the network
 local NEAR = 300                   -- seconds within which two exact records of one change are one
 local FUTURE_SLACK = 300           -- a record's time may run this far past this client's clock
 local STR_MAX = 48                 -- bytes of a name or rank off the network
@@ -602,13 +605,15 @@ end
 
 local function noteWire(k, n) return { k = k, x = n.text, a = n.author, t = n.ts, r = n.rev } end
 
-local function publishNotes(items)
+-- `paced`: a backfill's, one envelope every SyncService.PACE seconds (2.9.5).
+local function publishNotes(items, paced)
     local SS = GuildOS.SyncService
     if not SS or #items == 0 then return end
+    local send = paced and SS.PublishPaced or SS.Publish
     for i = 1, #items, MemberHistory.NOTE_BATCH do
         local batch = {}
         for j = i, math.min(i + MemberHistory.NOTE_BATCH - 1, #items) do batch[#batch + 1] = items[j] end
-        SS:Publish(MemberHistory.NOTE_DOMAIN, "set", { notes = batch }, { priority = "BULK" })
+        send(SS, MemberHistory.NOTE_DOMAIN, "set", { notes = batch }, { priority = "BULK" })
     end
 end
 
@@ -674,7 +679,7 @@ function MemberHistory:BackfillNotes()
     end
     table.sort(items, function(a, b) return (a.r or 0) > (b.r or 0) end)
     for i = #items, self.NOTE_BACKFILL + 1, -1 do items[i] = nil end
-    publishNotes(items)
+    publishNotes(items, true)
 end
 
 ----------------------------------------------------------------------
@@ -745,23 +750,45 @@ local function recId(rec)
     return string.format("%s|%s|%d", rec.k, rec.a, math.floor(rec.t / 60))
 end
 
--- A record of this client's diff to the other officers, kept for the next login's backfill.
-function MemberHistory:_Publish(rec)
+-- A record of this client's diff to the other officers, kept for the next login's backfill. With `batch` (a diff's
+-- list, Scan) it waits there and goes HIST_BATCH to an envelope (2.9.5: one envelope a change made 240 of them at a
+-- login); alone, it goes now.
+function MemberHistory:_Publish(rec, batch)
     rec.id = recId(rec)
     session().seen[rec.id] = true
     local out = GuildOS.db.memberHistoryOut
     out[#out + 1] = rec
     trim(out, self.OUTBOX)
+    if batch then
+        batch[#batch + 1] = rec
+        if #batch >= self.HIST_BATCH then self:_FlushBatch(batch) end
+        return
+    end
     if GuildOS.SyncService and GuildOS:IsOfficer() then
         GuildOS.SyncService:Publish("audit", "hist", { r = rec })
     end
 end
 
--- At login (CommSystem's request answer, through RosterLog:Backfill): the last records again.
+-- A diff's records waiting in `batch`, in one envelope ({ rs = { rec, ... } }), paced with the other sync sends
+-- (SyncService:PublishPaced). A batch of one goes as the single record a client before 2.9.5 reads ({ r = rec }).
+-- A client before 2.9.5 ignores a batch: that officer's own diff, or this client's next backfill, brings the change.
+function MemberHistory:_FlushBatch(batch)
+    if type(batch) ~= "table" or #batch == 0 then return end
+    local list = {}
+    for i = 1, #batch do list[i] = batch[i]; batch[i] = nil end
+    local SS = GuildOS.SyncService
+    if not (SS and GuildOS:IsOfficer()) then return end
+    local data = #list == 1 and { r = list[1] } or { rs = list }
+    if SS.PublishPaced then SS:PublishPaced("audit", "hist", data) else SS:Publish("audit", "hist", data) end
+end
+
+-- At login (CommSystem's request answer, through RosterLog:Backfill): the last records again, one envelope each as
+-- every client reads them, paced (2.9.5: all in one frame was a stutter).
 function MemberHistory:Backfill()
     if not (GuildOS.SyncService and GuildOS:IsOfficer() and GuildOS.db and GuildOS.db.memberHistoryOut) then return end
+    local SS = GuildOS.SyncService
     for _, rec in ipairs(GuildOS.db.memberHistoryOut) do
-        GuildOS.SyncService:Publish("audit", "hist", { r = rec })
+        if SS.PublishPaced then SS:PublishPaced("audit", "hist", { r = rec }) else SS:Publish("audit", "hist", { r = rec }) end
     end
     self:BackfillNotes()
 end
@@ -791,7 +818,15 @@ end
 -- officer's client only, once per id.
 function MemberHistory:OnSync(data)
     if type(data) ~= "table" or not mayRecord() then return end
-    local rec = MemberHistory.ValidRecord(data.r, GetServerTime())
+    -- A batch of a diff's records (2.9.5, `rs`) or the single record every version sends (`r`).
+    if type(data.rs) == "table" then
+        for i = 1, math.min(#data.rs, self.HIST_BATCH_MAX) do self:_TakeRecord(data.rs[i]) end
+    end
+    if data.r ~= nil then self:_TakeRecord(data.r) end
+end
+
+function MemberHistory:_TakeRecord(raw)
+    local rec = MemberHistory.ValidRecord(raw, GetServerTime())
     if not rec then return end
     local id = recId(rec)
     local seen = session().seen
@@ -895,6 +930,25 @@ local function logLocal(action, key, detail, author, rejoin)
         rejoin = rejoin or nil, timestamp = GetServerTime(), loc = true })
 end
 
+-- The frame whose OnUpdate carries a long diff on, a slice a frame (MemberHistory:_ScanSlice).
+local sliceFrame   -- made the first time a diff needs a second frame
+local function onSliceFrame()
+    local j = session().scanning
+    if not j then
+        if sliceFrame then sliceFrame:SetScript("OnUpdate", nil) end
+        return
+    end
+    GuildOS:SafeCall(MemberHistory._ScanSlice, MemberHistory, j)
+end
+
+local function startSlices()
+    if not sliceFrame then
+        local make = rawget(GuildOS, "CountedCreateFrame") or CreateFrame   -- counted: /gos debug mem
+        sliceFrame = make("Frame")
+    end
+    sliceFrame:SetScript("OnUpdate", onSliceFrame)
+end
+
 -- The roster against the one last seen, at most every SCAN_GAP seconds (Core's roster pass calls it).
 function MemberHistory:Schedule()
     GuildOS:Coalesce("memberHistory", self.SCAN_GAP, function() GuildOS:SafeCall(self.Scan, self) end)
@@ -907,6 +961,8 @@ end
 function MemberHistory:Scan()
     local st = session()
     if not st.settled then return end
+    -- A diff still going through its slices: this look comes after it (the roster rows are shared).
+    if st.scanning then st.rescan = true; return end
     local db = GuildOS.db
     if not (db and db.memberHistory and IsInGuild() and GuildOS:IsOnGuildDB()) then return end
     if select(3, GetGuildInfo("player")) == nil or not GuildOS:IsOfficer() then return end
@@ -973,58 +1029,93 @@ function MemberHistory:Scan()
         end
         changes = kept
     end
-    for _, c in ipairs(changes) do
-        local k = c.key
-        if c.kind == "join" then
-            local past = self:Describe(short(k), k)   -- before the join opens a passage
-            local backInfo = self:ReturnInfo(k, now)
-            local res = MemberHistory.ApplyJoin(h, k, now, true)
-            joined[#joined + 1] = short(k)
-            added = true
-            if res == "join" or res == "rejoin" then
-                logLocal("join", k, sinceLogin, nil, res == "rejoin")
-                self:_Publish({ k = k, a = "j", t = now, e = true })
-                if res == "rejoin" then
-                    self:Say(past)
-                    if backInfo and GuildOS.Departure then
-                        GuildOS:SafeCall(GuildOS.Departure.OnReturn, GuildOS.Departure, k, short(k), backInfo)
-                    end
+    local j = { now = now, h = h, base = base, rows = rows, held = held, changes = changes, sinceLogin = sinceLogin,
+        first = first, joined = joined, gone = gone, ranked = ranked, back = back, added = added, batch = {}, i = 1 }
+    st.scanning = j
+    -- A diff of a few lines is over when Scan returns; a longer one starts on the next frame, this one having read
+    -- the whole roster already.
+    if #changes > self.SLICE then return startSlices() end
+    self:_ScanSlice(j)
+end
+
+-- One change of a diff (Scan): into the history, the log, the departure popup and the batch for the officers.
+function MemberHistory:_ApplyChange(j, c)
+    local now, h, base, sinceLogin = j.now, j.h, j.base, j.sinceLogin
+    local joined, gone, ranked, back = j.joined, j.gone, j.ranked, j.back
+    local k = c.key
+    if c.kind == "join" then
+        local past = self:Describe(short(k), k)   -- before the join opens a passage
+        local backInfo = self:ReturnInfo(k, now)
+        local res = MemberHistory.ApplyJoin(h, k, now, true)
+        joined[#joined + 1] = short(k)
+        j.added = true
+        if res == "join" or res == "rejoin" then
+            logLocal("join", k, sinceLogin, nil, res == "rejoin")
+            self:_Publish({ k = k, a = "j", t = now, e = true }, j.batch)
+            if res == "rejoin" then
+                self:Say(past)
+                if backInfo and GuildOS.Departure then
+                    GuildOS:SafeCall(GuildOS.Departure.OnReturn, GuildOS.Departure, k, short(k), backInfo)
                 end
             end
-        elseif c.kind == "gone" then
-            local changed = MemberHistory.ApplyLeave(h, k, now, "gone", nil, true)
-            local last = self:LastLeft(k)
-            gone[#gone + 1] = short(k) .. (last and last.how == "kick" and last.by and (" (" .. string.format(L["removed by %s"], last.by) .. ")") or "")
-            if changed then
-                logLocal("gone", k, sinceLogin)
-                self:_Publish({ k = k, a = "l", t = now, e = true, h = "gone" })
-                -- Nobody saw the game's line here: the departure popup asks about it (deduped with the line, #449).
-                if GuildOS.Departure then GuildOS:SafeCall(GuildOS.Departure.OnGone, GuildOS.Departure, k, now) end
-            end
-            base.m[k] = nil
-        elseif c.kind == "rank" then
-            ranked[#ranked + 1] = short(k)
-            if MemberHistory.ApplyRank(h, k, now, c.from, c.to, nil, true) then
-                logLocal(c.up and "promote" or "demote", k, c.to)
-                self:_Publish({ k = k, a = "r", t = now, e = true, f = c.from, to = c.to })
-            end
-        elseif c.kind == "level" then
-            logLocal("level", k, string.format("%d > %d", c.from, c.to))
-        elseif c.kind == "note" then
-            logLocal("note", k, GuildOS:SanitizeUserText(c.to, 31))
-        elseif c.kind == "onote" then
-            logLocal("onote", k, GuildOS:SanitizeUserText(c.to, 31))
-        elseif c.kind == "back" then
-            logLocal("back", k, string.format(L["after %d days offline"], c.days))
-            back[#back + 1] = string.format("%s (%d)", short(k), c.days)
         end
+    elseif c.kind == "gone" then
+        local changed = MemberHistory.ApplyLeave(h, k, now, "gone", nil, true)
+        local last = self:LastLeft(k)
+        gone[#gone + 1] = short(k) .. (last and last.how == "kick" and last.by and (" (" .. string.format(L["removed by %s"], last.by) .. ")") or "")
+        if changed then
+            logLocal("gone", k, sinceLogin)
+            self:_Publish({ k = k, a = "l", t = now, e = true, h = "gone" }, j.batch)
+            -- Nobody saw the game's line here: the departure popup asks about it (deduped with the line, #449).
+            if GuildOS.Departure then GuildOS:SafeCall(GuildOS.Departure.OnGone, GuildOS.Departure, k, now) end
+        end
+        base.m[k] = nil
+    elseif c.kind == "rank" then
+        ranked[#ranked + 1] = short(k)
+        if MemberHistory.ApplyRank(h, k, now, c.from, c.to, nil, true) then
+            logLocal(c.up and "promote" or "demote", k, c.to)
+            self:_Publish({ k = k, a = "r", t = now, e = true, f = c.from, to = c.to }, j.batch)
+        end
+    elseif c.kind == "level" then
+        logLocal("level", k, string.format("%d > %d", c.from, c.to))
+    elseif c.kind == "note" then
+        logLocal("note", k, GuildOS:SanitizeUserText(c.to, 31))
+    elseif c.kind == "onote" then
+        logLocal("onote", k, GuildOS:SanitizeUserText(c.to, 31))
+    elseif c.kind == "back" then
+        logLocal("back", k, string.format(L["after %d days offline"], c.days))
+        back[#back + 1] = string.format("%s (%d)", short(k), c.days)
     end
-    snapshot(rows, base.m)
-    for _, p in ipairs(held or {}) do base.m[p.new] = nil end   -- still asked about: the next diff sees it again
-    base.at = now
-    if added then MemberHistory.Cap(h, self.MAX_KEYS) end
-    if #changes > 0 and GuildOS.RosterLog then GuildOS.RosterLog:Refresh() end
-    if first and (#joined + #gone + #ranked) > 0 then
+end
+
+-- A diff's changes SLICE at a time, the rest on the next frame (2.9.5): a login after a week away could bring
+-- 700 lines (levels, notes, ranks) and took 240 ms of one frame in a guild of 232. Then what the diff ends with: the snapshot, the line "since
+-- your last login" and the last batch of records.
+function MemberHistory:_ScanSlice(j)
+    local st = session()
+    if st.scanning ~= j then return end
+    local changes = j.changes
+    local stop = math.min(#changes, j.i + self.SLICE - 1)
+    for i = j.i, stop do
+        GuildOS:SafeCall(self._ApplyChange, self, j, changes[i])
+    end
+    j.i = stop + 1
+    if j.i <= #changes then return startSlices() end
+    if sliceFrame then sliceFrame:SetScript("OnUpdate", nil) end
+    st.scanning = nil
+    self:_FlushBatch(j.batch)
+    self:_ScanEnd(j)
+end
+
+function MemberHistory:_ScanEnd(j)
+    local h, base = j.h, j.base
+    local joined, gone, ranked, back = j.joined, j.gone, j.ranked, j.back
+    snapshot(j.rows, base.m)
+    for _, p in ipairs(j.held or {}) do base.m[p.new] = nil end   -- still asked about: the next diff sees it again
+    base.at = j.now
+    if j.added then MemberHistory.Cap(h, self.MAX_KEYS) end
+    if #j.changes > 0 and GuildOS.RosterLog then GuildOS.RosterLog:Refresh() end
+    if j.first and (#joined + #gone + #ranked) > 0 then
         local parts = {}
         if #joined > 0 then parts[#parts + 1] = string.format(L["%d joined (%s)"], #joined, names(joined)) end
         if #gone > 0 then parts[#parts + 1] = string.format(L["%d left or were removed (%s)"], #gone, names(gone)) end
@@ -1035,6 +1126,7 @@ function MemberHistory:Scan()
     -- them online from now on, so the next look does not see the return again).
     if #back > 0 and self:BackDays() > 0 then
         self:Say(string.format(L["Back after a long time offline (days): %s"], names(back)))
+
     end
 end
 

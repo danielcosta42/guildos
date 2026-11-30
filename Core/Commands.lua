@@ -32,6 +32,9 @@ local function countOf(t)
     return n
 end
 function GuildOS:PrintMemoryReport()
+    -- Said before the collection (2.9.5): with a big saved file it can hold the game a moment, and a command that
+    -- froze and printed nothing read as a hang.
+    GuildOS:Print(L["Measuring GuildOS's memory: a full garbage collection, the game may stall for a moment..."])
     local before = GuildOS.Compat.AddonMemoryKB("GuildOS")
     collectgarbage("collect")
     local after = GuildOS.Compat.AddonMemoryKB("GuildOS")
@@ -1119,6 +1122,35 @@ local function handleCommand(msg)
     end
 end
 
+-- A command that raises says so in the chat (2.9.5): the error and where it came from, a few lines of the stack,
+-- also kept in the session's errors (/gos debug errors). The client's own error frame may be off, and a command
+-- that printed nothing was all a report had to go on.
+local TRACE_LINES = 4
+function GuildOS:ReportCommandError(msg, err, trace)
+    local text = tostring(err)
+    GuildOS:RecordError("/gos " .. tostring(msg) .. ": " .. text)   -- which prints it itself in debug mode
+    if not GuildOS.Logger.debug then GuildOS:Print("|cffFF4444[error]|r /gos " .. tostring(msg) .. ": " .. text) end
+    local n = 0
+    for line in tostring(trace or ""):gmatch("[^\n]+") do
+        line = strtrim(line)
+        if line ~= "" and not line:find("^stack traceback") and not line:find("xpcall", 1, true) then
+            n = n + 1
+            GuildOS:Print("|cff888888  " .. line .. "|r")
+            if n >= TRACE_LINES then break end
+        end
+    end
+end
+
+local function guardedCommand(msg)
+    local trace
+    local ok, err = xpcall(function() return handleCommand(msg) end, function(e)
+        trace = debugstack and debugstack(2, TRACE_LINES + 2, 0)
+        if (trace == nil or trace == "") and debug and debug.traceback then trace = debug.traceback("", 2) end
+        return e
+    end)
+    if not ok then GuildOS:ReportCommandError(msg, err, trace) end
+end
+
 -- Dispatch: /guildos and /gos (primary)
-SlashCmdList["GUILDOS"] = handleCommand
+SlashCmdList["GUILDOS"] = guardedCommand
 

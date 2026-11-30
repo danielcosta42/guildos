@@ -321,6 +321,7 @@ function ALLOC_HARNESS(H)
       return true
     end
     Import._allyRaw, Import._allyData = nil, nil
+    Import:_ReadAllianceNow()   -- the whole read at once (off the game only)
     local whole = Import:AllianceBlock()
     local ok, where = same(a, whole, "block")
     check(ok, "the block read ahead is the block read in one go (" .. tostring(where) .. ")")
@@ -341,8 +342,13 @@ function ALLOC_HARNESS(H)
       Import:WarmAlliance()
       for _ = 1, 3 do H.stepFrame() end
       check(Import._allyRaw == nil, "three frames in, the read ahead is under way")
+      -- Asked for halfway (the Hall opening, a chat filter): nothing yet, and nothing read there (2.9.5).
+      local t0 = os.clock()
+      check(Import:AllianceBlock() == nil and Import._allyRaw == nil, "asked for halfway, no block yet: the read is not done there")
+      check((os.clock() - t0) * 1000 < 20, "and asking costs nothing like the read")
+      for _ = 1, 600 do H.stepFrame() end
       ok, where = same(Import:AllianceBlock(), whole, "block")
-      check(ok and Import._allyRaw == ALLY, "asked for halfway, the read ahead is finished there and then (" .. tostring(where) .. ")")
+      check(ok and Import._allyRaw == ALLY, "then the read ahead, frame by frame, gives the same block (" .. tostring(where) .. ")")
     end
     check(Import:GuildBlock() ~= nil and #(Import:SiteEvents() or {}) == 10, "the GOSGILD1 reads, with its events")
     check(#(GuildOS.RaidTools:SiteRaids()) == 10, "the ten raids read")

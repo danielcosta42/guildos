@@ -1139,41 +1139,56 @@ function Perf:Reset()
     GuildOS.State.perf = { rows = {}, since = GetTime() }
 end
 
--- What /gos perf says: the game's own profiler when this client has one, then every label by time spent.
-function Perf:Lines()
+-- What /gos perf says: the game's own profiler when this client has one, then every label by time spent. Each line
+-- goes to `emit` as soon as it is made, and each is made apart (2.9.5): one that raises is skipped, the others are
+-- still said, and the header is said before anything else is read.
+function Perf:EachLine(emit)
     local st = GuildOS.State.perf
-    local mins = math.max(1, math.floor((GetTime() - (st.since or GetTime())) / 60 + 0.5))
-    local lines = { string.format(L["GuildOS performance, last %d min:"], mins) }
-    local cpu = GuildOS.Compat.AddOnCPU("GuildOS")
-    if cpu then
-        lines[#lines + 1] = string.format(L["Game profiler: GuildOS %.2f ms a frame now, %.2f this session, peak %.1f ms; every addon %.2f ms a frame."],
-            cpu.recent or 0, cpu.session or 0, cpu.peak or 0, cpu.all or 0)
-    else
-        lines[#lines + 1] = L["This client has no addon profiler; the times below are GuildOS's own."]
+    local mins = 1
+    pcall(function() mins = math.max(1, math.floor((GetTime() - (st.since or GetTime())) / 60 + 0.5)) end)
+    local function line(build)
+        local ok, text = pcall(build)
+        if ok and type(text) == "string" then emit(text) end
     end
+    line(function() return string.format(L["GuildOS performance, last %d min:"], mins) end)
+    line(function()
+        local cpu = GuildOS.Compat.AddOnCPU("GuildOS")
+        if cpu then
+            return string.format(L["Game profiler: GuildOS %.2f ms a frame now, %.2f this session, peak %.1f ms; every addon %.2f ms a frame."],
+                cpu.recent or 0, cpu.session or 0, cpu.peak or 0, cpu.all or 0)
+        end
+        return L["This client has no addon profiler; the times below are GuildOS's own."]
+    end)
     local rows = {}
-    for label, row in pairs(st.rows) do rows[#rows + 1] = { label = label, row = row } end
+    for label, row in pairs(st.rows or {}) do rows[#rows + 1] = { label = label, row = row } end
     if #rows == 0 then
-        lines[#lines + 1] = L["Nothing measured yet."]
-        return lines
+        line(function() return L["Nothing measured yet."] end)
+        return
     end
-    table.sort(rows, function(a, b)
+    pcall(table.sort, rows, function(a, b)
         if a.row.ms ~= b.row.ms then return a.row.ms > b.row.ms end
         if a.row.n ~= b.row.n then return a.row.n > b.row.n end
         return a.label < b.label
     end)
     for _, r in ipairs(rows) do
-        local row = r.row
-        local line = string.format("%s: %d (%.1f/min)", r.label, row.n, row.n / mins)
-        if row.ms > 0 then line = line .. string.format(", %.0f ms, max %.1f", row.ms, row.max) end
-        if row.bytes > 0 then line = line .. string.format(", %.1f KB", row.bytes / 1024) end
-        lines[#lines + 1] = line
+        line(function()
+            local row = r.row
+            local text = string.format("%s: %d (%.1f/min)", tostring(r.label), row.n, row.n / mins)
+            if row.ms > 0 then text = text .. string.format(", %.0f ms, max %.1f", row.ms, row.max) end
+            if row.bytes > 0 then text = text .. string.format(", %.1f KB", row.bytes / 1024) end
+            return text
+        end)
     end
+end
+
+function Perf:Lines()
+    local lines = {}
+    self:EachLine(function(text) lines[#lines + 1] = text end)
     return lines
 end
 
 function Perf:Print()
-    for _, line in ipairs(self:Lines()) do GuildOS:Print(line) end
+    self:EachLine(function(text) GuildOS:Print(text) end)
 end
 
 ----------------------------------------------------------------------

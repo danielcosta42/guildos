@@ -41,11 +41,17 @@ local GUILD = "Ashen Vow"
 local published = {}
 
 DEFAULT_CHAT_FRAME = { AddMessage = function() end }
+local FRAMES = {}
 function CreateFrame()
   local f = {}
   function f:RegisterEvent() end
-  function f:SetScript() end
+  function f:SetScript(name, fn) self[name] = fn end
+  FRAMES[#FRAMES + 1] = f
   return f
+end
+-- One frame of the client: every frame's OnUpdate (the alliance's read ahead).
+local function stepFrame()
+  for _, f in ipairs(FRAMES) do if f.OnUpdate then f.OnUpdate(f, 0.016) end end
 end
 function hooksecurefunc() end
 function GetBuildInfo() return "1.60.1", "70205", "", 16001 end
@@ -326,23 +332,26 @@ local function pack(fmt, t)
 end
 fresh()
 GuildOSInbox = { ALLY_GILD, ALLY }
-local ab = Import:AllianceBlock()
+-- In play the block is the read ahead's, a few milliseconds a frame (tools/alliance-block-ready.lua); here each one is
+-- read at once, then asked for.
+local function allyNow() Import:_ReadAllianceNow(); return Import:AllianceBlock() end
+local ab = allyNow()
 check(ab and ab.guild == "Ashen Vow" and ab.alliance.tag == "PACTO" and ab.alliance.version == 3
   and ab.alliance.name == "Pacto do Sul" and #ab.guilds == 3, "the site's own GOSALLY1 reads")
 check(ab.guilds[1].self and #ab.guilds[1].members == 0 and #ab.guilds[2].members == 2, "our own guild carries nobody")
 check(ab.raids[1].title == "Onyxia" and ab.raids[2].title == "Molten Core", "the raids, soonest first")
-check(Import:AllianceBlock() == ab, "decoded once per load")
+check(allyNow() == ab, "decoded once per load")
 check(Import:GuildBlock().alliance.code == "GOS=PACTO:AbCdE12345", "the GOSGILD1 beside it carries the code")
 GUILD = "Outra Guilda"
-check(Import:AllianceBlock() == nil, "another guild's GOSALLY1 is ignored")
+check(allyNow() == nil, "another guild's GOSALLY1 is ignored")
 GUILD = "ashen VOW"
-check(Import:AllianceBlock() ~= nil, "capitals aside")
+check(allyNow() ~= nil, "capitals aside")
 GUILD = "Ashen Vow"
 NOW = ab.at + 7 * DAY + 1
-check(Import:AllianceBlock() == nil, "over a week old is a companion that stopped")
+check(allyNow() == nil, "over a week old is a companion that stopped")
 NOW = LAUNCH + 20 * DAY
 GuildOS.db.settings.companion = false
-check(Import:AllianceBlock() == nil, "the companion off: nothing")
+check(allyNow() == nil, "the companion off: nothing")
 GuildOS.db.settings.companion = true
 local base = { fmt = "GOSALLY1", v = 1, guild = "Ashen Vow", at = NOW - 3600,
                alliance = { name = "Pacto do Sul", tag = "PACTO", version = 3 }, guilds = {}, raids = {} }
@@ -353,26 +362,26 @@ local function variant(extra)
   return t
 end
 GuildOSInbox = { pack("GOSALLY1", variant({ realm = "Firemaw" })) }
-check(Import:AllianceBlock() == nil, "on WoW: Forever a block naming a realm is another game's, and ignored")
+check(allyNow() == nil, "on WoW: Forever a block naming a realm is another game's, and ignored")
 GuildOSInbox = { pack("GOSALLY1", variant({})) }
-check(Import:AllianceBlock() ~= nil, "and this game's, naming none, reads")
+check(allyNow() ~= nil, "and this game's, naming none, reads")
 GuildOSInbox = { pack("GOSALLY1", variant({ v = 2 })) }
-check(Import:AllianceBlock() == nil, "a v2 is a breaking change: not read")
+check(allyNow() == nil, "a v2 is a breaking change: not read")
 GuildOSInbox = { (pack("GOSALLY1", variant({ fmt = "GOSGILD1" }))) }
-check(Import:AllianceBlock() == nil, "a block whose fmt is another's is not one")
+check(allyNow() == nil, "a block whose fmt is another's is not one")
 GuildOSInbox = { "GOSALLY1:notareal(block)" }
-check(Import:AllianceBlock() == nil, "a damaged one is dropped")
+check(allyNow() == nil, "a damaged one is dropped")
 GuildOSInbox = { "GOSALLY1:" .. string.rep("A", Import.ALLY_MAX + 1) }
-check(Import:AllianceBlock() == nil, "a body over 256 KiB is refused before it is decoded")
+check(allyNow() == nil, "a body over 256 KiB is refused before it is decoded")
 GuildOSInbox = { "GOSALLY1:abc|cff$%" }
-check(Import:AllianceBlock() == nil, "a body outside the print alphabet is refused")
+check(allyNow() == nil, "a body outside the print alphabet is refused")
 local keepJson = Import.ALLY_JSON_MAX
 Import.ALLY_JSON_MAX = 200
 GuildOSInbox = { pack("GOSALLY1", variant({ guilds = { { name = "Iron Pact", members = {
   { key = "X", name = string.rep("x", 40), class = "MAGE", level = 1 },
   { key = "Y", name = string.rep("y", 40), class = "MAGE", level = 1 },
   { key = "Z", name = string.rep("z", 40), class = "MAGE", level = 1 } } } } })) }
-check(Import:AllianceBlock() == nil, "a body that inflates past its cap is refused before it is parsed")
+check(allyNow() == nil, "a body that inflates past its cap is refused before it is parsed")
 Import.ALLY_JSON_MAX = keepJson
 -- Review 3: the cap stops the inflating itself. A 2 MB run deflates to a few kilobytes; read with a 100 KB cap it is
 -- refused by LibDeflate:DecompressDeflateLimited before the whole of it is ever built.
@@ -393,10 +402,50 @@ local stored = LD:CompressDeflate(string.rep("x", 1), { level = 0 })
 check(LD:DecompressDeflateLimited(stored, 10) == "x", "a stored block reads too")
 Import.ALLY_JSON_MAX = 100000
 GuildOSInbox = { "GOSALLY1:" .. LD:EncodeForPrint(bomb) }
-check(Import:AllianceBlock() == nil, "a GOSALLY1 made to inflate a thousandfold is refused while it inflates")
+check(allyNow() == nil, "a GOSALLY1 made to inflate a thousandfold is refused while it inflates")
 Import.ALLY_JSON_MAX = keepJson
 GuildOSInbox = nil
-check(Import:AllianceBlock() == nil, "no inbox: nothing")
+check(allyNow() == nil, "no inbox: nothing")
+
+-- ── The read ahead (2.9.5): asking for the block never reads it ──────────
+-- The GOSALLY1 is read a few milliseconds a frame from ALLY_WARM_DELAY seconds after login. Whatever asks before it
+-- is done (the Hall, a chat filter, the roster's "as of") gets nil, or the block read before, and never pays for the
+-- whole read in its own frame: it took up to 420 ms there.
+do
+  fresh()
+  GuildOSInbox = { ALLY_GILD, ALLY }
+  Import._allyRaw, Import._allyData, Import._allyPrevData, Import._allyWarmDue = nil, nil, nil, nil
+  local decodes = 0
+  local rawDecode = LD.DecodeForPrint
+  LD.DecodeForPrint = function(...) decodes = decodes + 1; return rawDecode(...) end
+  check(Import:AllianceBlock() == nil and Import:AllianceBlockIfRead() == nil, "before the read ahead: nil")
+  check(decodes == 0 and Import._allyRaw == nil, "and nothing was read to answer")
+  stepFrame()
+  check(Import._allyRaw == nil, "nor started before its time (the login's work goes first)")
+  Import:WarmAlliance()   -- ALLY_WARM_DELAY after login
+  check(Import:AllianceBlock() == nil, "under way: still nil")
+  for _ = 1, 200 do
+    if Import._allyRaw then break end
+    stepFrame()
+  end
+  local block = Import:AllianceBlock()
+  check(block and block.alliance.tag == "PACTO" and #block.guilds == 3, "once read, the block")
+  check(Import:AllianceBlockIfRead() == block, "and for the hidden channel's checks too")
+  -- Another string in the inbox (the companion's next one): the block read before stands until it is read too,
+  -- and asking after the read ahead's time starts it.
+  local base2 = { fmt = "GOSALLY1", v = 1, guild = "Ashen Vow", at = NOW - 600,
+                  alliance = { name = "Pacto do Sul", tag = "PACTO", version = 3 }, guilds = {}, raids = {} }
+  GuildOSInbox = { ALLY_GILD, pack("GOSALLY1", base2) }
+  decodes = 0
+  check(Import:AllianceBlock() == block and decodes == 0, "a new string: the block read before, nothing read now")
+  for _ = 1, 200 do
+    if Import._allyRaw then break end
+    stepFrame()
+  end
+  local block2 = Import:AllianceBlock()
+  check(block2 and block2 ~= block and #block2.guilds == 0 and block2.at == NOW - 600, "then the new one, read ahead")
+  LD.DecodeForPrint = rawDecode
+end
 
 -- Every field held to the contract, a part that fails passed over alone (pure, ReadAlliance).
 local R = Import.ReadAlliance
@@ -458,6 +507,7 @@ Link:SyncSite()
 check(A:Get() == nil and #A:Directory() == 0, "a GOSALLY1 beside a GOSGILD1 with no alliance is nobody's: no directory")
 GuildOSInbox = { ALLY_GILD, ALLY }
 Link:SyncSite()
+Import:_ReadAllianceNow()   -- the read ahead, over (in play a few milliseconds a frame)
 check(A:Get() and A:FromSite() and A:Name() == "Pacto do Sul", "the GOSGILD1's code is the alliance")
 -- What this guild receives (GOSGILD1.alliance.share, site spec 123): GOSALLY1 is read as ever, shown as received.
 check(#A:Directory() == 0 and #A:OpenRaids() == 0 and #A:FindCrafters(2302) == 0,

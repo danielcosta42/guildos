@@ -123,7 +123,15 @@ local function deliver(msg, sender)
   CS:OnMessageReceived("S:" .. msg.t .. ":" .. msg.data, "GUILD", sender)
 end
 local function K(name) return GuildOS:GetPlayerKey(name) end
-local function hist(m) local env = store[m.data]; return env and env.dom == "audit" and env.act == "hist" and env.data.r end
+-- The records of a "hist" envelope: the single one every version sends ({ r }) or a diff's batch (2.9.5, { rs }).
+local function hist(m)
+  local env = store[m.data]
+  if not (env and env.dom == "audit" and env.act == "hist") then return nil end
+  if env.data.rs then return env.data.rs end
+  return env.data.r and { env.data.r } or nil
+end
+-- The paced queue's timers (SyncService:PublishPaced, one envelope every PACE seconds), run now.
+local function drainPaced() repeat local more = SS:PacedPending() > 0; SS:_PacedStep() until not more end
 
 -- ── 1. Days: the client's calendar, whatever the zone or the year ─────────
 check(MH.DayNumber(1970, 1, 1) == 0, "1970-01-01 is day 0")
@@ -299,7 +307,8 @@ end
 check(gone and gone.loc and gone.detail == "since your last login", "the log: Old gone, since the last login")
 check(level and level.detail == "58 > 60", "the log: Mem's 60")
 local recs = {}
-for _, m in ipairs(sent) do local r = hist(m); if r then recs[#recs + 1] = r end end
+drainPaced()
+for _, m in ipairs(sent) do for _, r in ipairs(hist(m) or {}) do recs[#recs + 1] = r end end
 check(#recs == 2, "two records to the officers: Old's departure and New's join")
 printed = {}
 GuildOS.State.coalesce.at.memberHistory = nil
@@ -359,6 +368,7 @@ check(MH:JoinedAt(K("Gus")) == now - 50, "another officer's diff: Gus joined")
 -- Backfill: this client's records again, never a line of its own diff.
 sent = {}
 RL:Backfill()
+drainPaced()
 local adds, hists = 0, 0
 for _, m in ipairs(sent) do
   local env = store[m.data]
@@ -394,6 +404,7 @@ for i = 1, RL.BACKFILL_N + 5 do
 end
 sent = {}
 RL:Backfill()
+drainPaced()
 adds = 0
 for _, m in ipairs(sent) do
   local env = store[m.data]

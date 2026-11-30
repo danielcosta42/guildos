@@ -339,7 +339,12 @@ check(as("OffB", function() return MH:NoteFor(X) end).text == noteA.text, "the n
 -- ── 5. An officer who logs in later: the backfill ───────────────────────
 newClient("OffC")
 as("OffC", function() DP:Initialize() end)
-as("OffA", function() RL:Backfill() end)
+-- The backfill goes out paced, one envelope every SyncService.PACE seconds (2.9.5): its timers run here, as OffA.
+as("OffA", function()
+  RL:Backfill()
+  check(SS:PacedPending() > 0, "the backfill waits in the paced queue, not all in one frame")
+  repeat local more = SS:PacedPending() > 0; SS:_PacedStep() until not more
+end)
 flush()
 check(as("OffC", function() return MH:GetNote(MAIN) end) ~= nil, "the late officer has the note")
 check(as("OffC", function() return DP:OnGone(MAIN, now + 200) end) == nil, "and is not asked about what was handled")
