@@ -5,8 +5,9 @@
 -- GuildOS.__yield, and every shared file the Lite TOC lists returns at its first line while it is set; Lite/Done.lua
 -- puts back what Lite's own Inbox.lua overwrote. One chat line asks the player to disable one of the two.
 --
--- While it yields, Lite copies the full addon's database into its own (GuildOSLiteDB) at logout, until Lite has run
--- on its own once (Lite/Done.lua: Lite.Migrate), so turning the full addon off later starts Lite with the guild's data.
+-- While it yields, Lite copies the full addon's database into its own (GuildOSLiteDB) at logout, at most once a day,
+-- until Lite has run on its own once (Lite/Done.lua: Migrate), so turning the full addon off later starts Lite with
+-- the guild's data.
 ----------------------------------------------------------------------
 local full = GuildOS
 if type(full) ~= "table" or full.IS_LITE then return end   -- Lite alone: nothing to yield to

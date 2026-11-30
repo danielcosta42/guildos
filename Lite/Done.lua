@@ -25,10 +25,16 @@ local DROPPED = {
     recruitScanner = true, recruitStats = true, reminders = true,
 }
 
-local function copy(v)
+-- A deep copy. A table met again on its own path (a cycle) is left out; one met twice elsewhere is copied twice, as
+-- the SavedVariables writer does.
+local function copy(v, path)
     if type(v) ~= "table" then return v end
+    path = path or {}
+    if path[v] then return nil end
+    path[v] = true
     local t = {}
-    for k, x in pairs(v) do t[k] = copy(x) end
+    for k, x in pairs(v) do t[k] = copy(x, path) end
+    path[v] = nil
     return t
 end
 
@@ -37,27 +43,38 @@ local function isGuildDB(k, v)
     return type(k) == "string" and type(v) == "table" and k:find("-", 1, true) ~= nil
 end
 
---- The full addon's SavedVariables (`src`, GuildOSDB) into Lite's (`dst`, GuildOSLiteDB): every account-level key and
---- every guild's database, a guild's DROPPED keys left out. A no-op once Lite has run alone (dst.__liteRan). Returns
---- the number of guild databases copied, or nil when it did nothing.
-local function Migrate(src, dst)
-    if type(src) ~= "table" or type(dst) ~= "table" or dst.__liteRan then return nil end
-    for k in pairs(dst) do dst[k] = nil end
-    local guilds = 0
+-- The full addon's own export and pack (CompanionExport): never Lite's.
+local NOT_COPIED = { __companion = true, __companionAt = true, __companionByGuild = true, __companionSelf = true }
+
+local REFRESH = 24 * 60 * 60   -- seconds a copy is kept before the next logout makes another
+
+--- The full addon's SavedVariables (`src`, GuildOSDB) as Lite's next database: every account-level key and every
+--- guild's database, a guild's DROPPED keys and the full addon's export left out. Built into a new table, which the
+--- caller puts in place only when it is whole. Nil (nothing to do) once Lite has run alone (`dst.__liteRan`), or while
+--- the copy in `dst` is under REFRESH old.
+local function Migrate(src, dst, now)
+    if type(src) ~= "table" then return nil end
+    now = now or (time and time()) or 0
+    if type(dst) == "table" then
+        if dst.__liteRan then return nil end
+        local m = dst.__migrated
+        if type(m) == "table" and tonumber(m.at) and now - m.at < REFRESH and now >= m.at then return nil end
+    end
+    local out, guilds = {}, 0
     for k, v in pairs(src) do
         if isGuildDB(k, v) then
             local g = {}
             for gk, gv in pairs(v) do
                 if not DROPPED[gk] then g[gk] = copy(gv) end
             end
-            dst[k] = g
+            out[k] = g
             guilds = guilds + 1
-        elseif k ~= "__companion" and k ~= "__companionAt" then   -- the full addon's export is its own
-            dst[k] = copy(v)
+        elseif not NOT_COPIED[k] then
+            out[k] = copy(v)
         end
     end
-    dst.__migrated = { from = "GuildOS", at = time and time() or 0, guilds = guilds }
-    return guilds
+    out.__migrated = { from = "GuildOS", at = now, guilds = guilds }
+    return out
 end
 GuildOSLite_Migrate = Migrate   -- tools/lite-boot.lua
 
@@ -73,9 +90,8 @@ if gate then
             local L = G and G.L or setmetatable({}, { __index = function(_, k) return k end })
             say(L["GuildOS Lite is resting: the full GuildOS is enabled and does everything Lite does. Disable one of the two in the AddOns list."])
         elseif event == "PLAYER_LOGOUT" then
-            local dst = GuildOSLiteDB
-            if type(dst) ~= "table" then dst = {}; GuildOSLiteDB = dst end
-            pcall(Migrate, GuildOSDB, dst)
+            local ok, copied = pcall(Migrate, GuildOSDB, GuildOSLiteDB)
+            if ok and copied then GuildOSLiteDB = copied end   -- whole, or not at all
         end
     end)
     return

@@ -102,16 +102,30 @@ ALLOC_HARNESS = function(h)
     for _, m in ipairs(said) do if m:find("GuildOS Lite is resting", 1, true) then told = told + 1 end end
     check(told == 1, "one line says both are enabled (" .. told .. ")")
     GuildOS.db.guildBank = { tabs = { 1, 2 } }    -- an extra's key, to be left out
+    GuildOSDB.__companionByGuild = { x = 1 }      -- the full addon's export, never Lite's
+    local loop = { name = "loop" }
+    loop.self = loop                              -- a cycle: left out, not followed forever
+    GuildOS.db.loopTest = loop
     h.FIRE("PLAYER_LOGOUT")
     local lite = GuildOSLiteDB
     check(type(lite) == "table" and lite.__migrated and lite.__migrated.guilds >= 1, "the database is copied at logout")
     local g = lite[GuildOS.guildKey]
     check(g and g ~= GuildOS.db and g.guildBank == nil and type(g.members) == "table" and next(g.members) ~= nil
       and type(g.raidTracker) == "table", "the guild's database copied, the extras' keys left out")
-    lite.__liteRan = true
+    check(lite.__companionByGuild == nil and g.loopTest and g.loopTest.name == "loop" and g.loopTest.self == nil,
+      "the full addon's export is not copied, and a cycle is cut")
     lite.marker = 1
     h.FIRE("PLAYER_LOGOUT")
-    check(lite.marker == 1, "once Lite has run alone, its database is never overwritten")
+    check(GuildOSLiteDB == lite and lite.marker == 1, "a copy under a day old is kept: no second copy at the next logout")
+    lite.__migrated.at = lite.__migrated.at - 2 * 86400
+    h.FIRE("PLAYER_LOGOUT")
+    check(GuildOSLiteDB ~= lite and GuildOSLiteDB.marker == nil, "a day later the copy is made again, a new table")
+    lite = GuildOSLiteDB
+    lite.__liteRan = true
+    lite.marker = 2
+    lite.__migrated.at = 0
+    h.FIRE("PLAYER_LOGOUT")
+    check(GuildOSLiteDB == lite and lite.marker == 2, "once Lite has run alone, its database is never overwritten")
     print(string.format("both: Lite yields, %d checks passed", checks))
     os.exit(0)
   end
