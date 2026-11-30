@@ -3917,3 +3917,108 @@ function GuildOS:NameProblem(s, maxBytes)
     if PROTO_WORDS[s] then return "word" end
     return nil
 end
+
+----------------------------------------------------------------------
+-- The game's own windows and Options (GuildOS Lite, issue #480)
+-- Lite has no skin: its few windows are the game's frame templates, and its settings live in the game's
+-- Options > AddOns. Which template and which options API a client has differs, so both are asked here.
+----------------------------------------------------------------------
+
+-- The first frame template of `list` this client knows, made: (frame, template), or nil.
+local function firstTemplate(kind, name, parent, list)
+    for _, tpl in ipairs(list) do
+        local ok, f = pcall(CreateFrame, kind, name, parent, tpl)
+        if ok and f then return f, tpl end
+    end
+    return nil
+end
+
+--- A plain game window: BasicFrameTemplateWithInset where the client has it, else UIPanelDialogTemplate, else the
+--- game's dialog box backdrop. Its title is f.title (a FontString), its close button f.closeBtn. Movable by its
+--- title bar, in the DIALOG strata, hidden.
+function Compat.StockWindow(name, titleText, width, height)
+    local f, tpl = firstTemplate("Frame", name, UIParent, { "BasicFrameTemplateWithInset", "UIPanelDialogTemplate" })
+    if not f then
+        f = CreateFrame("Frame", name, UIParent, "BackdropTemplate")
+        if f.SetBackdrop then
+            f:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+                edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 32, edgeSize = 32,
+                insets = { left = 11, right = 12, top = 12, bottom = 11 } })
+        end
+    end
+    f:SetSize(width or 360, height or 200)
+    f:SetPoint("CENTER")
+    f:SetFrameStrata("DIALOG")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    -- The template's title and close button, by the names each client gives them.
+    local title = f.TitleText or f.Title or (name and _G[name .. "TitleText"]) or (name and _G[name .. "Title"])
+    if type(title) ~= "table" or not title.SetText then
+        title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        title:SetPoint("TOP", 0, tpl and -5 or -16)
+    end
+    title:SetText(titleText or "")
+    f.title = title
+    local close = f.CloseButton or (name and _G[name .. "CloseButton"]) or (name and _G[name .. "Close"])
+    if type(close) ~= "table" then
+        close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+        close:SetPoint("TOPRIGHT", -2, -2)
+    end
+    close:SetScript("OnClick", function() f:Hide() end)
+    f.closeBtn = close
+    f.contentTop = tpl and -28 or -36   -- below the title bar
+    f:Hide()
+    return f
+end
+
+--- A check box of the game's (the Options' own where the client has it), its label at its right: (button, label).
+function Compat.StockCheck(parent, text)
+    local b = firstTemplate("CheckButton", nil, parent, { "InterfaceOptionsCheckButtonTemplate", "UICheckButtonTemplate" })
+        or CreateFrame("CheckButton", nil, parent)
+    local label = b.Text or b.text
+    if type(label) ~= "table" or not label.SetText then
+        label = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        label:SetPoint("LEFT", b, "RIGHT", 2, 1)
+    end
+    label:SetText(text or "")
+    return b, label
+end
+
+--- `panel` as an AddOns category of the game's Options named `name`: Settings' canvas on retail and the newer Classic
+--- clients, InterfaceOptions_AddCategory on the older ones. Returns what OpenAddonOptions opens, or nil.
+function Compat.RegisterAddonOptions(panel, name)
+    local S = _G.Settings
+    if type(S) == "table" and type(S.RegisterCanvasLayoutCategory) == "function" and type(S.RegisterAddOnCategory) == "function" then
+        local ok, cat = pcall(S.RegisterCanvasLayoutCategory, panel, name)
+        if ok and cat then
+            pcall(S.RegisterAddOnCategory, cat)
+            return cat
+        end
+    end
+    if type(_G.InterfaceOptions_AddCategory) == "function" then
+        panel.name = name
+        local ok = pcall(_G.InterfaceOptions_AddCategory, panel)
+        if ok then return panel end
+    end
+    return nil
+end
+
+--- Opens the game's Options on `category` (RegisterAddonOptions' answer). False when the client cannot.
+function Compat.OpenAddonOptions(category)
+    if not category then return false end
+    local S = _G.Settings
+    if type(S) == "table" and type(S.OpenToCategory) == "function" and type(category) == "table" and category.GetID then
+        return (pcall(S.OpenToCategory, category:GetID()))
+    end
+    local open = _G.InterfaceOptionsFrame_OpenToCategory
+    if type(open) == "function" then
+        -- The old Options open on the category only from the second call when they were never shown.
+        pcall(open, category)
+        return (pcall(open, category))
+    end
+    return false
+end

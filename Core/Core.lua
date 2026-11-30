@@ -681,8 +681,9 @@ function GuildOS:_InitModules()
         self.Perf:Boot("boot GuildRoster", t)
     end
 
-    -- Hook into default guild frame so Guild OS opens instead
-    self:RunStartup("GuildFrameHook", nil, self.HookGuildFrame, self)
+    -- Hook into default guild frame so Guild OS opens instead. Not in GuildOS Lite (issue #480): it has no window,
+    -- and the guild button stays the game's.
+    if not self.IS_LITE then self:RunStartup("GuildFrameHook", nil, self.HookGuildFrame, self) end
 end
 
 ----------------------------------------------------------------------

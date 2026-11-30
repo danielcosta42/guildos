@@ -3328,7 +3328,8 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
     local timerBar = part("timer", function()
         local bar = CreateFrame("StatusBar", nil, f)
         bar:SetSize(POPUP_W - 2, 3)
-        bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
+        -- GuildOS Lite (issue #480): the game's own bar.
+        bar:SetStatusBarTexture(GuildOS.IS_LITE and "Interface\\TargetingFrame\\UI-StatusBar" or "Interface\\Buttons\\WHITE8x8")
         return bar
     end)
     timerBar:SetPoint("BOTTOM", 0, 1)
@@ -3473,6 +3474,27 @@ function LootMaster:TableCandidates(item)
     return rows, "lists", tied == 1 and top or nil, tied
 end
 
+-- A row of the table: painted by a backdrop in the full addon. GuildOS Lite (issue #480) has no skin: the game's
+-- own row highlight marks the row under the cursor, and the chosen one stays lit (a backdrop colour drawn opaque).
+local function tableRow(parent, edged)
+    if GuildOS.IS_LITE then
+        local row = CreateFrame("Button", nil, parent)
+        row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+        row.SetBackdropColor = function(self, _, _, _, a)
+            if (a or 0) >= 1 then self:LockHighlight() else self:UnlockHighlight() end
+        end
+        row.SetBackdropBorderColor = function() end
+        return row
+    end
+    local row = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    if edged then
+        row:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = GuildOS.UI:Edge(row) })
+    else
+        row:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8" })
+    end
+    return row
+end
+
 local function tableText(parent, size, col)
     local fs = parent:CreateFontString(nil, "OVERLAY")
     GuildOS:ApplyFont(fs, size or 11)
@@ -3533,11 +3555,17 @@ function LootMaster:BuildLootTable()
     grip:SetScript("OnMouseDown", function() f:StartSizing("BOTTOMRIGHT") end)
     grip:SetScript("OnMouseUp", function() f:StopMovingOrSizing() end)
     local gripMark = grip:CreateTexture(nil, "OVERLAY")
-    gripMark:SetTexture("Interface\\Buttons\\WHITE8x8")
-    gripMark:SetWidth(8)
-    GuildOS.UI:Hairline(gripMark)
-    gripMark:SetPoint("BOTTOMRIGHT", -2, 3)
-    gripMark:SetVertexColor(C.lineHi.r, C.lineHi.g, C.lineHi.b, 1)
+    if GuildOS.IS_LITE then
+        -- GuildOS Lite (issue #480): the game's own size grabber.
+        gripMark:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+        gripMark:SetAllPoints(grip)
+    else
+        gripMark:SetTexture("Interface\\Buttons\\WHITE8x8")
+        gripMark:SetWidth(8)
+        GuildOS.UI:Hairline(gripMark)
+        gripMark:SetPoint("BOTTOMRIGHT", -2, 3)
+        gripMark:SetVertexColor(C.lineHi.r, C.lineHi.g, C.lineHi.b, 1)
+    end
 
     -- ── Left: the boss's items, then what was given tonight ──────────
     local left = CreateFrame("Frame", nil, f)
@@ -3561,7 +3589,7 @@ function LootMaster:BuildLootTable()
     end)
     f.undoBtn = undoBtn
     local vDiv = f:CreateTexture(nil, "ARTWORK")
-    vDiv:SetTexture("Interface\\Buttons\\WHITE8x8")
+    if GuildOS.IS_LITE then vDiv:SetWidth(1) else vDiv:SetTexture("Interface\\Buttons\\WHITE8x8") end   -- Lite: no art
     GuildOS.UI:Hairline(vDiv, "Width")
     vDiv:SetPoint("TOPLEFT", left, "TOPRIGHT", 6, 0)
     vDiv:SetPoint("BOTTOMLEFT", left, "BOTTOMRIGHT", 6, 0)
@@ -3842,8 +3870,7 @@ function LootMaster:RefreshRollFrame()
     for i, item in ipairs(items) do
         local row = f.itemRows[i]
         if not row then
-            row = CreateFrame("Button", nil, f.left, "BackdropTemplate")
-            row:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = GuildOS.UI:Edge(row) })
+            row = tableRow(f.left, true)
             row.name = tableText(row, 11)
             row.name:SetPoint("TOPLEFT", 6, -4)
             row.name:SetPoint("RIGHT", row, "RIGHT", -6, 0)
@@ -3973,9 +4000,8 @@ function LootMaster:RefreshRollFrame()
     for i, r in ipairs(rows) do
         local row = f.rows[i]
         if not row then
-            row = CreateFrame("Button", nil, f.scrollContent, "BackdropTemplate")
+            row = tableRow(f.scrollContent, false)
             row:SetHeight(TABLE_ROW_H)
-            row:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8" })
             row.cells = {}
             for _, col in ipairs(TABLE_COLS) do row.cells[col.key] = tableText(row, 10) end
             row:SetScript("OnClick", function(self)

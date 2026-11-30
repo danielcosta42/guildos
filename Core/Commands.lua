@@ -604,7 +604,10 @@ local function handleCommand(msg)
     elseif msg == "style" or msg:match("^style%s") then
         -- The interface style (#122): list, switch, or show the Forever pieces side by side.
         local arg = strtrim((msg:gsub("^style%s*", ""))):lower()
-        if arg == "" then
+        if not GuildOS.Style then
+            -- GuildOS Lite (issue #480): the game's own look, no style to choose.
+            GuildOS:Print(L["Not available on this client."])
+        elseif arg == "" then
             GuildOS.Style:PrintList()
         elseif arg == "preview" then
             GuildOS.Style:ShowPreview()

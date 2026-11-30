@@ -432,7 +432,8 @@ local UI_BUMP   = 1
 -- Korean and Chinese clients (issue #103): none of the three has Hangul or Han, so every character, guild,
 -- item and zone name the client gave in those languages would draw as boxes. There the client's own fonts
 -- are the only ones used. Cinzel has no Cyrillic either: on a Russian client a title takes the game's.
-GuildOS.GameFontOnly = ({ koKR = true, zhCN = true, zhTW = true })[GuildOS.Locale or ""] == true
+-- GuildOS Lite (issue #480) has no skin: the game's fonts only, everywhere.
+GuildOS.GameFontOnly = GuildOS.IS_LITE == true or ({ koKR = true, zhCN = true, zhTW = true })[GuildOS.Locale or ""] == true
 -- Chakra Petch has no Cyrillic either.
 local LATIN_ONLY = { [TITLE] = true, [GIZMO_TITLE] = true }
 -- The title faces: never under TITLE_MIN, the game's title face where the client lacks the language.
