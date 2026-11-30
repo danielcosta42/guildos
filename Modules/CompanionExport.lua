@@ -412,9 +412,11 @@ end
 --
 -- With them, the officers' stamps (#487): `attendanceRulesAt`, keyed like `attendanceRules`, and in each
 -- tag by the same weight names, the stamp (server seconds) of each weight that has one, for the site's
--- newest-wins merge per weight (guildos-web #899/#900/#904). A weight's stamp is the one of the scope it
--- is read from (CoreManager:GetPenaltyStamps); a default, or a weight nobody stamped, has none and goes
--- through the site's unstamped merge, which never lets this client's defaults replace a guild's own.
+-- merge per weight (guildos-web #899/#900/#904). A weight's stamp is the one of the scope it is read from
+-- (CoreManager:GetPenaltyStamps): a core's own weight, and the guild's tag's, as a plain number; one a
+-- core inherits from the guild's as `{ at = s, inherited = true }`, which the site never lets beat a
+-- core's own. A default, or a weight nobody stamped, has none and goes through the site's unstamped merge,
+-- which never lets this client's defaults replace a guild's own.
 -- A tag with no stamped weight is left out, and with none at all there is no map.
 local STAMP_NAMES = { LATE = "late", LEFT_EARLY = "early", NO_CONSUMES = "dry" }
 local function attendanceRules(sessions)
@@ -429,12 +431,16 @@ local function attendanceRules(sessions)
             local p = CM:GetPenalties(tag)
             rules[tag] = { late = p.LATE, early = p.LEFT_EARLY, dry = p.NO_CONSUMES }
             any = true
-            local at = CM.GetPenaltyStamps and CM:GetPenaltyStamps(tag)
+            local at, inherited
+            if CM.GetPenaltyStamps then at, inherited = CM:GetPenaltyStamps(tag) end
             for key, name in pairs(STAMP_NAMES) do
                 local t = type(at) == "table" and tonumber(at[key])
                 if t and t >= 1 and t < math.huge then
+                    t = math.floor(t)
                     stamps[tag] = stamps[tag] or {}
-                    stamps[tag][name] = math.floor(t)
+                    -- Read from the guild's: under the guild's stamp, and said so (F1, guildos-web #904).
+                    if type(inherited) == "table" and inherited[key] then t = { at = t, inherited = true } end
+                    stamps[tag][name] = t
                     stamped = true
                 end
             end

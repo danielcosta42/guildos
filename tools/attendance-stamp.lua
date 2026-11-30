@@ -8,9 +8,10 @@
 --     burst of them scores attendance again once;
 --   * the export carries `attendanceRulesAt` as the site reads it: keyed like `attendanceRules`, and in
 --     each tag by the same weight names (late, early, dry), the stamp of each weight that has one, in
---     whole server seconds: the stamp of the scope the weight is read from, the core's own or the
---     guild's, never a default's (CoreManager:GetPenaltyStamps). siteKeep below mirrors the site's
---     per-weight merge (guildos-web apps/web/lib/attendance-rules.ts, #904 as reworked) and must be kept
+--     whole server seconds: the stamp of the scope the weight is read from, the core's own (a plain
+--     number) or the guild's a core inherits (`{ at, inherited = true }`, which never beats a core's own
+--     on the site: F1), never a default's (CoreManager:GetPenaltyStamps). siteKeep below mirrors the site's
+--     per-weight merge (guildos-web apps/web/lib/attendance-rules.ts, #904 with F1) and must be kept
 --     in step with it;
 --   * a fresh client, or weights nobody changed, sends no stamp and publishes no weights; an officer
 --     holding a core at the defaults (another's weights for it from before the stamp, never synced)
@@ -34,24 +35,33 @@ end
 -- ── The site's door, in Lua ─────────────────────────────────────────────
 local W = { "late", "early", "dry" }
 -- The stamps as the site's decoder reads them off the JSON: `attendanceRulesAt` an object of objects,
--- each weight's stamp a positive integer, else that weight is unstamped. nil: no map at all.
+-- each weight's stamp a positive integer (the scope's own) or `{ "at": n, "inherited": true }` (read from
+-- the guild's), else that weight is unstamped. Returns the stamps by tag and weight, and which of them are
+-- inherited; nil: no map at all.
 local function siteStamps(json)
   local body = json:match('"attendanceRulesAt":(%b{})')
   if body == nil then
     check(not json:find('"attendanceRulesAt"', 1, true), "the stamps are a map, or absent")
     return nil
   end
-  local out = {}
+  local out, inh = {}, {}
   for tag, inner in body:gmatch('"([^"]*)":(%b{})') do
-    out[tag] = {}
-    for w, raw in inner:gmatch('"(%a+)":([^,}]+)') do
+    out[tag], inh[tag] = {}, {}
+    for _, w in ipairs({ "late", "early", "dry" }) do
+      local raw = inner:match('"' .. w .. '":(%d+)[,}]')
+      local obj = inner:match('"' .. w .. '":(%b{})')
       local n = tonumber(raw)
-      if n and raw:match("^%d+$") and n > 0 then out[tag][w] = n end
+      if n and n > 0 then out[tag][w] = n
+      elseif obj and obj:find('"inherited":true', 1, true) then
+        n = tonumber(obj:match('"at":(%d+)[,}]'))
+        if n and n > 0 then out[tag][w], inh[tag][w] = n, true end
+      end
     end
   end
-  return out
+  return out, inh
 end
 local function stampOf(stamps, tag, w) return stamps and stamps[tag] and stamps[tag][w] end
+local function inheritedOf(inh, tag, w) return inh and inh[tag] and inh[tag][w] == true end
 -- penaltiesOf (apps/web/lib/sessions.ts): per tag, late/early/dry from 0 to 100, else the default.
 local function sitePenalties(rules)
   local out = {}
@@ -61,24 +71,32 @@ local function sitePenalties(rules)
   end
   return out
 end
--- The merge, per weight: a stamped weight replaces the held one only when newer than the stamp held for
--- it; an unstamped one never moves a stamped one; with no stamp on either side, a default never replaces a
--- custom value and anything else is taken (#900); a tag or weight not sent is kept. `site` is
--- { rules = { [tag] = {late,early,dry} }, at = { [tag] = { [w] = s } } }.
-local function siteKeep(site, rules, stamps)
+-- The merge, per weight (guildos-web #904 with F1): a stamped weight replaces the held one when the held
+-- one has no stamp; else a core's own beats an inherited one whatever their times, an inherited one never
+-- beats a core's own, and between two of one kind only the newer; an unstamped one never moves a stamped
+-- one; with no stamp on either side, a default never replaces a custom value and anything else is taken
+-- (#900); a tag or weight not sent is kept. `site` is { rules = { [tag] = {late,early,dry} },
+-- at = { [tag] = { [w] = s } }, inh = { [tag] = { [w] = true } } }.
+local function siteKeep(site, rules, stamps, inh)
+  site.inh = site.inh or {}
   for tag, p in pairs(sitePenalties(rules)) do
     local held = site.rules[tag]
-    local heldAt = site.at[tag] or {}
+    local heldAt, heldInh = site.at[tag] or {}, site.inh[tag] or {}
     local out = { late = held and held.late, early = held and held.early, dry = held and held.dry }
     for _, w in ipairs(W) do
-      local s = stampOf(stamps, tag, w)
+      local s, si = stampOf(stamps, tag, w), inheritedOf(inh, tag, w)
       if s then
-        if not heldAt[w] or s > heldAt[w] then out[w], heldAt[w] = p[w], s end
+        local take
+        if not heldAt[w] then take = true
+        elseif heldInh[w] and not si then take = true
+        elseif si and not heldInh[w] then take = false
+        else take = s > heldAt[w] end
+        if take then out[w], heldAt[w], heldInh[w] = p[w], s, si or nil end
       elseif not heldAt[w] then
         if not (out[w] ~= nil and p[w] == 10 and out[w] ~= 10) then out[w] = p[w] end
       end
     end
-    site.rules[tag], site.at[tag] = out, heldAt
+    site.rules[tag], site.at[tag], site.inh[tag] = out, heldAt, heldInh
   end
 end
 do
@@ -97,6 +115,18 @@ do
   check(site.rules.Z.late == 20 and site.rules.Z.early == 1, "an equal stamp changes nothing; unstamped never moves stamped")
   siteKeep(site, { Z = { late = 2, early = 2, dry = 2 } }, nil)
   check(site.rules.Z.late == 20, "an unstamped weight never moves a stamped one")
+  check(inheritedOf(select(2, siteStamps('{"attendanceRulesAt":{"Z":{"late":{"at":9,"inherited":true}}}}')), "Z", "late"),
+    "the mirror reads an inherited stamp")
+  siteKeep(site, { Z = { late = 30, early = 1, dry = 1 } }, { Z = { late = 99 } }, { Z = { late = true } })
+  check(site.rules.Z.late == 20, "an inherited weight never beats a core's own, even newer")
+  local s2 = { rules = {}, at = {} }
+  siteKeep(s2, { Z = { late = 20, early = 10, dry = 10 } }, { Z = { late = 50 } }, { Z = { late = true } })
+  siteKeep(s2, { Z = { late = 5, early = 10, dry = 10 } }, { Z = { late = 40 } }, nil)
+  check(s2.rules.Z.late == 5 and not s2.inh.Z.late, "a core's own beats an inherited one, even older")
+  local s3 = { rules = {}, at = {} }
+  siteKeep(s3, { Z = { late = 20, early = 10, dry = 10 } }, { Z = { late = 50 } }, { Z = { late = true } })
+  siteKeep(s3, { Z = { late = 10, early = 10, dry = 10 } }, { Z = { late = 60 } }, { Z = { late = true } })
+  check(s3.rules.Z.late == 10, "between two inherited, the newer, back to the default too")
 end
 
 -- ── The addon under a stubbed client ────────────────────────────────────
@@ -209,7 +239,8 @@ local function keys(t) local n = 0 for k in pairs(t) do if k ~= "coreName" and k
 local function count(t) local n = 0 for _ in pairs(t or {}) do n = n + 1 end return n end
 local function upload(site)
   local payload, json = export()
-  siteKeep(site, payload.attendanceRules, siteStamps(json))
+  local stamps, inh = siteStamps(json)
+  siteKeep(site, payload.attendanceRules, stamps, inh)
   return payload, json
 end
 
@@ -271,6 +302,17 @@ for _, game in ipairs({ "anniversary", "forever", "retail" }) do
   st = CM:GetPenaltyStamps("Zulu")
   check(st and st.LEFT_EARLY == NOW and count(st) == 1, G("Zulu, which sets nothing, the guild's early"))
   check(penaltiesSent()[3].data.coreName == "", G("the guild's go under coreName \"\""))
+  payload, json = export()
+  local inh
+  stamps, inh = siteStamps(json)
+  check(stampOf(stamps, "Alfa", "early") == NOW and inheritedOf(inh, "Alfa", "early")
+    and type(payload.attendanceRulesAt.Alfa.early) == "table" and payload.attendanceRulesAt.Alfa.early.inherited == true
+    and payload.attendanceRulesAt.Alfa.early.at == NOW, G("F1: an inherited weight goes out as { at, inherited = true }"))
+  check(type(payload.attendanceRulesAt.Alfa.late) == "number" and not inheritedOf(inh, "Alfa", "late"),
+    G("F1: a core's own stays a plain number"))
+  check(type(payload.attendanceRulesAt[""].early) == "number" and not inheritedOf(inh, "", "early"),
+    G("F1: and the guild's tag, the guild's own, a plain number"))
+  check(inheritedOf(inh, "Zulu", "early") and stamps.Zulu.late == nil, G("F1: Zulu's early, inherited"))
 
   -- ── B3: an officer's edits, one after another, all reach the site ───────
   local dbR = freshDB(CM)
@@ -293,6 +335,44 @@ for _, game in ipairs({ "anniversary", "forever", "retail" }) do
   check(siteR.rules[""].late == 7 and siteR.rules.Zulu.late == 7 and siteR.rules.Alfa.late == 3,
     G("B3: a guild change reaches the guild and the core that follows it, not the core that set its own"))
   check(dbR.cores.Alfa.attendance.penalties.LATE == 3, G("B3: in game too"))
+  NOW = NOW + 10
+  CM:SetPenalty("LATE", 10, "")
+  upload(siteR)
+  check(siteR.rules[""].late == 10 and siteR.rules.Zulu.late == 10 and siteR.rules.Alfa.late == 3,
+    G("B3: and back to the default, for the guild and the core that follows it"))
+
+  -- ── F1: a guild change made before hearing of a core's own weight never keeps it off the site ──
+  -- A sets Zulu's LATE 5 at T0; B, who has not heard it, sets the guild's LATE 20 at T1 > T0.
+  local siteF = { rules = {}, at = {} }
+  local dbAF = freshDB(CM)
+  sent = {}
+  NOW = NOW + 10
+  CM:SetPenalty("LATE", 5, "Zulu")
+  local zuluFromA = penaltiesSent()[1]
+  local dbBF = freshDB(CM)
+  NOW = NOW + 10
+  CM:SetPenalty("LATE", 20, "")
+  upload(siteF)
+  check(siteF.rules.Zulu.late == 20 and siteF.inh.Zulu.late, G("F1: B's upload: Zulu's late 20, inherited"))
+  GuildOS.db = dbAF
+  upload(siteF)
+  check(siteF.rules.Zulu.late == 5 and not siteF.inh.Zulu.late, G("F1: A's next upload, Zulu's own 5, older, wins"))
+  GuildOS.db = dbBF
+  upload(siteF)
+  check(siteF.rules.Zulu.late == 5, G("F1: B's next upload, still without it, changes nothing"))
+  deliver(zuluFromA)
+  check(dbBF.cores.Zulu.attendance.penalties.LATE == 5, G("F1: B hears A's Zulu"))
+  upload(siteF)
+  check(siteF.rules.Zulu.late == 5 and siteF.rules[""].late == 20, G("F1: and B's upload says the same"))
+  -- And B's alone: had A never uploaded, B's first upload after hearing it puts Zulu at 5.
+  local siteF2 = { rules = {}, at = {} }
+  GuildOS.db = dbBF
+  dbBF.cores.Zulu.attendance.penalties.LATE, dbBF.cores.Zulu.attendance.penaltyAt.LATE = nil, nil
+  upload(siteF2)
+  check(siteF2.rules.Zulu.late == 20, G("F1: B alone first: inherited 20"))
+  deliver(zuluFromA)
+  upload(siteF2)
+  check(siteF2.rules.Zulu.late == 5, G("F1: B's next upload, carrying Zulu's own, puts it at 5"))
 
   -- ── B1 (#900's review): an officer with defaults, or part of the history ──
   -- The site holds A's Zulu, custom since before the stamp. B never heard of it and holds Zulu at the

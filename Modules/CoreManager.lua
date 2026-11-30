@@ -860,29 +860,35 @@ function CoreManager:SetPenalty(key, value, coreName)
 end
 
 -- The stamp of each weight a tag shows, as this client reads it (server seconds, by key), or nil when
--- none has one. A weight's stamp is the one of the scope it is read from:
+-- none has one; and, by key, which of them the tag inherits. A weight's stamp is the one of the scope it
+-- is read from:
 --   * the core's own weight, set and stamped: the core's stamp for that key;
---   * one the core reads from the guild's, set and stamped there: the guild's stamp for that key (an
---     inherited weight is newest-wins on the guild's stamp, as the site merges it, guildos-web #904);
+--   * one the core reads from the guild's, set and stamped there: the guild's stamp for that key, marked
+--     inherited. The site lets a core's own weight beat an inherited one whatever their times, and between
+--     two of one kind the newer (guildos-web #904): another officer's guild change, made before it heard of
+--     a core's own weight, never keeps that core's own weight off the site;
 --   * a default, or a weight from before 2.9.8 nobody stamped: none. Another officer may hold a weight
 --     that never reached this client, and nothing here vouches for it.
--- A tag no core here has, but the guild's (""), reads the guild's weights: they are stamped as the guild's.
+-- The guild's tag ("") reads the guild's own weights: never inherited. A tag no core here has reads the
+-- guild's for a core this client does not know: inherited.
 function CoreManager:GetPenaltyStamps(coreName)
     coreName = coreName or ""
     local guild, guildAt = penaltyScope(self, "", false)
     local own, ownAt
     if coreName ~= "" then own, ownAt = penaltyScope(self, coreName, false) end
-    local out, any = {}, false
+    local out, inherited, any = {}, {}, false
     for key in pairs(DEFAULT_PENALTIES) do
         local t
         if own and own[key] ~= nil then
             t = ownAt and penaltyStamp(ownAt[key])
         elseif guild and guild[key] ~= nil then
             t = guildAt and penaltyStamp(guildAt[key])
+            if t and coreName ~= "" then inherited[key] = true end
         end
         if t then out[key], any = t, true end
     end
-    return any and out or nil
+    if not any then return nil end
+    return out, inherited
 end
 
 -- One scope's stamped weights to the other officers, each with its own stamp: when one changes, and on
