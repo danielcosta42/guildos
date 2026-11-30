@@ -783,35 +783,73 @@ end
 
 local function sendState()
     local st = session()
-    st.sent = st.sent or {}         -- [key] = the payload last sent or received
+    st.sent = st.sent or {}         -- [key] = the payload last sent (Publish gave an id) or received
     st.sentAt = st.sentAt or {}     -- [key] = GetTime() of the last send
     st.waiting = st.waiting or {}   -- [key] = true while a change waits for its window
+    st.queued = st.queued or {}     -- [key] = the payload waiting in the paced queue
+    st.sentSeq = st.sentSeq or {}   -- [key] = the order of its last send (st.seq): what a backfill already covered
     return st
 end
 
--- `k` out now when its payload changed (or `force`), else nothing. True when it went.
-function TrialTracker:_SendOne(k, force, paced)
+-- Trials changed here and not sent yet (waiting for their window or in the paced queue), kept in the db: a logout
+-- before the send does not lose them (the next login's _SeedSent leaves them to be sent).
+local function dirty()
+    local db = GuildOS.db
+    if type(db.trialDirty) ~= "table" then db.trialDirty = {} end
+    return db.trialDirty
+end
+
+local function currentSig(self, k)
     local domain, act, data = self:_Payload(k)
-    if not domain then return false end
+    return domain and payloadSig(domain, act, data) or nil
+end
+
+-- `k` out when its payload changed (or `force`), now or into the paced queue. It counts as sent only once Publish
+-- gave it an id. Returns true when it went or was queued; false, "full" when the paced queue refused it.
+function TrialTracker:_SendOne(k, force, paced)
     local st = sendState()
+    local domain, act, data = self:_Payload(k)
+    if not domain then
+        dirty()[k] = nil
+        return false
+    end
     local sig = payloadSig(domain, act, data)
+    if st.queued[k] == sig then return true end   -- already waiting in the paced queue, as it is
     if not force and st.sent[k] == sig then return false end
+    if st.sent[k] ~= sig then dirty()[k] = true end
+    local function done(id)
+        if st.queued[k] == sig then st.queued[k] = nil end
+        if not id then
+            -- Not sent (Publish could not): it counts as not sent, and the next pass tries again.
+            if st.sent[k] == sig then st.sent[k] = nil end
+            dirty()[k] = true
+            return
+        end
+        st.seq = (st.seq or 0) + 1
+        st.sent[k], st.sentAt[k], st.sentSeq[k] = sig, GetTime(), st.seq
+        if currentSig(self, k) == sig then dirty()[k] = nil end
+    end
     local SS = GuildOS.SyncService
     if paced and SS.PublishPaced then
-        SS:PublishPaced(domain, act, data, { priority = "BULK" })
-    else
-        SS:Publish(domain, act, data, { priority = "BULK" })
+        st.queued[k] = sig
+        if not SS:PublishPaced(domain, act, data, { priority = "BULK" }, done) then
+            if st.queued[k] == sig then st.queued[k] = nil end
+            return false, "full"
+        end
+        return true
     end
-    st.sent[k], st.sentAt[k] = sig, GetTime()
-    return true
+    done(SS:Publish(domain, act, data, { priority = "BULK" }))
+    return st.sent[k] == sig
 end
 
 -- `k` when it changed: now, or at the end of its SEND_GAP window.
 function TrialTracker:_Request(k, paced)
     local st = sendState()
     if st.waiting[k] then return end
-    local domain, act, data = self:_Payload(k)
-    if not domain or st.sent[k] == payloadSig(domain, act, data) then return end
+    local sig = currentSig(self, k)
+    if not sig then dirty()[k] = nil; return end
+    if st.sent[k] == sig or st.queued[k] == sig then return end
+    dirty()[k] = true
     local now, last = GetTime(), st.sentAt[k]
     if last and now - last < self.SEND_GAP then
         st.waiting[k] = true
@@ -825,7 +863,8 @@ function TrialTracker:_Request(k, paced)
 end
 
 -- `key` given: that trial (or its tombstone), when it changed. None: every trial that changed since this session
--- last sent or received it, paced (the regular sync, a roster pass).
+-- last sent or received it, and every one left unsent (db.trialDirty, tombstones too), paced (the regular sync, a
+-- roster pass).
 function TrialTracker:BroadcastTrials(key)
     if not GuildOS:IsOfficer() then return end
     if not (GuildOS.SyncService and IsInGuild()) then return end
@@ -833,37 +872,94 @@ function TrialTracker:BroadcastTrials(key)
     if not trials then return end
     if key ~= nil then return self:_Request(key, false) end
     for k in pairs(trials) do self:_Request(k, true) end
+    for k in pairs(dirty()) do if trials[k] == nil then self:_Request(k, true) end end
 end
 
--- The answer to a sync request (a late officer's login, /gos sync): every trial and tombstone, paced, at most once a
--- FULL_SEND_GAP (`now`, the manual sync: whenever).
+-- The answer to a sync request (a late officer's login, /gos sync): every trial and tombstone, fed into the paced
+-- queue BACKFILL_CHUNK at a time so it never fills, at most once a FULL_SEND_GAP. A request inside the window gets
+-- one backfill at its end (whoever asked then still gets the whole set); `now` (/gos sync, a NOW request): whenever.
+TrialTracker.BACKFILL_CHUNK = 50
 function TrialTracker:BackfillTrials(now)
     if not GuildOS:IsOfficer() then return end
     if not (GuildOS.SyncService and IsInGuild()) then return end
     local trials = GuildOS.db.trials
     if not trials then return end
     local st = sendState()
+    if st.feeding then return end   -- one under way: this request gets it too
     local t = GetServerTime()
-    if not now and st.fullAt and t - st.fullAt < self.FULL_SEND_GAP then return self:BroadcastTrials() end
+    if not now and st.fullAt and t - st.fullAt < self.FULL_SEND_GAP then
+        if not st.fullDue then
+            st.fullDue = true
+            GuildOS.Compat.After(st.fullAt + self.FULL_SEND_GAP - t, function()
+                st.fullDue = nil
+                GuildOS:SafeCall(self.BackfillTrials, self)
+            end)
+        end
+        return self:BroadcastTrials()
+    end
     st.fullAt = t
-    for k in pairs(trials) do self:_SendOne(k, true, true) end
-    for k in pairs(tombs()) do if trials[k] == nil then self:_SendOne(k, true, true) end end
+    local list = {}
+    for k in pairs(trials) do list[#list + 1] = k end
+    for k in pairs(tombs()) do if trials[k] == nil then list[#list + 1] = k end end
+    table.sort(list)
+    st.feeding = { list = list, i = 1, seq = st.seq or 0 }
+    self:_FeedBackfill()
+end
+
+function TrialTracker:_FeedBackfill()
+    local st = sendState()
+    local f = st.feeding
+    if not f then return end
+    local SS = GuildOS.SyncService
+    if not (GuildOS:IsOfficer() and IsInGuild() and SS) then st.feeding = nil; return end
+    local room = (SS.PACED_MAX or 400) - (SS.PacedPending and SS:PacedPending() or 0)
+    local n = math.min(self.BACKFILL_CHUNK, room)
+    while n > 0 and f.i <= #f.list do
+        local k = f.list[f.i]
+        -- Sent since this backfill began (a pass found it changed): it went as it is, not twice.
+        local fresh = (st.sentSeq[k] or 0) > f.seq and st.sent[k] == currentSig(self, k)
+        if not fresh then
+            local ok, why = self:_SendOne(k, true, true)
+            if not ok and why == "full" then break end
+            n = n - 1
+        end
+        f.i = f.i + 1
+    end
+    if f.i > #f.list then st.feeding = nil; return end
+    GuildOS.Compat.After((SS.PACE or 0.15) * self.BACKFILL_CHUNK, function() GuildOS:SafeCall(self._FeedBackfill, self) end)
 end
 
 -- At login, what the db holds is what the other officers were last told (live, or by this client's answers to their
--- requests): the regular sync sends what changes from here on, not every trial once a session.
+-- requests): the regular sync sends what changes from here on, not every trial once a session. What was left unsent
+-- (db.trialDirty) is not: the next pass sends it.
 function TrialTracker:_SeedSent()
     local st = sendState()
+    local d = dirty()
     for k in pairs(GuildOS.db.trials or {}) do
-        local domain, act, data = self:_Payload(k)
-        if domain then st.sent[k] = payloadSig(domain, act, data) end
+        if not d[k] then st.sent[k] = currentSig(self, k) end
     end
 end
 
--- What was just received of `k` is what the other officers hold: taken as sent, never sent back for that.
-function TrialTracker:_Heard(k)
-    local domain, act, data = self:_Payload(k)
-    if domain then sendState().sent[k] = payloadSig(domain, act, data) end
+-- What was just received of `k` is what its sender holds: taken as sent, so it is never sent back for that. A merge
+-- that kept something only this client had (an earlier start, more snapshots, its own mark) differs from it, and
+-- goes at the next pass.
+function TrialTracker:_Heard(k, act, d)
+    local domain, ourAct, data = self:_Payload(k)
+    if not domain or ourAct ~= act then return end
+    local got
+    if act == "set" then
+        local body = d.t
+        if domain == "trialg" then
+            body = {}
+            for f, v in pairs(d.t) do if f ~= "notes" then body[f] = v end end
+        end
+        got = payloadSig(domain, act, { k = k, t = body })
+    else
+        got = payloadSig(domain, act, { k = k, at = tombs()[k] == GuildOS.Finite(d.at) and d.at or false })
+    end
+    -- What the sender holds is what it sent: when it differs from ours, the next pass sends ours.
+    sendState().sent[k] = got
+    if got == payloadSig(domain, ourAct, data) then dirty()[k] = nil else dirty()[k] = true end
 end
 
 -- One trial, or a tombstone, from an officer over OFFICER (SyncService checked both).
@@ -875,7 +971,7 @@ function TrialTracker:OnTrialSync(env)
     if env.act == "set" then
         if type(d.t) ~= "table" then return end
         self:Receive(key, d.t)
-        self:_Heard(key)
+        self:_Heard(key, "set", d)
     elseif env.act == "drop" then
         local at = GuildOS.Finite(d.at)
         if not at then return end
@@ -884,7 +980,7 @@ function TrialTracker:OnTrialSync(env)
         GuildOS.db.trials[key] = nil
         local tb = tombs()
         tb[key] = math.max(tb[key] or 0, math.min(at, GetServerTime()))
-        self:_Heard(key)
+        self:_Heard(key, "drop", d)
     else
         return
     end

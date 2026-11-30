@@ -281,25 +281,30 @@ end
 -- the same and goes to the same channel. Without a timer (off the game) it is sent at once.
 ----------------------------------------------------------------------
 SyncService.PACE = 0.15
-SyncService.PACED_MAX = 400   -- envelopes waiting at most; past it the oldest give way
+SyncService.PACED_MAX = 400   -- envelopes waiting at most: past it PublishPaced refuses (never drops one queued)
 
-function SyncService:PublishPaced(domain, action, data, opts)
-    if not (C_Timer and C_Timer.After) then return self:Publish(domain, action, data, opts) end
+-- `onSent(id)`, when given, is called once the envelope was handed to Publish: with its messageId, or nil when it
+-- could not be sent. Returns true when queued (or, without a timer, sent), false when the queue is full: the caller
+-- keeps what it wanted sent and tries again later.
+function SyncService:PublishPaced(domain, action, data, opts, onSent)
+    if not (C_Timer and C_Timer.After) then
+        local id = self:Publish(domain, action, data, opts)
+        if onSent then GuildOS:SafeCall(onSent, id) end
+        return id ~= nil
+    end
     local q = self._paced
     if not q then
         q = { head = 1, tail = 0 }
         self._paced = q
     end
+    if q.tail - q.head + 1 >= self.PACED_MAX then return false end
     q.tail = q.tail + 1
-    q[q.tail] = { domain, action, data, opts }
-    if q.tail - q.head + 1 > self.PACED_MAX then
-        q[q.head] = nil
-        q.head = q.head + 1
-    end
+    q[q.tail] = { domain, action, data, opts, onSent }
     if not q.running then
         q.running = true
         self:_PacedStep()
     end
+    return true
 end
 
 function SyncService:_PacedStep()
@@ -311,7 +316,8 @@ function SyncService:_PacedStep()
     end
     q[q.head] = nil
     q.head = q.head + 1
-    GuildOS:SafeCall(self.Publish, self, item[1], item[2], item[3], item[4])
+    local ok, id = GuildOS:SafeCall(self.Publish, self, item[1], item[2], item[3], item[4])
+    if item[5] then GuildOS:SafeCall(item[5], ok and id or nil) end
     -- The next one PACE seconds on, even when none waits yet: one queued meanwhile waits its turn too.
     GuildOS.Compat.After(self.PACE, function() self:_PacedStep() end)
 end

@@ -634,20 +634,25 @@ end
 CommSystem.ANSWER_GAP = 120
 CommSystem.NOW_GAP = 15
 
-local function answer(self)
+-- `now`: a NOW request (somebody's /gos sync) is among those answered: the trials go whole whatever their window.
+local function answer(self, now)
     local st = GuildOS.State.comm
     st.answeredAt, st.answerDue = GetTime(), nil
+    now = now or st.answerNow
+    st.answerNow = nil
     GuildOS.Perf:Count("guild sync request answered")
-    self:_Answer()
+    self:_Answer(now)
 end
 
 function CommSystem:HandleRequest(_sender, data)
     local st = GuildOS.State.comm
     GuildOS.Perf:Count("guild sync request")
     local now = GetTime()
-    local gap = data == "NOW" and self.NOW_GAP or self.ANSWER_GAP
-    if not st.answeredAt or now - st.answeredAt >= gap then return answer(self) end
+    local forced = data == "NOW"
+    local gap = forced and self.NOW_GAP or self.ANSWER_GAP
+    if not st.answeredAt or now - st.answeredAt >= gap then return answer(self, forced) end
     GuildOS.Perf:Count("guild sync request held")
+    if forced then st.answerNow = true end   -- whichever answer comes next is a NOW one
     local at = st.answeredAt + gap
     if st.answerDue and st.answerDue <= at then return end   -- an answer comes by then already
     st.answerDue = at
@@ -656,7 +661,7 @@ function CommSystem:HandleRequest(_sender, data)
     end)
 end
 
-function CommSystem:_Answer()
+function CommSystem:_Answer(now)
     -- Respond with a broadcast to the GUILD channel instead of a direct
     -- WHISPER to the sender.  Using WHISPER caused "No player named X"
     -- spam whenever the requester logged off between their REQUEST and our
@@ -677,7 +682,7 @@ function CommSystem:_Answer()
         -- Officers also send trial data
         if GuildOS:IsOfficer() and GuildOS.TrialTracker then
             C_Timer.After(1, function()
-                GuildOS.TrialTracker:BackfillTrials()   -- every trial, paced, once a FULL_SEND_GAP (2.9.5)
+                GuildOS.TrialTracker:BackfillTrials(now)   -- every trial, paced, once a FULL_SEND_GAP (2.9.5)
             end)
         end
 
