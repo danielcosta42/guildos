@@ -4,6 +4,7 @@
 -- restore it back (replaces the guild DB and reloads). Useful before a
 -- risky change or to move a config between accounts.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local Backup = {}
 GuildOS.Backup = Backup

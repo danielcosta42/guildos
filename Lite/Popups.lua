@@ -11,6 +11,7 @@
 --   * GuildOS:ShowImportPopup             a roster or cores code to paste (/gos roster)
 --   * GuildOS:ShowRaidPrompt              the raid owner's prompt (RaidStart, issue #400), and its stepper
 --   * RaidPlan:Show / RaidPlan:ShowTask   the night's plan from guildos.me (issue #296)
+--   * Backup:ShowRestore                  a whole database's backup to paste back (/gos restore)
 -- The loot table and the raider's roll popup are Modules/LootMaster.lua's own, drawn with Lite/UI.lua's pieces.
 ----------------------------------------------------------------------
 if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
@@ -272,6 +273,28 @@ function GuildOS:ShowImportPopup()
     importPopup:Show()
     importPopup.box:SetFocus()
     return importPopup
+end
+
+-- The whole database's backup pasted back (Modules/Backup.lua: AskImport asks before it replaces anything).
+local Backup = GuildOS.Backup
+if Backup then
+    function Backup:ShowRestore()
+        local f = self.restoreFrame
+        if not f then
+            f = window("GuildOSLiteRestore", L["Whole guild database"], 460, 300)
+            f.warn = text(f, "GameFontHighlightSmall")
+            f.warn:SetPoint("TOPLEFT", PAD, f.contentTop - 6)
+            f.warn:SetPoint("RIGHT", -PAD, 0)
+            f.warn:SetText(L["|cffFF8800Warning:|r this replaces ALL of this guild's GuildOS data and reloads. Paste a backup string below."])
+            f.box = textBox(f, "GuildOSLiteRestoreScroll", 44)
+            local go = UI:CreateButton(f, L["Restore & Reload"], 160, 22)
+            go:SetPoint("BOTTOM", 0, 12)
+            go:SetScript("OnClick", function() Backup:AskImport(f.box:GetText()) end)
+            self.restoreFrame = f
+        end
+        f.box:SetText("")
+        f:Show()
+    end
 end
 
 ----------------------------------------------------------------------

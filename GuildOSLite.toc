@@ -109,6 +109,7 @@ Modules\SiteLoot.lua
 Modules\RaidPlan.lua
 Modules\Points.lua
 Modules\LootEquity.lua
+Modules\Backup.lua
 Modules\Calendar.lua
 Modules\GameCalendar.lua
 Modules\CalendarSnapshot.lua

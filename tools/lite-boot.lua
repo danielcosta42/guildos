@@ -198,6 +198,7 @@ ALLOC_HARNESS = function(h)
     GuildOS.Dialogs.LITE_BOOT_TEST = { text = "%s?", button1 = "Yes", button2 = "No", hasEditBox = true }
     check(GuildOS:ShowDialog("LITE_BOOT_TEST", "Sure") ~= nil, "ShowDialog answers its frame")
   end)
+  show("the backup's restore box", function() GuildOS.Backup:ShowRestore() end)
   show("the Options page", function() GuildOSLiteOptions:Show() end)
   for _ = 1, 120 do h.stepFrame() end
   check(#h.errors() == 0, "no handler errors with the popups up: " .. tostring(h.errors()[1]))
