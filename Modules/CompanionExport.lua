@@ -410,16 +410,16 @@ end
 -- night would make the two drift the moment somebody edited a core.
 ----------------------------------------------------------------------
 --
--- With them, the officers' stamp (#487): `attendanceRulesAt`, one for the whole object, in server
--- seconds, as the site reads it (guildos-web apps/web/lib/attendance-rules.ts keepAttendanceRules: a
--- positive whole number; the newest replaces the rules whole). The newest change behind any core sent.
--- Absent when nobody here or among the officers this client heard ever changed a weight: the site
--- then never lets a fresh client's 10/10/10 replace a guild's own weights.
+-- With them, the officers' stamps (#487): `attendanceRulesAt`, keyed like `attendanceRules`, each tag's
+-- in server seconds, for the site's newest-wins merge per tag (guildos-web #899/#900). Only a tag whose
+-- weights rest wholly on stamped changes (CoreManager:GetPenaltiesAt) is in it; any other is left out
+-- for the site's unstamped merge, which never lets this client's defaults replace a guild's own weights.
+-- No stamped tag, no map: a fresh client, or weights nobody changed since the stamp, send none.
 local function attendanceRules(sessions)
     local CM = GuildOS.CoreManager
     if not CM then return nil end
-    local rules, any = {}, false
-    local seen, at = {}, nil
+    local rules, stamps, any, stamped = {}, {}, false, false
+    local seen = {}
     for _, s in ipairs(sessions or {}) do
         local tag = s.groupTag or ""
         if not seen[tag] then
@@ -428,11 +428,14 @@ local function attendanceRules(sessions)
             rules[tag] = { late = p.LATE, early = p.LEFT_EARLY, dry = p.NO_CONSUMES }
             any = true
             local stamp = CM.GetPenaltiesAt and tonumber(CM:GetPenaltiesAt(tag))
-            if stamp and stamp >= 1 and stamp < math.huge and (not at or stamp > at) then at = stamp end
+            if stamp and stamp >= 1 and stamp < math.huge then
+                stamps[tag] = math.floor(stamp)
+                stamped = true
+            end
         end
     end
     if not any then return nil end
-    return rules, at and math.floor(at) or nil
+    return rules, stamped and stamps or nil
 end
 
 local function guildRaidFlag(session)
