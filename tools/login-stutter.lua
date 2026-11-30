@@ -46,6 +46,35 @@ function ALLOC_HARNESS(H)
       id = "lold" .. i, loc = true }
   end
 
+  -- ── A diff with no frame to carry it on, a stuck one, a look asked for during one (review of 2.9.5) ──
+  local st0 = GuildOS.State.memberHistory
+  local function notes(tag) for i = 2, #ROSTER_ROWS do ROSTER_ROWS[i].note = ROSTER_ROWS[i].note .. tag end end
+  local rawCounted, rawCreate = rawget(GuildOS, "CountedCreateFrame"), CreateFrame
+  local function noFrames() error("no frames left") end
+  if rawCounted then GuildOS.CountedCreateFrame = noFrames end
+  CreateFrame = noFrames
+  notes(" (pre)")
+  GuildOS.State.coalesce.at.memberHistory = nil
+  MH:Scan()
+  GuildOS.CountedCreateFrame, CreateFrame = rawCounted, rawCreate
+  check(not st0.scanning, "no frame could be made: the diff finished at once, later looks are not stuck")
+  check(ev[#ev].action == "note" and ev[#ev].detail and ev[#ev].detail:find("(pre)", 1, true), "and its lines are in the log")
+  notes(" (pre2)")
+  GuildOS.State.coalesce.at.memberHistory = nil
+  MH:Scan()
+  check(st0.scanning ~= nil, "a long diff goes on over the next frames")
+  local schedules = 0
+  local rawSchedule = MH.Schedule
+  MH.Schedule = function(...) schedules = schedules + 1; return rawSchedule(...) end
+  MH:Scan()
+  check(st0.rescan and st0.scanning ~= nil, "a look asked for meanwhile waits for it")
+  st0.scanning.at = GetTime() - MH.SLICE_STALE - 1   -- its frame stopped running
+  MH:Scan()
+  MH.Schedule = rawSchedule
+  check(not st0.scanning, "a diff stuck for SLICE_STALE seconds is finished by the next look")
+  check(schedules == 1 and not st0.rescan, "and the look asked for meanwhile runs once after it: " .. schedules)
+  for _ = 1, 60 * 70 do H.stepFrame() end   -- that look, and the paced sends, done
+
   -- What changed while the officer was away: every member's note, officer note and rank.
   local ranks = 0
   for i = 2, #ROSTER_ROWS do

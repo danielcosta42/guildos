@@ -1148,7 +1148,12 @@ local function guardedCommand(msg)
         if (trace == nil or trace == "") and debug and debug.traceback then trace = debug.traceback("", 2) end
         return e
     end)
-    if not ok then GuildOS:ReportCommandError(msg, err, trace) end
+    if not ok then
+        GuildOS:ReportCommandError(msg, err, trace)
+        -- And to the client's error handler, so BugSack or Swatter users see it there too.
+        local handler = type(geterrorhandler) == "function" and geterrorhandler()
+        if type(handler) == "function" then pcall(handler, err) end
+    end
 end
 
 -- Dispatch: /guildos and /gos (primary)

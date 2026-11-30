@@ -49,6 +49,7 @@ MemberHistory.SETTLE_SECONDS = 45  -- after login: the other officers' audit bac
 MemberHistory.SLICE = 25           -- changes of one diff applied a frame (2.9.5)
 MemberHistory.HIST_BATCH = 16      -- records of one diff per envelope to the officers (2.9.5)
 MemberHistory.HIST_BATCH_MAX = 40  -- records taken from one envelope off the network
+MemberHistory.SLICE_STALE = 30     -- seconds after which a diff whose slices stopped is given up
 local NEAR = 300                   -- seconds within which two exact records of one change are one
 local FUTURE_SLACK = 300           -- a record's time may run this far past this client's clock
 local STR_MAX = 48                 -- bytes of a name or rank off the network
@@ -941,12 +942,15 @@ local function onSliceFrame()
     GuildOS:SafeCall(MemberHistory._ScanSlice, MemberHistory, j)
 end
 
+-- Whether the next frame carries the diff on: false when no frame could be made (the caller then finishes it now).
 local function startSlices()
     if not sliceFrame then
         local make = rawget(GuildOS, "CountedCreateFrame") or CreateFrame   -- counted: /gos debug mem
-        sliceFrame = make("Frame")
+        local ok, f = pcall(make, "Frame")
+        if not ok or type(f) ~= "table" or type(f.SetScript) ~= "function" then return false end
+        sliceFrame = f
     end
-    sliceFrame:SetScript("OnUpdate", onSliceFrame)
+    return pcall(sliceFrame.SetScript, sliceFrame, "OnUpdate", onSliceFrame) and true or false
 end
 
 -- The roster against the one last seen, at most every SCAN_GAP seconds (Core's roster pass calls it).
@@ -961,8 +965,13 @@ end
 function MemberHistory:Scan()
     local st = session()
     if not st.settled then return end
-    -- A diff still going through its slices: this look comes after it (the roster rows are shared).
-    if st.scanning then st.rescan = true; return end
+    -- A diff still going through its slices: this look comes after it (the roster rows are shared). One that has not
+    -- moved for SLICE_STALE seconds (its frame never ran) is finished now, so a stuck one never stops every later look.
+    if st.scanning then
+        st.rescan = true
+        if (GetTime() - (st.scanning.at or 0)) >= self.SLICE_STALE then self:_ScanSlice(st.scanning, true) end
+        return
+    end
     local db = GuildOS.db
     if not (db and db.memberHistory and IsInGuild() and GuildOS:IsOnGuildDB()) then return end
     if select(3, GetGuildInfo("player")) == nil or not GuildOS:IsOfficer() then return end
@@ -1030,11 +1039,12 @@ function MemberHistory:Scan()
         changes = kept
     end
     local j = { now = now, h = h, base = base, rows = rows, held = held, changes = changes, sinceLogin = sinceLogin,
-        first = first, joined = joined, gone = gone, ranked = ranked, back = back, added = added, batch = {}, i = 1 }
+        first = first, joined = joined, gone = gone, ranked = ranked, back = back, added = added, batch = {}, i = 1,
+        at = GetTime() }
     st.scanning = j
     -- A diff of a few lines is over when Scan returns; a longer one starts on the next frame, this one having read
     -- the whole roster already.
-    if #changes > self.SLICE then return startSlices() end
+    if #changes > self.SLICE and startSlices() then return end
     self:_ScanSlice(j)
 end
 
@@ -1091,16 +1101,22 @@ end
 -- A diff's changes SLICE at a time, the rest on the next frame (2.9.5): a login after a week away could bring
 -- 700 lines (levels, notes, ranks) and took 240 ms of one frame in a guild of 232. Then what the diff ends with: the snapshot, the line "since
 -- your last login" and the last batch of records.
-function MemberHistory:_ScanSlice(j)
+function MemberHistory:_ScanSlice(j, all)
     local st = session()
     if st.scanning ~= j then return end
     local changes = j.changes
-    local stop = math.min(#changes, j.i + self.SLICE - 1)
+    local stop = all and #changes or math.min(#changes, j.i + self.SLICE - 1)
     for i = j.i, stop do
         GuildOS:SafeCall(self._ApplyChange, self, j, changes[i])
     end
     j.i = stop + 1
-    if j.i <= #changes then return startSlices() end
+    j.at = GetTime()
+    if j.i <= #changes then
+        if startSlices() then return end
+        -- No frame to carry it on: the rest now, so the diff ends and later looks run.
+        for i = j.i, #changes do GuildOS:SafeCall(self._ApplyChange, self, j, changes[i]) end
+        j.i = #changes + 1
+    end
     if sliceFrame then sliceFrame:SetScript("OnUpdate", nil) end
     st.scanning = nil
     self:_FlushBatch(j.batch)
@@ -1126,7 +1142,12 @@ function MemberHistory:_ScanEnd(j)
     -- them online from now on, so the next look does not see the return again).
     if #back > 0 and self:BackDays() > 0 then
         self:Say(string.format(L["Back after a long time offline (days): %s"], names(back)))
-
+    end
+    -- A look asked for while this diff ran: once more, when the roster pass's window allows.
+    local st = session()
+    if st.rescan then
+        st.rescan = nil
+        self:Schedule()
     end
 end
 

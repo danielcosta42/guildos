@@ -677,7 +677,7 @@ function CommSystem:_Answer()
         -- Officers also send trial data
         if GuildOS:IsOfficer() and GuildOS.TrialTracker then
             C_Timer.After(1, function()
-                GuildOS.TrialTracker:BroadcastTrials()
+                GuildOS.TrialTracker:BackfillTrials()   -- every trial, paced, once a FULL_SEND_GAP (2.9.5)
             end)
         end
 
@@ -942,7 +942,7 @@ function CommSystem:FullSync()
 
     C_Timer.After(2, function()
         if GuildOS.TrialTracker then
-            GuildOS.TrialTracker:BroadcastTrials()
+            GuildOS.TrialTracker:BackfillTrials(true)   -- a manual Sync sends every trial (paced)
         end
         self:PublishOfficerConfig()   -- a manual Sync sends the officer settings whole (D1)
     end)

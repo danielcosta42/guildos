@@ -38,8 +38,13 @@ function ALLOC_HARNESS(H)
   local function boom() error("the perf report blew up") end
   Perf.Print = function() boom() end
   local errorsBefore = #GuildOS.State.errors
+  local handled
+  local rawHandler = geterrorhandler
+  geterrorhandler = function() return function(e) handled = tostring(e) end end
   slash("debug perf")
+  geterrorhandler = rawHandler
   Perf.Print = rawPrint
+  check(handled and handled:find("the perf report blew up", 1, true), "the client's error handler gets it too (BugSack, Swatter)")
   local at = said("[error]")
   check(at and lines[at]:find("/gos debug perf", 1, true) and lines[at]:find("the perf report blew up", 1, true),
     "the error is said in the chat, with the command: " .. tostring(lines[1]))

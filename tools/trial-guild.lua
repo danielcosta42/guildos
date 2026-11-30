@@ -132,8 +132,9 @@ local function use(who, fresh)
   if fresh or not dbs[who] then dbs[who] = freshDb() end
   GuildOS.db = dbs[who]
   SS:Initialize()                -- per client: its own dedup of message ids
-  TT:Initialize()
+  SS._paced = nil                -- and its own paced queue (2.9.5)
   GuildOS.State.trials = { settled = true }
+  TT:Initialize()                -- what the db holds, as sent before (2.9.5): only changes go from here
   sent, printed = {}, {}
   return GuildOS.db
 end
@@ -166,7 +167,12 @@ local function deliver(msg, sender, channel)
   end
   CS:OnMessageReceived("S:" .. msg.t .. ":" .. msg.data, channel or msg.channel or "GUILD", sender)
 end
+-- What waits in SyncService's paced queue (2.9.5: a pass's or a backfill's trials go a few a second), sent now.
+local function drainPaced() repeat local more = SS:PacedPending() > 0; SS:_PacedStep() until not more end
+-- The rate limit has its own test (tools/trial-sync-rate.lua); here every change goes at once.
+TT.SEND_GAP = 0
 local function lastOf(kind, act)
+  drainPaced()
   if kind == "TR" then
     local b = {}
     for _, m in ipairs(sent) do if isTrial(m) then b[#b + 1] = m end end
@@ -178,6 +184,7 @@ local function lastOf(kind, act)
   end
 end
 local function count(kind)
+  drainPaced()
   local c = 0
   for _, m in ipairs(sent) do
     if (kind == "TR" and isTrial(m)) or (kind ~= "TR" and m.t == kind) then c = c + 1 end
@@ -670,20 +677,26 @@ do
   gone.trialTombs[spam] = nil
   table.insert(ROSTER, { "Spam", 6 }); rosterUpdate()
 end
--- Audit D1: the 5-minute push sends every trial at most once per FULL_SEND_GAP, only what changed in between.
+-- Audit D1, 2.9.5 (#481): the 5-minute push sends only what changed, never every trial; the whole of them goes only
+-- to answer a sync request (BackfillTrials), at most once per FULL_SEND_GAP.
 do
+  drainPaced()
+  sent = {}
   TT:AddTrial(key("Zoe"))
+  check(count("TR") == 1, "D1: a new trial goes at once")
   now = now + TT.FULL_SEND_GAP
   sent = {}
   TT:BroadcastTrials()
-  check(count("TR") >= 1, "D1: a full send once FULL_SEND_GAP has passed")
+  check(count("TR") == 0, "D1: the regular push, nothing changed: nothing sent, however long since the last")
+  TT:BackfillTrials()
+  check(count("TR") >= 1, "D1: the answer to a sync request sends every trial")
   now = now + 300
   sent = {}
-  TT:BroadcastTrials()
-  check(count("TR") == 0, "D1: five minutes later, nothing changed: nothing sent")
+  TT:BackfillTrials()
+  check(count("TR") == 0, "D1: five minutes later, another request: nothing again")
   now = now + 300
   sent = {}
-  TT:BroadcastTrials()
+  TT:BackfillTrials()
   check(count("TR") >= 1, "D1: and whole again after FULL_SEND_GAP")
 end
 
@@ -840,8 +853,9 @@ roster({ { "Off", 1 }, { "Off2", 1 }, { "Mem", 5 }, { "Ivy", 6 }, { "Joe", 6 } }
 now = now + 400 * DAY
 local o = use("Off", true)
 TT:AddTrial(key("Ivy")); TT:AddTrial(key("Joe"))
+drainPaced()
 sent = {}
-TT:BroadcastTrials()
+TT:BackfillTrials()   -- the answer to a sync request: every trial
 local wire = lastOf("TR")
 check(count("TR") == 2 and #wire.bundle == 2, "every trial goes, one per message")
 local overGuild, rawTR = false, false
@@ -940,9 +954,11 @@ do
   fdb.trials[key("Ivy")] = { status = "trial", startDate = 100, notes = {}, snapshots = {} }
   local realChan = CS.OfficerChannel
   CS.OfficerChannel = function() return nil end
-  TT:AddTrialNote(key("Ivy"), "private words")
+  drainPaced()
   sent = {}
+  TT:AddTrialNote(key("Ivy"), "private words")
   TT:BroadcastTrials(key("Ivy"))
+  drainPaced()
   local g
   for _, m in ipairs(sent) do
     if m.t == "SV" and store[m.data] and store[m.data].dom == "trialg" then g = m end

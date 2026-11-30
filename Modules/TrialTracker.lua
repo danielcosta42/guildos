@@ -74,6 +74,7 @@ function TrialTracker:Initialize()
         if type(trial) == "table" then self.CapSnapshots(trial) end
     end
     self:Prune(GetServerTime())
+    self:_SeedSent()
     if GuildOS.SyncService then
         GuildOS.SyncService:On("trial", function(env) TrialTracker:OnTrialSync(env) end)
         GuildOS.SyncService:On("trialg", function(env) TrialTracker:OnTrialSync(env) end)   -- Forever, no notes
@@ -721,49 +722,148 @@ end
 -- channel only (SyncService's "trial" domain, an OFFICER_CHANNEL_DOMAINS one), one trial per message, never the
 -- whole table over GUILD to every member. On a client with no OFFICER channel (WoW: Forever) the trial still goes,
 -- over GUILD as the "trialg" domain, WITHOUT its notes: the status, the sponsor and the dates keep every officer in
--- step, and the notes stay on the client that wrote them. `key` given: that trial (or its tombstone). None: every trial at most once per FULL_SEND_GAP (the regular
--- sync and the answer to a request), and in between only those that changed since this session last sent them.
+-- step, and the notes stay on the client that wrote them.
+--
+-- What goes out (2.9.5, #481: an officer's client on Forever sent 63 trialg a minute): a trial only when what would
+-- go differs from what this session last sent or received of it (the payload itself, compared), a trial at most
+-- once every SEND_GAP seconds (a change inside the window goes at its end, as it then is), what a roster pass or the
+-- regular sync finds changed paced (SyncService:PublishPaced), and every trial and tombstone only to answer a sync
+-- request (BackfillTrials), at most once a FULL_SEND_GAP, paced. A trial received is taken as sent: this client never
+-- sends back what it was just told. Before, every trial and every tombstone went out whole every 10 minutes from the
+-- regular sync too, all in one frame, and any change of a field the old signature did not cover was missed.
+TrialTracker.SEND_GAP = 30
 local function officerChannel()
     return GuildOS.CommSystem and GuildOS.CommSystem.OfficerChannel and GuildOS.CommSystem:OfficerChannel() or nil
 end
 
+-- A value written out the same way whatever order its table was filled in: what tells two payloads apart.
+local function sigOf(v, out)
+    local t = type(v)
+    if t ~= "table" then
+        out[#out + 1] = t == "string" and string.format("%q", v) or tostring(v)
+        return
+    end
+    local keys = {}
+    for k in pairs(v) do keys[#keys + 1] = k end
+    table.sort(keys, function(x, y)
+        local tx, ty = type(x), type(y)
+        if tx ~= ty then return tx < ty end
+        if tx == "number" or tx == "string" then return x < y end
+        return tostring(x) < tostring(y)
+    end)
+    out[#out + 1] = "{"
+    for _, k in ipairs(keys) do
+        sigOf(k, out); out[#out + 1] = "="; sigOf(v[k], out); out[#out + 1] = ","
+    end
+    out[#out + 1] = "}"
+end
+
+-- What would go out for `k`: its domain, action and data, or nil (no trial, no tombstone).
+function TrialTracker:_Payload(k)
+    local t = GuildOS.db.trials and GuildOS.db.trials[k]
+    local chan = officerChannel()
+    if type(t) == "table" then
+        local domain, body = "trial", t
+        if not chan then
+            domain, body = "trialg", {}
+            for f, v in pairs(t) do if f ~= "notes" then body[f] = v end end
+        end
+        return domain, "set", { k = k, t = body }
+    end
+    local at = tombs()[k]
+    if at then return chan and "trial" or "trialg", "drop", { k = k, at = at } end
+    return nil
+end
+
+local function payloadSig(domain, act, data)
+    local out = { domain, ":", act, ":" }
+    sigOf(data, out)
+    return table.concat(out)
+end
+
+local function sendState()
+    local st = session()
+    st.sent = st.sent or {}         -- [key] = the payload last sent or received
+    st.sentAt = st.sentAt or {}     -- [key] = GetTime() of the last send
+    st.waiting = st.waiting or {}   -- [key] = true while a change waits for its window
+    return st
+end
+
+-- `k` out now when its payload changed (or `force`), else nothing. True when it went.
+function TrialTracker:_SendOne(k, force, paced)
+    local domain, act, data = self:_Payload(k)
+    if not domain then return false end
+    local st = sendState()
+    local sig = payloadSig(domain, act, data)
+    if not force and st.sent[k] == sig then return false end
+    local SS = GuildOS.SyncService
+    if paced and SS.PublishPaced then
+        SS:PublishPaced(domain, act, data, { priority = "BULK" })
+    else
+        SS:Publish(domain, act, data, { priority = "BULK" })
+    end
+    st.sent[k], st.sentAt[k] = sig, GetTime()
+    return true
+end
+
+-- `k` when it changed: now, or at the end of its SEND_GAP window.
+function TrialTracker:_Request(k, paced)
+    local st = sendState()
+    if st.waiting[k] then return end
+    local domain, act, data = self:_Payload(k)
+    if not domain or st.sent[k] == payloadSig(domain, act, data) then return end
+    local now, last = GetTime(), st.sentAt[k]
+    if last and now - last < self.SEND_GAP then
+        st.waiting[k] = true
+        GuildOS.Compat.After(last + self.SEND_GAP - now, function()
+            st.waiting[k] = nil
+            if GuildOS:IsOfficer() and IsInGuild() then GuildOS:SafeCall(self._SendOne, self, k, false, true) end
+        end)
+        return
+    end
+    self:_SendOne(k, false, paced)
+end
+
+-- `key` given: that trial (or its tombstone), when it changed. None: every trial that changed since this session
+-- last sent or received it, paced (the regular sync, a roster pass).
 function TrialTracker:BroadcastTrials(key)
     if not GuildOS:IsOfficer() then return end
     if not (GuildOS.SyncService and IsInGuild()) then return end
     local trials = GuildOS.db.trials
     if not trials then return end
-    local st = session()
-    st.sentSig = st.sentSig or {}
-    local function send(k)
-        local t = trials[k]
-        if type(t) == "table" then
-            -- What a change to a trial moves: its decision, its notes, its snapshots, its member leaving.
-            local sig = table.concat({ tostring(t.status), self.LastActivity(t), type(t.notes) == "table" and #t.notes or 0,
-                type(t.snapshots) == "table" and #t.snapshots or 0, tostring(t.leftAt), tostring(t.sponsor) }, ":")
-            if key == nil and not st.full and st.sentSig[k] == sig then return end
-            local domain, body = "trial", t
-            if not officerChannel() then
-                domain, body = "trialg", {}
-                for f, v in pairs(t) do if f ~= "notes" then body[f] = v end end
-            end
-            if GuildOS.SyncService:Publish(domain, "set", { k = k, t = body }, { priority = "BULK" }) then st.sentSig[k] = sig end
-        else
-            local at = tombs()[k]
-            if at then
-                GuildOS.SyncService:Publish(officerChannel() and "trial" or "trialg", "drop", { k = k, at = at },
-                    { priority = "BULK" })
-            end
-        end
+    if key ~= nil then return self:_Request(key, false) end
+    for k in pairs(trials) do self:_Request(k, true) end
+end
+
+-- The answer to a sync request (a late officer's login, /gos sync): every trial and tombstone, paced, at most once a
+-- FULL_SEND_GAP (`now`, the manual sync: whenever).
+function TrialTracker:BackfillTrials(now)
+    if not GuildOS:IsOfficer() then return end
+    if not (GuildOS.SyncService and IsInGuild()) then return end
+    local trials = GuildOS.db.trials
+    if not trials then return end
+    local st = sendState()
+    local t = GetServerTime()
+    if not now and st.fullAt and t - st.fullAt < self.FULL_SEND_GAP then return self:BroadcastTrials() end
+    st.fullAt = t
+    for k in pairs(trials) do self:_SendOne(k, true, true) end
+    for k in pairs(tombs()) do if trials[k] == nil then self:_SendOne(k, true, true) end end
+end
+
+-- At login, what the db holds is what the other officers were last told (live, or by this client's answers to their
+-- requests): the regular sync sends what changes from here on, not every trial once a session.
+function TrialTracker:_SeedSent()
+    local st = sendState()
+    for k in pairs(GuildOS.db.trials or {}) do
+        local domain, act, data = self:_Payload(k)
+        if domain then st.sent[k] = payloadSig(domain, act, data) end
     end
-    if key ~= nil then return send(key) end
-    local now = GetServerTime()
-    st.full = not st.fullAt or now - st.fullAt >= self.FULL_SEND_GAP
-    if st.full then st.fullAt = now end
-    for k in pairs(trials) do send(k) end
-    if st.full then
-        for k in pairs(tombs()) do send(k) end
-    end
-    st.full = nil
+end
+
+-- What was just received of `k` is what the other officers hold: taken as sent, never sent back for that.
+function TrialTracker:_Heard(k)
+    local domain, act, data = self:_Payload(k)
+    if domain then sendState().sent[k] = payloadSig(domain, act, data) end
 end
 
 -- One trial, or a tombstone, from an officer over OFFICER (SyncService checked both).
@@ -775,6 +875,7 @@ function TrialTracker:OnTrialSync(env)
     if env.act == "set" then
         if type(d.t) ~= "table" then return end
         self:Receive(key, d.t)
+        self:_Heard(key)
     elseif env.act == "drop" then
         local at = GuildOS.Finite(d.at)
         if not at then return end
@@ -783,6 +884,7 @@ function TrialTracker:OnTrialSync(env)
         GuildOS.db.trials[key] = nil
         local tb = tombs()
         tb[key] = math.max(tb[key] or 0, math.min(at, GetServerTime()))
+        self:_Heard(key)
     else
         return
     end
