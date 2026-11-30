@@ -263,7 +263,7 @@ function GuildOS:CreateProfessionsPanel(parent, _win)
     local tabRecipes = pill(catalog, L["Recipes"])
     tabRecipes:SetPoint("RIGHT", tabCrafters, "LEFT", -6, 0)
     tabRecipes:SetScript("OnClick", function() state.mode = "recipes"; panel:Refresh(true) end)
-    -- Who crafts an item on the realm is the Workshop's "Search the realm" (audit B27).
+    -- Who crafts an item, in the guild and the alliance, is the Workshop's "Search the realm" (audit B27).
     -- A narrow window cuts the title short rather than lay it over the pills.
     title:SetPoint("RIGHT", tabRecipes, "LEFT", -8, 0)
     tabCrafters:SetScript("OnClick", function() state.mode = "crafters"; panel:Refresh(true) end)

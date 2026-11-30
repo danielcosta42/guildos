@@ -852,8 +852,8 @@ local hits = G.run(ADDON)
 check(#hits == 0, "no version-sensitive call is left outside Core/Compat.lua: " .. table.concat(hits, "; "))
 local exempt = 0
 for _ in pairs(G.EXEMPT) do exempt = exempt + 1 end
-check(exempt == 3 and G.EXEMPT["Core/Compat.lua"] and G.EXEMPT["Core/Probe.lua"] and G.EXEMPT["Modules/ChehulNet.lua"],
-      "exempt: Compat, Probe (API names as strings) and ChehulNet (shared verbatim), nothing else")
+check(exempt == 2 and G.EXEMPT["Core/Compat.lua"] and G.EXEMPT["Core/Probe.lua"],
+      "exempt: Compat and Probe (API names as strings), nothing else")
 local TREE = {
   ["root/GuildOS.toc"] = "## Title: x\nCore\\A.lua\nModules\\B.lua\nUI\\C.lua\nLibs\\D.lua\nCore\\Missing.lua\nCore\\Compat.lua\n",
   ["root/Core/A.lua"] = "GetItemInfo(1)\n",

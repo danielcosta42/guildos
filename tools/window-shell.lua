@@ -393,10 +393,15 @@ check(slash and #aliases == 1 and aliases[1] == "GUILDOS" and SLASH_GUILDOS1 == 
   "/guildos and /gos open the window, and no other command does (#120)")
 
 local finder = false
-function GuildOS:ShowRecruitInbox() finder = true end
+local realFinder, realLink = GuildOS.ShowGuildFinder, GuildOS.ShowGuildSiteLink
+function GuildOS:ShowGuildFinder() finder = "finder" end
+function GuildOS:ShowGuildSiteLink() finder = "link" end
 inGuild = false
 slash("")
-check(finder and GuildOS.RosterFrame == nil, "guildless: /gos opens the recruitment finder, not the window")
+-- The finder's rules are not loaded here (tools/guild-finder.lua has them): the site's link stands in.
+check(finder == (GuildOS.GuildFinder and "finder" or "link") and GuildOS.RosterFrame == nil,
+  "guildless: /gos opens the guild finder or the site's link, not the window")
+GuildOS.ShowGuildFinder, GuildOS.ShowGuildSiteLink = realFinder, realLink
 inGuild = true
 
 slash("")

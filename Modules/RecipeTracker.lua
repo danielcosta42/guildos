@@ -1053,8 +1053,8 @@ end
 
 ----------------------------------------------------------------------
 -- Can the LOCAL player craft this item? Returns the profession name if so,
--- else nil. Reads only our own scanned recipes (RecipesOf(myKey)) — used to
--- answer realm-wide CraftNet queries authoritatively for ourselves.
+-- else nil. Reads only our own scanned recipes (RecipesOf(myKey)) — craft orders
+-- ask it whether an order to ourselves can be made.
 ----------------------------------------------------------------------
 function RecipeTracker:LocalCrafts(itemId)
     itemId = tonumber(itemId)

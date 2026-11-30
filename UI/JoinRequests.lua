@@ -37,7 +37,7 @@ local function Detail(r, sep)
     return table.concat(parts, sep or " \194\183 ")
 end
 
--- "4m ago · online now", "1h ago · came from the site", "yesterday · delivered by Bruno Reis"...
+-- "1h ago · came from the site", "yesterday · Invited by Bruno Reis"...
 local function Meta(r)
     local parts = { GuildOS:TimeAgo(r.at) }
     if r.status == "invited" then
@@ -46,11 +46,8 @@ local function Meta(r)
         parts[#parts + 1] = string.format(L["Declined by %s"], r.decidedBy or "?")
     elseif r.status == "expired" then
         parts[#parts + 1] = L["expired"]
-    elseif r.source == "site" then
-        parts[#parts + 1] = L["came from the site"]
     else
-        parts[#parts + 1] = (GetServerTime() - (r.seen or 0) < JR().ONLINE_SECONDS) and L["online now"] or L["offline"]
-        if r.relayedBy then parts[#parts + 1] = string.format(L["delivered by %s"], r.relayedBy) end
+        parts[#parts + 1] = L["came from the site"]
     end
     return table.concat(parts, " \194\183 ")
 end

@@ -220,9 +220,7 @@ function GuildOS:IsOfficer() return true end
 function GuildOS:IsOnGuildDB() return true end
 local said = {}
 GuildOS.Print = function(_, m) said[#said + 1] = tostring(m) end
-local beaconOn, beaconOpened, broadcasts = false, 0, 0
-GuildOS.RecruitBeacon = { GetAd = function() return { enabled = beaconOn } end }
-function GuildOS:ShowRecruitBeacon() beaconOpened = beaconOpened + 1 end
+local broadcasts = 0
 function GuildOS:CreateTrialsPanel() end
 local broadcast0 = R.BroadcastStatus
 R.BroadcastStatus = function(...) broadcasts = broadcasts + 1; return broadcast0(...) end
@@ -492,7 +490,7 @@ check(GuildOS.db.recruitment.postMaxRank == nil, "and every rank clears it")
 local before = broadcasts
 check(click(button(t.cards.help, "Broadcast to Members")) and broadcasts == before + 1, "Broadcast to Members sends the settings")
 
--- ── 4. Welcome, auto-invite, the beacon ─────────────────────────────────
+-- ── 4. Welcome, auto-invite, and no beacon ──────────────────────────────
 local welcome = t.cards.welcome
 local wcb = findAll(welcome, function(f) return f.kind == "CheckButton" end)[1]
 check(wcb.checked, "the welcome's switch reads on")
@@ -565,8 +563,7 @@ check(click(button(invite, "MAGE")) and ai.classes.MAGE and button(invite, "MAGE
 local fb = findAll(invite, function(f) return f.options ~= nil and f.Select end)[1]
 fb:Select("invite")
 check(ai.whoFallback == "invite" and fb.label.text == "Invite them", "the fallback is a select and writes autoInvite.whoFallback")
-check(textOf(t.cards.beacon, "^Off$") and click(button(t.cards.beacon, "Edit Beacon")) and beaconOpened == 1,
-  "the beacon says it is off and opens its composer")
+check(t.cards.beacon == nil and not textOf(t.content, "Recruitment Beacon"), "no recruitment beacon card: the beacon went with ChehulNet")
 cardsHoldTheirParts(t.board, "wide")
 check(t.content.h < 15000, "the board's content holds every card, well under 15000px")
 
@@ -596,7 +593,7 @@ GuildOS.JoinRequests, GuildOS.JoinRequestsOpenText = nil, nil
 freshDb()
 local n = build(440, true)
 check(not n.board.two, "narrow, one column")
-local order, prevY = { "post", "message", "channels", "help", "welcome", "invite", "beacon" }, -1
+local order, prevY = { "post", "message", "channels", "help", "welcome", "invite" }, -1
 for _, k in ipairs(order) do
   check(laid(n.cards[k]).x == 0 and laid(n.cards[k]).y > prevY, k .. " comes in order, as wide as the board")
   prevY = laid(n.cards[k]).y

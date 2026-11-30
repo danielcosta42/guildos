@@ -8,13 +8,12 @@
 --
 -- Scans every Lua file the TOC loads (outside Libs), comments blanked, and exits 1 naming each file:line where a
 -- variable whose name holds "sender" is cut, directly or through a helper of the same file that cuts its first
--- parameter (KeyOfRosterName, Ambiguate's "short") and is called with one. Exempt: Core/Utils.lua (where the helpers live) and Modules/ChehulNet.lua
--- (shared verbatim with other addons; it cannot call into GuildOS). A chat line's `author` is not an addon sender and
+-- parameter (KeyOfRosterName, Ambiguate's "short") and is called with one. Exempt: Core/Utils.lua (where the helpers live). A chat line's `author` is not an addon sender and
 -- is not checked here.
 --
 --   luajit -e 'ADDON="."' tools/sender-cut-guard.lua
 ADDON = ADDON or ROOT or "."
-local EXEMPT = { ["Core/Utils.lua"] = true, ["Modules/ChehulNet.lua"] = true }
+local EXEMPT = { ["Core/Utils.lua"] = true }
 
 -- Helpers that only show a name, by file: a call's sender written in a line, never a key or a check. CallToArms's
 -- short(e.sender) prints "by Ana" on WoW: Forever: a display matter, left as it is (#482).

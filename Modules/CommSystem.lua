@@ -838,10 +838,9 @@ CommSystem.NOTICE_WAIT, CommSystem.NOTICE_MAX = 10, 3
 local PLAIN = "^%d%d?%d?%.%d%d?%d?%.%d%d?%d?$"
 function CommSystem:HandleVersionCheck(_sender, ver)
     if type(ver) == "string" and ver:match(PLAIN) and not self:_AfterLegacyAlt(ver) then self:_HeardLegacy() end
-    local cur, M = GuildOS.VERSION, GuildOS.Mesh
-    if not (M and M.CompareVersions) then return end
+    local cur = GuildOS.VERSION
     if type(ver) ~= "string" or not ver:match(PLAIN) or type(cur) ~= "string" or not cur:match(PLAIN) then return end
-    if M.CompareVersions(ver, self.newestSeen or cur) <= 0 then return end
+    if GuildOS.CompareVersions(ver, self.newestSeen or cur) <= 0 then return end
     self.newestSeen = ver
     if self.noticeDue or (self.noticesSaid or 0) >= self.NOTICE_MAX then return end
     self.noticeDue = true
@@ -1013,7 +1012,7 @@ function CommSystem:GetSyncHealth()
             local d = GuildOS.db.members[key]
             local has = (d and d.lastUpdate and d.lastUpdate > 0) and true or false
             local ver = d and d.addonVersion or nil
-            local isOld = (has and ver and GuildOS.Mesh.CompareVersions(ver, cur) < 0) and true or false
+            local isOld = (has and ver and GuildOS.CompareVersions(ver, cur) < 0) and true or false
             if has then withAddon = withAddon + 1 end
             if isOld then outdated = outdated + 1 end
             rows[#rows + 1] = {

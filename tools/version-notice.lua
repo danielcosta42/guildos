@@ -1,5 +1,5 @@
 -- A newer Guild OS in the guild, and the message of the day on WoW: Forever (#377), run against the real
--- Core/Core.lua, Core/Compat.lua, Core/Utils.lua, Modules/Mesh.lua, Modules/DataCollector.lua,
+-- Core/Core.lua, Core/Compat.lua, Core/Utils.lua, Modules/DataCollector.lua,
 -- Modules/CommSystem.lua and Modules/GuildManager.lua.
 --
 -- Every member's broadcast carries its addon version. The newest one above this client's is said in chat,
@@ -72,7 +72,6 @@ local function load(version, iface)
   dofile(ADDON .. "/Core/Core.lua")
   dofile(ADDON .. "/Core/Compat.lua")
   dofile(ADDON .. "/Core/Utils.lua")
-  dofile(ADDON .. "/Modules/Mesh.lua")
   dofile(ADDON .. "/Modules/DataCollector.lua")
   dofile(ADDON .. "/Modules/CommSystem.lua")
   dofile(ADDON .. "/Modules/GuildManager.lua")

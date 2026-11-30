@@ -459,8 +459,7 @@ for line in toc:gmatch("[^\r\n]+") do
     check(fallbacks == 0 and guildFallbacks == (rel == "Core/Core.lua" and 1 or 0) and normalizedFallbacks == 0
           and clientFallbacks == (rel == "Modules/PugInspector.lua" and 1 or 0),
           rel .. " falls back from the client's realm to a literal")
-    -- ChehulNet ships identical in other addons, so it cannot reach GuildOS's Compat.
-    check(rel == "Core/Compat.lua" or rel == "Modules/ChehulNet.lua" or not src:find('UnitName%(%s*["\']player["\']%s*%)'),
+    check(rel == "Core/Compat.lua" or not src:find('UnitName%(%s*["\']player["\']%s*%)'),
           rel .. ' reads UnitName("player"), which is only the first name on WoW: Forever; use Compat.PlayerName()')
   end
 end
