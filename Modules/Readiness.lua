@@ -162,7 +162,7 @@ function Readiness:Composition(rows, coreName)
             end
         end
     end
-    local want = CM:RaidTargets(CM:GetRaidSize(coreName))
+    local want = CM:RaidTargets(coreName)
     return {
         core = coreName, tanks = tanks, healers = healers, dps = dps,
         wantTanks = want.tank, wantHealers = want.healer, wantDps = want.mdps + want.rdps,
