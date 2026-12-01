@@ -421,7 +421,7 @@ end
 -- idempotent: _Insert drops an event a peer already holds and inserts one it
 -- missed. No revision is involved and none is bumped. Bounded by _Recent to
 -- avoid dumping unbounded history. Officers only. Called from HandleRequest.
-function RosterLog:Backfill()
+function RosterLog:Backfill(force)
     if not GuildOS.SyncService or not GuildOS:IsOfficer() then return end
     -- A line of this client's own roster diff (issue #425) stays here: every officer's client sees
     -- the same change, and a note's text is not for the guild channel. Left out before the last
@@ -437,7 +437,7 @@ function RosterLog:Backfill()
     local sig = self:_BackfillSig(recent)
     local st = GuildOS.State
     local t = GetTime()
-    if sig == st.auditBackfillSig and st.auditBackfillAt and t - st.auditBackfillAt < self.BACKFILL_GAP then
+    if not force and sig == st.auditBackfillSig and st.auditBackfillAt and t - st.auditBackfillAt < self.BACKFILL_GAP then
         if GuildOS.Perf and GuildOS.Perf.Count then GuildOS.Perf:Count("audit backfill unchanged") end
         if GuildOS.MemberHistory and GuildOS.MemberHistory.BackfillNotes then GuildOS.MemberHistory:BackfillNotes() end
         return

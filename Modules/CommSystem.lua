@@ -797,7 +797,7 @@ function CommSystem:_Answer(now)
 
         if GuildOS:IsOfficer() and GuildOS.RosterLog then
             C_Timer.After(5.5, function()
-                GuildOS.RosterLog:Backfill()
+                GuildOS.RosterLog:Backfill(now)  -- a NOW request (/gos sync) always gets the tail
             end)
         end
 

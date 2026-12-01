@@ -391,6 +391,10 @@ sent = {}
 RL:Backfill()
 drainPaced()
 check(auditSent() == 0, "an unchanged audit backfill under BACKFILL_GAP after the last is not sent again")
+sent = {}
+RL:Backfill(true)
+drainPaced()
+check(auditSent() == adds + hists, "a forced backfill (a NOW request, /gos sync) goes even unchanged inside BACKFILL_GAP")
 clock = clock + RL.BACKFILL_GAP
 sent = {}
 RL:Backfill()
