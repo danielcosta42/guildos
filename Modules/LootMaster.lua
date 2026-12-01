@@ -3340,7 +3340,7 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
         clock:SetText(string.format("%d:%02d", math.floor(remaining / 60), math.floor(remaining % 60)))
     end
     tick()
-    f.ticker = C_Timer.NewTicker(0.1, function()
+    f.ticker = GuildOS.Compat.NewTicker(0.1, function()
         elapsed = elapsed + 0.1
         local remaining = duration - elapsed
         if remaining <= 0 then
@@ -3781,7 +3781,7 @@ showTable = function(self)
     local f = self:LootTable()
     f:Show()
     if not f.ticker then
-        f.ticker = C_Timer.NewTicker(1, function() LootMaster:UpdateRollTimer() end)
+        f.ticker = GuildOS.Compat.NewTicker(1, function() LootMaster:UpdateRollTimer() end)
     end
     self:RefreshRollFrame()
     return f

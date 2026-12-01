@@ -67,14 +67,16 @@ end
 -- over RATE_SECONDS without forcing a collection. Read once a second; a reading lower than the last is the
 -- collector's work, so only the rises add up: the rate is a floor (what a collection freed inside a second is
 -- not seen). /gos debug mem forces a collection, which is not what the incremental collector does in play.
+-- The same window also says where it went, by file (Core/MemWho.lua, issue #501): the RATE_SHOWN largest here,
+-- every one up to MemWho.SHOWN with /gos debug mem who (`full`).
 local RATE_SECONDS = 10
-function GuildOS:PrintMemoryRate(seconds)
+local RATE_SHOWN = 8
+function GuildOS:PrintMemoryRate(seconds, full)
     seconds = seconds or RATE_SECONDS
     local Compat = GuildOS.Compat
     local first = Compat.AddonMemoryKB("GuildOS")
     if not first then
         GuildOS:Print(L["The game does not report addon memory on this client."])
-        return
     end
     if self._memRate then
         GuildOS:Print(L["Already measuring; the result comes in a few seconds."])
@@ -82,9 +84,11 @@ function GuildOS:PrintMemoryRate(seconds)
     end
     local st = { last = first, grown = 0, n = 0, t0 = GetTime() }
     self._memRate = st
+    local W = GuildOS.MemWho
+    if W then W:Start() end
     GuildOS:Print(string.format(L["Measuring GuildOS's allocation for %d seconds, without a garbage collection..."], seconds))
-    Compat.NewTicker(1, function()
-        local kb = Compat.AddonMemoryKB("GuildOS")
+    local ticker = Compat.NewTicker(1, function()
+        local kb = first and Compat.AddonMemoryKB("GuildOS")
         if kb then
             if kb > st.last then st.grown = st.grown + (kb - st.last) end
             st.last = kb
@@ -92,10 +96,19 @@ function GuildOS:PrintMemoryRate(seconds)
         st.n = st.n + 1
         if st.n < seconds then return end
         self._memRate = nil
-        local rate = st.grown / math.max(1, GetTime() - st.t0)
-        GuildOS:Print(string.format(L["GuildOS allocated about %.1f KB/s (%.1f MB a minute) over %d s; it holds %.1f MB now."],
-            rate, rate * 60 / 1024, seconds, st.last / 1024))
+        local open = W and W:Stop() or math.max(1, GetTime() - st.t0)
+        local rate = first and st.grown / math.max(1, GetTime() - st.t0) or nil
+        if rate then
+            GuildOS:Print(string.format(L["GuildOS allocated about %.1f KB/s (%.1f MB a minute) over %d s; it holds %.1f MB now."],
+                rate, rate * 60 / 1024, seconds, st.last / 1024))
+        end
+        if W then W:Report(open, rate, function(text) GuildOS:Print(text) end, not full and RATE_SHOWN or nil) end
     end, seconds)
+    -- No timer (off the game): nothing would ever close the window.
+    if not ticker then
+        self._memRate = nil
+        if W then W:Stop() end
+    end
 end
 
 -- /gos debug mem, the compact stores (memoria.md): what each holds, about how many bytes the saved variables
@@ -384,6 +397,8 @@ local function handleCommand(msg)
         GuildOS:PrintMemoryReport()
     elseif msg == "debug mem rate" then
         GuildOS:PrintMemoryRate()
+    elseif msg == "debug mem who" then
+        GuildOS:PrintMemoryRate(nil, true)
     elseif msg == "debug perf reset" then
         GuildOS.Perf:Reset()
         GuildOS:Print(L["Performance counters zeroed."])
