@@ -354,6 +354,27 @@ function GuildOS:SenderName(sender)
     return first .. " " .. surname
 end
 
+-- Who is in the group, by lower-case name: { [name] = classFile }, for the units `prefix`1 to `prefix``n`. On
+-- WoW: Forever each one under the whole "First Surname" (Compat.UnitWholeName), and under the first name alone
+-- too when no other member has it, so a list kept by first name (an old wishlist line, a sheet typed in game)
+-- still finds them; a first name two members share is neither's.
+function GuildOS:GroupNameMap(prefix, n)
+    local map, firsts = {}, {}
+    for i = 1, n or 0 do
+        local name, _, classFile = GuildOS.Compat.UnitWholeName(prefix .. i)
+        if name then
+            local low = name:lower()
+            map[low] = classFile or "UNKNOWN"
+            local first = hasSurnames() and low:find(" ", 1, true) and low:match("^%S+")
+            if first then firsts[first] = (firsts[first] == nil) and (classFile or "UNKNOWN") or false end
+        end
+    end
+    for first, classFile in pairs(firsts) do
+        if classFile and map[first] == nil then map[first] = classFile end
+    end
+    return map
+end
+
 -- A name without its realm, the short form a ban, a roster event and the officer check compare: the roster's
 -- whole "First Surname" on WoW: Forever (SenderName), what comes before the first hyphen elsewhere.
 function GuildOS:ShortName(name)

@@ -3913,6 +3913,8 @@ L["They go to the Bulk actions queue: one click of Next each, the safe list and 
 -- Master looter safety (#448, L1-L12)
 L["%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."] = "%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."
 L["You are not an officer: the points an item costs are charged by the officers in the raid who run GuildOS. With none of them here, nobody is charged."] = "You are not an officer: the points an item costs are charged by the officers in the raid who run GuildOS. With none of them here, nobody is charged."
+L["No officer in the raid confirmed charging %s %d points for %s: ask an officer to charge them."] = "No officer in the raid confirmed charging %s %d points for %s: ask an officer to charge them."
+L["No officer in the raid confirmed giving back %d points to %s for %s: ask an officer to give them back."] = "No officer in the raid confirmed giving back %d points to %s for %s: ask an officer to give them back."
 L["Wait: the last item is still on its way to its winner."] = "잠시만요: 마지막 아이템이 아직 당첨자에게 가는 중입니다."
 L["%s is not on the open corpse: open the one that holds it, or close the loot window to give it by trade."] = "%s은(는) 열린 시체에 없습니다. 그 아이템이 있는 시체를 열거나, 전리품 창을 닫고 거래로 주세요."
 L["%s cannot take %s from this corpse (offline, outside the instance or not eligible). Nothing was recorded."] = "%s은(는) 이 시체에서 %s을(를) 받을 수 없습니다(오프라인, 인스턴스 밖 또는 자격 없음). 아무것도 기록되지 않았습니다."

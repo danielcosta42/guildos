@@ -4034,6 +4034,8 @@ L["They go to the Bulk actions queue: one click of Next each, the safe list and 
 -- Master looter safety (#448, L1-L12)
 L["%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."] = "%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."
 L["You are not an officer: the points an item costs are charged by the officers in the raid who run GuildOS. With none of them here, nobody is charged."] = "You are not an officer: the points an item costs are charged by the officers in the raid who run GuildOS. With none of them here, nobody is charged."
+L["No officer in the raid confirmed charging %s %d points for %s: ask an officer to charge them."] = "No officer in the raid confirmed charging %s %d points for %s: ask an officer to charge them."
+L["No officer in the raid confirmed giving back %d points to %s for %s: ask an officer to give them back."] = "No officer in the raid confirmed giving back %d points to %s for %s: ask an officer to give them back."
 L["Wait: the last item is still on its way to its winner."] = "Espera: el último objeto aún va de camino a su ganador."
 L["%s is not on the open corpse: open the one that holds it, or close the loot window to give it by trade."] = "%s no está en el cadáver abierto: abre el que lo tiene, o cierra la ventana de botín para darlo por comercio."
 L["%s cannot take %s from this corpse (offline, outside the instance or not eligible). Nothing was recorded."] = "%s no puede recibir %s de este cadáver (desconectado, fuera de la instancia o sin derecho). No se registró nada."

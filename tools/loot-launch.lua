@@ -8,11 +8,17 @@
 --   * 4: an item still on the corpse after 5 s is waited for, and recorded when its slot clears, until the
 --     loot window closes;
 --   * 5: a master looter who is no officer is warned at the announce; it charges nothing itself and tells
---     the raid WONPAY; each officer charges it under one op, so the winner pays once; its AWARD is recorded;
+--     the raid WONPAY, again until an officer confirms it; each officer charges it under one op named after
+--     the award (heard announced or not), so the winner pays once; its AWARD is recorded; its undo has the
+--     officers give the charge back (UNPAY), once;
 --   * 6: the award's raid lines said from the game's event go by SafeSendChatAuto (Forever drops them
 --     otherwise); from a click they are said in the raid as before.
 --
 --   luajit -e 'ADDON="."' tools/loot-launch.lua
+--
+--   * WoW: Forever's surnames (guildos#517): a winner who shares a first name with another raider is given,
+--     recorded, timed and charged under the whole "First Surname", on the master looter's and the officers'
+--     clients; who is in the raid is read by the whole name, and by a first name only one raider has.
 --
 -- Exits 1 on the first failed check.
 ADDON = ADDON or "."
@@ -92,6 +98,7 @@ LM.StopRollTimer = function() end
 LM.QueueForTrade = function() end
 LM.IsFromMasterLooter = function(_, sender) return sender == "Ml-Realm" end
 LM.IsMasterLooter = function() return me == "Ml" end
+local realRollerName = LM.RaidRollerName
 LM.RaidRollerName = function(_, n) return n end
 
 -- Each client its own saved loot history and points; the master looter's state is the module's.
@@ -156,6 +163,7 @@ for i, m in ipairs(sent) do
   if m:match("^WONPAY|") then pay = m end
 end
 check(at and award and at < award, "AWARDAT goes before its AWARD")
+local awardMsg = sent[award]
 check(sent[at] == ("AWARDAT|Ana|28770|" .. awardedAt), "with the master looter's second: " .. tostring(sent[at]))
 check(clients.Ml.lootHistory[1].timestamp == awardedAt, "the master looter's own row is at that second")
 check(pay == ("WONPAY|1A2|28770|Ana|20|" .. awardedAt), "and it tells the raid what the item costs: " .. tostring(pay))
@@ -186,12 +194,59 @@ check(as("Oda", function() return P:Get(anaKey) end) == -20 and as("Ola", functi
   "each officer's entry reaching the other charges nothing more")
 hear("Oda", pay)
 check(as("Oda", function() return P:Get(anaKey) end) == -20, "the same WONPAY again charges nothing")
-clients.Ola.heard = { sender = "Ml-Realm", sid = "FFF", link = LINK }
-hear("Ola", "WONPAY|1A3|28770|Ana|20|" .. awardedAt)
-check(as("Ola", function() return P:Get(anaKey) end) == -20, "nor one for a roll this officer never heard announced")
-clients.Ola.heard = { sender = "Ml-Realm", sid = "1A4", link = LINK }
 hear("Ola", "WONPAY|1A4|28770|Ana|20|" .. awardedAt, "Pug-Realm")
 check(as("Ola", function() return P:Get(anaKey) end) == -20, "nor one from anybody but the master looter")
+local function sentHas(m) for _, x in ipairs(sent) do if x == m then return true end end return false end
+check(sentHas("PAYACK|" .. pay), "each officer confirms the WONPAY to the master looter")
+-- Keyed by the award, not by the announce heard (re-review of #518): an award given after the next item was
+-- announced, or never announced, is still charged, once.
+clients.Ola.heard = { sender = "Ml-Realm", sid = "FFF", link = LINK }
+hear("Ola", "WONPAY|1A3|28770|Ana|20|" .. awardedAt)
+check(as("Ola", function() return P:Get(anaKey) end) == -40, "a WONPAY for an award this officer never heard announced is charged")
+hear("Ola", "WONPAY|1A3|28770|Ana|20|" .. awardedAt)
+check(as("Ola", function() return P:Get(anaKey) end) == -40, "once")
+
+-- ── 5. A WONPAY nobody confirms is sent again; once confirmed, no more ──
+local timers = {}
+local keptAfter = GuildOS.Compat.After
+GuildOS.Compat.After = function(_, fn) timers[#timers + 1] = fn end
+local function runTimers() local t = timers; timers = {}; for _, fn in ipairs(t) do fn() end end
+local function count(m) local n = 0; for _, x in ipairs(sent) do if x == m then n = n + 1 end end return n end
+as("Ml", function()
+  sent, printed = {}, {}
+  LM:SendPay("WONPAY", "9A|28770|Bo|20|" .. NOW, "nobody confirmed Bo")
+  for _ = 1, 10 do runTimers() end
+  check(count("WONPAY|9A|28770|Bo|20|" .. NOW) == 6 and printedHas("nobody confirmed Bo") and LM.pendingPays["WONPAY|9A|28770|Bo|20|" .. NOW] == nil,
+    "sent again until it was sent six times, then the master looter is told nobody confirmed it")
+  sent = {}
+  LM:SendPay("WONPAY", "9B|28770|Bo|20|" .. NOW, "nobody confirmed Bo again")
+  LM:OnAddonMessage(LM.PREFIX, "PAYACK|WONPAY|9B|28770|Bo|20|" .. NOW, "RAID", "Pug-Realm")
+  runTimers()
+  check(count("WONPAY|9B|28770|Bo|20|" .. NOW) == 2, "a confirmation from somebody who is no officer stops nothing")
+  LM:OnAddonMessage(LM.PREFIX, "PAYACK|WONPAY|9B|28770|Bo|20|" .. NOW, "RAID", "Oda-Realm")
+  for _ = 1, 10 do runTimers() end
+  check(count("WONPAY|9B|28770|Bo|20|" .. NOW) == 2 and LM.pendingPays["WONPAY|9B|28770|Bo|20|" .. NOW] == nil,
+    "an officer's confirmation stops it")
+end)
+
+-- ── 5. Undo: the officers give back what the WONPAY charged, once ────
+deltas = {}
+sent = {}
+local undone = as("Ml", function() return LM:UndoLastAward() end)
+GuildOS.Compat.After = keptAfter
+local unpay
+for _, m in ipairs(sent) do if m:match("^UNPAY|") then unpay = m end end
+check(undone and undone.pay and unpay == ("UNPAY|1A2|28770|Ana|20|" .. awardedAt),
+  "the master looter who is no officer undoes its award: it asks the officers to give back what they charged")
+hear("Oda", unpay); hear("Ola", unpay)
+check(as("Oda", function() return P:Get(anaKey) end) == 0 and as("Ola", function() return P:Get(anaKey) end) == -20,
+  "each officer gives back that award's charge, never another's")
+check(#deltas == 2 and deltas[1].entries[1].op == deltas[2].entries[1].op, "under one op between them")
+as("Oda", function() P:OnSync({ act = "delta", data = deltas[2] }) end)
+hear("Oda", unpay)
+check(as("Oda", function() return P:Get(anaKey) end) == 0, "and only once")
+hear("Oda", "UNPAY|1A3|28770|Ana|20|" .. awardedAt)
+check(as("Oda", function() return P:Get(anaKey) end) == 0, "an officer who never charged an award gives nothing back for it")
 GuildOS.SyncService = nil
 
 -- ── 2. A master looter from before: no AWARDAT ───────────────────────
@@ -209,7 +264,7 @@ hear("Oda", "AWARD|Eve|28770|4|Karazhan|" .. LINK)
 check(clients.Oda.lootHistory[1].timestamp == NOW and clients.Oda.lootHistory[1].player == "Eve",
   "nor is one for another winner")
 -- A client from before reads the AWARD as it always did: its own pattern, the link whole.
-local who, q, raid, link = sent[award]:match("^AWARD|([^|]+)|%d+|(%d+)|([^|]*)|(.+)$")
+local who, q, raid, link = awardMsg:match("^AWARD|([^|]+)|%d+|(%d+)|([^|]*)|(.+)$")
 check(who == "Ana" and q and raid == "" and link == LINK, "a client from before reads the AWARD whole: " .. tostring(link))
 
 -- ── 4. A late delivery is waited for until the loot window closes ────
@@ -259,5 +314,59 @@ as("Ml", function()
     "from a click they go to the raid: " .. tostring(said[1]))
 end)
 GuildOS.Compat.After = realAfter
+
+-- ── WoW: Forever: a winner with a surname ────────────────────────────
+-- The raid units answer the surname apart, as UnitName("player") does there; two raiders share "Ana".
+check(GuildOS.Client.has.surnames, "this client's names carry a surname")
+local units = { raid1 = { "Ana", "Lima", "MAGE" }, raid2 = { "Ana", "Costa", "PRIEST" }, raid3 = { "Bo", "Reis", "ROGUE" } }
+function UnitName(unit) local u = units[unit]; if u then return u[1], u[2] end return me end
+function UnitClass(unit) local u = units[unit]; if u then return u[3], u[3] end return "Mage", "MAGE" end
+function GetNumGroupMembers() return 3 end
+LM.RaidRollerName = realRollerName
+LM.IsFromMasterLooter = function(_, sender) return sender == "Ml-Realm" or sender == "Ml" end
+local here = GuildOS:GroupNameMap("raid", 3)
+check(here["ana lima"] == "MAGE" and here["ana costa"] == "PRIEST" and here["bo reis"] == "ROGUE",
+  "who is in the raid, by the whole name")
+check(here["bo"] == "ROGUE" and here["ana"] == nil, "and by a first name only one raider has, never one two share")
+check(LM:RaidRollerName("Ana-Lima") == "Ana Lima" and LM:RaidRollerName("Ana-Costa") == "Ana Costa",
+  "a roll line's sender is its raider's whole name")
+check(LM:RaidRollerName("Ana") == nil, "a first name two raiders share is neither's")
+local limaKey = GuildOS:GetPlayerKey("Ana Lima")
+check(limaKey ~= GuildOS:GetPlayerKey("Ana Costa"), "the two raiders are two keys")
+corpse = { LINK }
+function GetMasterLootCandidate(_, i) return ({ "Ana-Costa", "Ana-Lima", "Bo-Reis" })[i] end
+local gaveTo
+function GiveMasterLoot(_, i) gaveTo = i; corpse = {} end
+officers.Ml = false
+sent, said = {}, {}
+as("Ml", function()
+  GuildOS.db.lootHistory = {}
+  clients.Ml.lootHistory = GuildOS.db.lootHistory
+  LM.activeLoot = { link = LINK, itemId = 28770, sid = "3C1", rule = GuildOS.LootRule:Active(), system = "dkp", slot = 1 }
+  LM.rolls = { [limaKey] = { name = "Ana Lima", rollType = "MS", roll = 77 } }
+  LM.lootWindowOpen = true
+  LM:AwardLoot("Ana Lima")
+end)
+check(gaveTo == 2, "the item goes to the candidate who is Ana Lima, not the first Ana")
+check(clients.Ml.lootHistory[1] and clients.Ml.lootHistory[1].player == "Ana Lima" and clients.Ml.lootHistory[1].playerKey == limaKey,
+  "the master looter records it under her whole name")
+local wpay, wat, waward
+for _, m in ipairs(sent) do
+  if m:match("^WONPAY|") then wpay = m elseif m:match("^AWARDAT|") then wat = m elseif m:match("^AWARD|") then waward = m end
+end
+check(wat == ("AWARDAT|Ana Lima|28770|" .. NOW) and wpay == ("WONPAY|3C1|28770|Ana Lima|20|" .. NOW),
+  "the award's second and price name her whole: " .. tostring(wpay))
+for _, o in ipairs({ "Oda", "Ola" }) do
+  clients[o].heard = { sender = "Ml", sid = "3C1", link = LINK }
+  clients[o].lootHistory = {}
+  hear(o, wat, "Ml"); hear(o, waward, "Ml"); hear(o, wpay, "Ml")
+end
+for _, o in ipairs({ "Oda", "Ola" }) do
+  local row = clients[o].lootHistory[1]
+  check(row and row.player == "Ana Lima" and row.playerKey == limaKey and row.timestamp == NOW,
+    o .. " records her whole name at the master looter's second")
+  check(as(o, function() return P:Get(limaKey) end) == -20 and as(o, function() return P:Get(GuildOS:GetPlayerKey("Ana Costa")) end) == 0,
+    o .. " charges Ana Lima, never Ana Costa")
+end
 
 print(("loot-launch: %d checks passed"):format(checks))

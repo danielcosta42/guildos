@@ -74,6 +74,8 @@ local ANSWER_REPEAT = 5       -- seconds within which the same answer sent again
 local AWARD_AT_WINDOW = 10    -- seconds an AWARDAT waits for its AWARD, or an AWARD for its AWARDAT
 local AWARD_AT_DRIFT = 86400  -- seconds away from this client's clock an awardedAt may be
 local PAY_MAX = 100000        -- the most one WONPAY charges
+local PAY_RESEND = 10         -- seconds between two sends of a WONPAY or UNPAY no officer confirmed yet
+local PAY_TRIES = 6           -- sends of one before the master looter is told nobody confirmed it
 
 -- Config defaults
 LootMaster.ROLL_DURATION = 30     -- seconds to wait for rolls
@@ -539,7 +541,7 @@ end
 function LootMaster:MasterLooterName()
     local raidID = self:MasterLooterIndex()
     if not raidID then return nil end
-    return (GuildOS.Compat.UnitIdentity("raid" .. raidID))
+    return (GuildOS.Compat.UnitWholeName("raid" .. raidID))
 end
 
 -- The place in the raid of `sender`, as the game names an addon message's or a /roll line's, or nil
@@ -551,7 +553,7 @@ function LootMaster:SenderRaidIndex(sender)
     local name = GuildOS:ShortName(sender) or sender   -- Forever's "Ana-Costa" is the raider "Ana Costa" (#482)
     local loose, matches = nil, 0
     for i = 1, GetNumGroupMembers() or 0 do
-        local uName, uSecond = GuildOS.Compat.UnitIdentity("raid" .. i)
+        local uName, uSecond = GuildOS.Compat.UnitWholeName("raid" .. i)
         if uName then
             local surnamed = GuildOS.Client.has.surnames and uSecond and uSecond ~= ""
             local whole = surnamed and (uName .. " " .. uSecond) or uName
@@ -698,7 +700,7 @@ function LootMaster:RaidRollerName(roller)
     local whole = GuildOS:SenderName(roller)
     local i = self:SenderRaidIndex(whole)
     local uName, uSecond
-    if i then uName, uSecond = GuildOS.Compat.UnitIdentity("raid" .. i) end
+    if i then uName, uSecond = GuildOS.Compat.UnitWholeName("raid" .. i) end
     if uName then
         if not GuildOS.Client.has.surnames then return cleanName end
         local surnamed = uSecond and uSecond ~= ""
@@ -840,15 +842,8 @@ function LootMaster:ResolveWishlistCouncil(itemId)
     local interest = GuildOS.Wishlist:GetItemInterest(itemId)
     if not interest or #interest == 0 then return nil end
 
-    -- Build set of players currently in raid
-    local inRaid = {}
-    local numMembers = GetNumGroupMembers()
-    for i = 1, numMembers do
-        local name, _, classFile = GuildOS.Compat.UnitIdentity("raid" .. i)
-        if name then
-            inRaid[strlower(name)] = classFile or "UNKNOWN"
-        end
-    end
+    -- Build set of players currently in raid (on WoW: Forever by the whole name, GroupNameMap)
+    local inRaid = GuildOS:GroupNameMap("raid", GetNumGroupMembers())
     -- In testMode, treat the current player as in raid so council logic is testable
     if self.testMode then
         local myName = GuildOS.Compat.PlayerName()
@@ -928,13 +923,8 @@ function LootMaster:ResolvePrioList(itemId)
     local prioList = self:PrioListFor(itemId)
     if not prioList or #prioList == 0 then return nil end
 
-    -- Build set of players currently in raid
-    local inRaid = {}
-    local numMembers = GetNumGroupMembers()
-    for i = 1, numMembers do
-        local name = GuildOS.Compat.UnitIdentity("raid" .. i)
-        if name then inRaid[strlower(name)] = true end
-    end
+    -- Build set of players currently in raid (on WoW: Forever by the whole name, GroupNameMap)
+    local inRaid = GuildOS:GroupNameMap("raid", GetNumGroupMembers())
     if self.testMode then
         local myName = GuildOS.Compat.PlayerName()
         if myName then inRaid[strlower(myName)] = true end
@@ -1602,10 +1592,18 @@ function LootMaster:OnAddonMessage(prefix, msg, channel, sender)
         -- AWARD with one more field would put it into the item link on a client from before.
         self:OnAwardAt(rest, sender)
 
+    elseif cmd == "UNPAY" then
+        self:OnUnpayMessage(rest, sender)
+
+    elseif cmd == "PAYACK" then
+        -- An officer applied (or already had) a WONPAY or UNPAY of this client's: no need to send it again.
+        if self.pendingPays and GuildOS:IsOfficerByName(sender) and not fromMe(sender) then self.pendingPays[rest] = nil end
+
     elseif cmd == "UNDO" then
-        -- An officer took an award back (issue #294): forget it here too.
+        -- An officer took an award back (issue #294): forget it here too. Or the raid's master looter who is no
+        -- officer (launch blocker 5), whose award the officers recorded from it.
         local who, id, at = rest:match("^([^|]+)|(%d+)|(%d+)$")
-        if who and not fromMe(sender) and GuildOS:IsOfficerByName(sender) then
+        if who and not fromMe(sender) and (GuildOS:IsOfficerByName(sender) or self:IsFromMasterLooter(sender)) then
             LootMaster.ForgetAward(who, tonumber(id), tonumber(at))
         end
 
@@ -1793,7 +1791,7 @@ function LootMaster:RegisterRollNow(name, rollType, roll, extra)
     if numMembers > 0 then
         for i = 1, numMembers do
             local unit = "raid" .. i
-            local uName, uSecond, classFile = GuildOS.Compat.UnitIdentity(unit)
+            local uName, uSecond, classFile = GuildOS.Compat.UnitWholeName(unit)
             if uName and (uName == name
                 or (GuildOS.Client.has.surnames and self:WholeRollerName(name, uName, uSecond))) then
                 class = classFile or "UNKNOWN"
@@ -2062,14 +2060,21 @@ function LootMaster:EnterAnswer(typed, key, bid, note)
     if typed ~= "" and strlower(typed) == strlower(GuildOS.Compat.PlayerName() or "") then
         name = self:RaidRollerName(GuildOS.Compat.PlayerName())
     elseif typed ~= "" then
+        -- The whole name (WoW: Forever's "First Surname"), else a first name only one raider has.
         local numMembers = GetNumGroupMembers() or 0
+        local low, loose, looseCount = strlower(typed), nil, 0
         for i = 1, numMembers do
-            local uName = GuildOS.Compat.UnitIdentity("raid" .. i)
-            if uName and strlower(uName) == strlower(typed) then
+            local uName = GuildOS.Compat.UnitWholeName("raid" .. i)
+            if uName and strlower(uName) == low then
                 name = self:RaidRollerName(uName)
                 break
             end
+            if uName and GuildOS.Client.has.surnames and not low:find(" ", 1, true)
+                and strlower(uName:match("^%S+") or "") == low then
+                loose, looseCount = uName, looseCount + 1
+            end
         end
+        if not name and looseCount == 1 then name = self:RaidRollerName(loose) end
         if not name and self.testMode then name = typed end
     end
     if not name then return nil, "raid" end
@@ -2372,7 +2377,8 @@ function LootMaster:AwardLootNow(playerName, silent, free)
             local candidateName = GetMasterLootCandidate(slot, i)
             if candidateName then
                 listed = listed + 1
-                local cName = candidateName:match("^([^-]+)")
+                -- Without the realm; on WoW: Forever the hyphen is the surname's ("Ana-Lima" is "Ana Lima").
+                local cName = GuildOS:ShortName(candidateName) or candidateName
                 if cName == playerName then
                     found, matches = i, 1
                     break
@@ -2529,8 +2535,13 @@ function LootMaster:RecordAward(playerName, silent, free, awarded, other, byEven
                 -- What an undo gives back (issue #294).
                 award.charged, award.chargedKey = cost, pKey
             elseif self.activeLoot.sid then
-                self:SafeSendAddon(LootMaster.PREFIX, string.format("WONPAY|%s|%d|%s|%d|%d", self.activeLoot.sid, itemId,
-                    playerName, math.min(cost, PAY_MAX), awardedAt), "RAID")
+                cost = math.min(cost, PAY_MAX)
+                local sid = self.activeLoot.sid
+                -- What an undo asks the officers to give back, under the same op (UNPAY).
+                award.pay = { sid = sid, cost = cost, at = awardedAt, player = playerName, itemId = itemId }
+                self:SendPay("WONPAY", string.format("%s|%d|%s|%d|%d", sid, itemId, playerName, cost, awardedAt),
+                    string.format(L["No officer in the raid confirmed charging %s %d points for %s: ask an officer to charge them."],
+                        playerName, cost, itemLink))
             end
             say(self, string.format(L["[DKP] %s charged %d points for %s"],
                 playerName, cost, itemLink), "RAID")
@@ -2719,24 +2730,76 @@ function LootMaster:PayOp(sid, itemId, pKey, at)
     return base and string.format("%X-%s-pay", at, base) or nil
 end
 
-function LootMaster:OnWonPayMessage(rest, sender)
-    if self:IsMasterLooter() or not GuildOS:IsOfficer() or not self:IsFromMasterLooter(sender) then return end
-    if GuildOS:IsOfficerByName(sender) then return end   -- an officer charges by itself, by the officers' sync
+-- The master looter's side: `cmd` (WONPAY or UNPAY) with `rest`, sent now and again every PAY_RESEND seconds
+-- until an officer confirms it (PAYACK, the same `cmd|rest`); after PAY_TRIES sends `unheard` is printed.
+-- A message lost on the way, or sent while no officer listened, is never a charge silently missed.
+function LootMaster:SendPay(cmd, rest, unheard)
+    local key = cmd .. "|" .. rest
+    self.pendingPays = self.pendingPays or {}
+    local p = { tries = 1 }
+    self.pendingPays[key] = p
+    self:SafeSendAddon(LootMaster.PREFIX, key, "RAID")
+    local function again()
+        if not (self.pendingPays and self.pendingPays[key] == p) then return end
+        if p.tries >= PAY_TRIES then
+            self.pendingPays[key] = nil
+            GuildOS:Print("|cffFF9900[LootMaster]|r " .. unheard)
+            return
+        end
+        p.tries = p.tries + 1
+        self:SafeSendAddon(LootMaster.PREFIX, key, "RAID")
+        GuildOS.Compat.After(PAY_RESEND, again)
+    end
+    GuildOS.Compat.After(PAY_RESEND, again)
+end
+
+-- A WONPAY or UNPAY read: from the raid's master looter who is no officer, to an officer who is not it. Returns
+-- the winner's key, the cost, the award's op and the item's name, or nil. Keyed by the award (AwardOp and
+-- its second), not by the announce this client heard: an award given after the next item was announced, or
+-- given with no announce at all, is charged all the same, and once.
+function LootMaster:ReadPay(rest, sender)
+    if self:IsMasterLooter() or not GuildOS:IsOfficer() or not self:IsFromMasterLooter(sender) then return nil end
+    if GuildOS:IsOfficerByName(sender) then return nil end   -- an officer charges by itself, by the officers' sync
     local P = GuildOS.Points
-    if not (P and P.GetDB and P:GetDB()) or #rest > 140 then return end
+    if not (P and P.GetDB and P:GetDB()) or #rest > 140 then return nil end
     local sid, itemId, player, cost, at = rest:match("^(%x+)|(%d+)|([^|]+)|(%d+)|(%d+)$")
-    if not sid or #sid > 8 or #itemId > 9 then return end
+    if not sid or #sid > 8 or #itemId > 9 then return nil end
     cost, at = tonumber(cost), tonumber(at)
-    if not cost or cost < 1 or cost > PAY_MAX or math.abs(at - GetServerTime()) > AWARD_AT_DRIFT then return end
-    local heard = self.heard
-    if not (heard and heard.sid == sid and heard.sender == sender) or heard.paid then return end
-    heard.paid = true
+    if not cost or cost < 1 or cost > PAY_MAX or math.abs(at - GetServerTime()) > AWARD_AT_DRIFT then return nil end
     local name = self:RaidRollerName(player)
-    if not name then return end
+    if not name then return nil end
     local pKey = GuildOS:GetPlayerKey(name)
-    local link = heard.link
-    local reason = (link and GuildOS.Compat.GetItemInfo(link)) or link or ("item:" .. itemId)
-    return P:Charge(pKey, cost, reason, self:PayOp(sid, tonumber(itemId), pKey, at))
+    local heard = self.heard
+    local link = heard and heard.sid == sid and heard.link
+    local item = (link and GuildOS.Compat.GetItemInfo(link)) or link or GuildOS.Compat.GetItemInfo(tonumber(itemId))
+        or ("item:" .. itemId)
+    return pKey, cost, self:PayOp(sid, tonumber(itemId), pKey, at), item
+end
+
+function LootMaster:OnWonPayMessage(rest, sender)
+    local pKey, cost, op, item = self:ReadPay(rest, sender)
+    if not pKey then return end
+    local e = GuildOS.Points:Charge(pKey, cost, item, op)
+    self:SafeSendAddon(LootMaster.PREFIX, "PAYACK|WONPAY|" .. rest, "RAID")
+    return e
+end
+
+-- An undo of a WONPAY (launch blocker 5): what that op charged here goes back, once among the officers (its
+-- own op), and only if this client charged it.
+function LootMaster:OnUnpayMessage(rest, sender)
+    local pKey, cost, op, item = self:ReadPay(rest, sender)
+    if not pKey then return end
+    local P = GuildOS.Points
+    local pool = P:Pool()
+    local e
+    if pool.appliedOps[op] then
+        for _, l in ipairs(pool.log or {}) do
+            if l.op == op and tonumber(l.delta) then cost = math.abs(l.delta) break end
+        end
+        e = P:Refund(pKey, cost, L["Undo: "] .. item, op .. "-undo")
+    end
+    self:SafeSendAddon(LootMaster.PREFIX, "PAYACK|UNPAY|" .. rest, "RAID")
+    return e
 end
 
 -- Said to a master looter who is no officer when an item it announces costs points (launch blocker 5): its
@@ -2861,8 +2924,11 @@ end
 
 -- Returns the award taken back, or nil and why.
 function LootMaster:UndoLastAward()
-    if not GuildOS:IsOfficer() then return nil, L["Only an officer can undo an award."] end
     local award = self:LastAward()
+    -- A master looter who is no officer undoes its own award that the officers charged (WONPAY): they give
+    -- the points back (UNPAY). Nothing else of the accounts is its to touch.
+    local byOfficers = not GuildOS:IsOfficer()
+    if byOfficers and not (award and award.pay) then return nil, L["Only an officer can undo an award."] end
     if not award then return nil, L["No award to undo."] end
     -- Its core is gone from this client (closed): what the award took has nowhere to go back to, and
     -- never into the guild's own accounts.
@@ -2901,7 +2967,12 @@ function LootMaster:UndoLastAward()
         end
     end
     local P = GuildOS.Points
-    if P and award.pool ~= nil and P.InPool then
+    if byOfficers then
+        local pay = award.pay
+        self:SendPay("UNPAY", string.format("%s|%d|%s|%d|%d", pay.sid, pay.itemId, pay.player, pay.cost, pay.at),
+            string.format(L["No officer in the raid confirmed giving back %d points to %s for %s: ask an officer to give them back."],
+                pay.cost, pay.player, award.link))
+    elseif P and award.pool ~= nil and P.InPool then
         P:InPool(award.pool, giveBack)   -- the pool the award took from (#352)
     elseif P and P.InCore then
         P:InCore(award.core, giveBack)
@@ -3527,12 +3598,8 @@ local TABLE_COLS = {
 
 -- Who is in the group now, by lower-case name: their class.
 local function raidMap()
-    local map = {}
-    for i = 1, GetNumGroupMembers() do
-        local unit = IsInRaid() and ("raid" .. i) or ("party" .. i)
-        local name, _, classFile = GuildOS.Compat.UnitIdentity(unit)
-        if name then map[strlower(name)] = classFile or "UNKNOWN" end
-    end
+    -- On WoW: Forever by the whole name (GroupNameMap).
+    local map = GuildOS:GroupNameMap(IsInRaid() and "raid" or "party", GetNumGroupMembers())
     local me = GuildOS.Compat.PlayerName()
     if me then map[strlower(me)] = select(2, UnitClass("player")) or "UNKNOWN" end
     return map

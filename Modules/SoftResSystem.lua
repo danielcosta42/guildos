@@ -287,12 +287,8 @@ function SoftRes:GetReservesForDisplay(itemId)
     local list = self:GetReserves(itemId)
     if #list == 0 then return {} end
 
-    local inRaid = {}
-    local numMembers = GetNumGroupMembers and GetNumGroupMembers() or 0
-    for i = 1, numMembers do
-        local n = GuildOS.Compat.UnitIdentity("raid" .. i)
-        if n then inRaid[strlower(n)] = true end
-    end
+    -- On WoW: Forever by the whole name (GroupNameMap).
+    local inRaid = GuildOS:GroupNameMap("raid", GetNumGroupMembers and GetNumGroupMembers() or 0)
     -- Solo / test: treat the local player as "in raid"
     local me = GuildOS.Compat.PlayerName()
     if me then inRaid[strlower(me)] = true end
