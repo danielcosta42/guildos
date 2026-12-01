@@ -108,7 +108,7 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   local default = CM:RaidTargets(size)
   import(CM, size, nil)
   check(CM:RaidTargets("Alfa") == default, G("absent: the size's own targets"))
-  check(GuildOS.db.cores.Alfa.roleTargets == nil, G("and nothing is kept"))
+  check(GuildOS.db.cores.Alfa.roleTargets == false, G("and the site's none is kept as false, not as never heard"))
 
   -- 3 tanks, 5 healers and the rest dps, split melee/ranged as the size's own split theirs.
   local dps = size - 8
@@ -116,6 +116,7 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   local t = CM:RaidTargets("Alfa")
   local mdps = math.floor(dps * base.mdps / (base.mdps + base.rdps) + 0.5)
   check(same(t, 3, 5, mdps, dps - mdps), G("valid: the core's own targets, dps split as the size splits it"))
+  check(CM:RaidTargets("Alfa") == t, G("read once: the same table again, no new one a call"))
   check(t.tank + t.healer + t.mdps + t.rdps == size, G("and they add up to the size"))
   check(CM:RaidTargets(size) == default, G("a size alone still reads its own targets"))
   local open = CM:OpenSlots("Alfa")
@@ -130,12 +131,28 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   }) do
     import(CM, size, { tank = 3, healer = 5, dps = dps })
     import(CM, size, bad)
-    check(CM:RaidTargets("Alfa") == default and GuildOS.db.cores.Alfa.roleTargets == nil,
+    check(CM:RaidTargets("Alfa") == default and GuildOS.db.cores.Alfa.roleTargets == false,
       G(what .. ": ignored whole, the size's own, the previous targets gone"))
   end
   import(CM, size, { tank = 3, healer = 5, dps = dps })
+  import(CM, size, { tank = 4, healer = 5, dps = dps - 1 })
+  check(CM:RaidTargets("Alfa").tank == 4, G("new targets from the site are read again, not the ones read before"))
   import(CM, size, nil)
   check(CM:RaidTargets("Alfa") == default, G("dropped by the site: the size's own again"))
+
+  -- ── A corrupt saved roleTargets plans with the size's own, never an error ──
+  for what, bad in pairs({
+    ["a field missing"] = { tank = 3, healer = 5 },
+    ["a string"] = { tank = "3", healer = 5, dps = dps },
+    ["a negative"] = { tank = -1, healer = 9, dps = dps },
+    ["a wrong sum"] = { tank = 3, healer = 5, dps = dps + 1 },
+    ["no table"] = "3,5,17",
+    ["true"] = true,
+  }) do
+    GuildOS.db.cores.Alfa.roleTargets = bad
+    local okT, got = pcall(CM.RaidTargets, CM, "Alfa")
+    check(okT and got == default, G("corrupt saved targets (" .. what .. "): the size's own"))
+  end
 
   -- ── To the other officers, and back to the officers' own ───────────────
   import(CM, size, { tank = 3, healer = 5, dps = dps })
@@ -162,6 +179,40 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   older.targets = { tank = 3, healer = 5 }
   handlers["core.roster"]({ act = "discordList", data = older }, "Officer-Firemaw")
   check(fresh:RaidTargets("Alfa") == fresh:RaidTargets(size), G("partial from another officer: checked as the site's, none"))
+
+  -- The blocker: officer B imported the package before #911 (nothing heard of targets) and re-sends it
+  -- at the same `at` after updating; officer A, who has the site's targets, keeps them.
+  local AT = 1789000000
+  local B = load(game)
+  B:ImportFromSite({ guild = "Nucleo BR", unlinked = 0, cores = { core(size, { tank = 3, healer = 5, dps = dps }) } }, AT)
+  GuildOS.db.cores.Alfa.roleTargets = nil   -- as a client from before #911 left it
+  sent = {}
+  B:BackfillDiscord()
+  local fromB = sent[1] and sent[1].data
+  check(fromB and fromB.at == AT and fromB.targets == nil, G("a client that never heard of targets sends none, not false"))
+  local A = load(game)
+  A:InitSync()
+  A:ImportFromSite({ guild = "Nucleo BR", unlinked = 0, cores = { core(size, { tank = 3, healer = 5, dps = dps }) } }, AT)
+  handlers["core.roster"]({ act = "discordList", data = fromB }, "Officer-Firemaw")
+  check(same(A:RaidTargets("Alfa"), 3, 5, mdps, dps - mdps), G("re-sent at the same time, it leaves the targets as they are"))
+  fromB.targets = false   -- what 70219f3 sent: the same list at the same time does land, and cleared them
+  handlers["core.roster"]({ act = "discordList", data = fromB }, "Officer-Firemaw")
+  check(A:RaidTargets("Alfa") == A:RaidTargets(size), G("(a list at the same time is applied: false would have cleared them)"))
+
+  -- An officer's link moves the tag, and the targets ride with it (moveTag).
+  CM = load(game)
+  import(CM, size, { tank = 3, healer = 5, dps = dps })
+  GuildOS.db.coreLink = nil
+  CM:Create("Outro")
+  GuildOS.db.cores.Outro.raidSize = size
+  check(CM:LinkDiscord("Outro", "alfa"), G("an officer links another core to the tag"))
+  check(same(CM:RaidTargets("Outro"), 3, 5, mdps, dps - mdps) and GuildOS.db.cores.Alfa.roleTargets == nil,
+    G("the targets go with the tag to the linked core"))
+  -- A list that says nothing of targets, landing on another core than the one holding the tag: they ride too.
+  CM:SyncDiscordCore("Alfa", {}, size, "alfa", nil, nil, nil)
+  check(same(CM:RaidTargets("Alfa"), 3, 5, mdps, dps - mdps), G("a list silent on targets keeps them across a name change"))
+  CM:SyncDiscordCore("Outro", {}, size, "alfa", nil, nil, false)
+  check(CM:RaidTargets("Outro") == CM:RaidTargets(size), G("unless the site said none"))
 
   CM = load(game)
   import(CM, size, { tank = 3, healer = 5, dps = dps })

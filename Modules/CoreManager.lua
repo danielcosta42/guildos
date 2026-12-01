@@ -149,6 +149,18 @@ end
 -- RoleTargetsOf) when they still add up to its size here, else the size's own. The site says dps as
 -- one number; it is split into melee and ranged as the size's own targets split theirs, rounded to
 -- the nearest, ranged taking the rest (25's 9:8 makes 15 dps 8 melee and 7 ranged).
+-- `roleTargets` is the checked table, false when the site said none, nil when this client never heard
+-- (a package from before #911): anything else read from the saved variables plans with the size's own.
+-- What a core's targets read as is kept per core (weak), and read again once its `roleTargets` or its
+-- size changes (setRoleTargets drops it at once).
+local function isCount(n)
+    return type(n) == "number" and n >= 0 and n == math.floor(n) and n < 1000
+end
+local targetsRead = setmetatable({}, { __mode = "k" })
+local function setRoleTargets(core, t)
+    core.roleTargets = t
+    targetsRead[core] = nil
+end
 function CoreManager:RaidTargets(of)
     local size = of
     if type(of) == "string" then size = self:GetRaidSize(of) end
@@ -157,10 +169,17 @@ function CoreManager:RaidTargets(of)
     if type(of) ~= "string" then return base end
     local core = GuildOS.db and GuildOS.db.cores and GuildOS.db.cores[of]
     local t = type(core) == "table" and core.discordTag and core.roleTargets
-    if type(t) ~= "table" or t.tank + t.healer + t.dps ~= size then return base end
-    local split = base.mdps + base.rdps
-    local mdps = split > 0 and math.floor(t.dps * base.mdps / split + 0.5) or 0
-    return { tank = t.tank, healer = t.healer, mdps = mdps, rdps = t.dps - mdps }
+    if type(t) ~= "table" then return base end
+    local read = targetsRead[core]
+    if read and read.src == t and read.size == size then return read.out end
+    local out = base
+    if isCount(t.tank) and isCount(t.healer) and isCount(t.dps) and t.tank + t.healer + t.dps == size then
+        local split = base.mdps + base.rdps
+        local mdps = split > 0 and math.floor(t.dps * base.mdps / split + 0.5) or 0
+        out = { tank = t.tank, healer = t.healer, mdps = mdps, rdps = t.dps - mdps }
+    end
+    targetsRead[core] = { src = t, size = size, out = out }
+    return out
 end
 
 -- The role a member starts in on the core screen; `key` lets a retail spec decide (DefaultRole).
@@ -1769,9 +1788,6 @@ local TREE_DEPTH = 3
 -- numbers from 0 that add up to its `size`, dps being melee and ranged together. Taken whole or not
 -- at all: a key missing, a number that is not a whole one from 0 (a string "2" included), or a sum
 -- other than the size, and the core plans with its size's own (nil).
-local function isCount(n)
-    return type(n) == "number" and n >= 0 and n == math.floor(n) and n < 1000
-end
 function CoreManager.RoleTargetsOf(c)
     local t = type(c) == "table" and c.targets
     if type(t) ~= "table" then return nil end
@@ -1927,7 +1943,7 @@ local function release(name, moved)
     if type(core) ~= "table" then return end
     core.discordTag, core.discordWaiting, core.linkAt, core.importedAt = nil, nil, nil, nil
     core.discordParent, core.pointsPool = nil, nil   -- the elenco is the Discord's too (#352)
-    core.roleTargets = nil   -- and its role targets (web #911)
+    setRoleTargets(core, nil)   -- and its role targets (web #911)
     -- Whoever MigrateGuests made a guest is a member of the officers' core again, as before the link; a
     -- guest an officer added as one stays a guest. An officer on an earlier build of this version sent
     -- the migrated without `migrated`: they are the guests marked to stay that nobody added (AddGuest
@@ -1982,7 +1998,7 @@ local function moveTag(self, coreName, tag, linkAt)
         end
         core.discordWaiting = old.discordWaiting
         core.discordParent, core.pointsPool = old.discordParent, old.pointsPool   -- the elenco rides with the tag (#352)
-        core.roleTargets = old.roleTargets   -- and the role targets (web #911)
+        setRoleTargets(core, old.roleTargets)   -- and the role targets (web #911)
         self:SetRaidSize(coreName, self:GetRaidSize(from))
         release(from, true)
     end
@@ -2011,11 +2027,16 @@ end
 -- client from before them, which says nothing of either).
 -- Returns how many joined, left and were taken over.
 -- `targets` is the core's role targets as the site sent them (raw, checked by RoleTargetsOf): nil
--- leaves them as they are (a list from an officer's client from before web #911), false or a table
--- that fails the check clears them, so the core plans with its size's own.
+-- leaves them as they are (a list from an officer's client that never heard of them: from before web
+-- #911, or that imported its package before), riding with the tag from a core here that held it; false
+-- or a table that fails the check is the site's none (stored false), so the core plans with its size's own.
 function CoreManager:SyncDiscordCore(coreName, list, size, tag, waiting, tree, targets)
+    local carried
     for name, other in pairs(GuildOS.db.cores) do
-        if name ~= coreName and type(other) == "table" and other.discordTag == tag then release(name, true) end
+        if name ~= coreName and type(other) == "table" and other.discordTag == tag then
+            if carried == nil then carried = other.roleTargets end
+            release(name, true)
+        end
     end
     local core = self:GetCore(coreName)
     if not core then return 0, 0, 0 end
@@ -2024,7 +2045,11 @@ function CoreManager:SyncDiscordCore(coreName, list, size, tag, waiting, tree, t
     if type(tree) == "table" then core.discordParent, core.pointsPool = tree.parent, tree.pool end
     core.importedAt = GetServerTime()   -- when this client last took the Discord's list for it (#347)
     if tonumber(size) then self:SetRaidSize(coreName, tonumber(size)) end
-    if targets ~= nil then core.roleTargets = CoreManager.RoleTargetsOf({ targets = targets, size = size }) end
+    if targets ~= nil then
+        setRoleTargets(core, CoreManager.RoleTargetsOf({ targets = targets, size = size }) or false)
+    elseif carried ~= nil and core.roleTargets == nil then
+        setRoleTargets(core, carried)
+    end
     local members, incoming, added, removed, adopted = self:GetMembers(coreName), {}, 0, 0, 0
     for _, m in ipairs(list) do
         local key = type(m) == "table" and localKey(m.key)
@@ -2328,7 +2353,7 @@ function CoreManager:BackfillDiscord()
                 coreName = name, list = discordPeople(self, name), size = self:GetRaidSize(name), tag = core.discordTag,
                 waiting = core.discordWaiting, at = at, linkAt = core.linkAt, discordName = core.discordName,
                 seenAt = self:LinkSeenAt(), parent = core.discordParent or "", pool = core.pointsPool or "own",
-                targets = core.roleTargets or false,
+                targets = core.roleTargets,   -- as stored: nil (never heard) leaves the receiver's as they are
             })
         end
     end
@@ -2352,7 +2377,7 @@ function CoreManager:LinkDiscord(coreName, tag)
     local pending = GuildOS.State.discordCores or {}
     pending[#pending + 1] = { name = coreName, list = list, size = self:GetRaidSize(coreName), tag = tag,
         waiting = core.discordWaiting, at = GuildOS.db.discordAt, linkAt = core.linkAt,
-        parent = core.discordParent or "", pool = core.pointsPool or "own" }
+        parent = core.discordParent or "", pool = core.pointsPool or "own", targets = core.roleTargets }
     GuildOS.State.discordCores = pending
     self:SendDiscordChanges()
     return true
