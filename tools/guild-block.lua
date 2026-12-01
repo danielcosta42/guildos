@@ -291,6 +291,7 @@ check(newcomers(), "whoever joins after it is new")
 local dan = GuildOS.db.firstSeen[GuildOS:GetPlayerKey("Dan", GetRealmName())]
 ROSTER[5] = "Eve"
 GuildOS:OnGuildRosterUpdate()
+GuildOS:FlushRosterStage()   -- its parts run a frame each after the pass (GuildOS:RosterStage), as here at once
 local eveKey = GuildOS:GetPlayerKey("Eve", GetRealmName())
 check(GuildOS.db.firstSeen[eveKey] == NOW and dan ~= nil, "a roster event with one more member records the new one at once")
 GetNumGuildMembers, GetGuildRosterInfo = function() return 0 end, function() end

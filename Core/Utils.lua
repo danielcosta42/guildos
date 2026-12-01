@@ -306,6 +306,24 @@ function GuildOS:GuildRealm()
     return self:RealmName()
 end
 
+-- The roster pass's readers (Core/Core.lua: GuildOS:InRosterPass and the snapshot). A harness that loads this file
+-- without Core.lua reads the client directly, as everywhere outside a pass.
+if not GuildOS.InRosterPass then
+    function GuildOS:InRosterPass(fn, ...) return fn(...) end
+    function GuildOS.RosterCount() return GetNumGuildMembers() end
+    function GuildOS.RosterInfo(i) return GetGuildRosterInfo(i) end
+    function GuildOS.RosterLastOnline(i) if GetGuildRosterLastOnline then return GetGuildRosterLastOnline(i) end end
+    function GuildOS:RosterChanged() end
+    function GuildOS:RosterOnline()
+        local n = 0
+        for i = 1, GetNumGuildMembers() or 0 do
+            local name, _, _, _, _, _, _, _, online = GetGuildRosterInfo(i)
+            if name and online then n = n + 1 end
+        end
+        return n
+    end
+end
+
 -- A member's key is "Name-Realm", byte for byte as it has always been. WoW: Forever has
 -- no realms: when neither the caller nor the client gives one, the key is the name alone.
 -- "First Last" and "Anne-Marie" then split on the first hyphen and rejoin to themselves,
@@ -318,6 +336,23 @@ end
 -- broadcast or a sender keyed a guildmate apart from their own roster line.
 function GuildOS:GetPlayerKey(name, realm)
     if not name or name == "" then return nil end
+    -- Inside a roster pass the same name and realm were keyed already (GuildOS._PassKeyMemo, Core/Core.lua).
+    local memo = GuildOS._PassKeyMemo and GuildOS._PassKeyMemo()
+    if memo then
+        local byRealm = memo[realm or false]
+        if not byRealm then byRealm = {}; memo[realm or false] = byRealm end
+        local key = byRealm[name]
+        if key == nil then
+            key = GuildOS:_PlayerKey(name, realm) or false
+            byRealm[name] = key
+            GuildOS._PassKeyStored()
+        end
+        return key or nil
+    end
+    return GuildOS:_PlayerKey(name, realm)
+end
+
+function GuildOS:_PlayerKey(name, realm)
     if not self:RealmBound() then realm = nil end
     if not realm or realm == "" then realm = GuildOS:GetClientRealm() end
     if not realm then return name end
@@ -1468,9 +1503,9 @@ function GuildOS:RecordFirstSeen()
         self.db.firstSeenSince = GetServerTime()
     end
     local now = GetServerTime()
-    local n = GetNumGuildMembers() or 0
+    local n = GuildOS.RosterCount() or 0
     for i = 1, n do
-        local name = GetGuildRosterInfo(i)
+        local name = GuildOS.RosterInfo(i)
         if name then
             local short = name:match("^([^-]+)") or name
             local realm = name:match("-(.+)$") or GetRealmName()
@@ -1496,11 +1531,11 @@ end
 ----------------------------------------------------------------------
 -- `into`, optional: a list to fill instead of a new one (a pass that keeps nothing of it, DropDeparted).
 function GuildOS:WholeRoster(into)
-    local n = GetNumGuildMembers() or 0
+    local n = GuildOS.RosterCount() or 0
     if n == 0 then return nil end
     local names = into or {}
     for i = 1, n do
-        local full = GetGuildRosterInfo(i)
+        local full = GuildOS.RosterInfo(i)
         if not full then return nil end
         names[i] = full
     end

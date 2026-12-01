@@ -52,6 +52,10 @@ function ChatTweaks:Initialize()
     self:_RegisterTests()
 end
 
+function ChatTweaks.StagedRefresh()
+    if GuildOS.RosterStage then GuildOS:RosterStage(ChatTweaks.TimedRefresh) else ChatTweaks.TimedRefresh() end
+end
+
 function ChatTweaks.TimedRefresh()
     local t = GuildOS.Perf:Start()
     ChatTweaks:_RefreshCache()
@@ -89,9 +93,9 @@ function ChatTweaks:_RefreshCache()
         e.classFile, e.level, e.fullKey, e.gen = classFile, level, key, gen
         e.prefix, e.sig = nil, nil
     end
-    local n = GetNumGuildMembers() or 0
+    local n = GuildOS.RosterCount() or 0
     for i = 1, n do
-        local name, _, _, level, _, _, _, _, _, _, classFile = GetGuildRosterInfo(i)
+        local name, _, _, level, _, _, _, _, _, _, classFile = GuildOS.RosterInfo(i)
         if name then
             local key = ChatTweaks.KeyOf(name)
             if key then put(key, classFile, level) end
@@ -179,8 +183,10 @@ function ChatTweaks:_MakeFilter()
         if ChatTweaks._stale then
             ChatTweaks:_RefreshCache()   -- turned on since the last roster pass
         elseif ChatTweaks._rosterDirty then
-            -- The roster moved since the last pass: now, or at the end of the ROSTER_GAP window (issue #324)
-            GuildOS:Coalesce("chatTweaks", GuildOS.ROSTER_GAP, ChatTweaks.TimedRefresh)
+            -- The roster moved since the last pass: at most one every ROSTER_GAP (issue #324), in a frame of its own
+            -- after this line (GuildOS:RosterStage, reading the roster pass's snapshot when it has one); this line
+            -- keeps the prefixes it had, as every line before the pass did.
+            GuildOS:Coalesce("chatTweaks", GuildOS.ROSTER_GAP, ChatTweaks.StagedRefresh)
         end
         local only = EVENT_SETTING[event]
         if only and not cfg[only] then return false end

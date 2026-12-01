@@ -53,9 +53,10 @@ local osTime = os.time
 function time(t) if t then return osTime(t) end return math.floor(clock + serverOffset) end
 function debugprofilestop() return os.clock() * 1000 end
 
-local timers = {}             -- { at, fn, every, left, obj }
+local timers = {}             -- { at, fn, every, left, obj, made }
+local frameNo = 0             -- a timer made during a frame runs from the next one, as the client's C_Timer.After(0)
 local function schedule(d, fn, every, left, obj)
-  local t = { at = clock + (tonumber(d) or 0), fn = fn, every = every, left = left, obj = obj }
+  local t = { at = clock + (tonumber(d) or 0), fn = fn, every = every, left = left, obj = obj, made = frameNo }
   timers[#timers + 1] = t
   return t
 end
@@ -556,13 +557,14 @@ if ALLOC_BEFORE_LOGIN then ALLOC_BEFORE_LOGIN() end
 local frameDt = 1 / FPS
 local function stepFrame()
   clock = clock + frameDt
+  frameNo = frameNo + 1
   -- timers due
   local i = 1
   while i <= #timers do
     local t = timers[i]
     if t.obj and t.obj._cancelled then
       table.remove(timers, i)
-    elseif t.at <= clock then
+    elseif t.at <= clock and t.made < frameNo then
       if t.every and (not t.left or t.left > 1) then
         t.at = clock + t.every
         if t.left then t.left = t.left - 1 end

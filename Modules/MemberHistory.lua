@@ -954,16 +954,16 @@ end
 -- Nothing keeps a row past the scan that reads it (Diff, Migrate, Pairs and snapshot copy what they keep).
 local scratchRows = {}
 local function readRoster()
-    local n = GetNumGuildMembers() or 0
+    local n = GuildOS.RosterCount() or 0
     if n == 0 then return nil end
     local onotes = GuildOS.Compat.CanViewOfficerNote and GuildOS.Compat.CanViewOfficerNote()
     local rows = scratchRows
     for i = 1, n do
-        local full, rankName, rankIndex, level, _, _, note, onote, online, _, classFile = GetGuildRosterInfo(i)
+        local full, rankName, rankIndex, level, _, _, note, onote, online, _, classFile = GuildOS.RosterInfo(i)
         if not full then return nil end
         local off = 0
         if not online and GetGuildRosterLastOnline then
-            local y, mo, d = GetGuildRosterLastOnline(i)
+            local y, mo, d = GuildOS.RosterLastOnline(i)
             off = (y or 0) * 365 + (mo or 0) * 30 + (d or 0)
         end
         local row = rows[i]
@@ -1029,7 +1029,10 @@ end
 
 -- The roster against the one last seen, at most every SCAN_GAP seconds (Core's roster pass calls it).
 function MemberHistory:Schedule()
-    GuildOS:Coalesce("memberHistory", self.SCAN_GAP, function() GuildOS:SafeCall(self.Scan, self) end)
+    -- A stage of the roster pass, in a frame of its own (GuildOS:RosterStage, Core/Core.lua).
+    GuildOS:Coalesce("memberHistory", self.SCAN_GAP, function()
+        if GuildOS.RosterStage then GuildOS:RosterStage(function() self:Scan() end) else GuildOS:SafeCall(self.Scan, self) end
+    end)
 end
 
 -- One diff, on an officer's client in the guild whose db is loaded, once the login has settled and

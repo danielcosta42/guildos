@@ -113,9 +113,9 @@ end
 
 function GuildOS:GetTrueRoster()
     local roster = {}
-    local n = GetNumGuildMembers() or 0
+    local n = GuildOS.RosterCount() or 0
     for i = 1, n do
-        local full = GetGuildRosterInfo(i)
+        local full = GuildOS.RosterInfo(i)
         if full then
             local short = full:match("^([^-]+)") or full
             local realm = full:match("-(.+)$") or GetRealmName()
@@ -132,8 +132,8 @@ function GuildOS:TrueRosterCounts()
     local links = (GuildOS.db and GuildOS.db.altLinks) or {}
     for k in pairs(countSeen) do countSeen[k] = nil end
     local unique, total = 0, 0
-    for i = 1, GetNumGuildMembers() or 0 do
-        local full = GetGuildRosterInfo(i)
+    for i = 1, GuildOS.RosterCount() or 0 do
+        local full = GuildOS.RosterInfo(i)
         if full then
             local short = full:match("^([^-]+)") or full
             local key = GuildOS:GetPlayerKey(short, full:match("-(.+)$") or GetRealmName())

@@ -158,8 +158,8 @@ end
 -- many that is; and how many are away (offline).
 function Salao:Fireside()
     local out, me, total, away = {}, GuildOS.Compat.PlayerName(), 0, 0
-    for i = 1, GetNumGuildMembers() or 0 do
-        local full, rank, rankIndex, level, class, zone, _, _, online, _, classFile = GetGuildRosterInfo(i)
+    for i = 1, GuildOS.RosterCount() or 0 do
+        local full, rank, rankIndex, level, class, zone, _, _, online, _, classFile = GuildOS.RosterInfo(i)
         if full and not online then away = away + 1 end
         if full and online and short(full) ~= me then
             total = total + 1

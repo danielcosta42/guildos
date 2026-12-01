@@ -173,8 +173,8 @@ function Marks.Scan()
     local members = GuildOS.db.members or {}
     scanStamp = scanStamp + 1
     local latest = Marks.Newer(GuildOS.VERSION, GuildOS.CommSystem and GuildOS.CommSystem.newestSeen)
-    for i = 1, GetNumGuildMembers() or 0 do
-        local name = GetGuildRosterInfo(i)
+    for i = 1, GuildOS.RosterCount() or 0 do
+        local name = GuildOS.RosterInfo(i)
         if name then
             local short = name:match("^([^-]+)") or name
             local key = GuildOS:GetPlayerKey(short, name:match("-(.+)$") or GetRealmName())
@@ -1511,9 +1511,9 @@ function GuildOS:CreateRosterPanel(parent, host)
     function host:TallyRoster()
         local total, online = 0, 0
         local rankCount, rankName, classCount = wipe(tally.rankCount), wipe(tally.rankName), wipe(tally.classCount)
-        local n = GetNumGuildMembers()
+        local n = GuildOS.RosterCount()
         for i = 1, n do
-            local name, rName, rIdx, _, _, _, _, _, isOnline, _, classFile = GetGuildRosterInfo(i)
+            local name, rName, rIdx, _, _, _, _, _, isOnline, _, classFile = GuildOS.RosterInfo(i)
             if name then
                 total = total + 1
                 if isOnline then online = online + 1 end
@@ -1617,8 +1617,23 @@ function GuildOS:CreateRosterPanel(parent, host)
         self:BuildMemberList()
         self:UpdateSortIndicators()
         self:UpdateRows()
-        self:UpdateStats()
-        self:LayoutLegend()
+        -- In the roster pass's stages (GuildOS:RosterStage), the counts and the rail in the frame after the list.
+        if GuildOS.InRosterStage and GuildOS:InRosterStage() then
+            GuildOS:RosterStage(function()
+                if parent:IsVisible() then host:UpdateStats(); host:LayoutLegend() end
+            end)
+        else
+            self:UpdateStats()
+            self:LayoutLegend()
+        end
+    end
+    -- Whether the Members tab is on screen (the roster pass reads the roster a frame before it draws it).
+    function host:RosterOnScreen() return parent.IsVisible and parent:IsVisible() or false end
+    -- One roster read for the whole refresh (the marks' scan, the list, the stats and the rail, the true roster:
+    -- four reads of every member before), GuildOS:InRosterPass in Core/Core.lua; inside the roster pass, its read.
+    do
+        local body = host.RefreshRoster
+        function host:RefreshRoster() return GuildOS:InRosterPass(body, self) end
     end
     -- What arrived while the panel was not on screen, drawn when it is.
     parent:HookScript("OnShow", function() if host.rosterDirty then host:RefreshRoster() end end)
@@ -1639,6 +1654,7 @@ function GuildOS:CreateRosterPanel(parent, host)
     -- member each refresh before. By key, so an entry something still holds (the sheet) stays that member's.
     local entryPool, entrySeen, entryStamp = {}, {}, 0
     local NO_DATA, NO_STATUS = {}, { status = "none" }
+    local wantedBuf, ctxBuf = {}, {}   -- the refresh's columns and their context, emptied and filled again
     function host:BuildMemberList()
         -- Reuse the existing table to avoid allocating a new one on every refresh.
         wipe(self.sortedMembers)
@@ -1655,7 +1671,7 @@ function GuildOS:CreateRosterPanel(parent, host)
 
         -- Only the values a cell draws, and the one sorted by, are worth reading (#178).
         local sortBy = GuildOS.db.settings.sortBy or "level"
-        local wanted, ctx, sortCol = {}, {}, nil
+        local wanted, ctx, sortCol = wipe(wantedBuf), wipe(ctxBuf), nil
         for _, col in ipairs(COLUMNS) do
             if col.value and ((col.text and self.colKeys and self.colKeys[col.key]) or (col.key == sortBy and offered(col.key))) then
                 wanted[#wanted + 1] = col
@@ -1684,10 +1700,10 @@ function GuildOS:CreateRosterPanel(parent, host)
         local searchLinks = (GuildOS.db and GuildOS.db.altLinks) or {}
 
         -- Get guild roster info
-        local numMembers = allied and 0 or GetNumGuildMembers()
+        local numMembers = allied and 0 or GuildOS.RosterCount()
         for i = 1, numMembers do
             local name, rankName, rankIndex, level, classLoc, zone, note,
-                  officerNote, isOnline, status, classFile = GetGuildRosterInfo(i)
+                  officerNote, isOnline, status, classFile = GuildOS.RosterInfo(i)
 
             if name then
                 local matchVia
@@ -1739,6 +1755,7 @@ function GuildOS:CreateRosterPanel(parent, host)
                     end
                     wipe(entry.cols)
                     entry.index, entry.key, entry.name, entry.fullName, entry.realm = i, key, displayName, name, realm
+                    entry.nameLower = displayName:lower()   -- the sort's tie-break, once (it lower-cased per compare)
                     entry.rank, entry.rankIndex, entry.level = rankName, rankIndex, level or 0
                     entry.class, entry.classDisplay, entry.zone = classFile or "", classLoc or "", zone or ""
                     entry.note, entry.officerNote, entry.isOnline, entry.status = note or "", officerNote or "", isOnline, status or ""
@@ -1799,11 +1816,11 @@ function GuildOS:CreateRosterPanel(parent, host)
                 va, vb = a.sortKey, b.sortKey
                 -- An empty cell goes last, whichever way the column is sorted.
                 if va == nil or vb == nil then
-                    if va == vb then return a.name:lower() < b.name:lower() end
+                    if va == vb then return (a.nameLower or a.name:lower()) < (b.nameLower or b.name:lower()) end
                     return va ~= nil
                 end
             elseif sortBy == "name" then
-                va, vb = a.name:lower(), b.name:lower()
+                va, vb = a.nameLower or a.name:lower(), b.nameLower or b.name:lower()
             elseif sortBy == "level" then
                 va, vb = a.level, b.level
             elseif sortBy == "class" then
@@ -1813,7 +1830,7 @@ function GuildOS:CreateRosterPanel(parent, host)
             end
 
             if va == vb then
-                return a.name:lower() < b.name:lower()
+                return (a.nameLower or a.name:lower()) < (b.nameLower or b.name:lower())
             end
 
             if sortAsc then

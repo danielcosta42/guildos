@@ -4,13 +4,17 @@
 -- WoW: Forever client (a guild of SESSION_N, default 500, a quarter online) through a session: the window closed in
 -- town, a raid in combat with the window closed, then the window open on the Hall and the Members tab. It reports,
 -- per trigger (a frame's OnUpdate, a timer, an event's handler, by its function's file:line), the CPU a minute,
--- the dispatches, the longest one and how many took over 1, 5 and 16 ms, and per stretch the frames' average.
+-- the dispatches, the longest one and how many took over 1, 5 and 16 ms; per stretch the frames' average and the
+-- worst frame (its timers and OnUpdates added up, and what they were). A tab's opening is the player's action: each
+-- stretch on a tab starts ten seconds after it. Timers made during a frame run from the next one (alloc-budget.lua),
+-- as the client's C_Timer.After(0).
 -- A measuring harness first; the guard it holds: no single dispatch outside the login over SESSION_SPIKE_MS
 -- (default 50, three frames lost), and the closed window's idle cost a frame under SESSION_IDLE_MS (default 0.02).
 --
 --   luajit -e 'ADDON="."' tools/session-perf.lua                       (the suite's run: 2 minutes a stretch)
 --   SESSION_MINUTES=10 lua5.1 -e 'ADDON="."' tools/session-perf.lua    (the client's Lua: the numbers that matter)
 --   SESSION_TOP=n: rows a stretch (default 12); SESSION_STRICT=0: report only
+--   SESSION_ROSTER_US=n: n microseconds of client time a roster line (GetGuildRosterInfo), which the stub has none of
 --   SESSION_API=1: also the calls into the client a minute by trigger (widget methods, GetGuildRosterInfo): what the
 --     stub answers at once costs the real client C time (layout, text measuring)
 --   SESSION_PROFILE=1: also the addon's functions by sampled CPU (every 1000 VM instructions), self and inclusive
@@ -25,9 +29,13 @@ local STRICT = os.getenv("SESSION_STRICT") ~= "0"
 local SPIKE_MS = tonumber(os.getenv("SESSION_SPIKE_MS") or "") or 50
 local IDLE_MS = tonumber(os.getenv("SESSION_IDLE_MS") or "") or 0.02
 local FPS = 60
-local PROFILE = os.getenv("SESSION_PROFILE") == "1"
-local API = os.getenv("SESSION_API") == "1"
-local API_DETAIL = tonumber(os.getenv("SESSION_API_DETAIL") or "") or 5           -- calls into the client (widget methods, roster reads), per trigger   -- sampled CPU per function (self and inclusive), each stretch
+local PROFILE = os.getenv("SESSION_PROFILE") == "1"   -- sampled CPU per function (self and inclusive), each stretch
+local API = os.getenv("SESSION_API") == "1"           -- calls into the client (widget methods, roster reads), per trigger
+local API_DETAIL = tonumber(os.getenv("SESSION_API_DETAIL") or "") or 5
+-- The client's own time for a roster line (a C call answering 17 values, strings among them), which the stub
+-- answers at once: SESSION_ROSTER_US=2 spends 2 microseconds a GetGuildRosterInfo call, to read the roster's reads
+-- as the client pays them.
+local ROSTER_US = tonumber(os.getenv("SESSION_ROSTER_US") or "") or 0
 
 ALLOC_GUILD_N = tonumber(os.getenv("SESSION_N") or "") or 500
 ALLOC_ONLINE = math.floor(ALLOC_GUILD_N / 4)
@@ -36,9 +44,21 @@ ALLOC_MEASURE_LOGIN = true     -- every dispatch through run()'s timed branch (H
 ALLOC_TIME = {}
 
 local HIST                       -- [key] = { n, ms, max, o1, o5, o16 }
+-- A frame's own work (its timers and OnUpdates, at one clock reading) adds up: the worst frame. An event's dispatch
+-- stands alone (the harness fires a second's events together; the client spreads them).
+local FRAME_AT, FRAME_MS, FRAME_TOP, FRAME_TOPMS, WORST, WORST_AT = nil, 0, "-", 0, 0, "-"
+local FRAME_PARTS, WORST_PARTS = {}, "-"
 function ALLOC_TIME_HOOK(key, dt)
   if not HIST then return end
   local ms = dt * 1000
+  if key:find("^timer") or key:find("^OnUpdate") then
+    local now = GetTime()
+    if now ~= FRAME_AT then FRAME_AT, FRAME_MS, FRAME_TOPMS, FRAME_PARTS = now, 0, 0, {} end
+    FRAME_MS = FRAME_MS + ms
+    FRAME_PARTS[#FRAME_PARTS + 1] = string.format("%s %.1f", key, ms)
+    if ms > FRAME_TOPMS then FRAME_TOP, FRAME_TOPMS = key, ms end   -- the frame's biggest part names it
+    if FRAME_MS > WORST then WORST, WORST_AT, WORST_PARTS = FRAME_MS, FRAME_TOP, table.concat(FRAME_PARTS, " + ") end
+  end
   local h = HIST[key]
   if not h then h = { n = 0, ms = 0, max = 0, o1 = 0, o5 = 0, o16 = 0 }; HIST[key] = h end
   h.n, h.ms = h.n + 1, h.ms + ms
@@ -103,6 +123,14 @@ function ALLOC_HARNESS(H)
       return rawRoster(...)
     end
   end
+  if ROSTER_US > 0 then
+    local raw, clock = GetGuildRosterInfo, os.clock
+    GetGuildRosterInfo = function(...)
+      local stop = clock() + ROSTER_US / 1e6
+      while clock() < stop do end
+      return raw(...)
+    end
+  end
   local function liveTickers()
     local by = {}
     for o, t in pairs(LIVE) do
@@ -124,6 +152,7 @@ function ALLOC_HARNESS(H)
   -- from the second's events.
   local function stretch(name, sc, minutes)
     HIST = {}
+    WORST, WORST_AT, FRAME_AT, WORST_PARTS = 0, "-", nil, "-"
     local eventsMs = 0
     local SELF, INCL, samples = {}, {}, 0
     local hook
@@ -170,8 +199,9 @@ function ALLOC_HARNESS(H)
     table.sort(rows, function(a, b) return a.h.ms > b.h.ms end)
     local simFrames = minutes * 60 * FPS
     -- the addon's own dispatches; the run's whole time (the harness's stub and driver too) apart
-    print(string.format("== %s: %d min: the addon %.1f ms a minute (%.4f ms a frame; run %.1f), longest dispatch %.2f ms (%s), over 1/5/16 ms: %d/%d/%d",
-      name, minutes, total / minutes, total / simFrames, eventsMs / minutes, maxAll, maxWhat, o1, o5, o16))
+    print(string.format("== %s: %d min: the addon %.1f ms a minute (%.4f ms a frame; run %.1f), longest dispatch %.2f ms (%s), worst frame of timers and OnUpdates %.2f ms (%s), over 1/5/16 ms: %d/%d/%d",
+      name, minutes, total / minutes, total / simFrames, eventsMs / minutes, maxAll, maxWhat, WORST, WORST_AT, o1, o5, o16))
+    print("   worst frame: " .. WORST_PARTS)
     print("   tickers running: " .. liveTickers())
     print("     ms/min    calls/min    max ms  >1ms >5ms >16ms  trigger")
     for i = 1, math.min(TOP, #rows) do
@@ -204,7 +234,7 @@ function ALLOC_HARNESS(H)
       end
     end
     HIST = nil
-    return { perFrame = total / simFrames, max = maxAll, maxWhat = maxWhat }
+    return { perFrame = total / simFrames, max = math.max(maxAll, WORST), maxWhat = WORST > maxAll and ("frame of " .. WORST_AT) or maxWhat }
   end
 
   local closed = stretch("idle, window closed", H.SC.idle, MINUTES)
@@ -213,9 +243,13 @@ function ALLOC_HARNESS(H)
   local function closeWindow() if GuildOS.RosterFrame then GuildOS.RosterFrame:Hide() end end
   closeWindow()
   local raidClosed = stretch("raid in combat, window closed", H.SC.active, MINUTES)
+  -- Opening a tab is the player's action, its frames are not counted: ten seconds after it.
+  local function settle() for _ = 1, 10 do H.simSecond(H.SC.active) end end
   local okHall = pcall(GuildOS.UI.OpenWindow, GuildOS.UI, "home")
+  settle()
   local hall = okHall and stretch("raid in combat, window on the Hall", H.SC.active, MINUTES)
   local okRoster = pcall(GuildOS.UI.OpenWindow, GuildOS.UI, "roster")
+  settle()
   local roster = okRoster and stretch("raid in combat, window on the Members tab", H.SC.active, MINUTES)
   closeWindow()
   local after = stretch("idle, window closed after the Members tab", H.SC.idle, MINUTES)

@@ -854,6 +854,9 @@ do
   local titleTicker = liveTicker(10)
   check(titleTicker ~= nil, "while shown, the title refreshes every 10s")
   roster[2][2] = true
+  -- The client says so with GUILD_ROSTER_UPDATE: the count is read again from then on (GuildOS:RosterOnline), not
+  -- on every tick (the 2.9.15 launch pass).
+  GuildOS:RosterChanged()
   titleTicker.fn()
   check(f.metaText.text == "3 online", "and the tick picks up who came online")
   roster[2][2] = false
@@ -1199,9 +1202,11 @@ fire(f.minimise, "OnClick")
 check(f.w == 320 and f.h == 28 and g.collapsed and f.band == "bar", "minimise folds the window to the bar")
 check(g.w == 320 and g.h == 28 and g.restoreW == 1000 and g.restoreH == 620, "and saves the fold")
 roster[2][2] = true
+GuildOS:RosterChanged()   -- as GUILD_ROSTER_UPDATE does: the online count is kept until the roster changes
 fire(f.minimise, "OnClick")
 check(f.metaText.text == "3 online", "unfolding refreshes the title at once, not on the next tick")
 roster[2][2] = false
+GuildOS:RosterChanged()
 fire(f.minimise, "OnClick")
 f:Hide()
 GuildOS.RosterFrame = nil   -- /reload
