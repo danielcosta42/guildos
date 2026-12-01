@@ -85,6 +85,8 @@ local IN_UI = {
   lm          = { { "UI/LootWindow.lua", "GuildOS:LootMasterStatus()" } },
   -- The Master Loot window's own button (issue #294).
   ["lm undo"] = { { "Modules/LootMaster.lua", "LootMaster:UndoLastAward()" } },
+  -- The Accounts tab's Undo last button (issue #511).
+  ["points undo"] = { { "UI/PointsPanel.lua", "P:AskUndoLastManual(scope)" } },
   -- Retail's loot council (issue #185): an Offer button by each tradeable item and on my own loot
   -- history rows, and the council's own button in the Loot window (#367).
   offer       = { { "UI/TradeCouncil.lua", "GuildOS.TradeCouncil:Offer(" }, { "UI/LootWindow.lua", "GuildOS.TradeCouncil:Offer(link)" },
