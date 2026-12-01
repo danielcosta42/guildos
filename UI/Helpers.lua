@@ -1966,6 +1966,25 @@ function Helpers:CollapsibleSubBar(host, bar, frames, under)
     end
 end
 
+-- A hub's sub-panel, built the first time it shows (issue #493): until then only its empty frame exists, so a
+-- window opened on one sub-tab no longer makes every other one's frames. `info` is the hub's record
+-- { panel = frame }; what the builder returns becomes info.refresh. The build is a /gos debug perf row
+-- ("build Tab:<name>"), and a builder that raises is recorded with its stack and refused for the session
+-- (info.failed) rather than left half built. Returns whether the sub-panel may show.
+function Helpers:BuildSubOnce(info, name, builder, ...)
+    if type(info) ~= "table" then return false end
+    if not info.built then
+        info.built = true
+        local args, n = { ... }, select("#", ...)
+        local res
+        local ok = type(builder) == "function" and GuildOS:RunStartup("Tab:" .. tostring(name), nil, function()
+            res = builder(info.panel, unpack(args, 1, n))
+        end)
+        if ok then info.refresh = res else info.failed = true end
+    end
+    return not info.failed
+end
+
 -- Create a tab (the mockup's .sub, an entry pill): the door's ink at rest, the metal's line under the cursor,
 -- and the open one a soft gold pill with dark bold text. `_sub` is kept for the callers that pass it; every tab, at least SP.HIT tall,
 -- is a pill now. tab.underline is kept, hidden.

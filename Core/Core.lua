@@ -18,9 +18,31 @@ GuildOS.ns = ns
 -- The global is never replaced: a hook on it would run for every addon and the game itself. Not counted: the
 -- libraries and the children a template makes for a frame.
 GuildOS.framesMade = 0
+
+-- Which file runs at stack `level` (1: the function that asks), as "Modules/GuildMap": /gos debug mem who names
+-- by it whose scripts and timers allocate (Core/MemWho.lua, issue #501). Nil without a stack reader.
+function GuildOS._CallerLabel(level)
+    local line
+    if debugstack then
+        line = debugstack((level or 1) + 1, 1, 0)
+    elseif type(debug) == "table" and debug.getinfo then
+        local info = debug.getinfo((level or 1) + 1, "S")
+        line = info and info.source
+    end
+    if type(line) ~= "string" then return nil end
+    local dir, file = line:match("([%w_%-]+)[/\\]([%w_%-]+)%.lua")
+    if not dir then return nil end
+    return dir .. "/" .. file
+end
+
+-- Each frame made here, with the file that made it (weak keys: the game never frees a frame, a test may).
+local framesBy = setmetatable({}, { __mode = "k" })
+GuildOS._FramesBy = framesBy
 function GuildOS.CountedCreateFrame(...)
     GuildOS.framesMade = GuildOS.framesMade + 1
-    return _G.CreateFrame(...)
+    local f = _G.CreateFrame(...)
+    if f then framesBy[f] = GuildOS._CallerLabel(2) or false end
+    return f
 end
 local CreateFrame = GuildOS.CountedCreateFrame
 
@@ -1354,6 +1376,96 @@ function GuildOS:Coalesce(name, gap, fn)
 end
 
 ----------------------------------------------------------------------
+-- Inbound work out of the receive frame (issue #501, GuildBank's queue of #499 made general): a message's
+-- handling waits in a queue, and the queue works off what fits in BUDGET ms a step, at least one item, then gives
+-- the frame back for GAP seconds. While in combat it waits (COMBAT_WAIT seconds between looks): nothing it holds is
+-- urgent, and a pull is where a stutter is felt. An item pushed with a key replaces the one of that key still
+-- waiting (a member's newer broadcast holds all the older one did). Without a timer (off the game) it is worked at
+-- once. Each item is timed under "<label> work" in /gos debug perf.
+----------------------------------------------------------------------
+local WorkQueue = {}
+WorkQueue.__index = WorkQueue
+GuildOS.WorkQueue = WorkQueue
+WorkQueue.BUDGET = 4         -- ms of work a step, past the first item
+WorkQueue.GAP = 0.05         -- seconds between two steps
+WorkQueue.COMBAT_WAIT = 2    -- seconds between two looks while in combat
+
+-- `opts.onStep(changed)` runs after each step that worked something (a refresh, once for the step's items);
+-- `opts.combat == false` keeps working in combat.
+function GuildOS:NewWorkQueue(label, opts)
+    opts = opts or {}
+    local q = setmetatable({ label = label, workLabel = label .. " work", coalescedLabel = label .. " coalesced",
+        head = 1, tail = 0, keyed = {}, onStep = opts.onStep, holdInCombat = opts.combat ~= false }, WorkQueue)
+    q.stepFn = function() q:Step() end   -- made once: a step is not a closure a message
+    return q
+end
+
+function WorkQueue:Pending() return self.tail - self.head + 1 end
+
+-- Queue `fn(a, b, c)`; it returns whether it changed something (onStep's argument).
+function WorkQueue:Push(fn, a, b, c, key)
+    if key ~= nil then
+        local waiting = self.keyed[key]
+        if waiting then
+            waiting[1], waiting[2], waiting[3], waiting[4] = fn, a, b, c
+            GuildOS.Perf:Count(self.coalescedLabel)
+            return
+        end
+    end
+    local item = { fn, a, b, c, key }
+    if key ~= nil then self.keyed[key] = item end
+    self.tail = self.tail + 1
+    self[self.tail] = item
+    if not (C_Timer and C_Timer.After) then return self:Drain() end
+    if not self.running then
+        self.running = true
+        GuildOS.Compat.After(0, self.stepFn)
+    end
+end
+
+local function workOne(q, item)
+    local key = item[5]
+    if key ~= nil and q.keyed[key] == item then q.keyed[key] = nil end
+    local t = GuildOS.Perf:Start()
+    local ok, did = GuildOS:SafeCall(item[1], item[2], item[3], item[4])
+    GuildOS.Perf:Stop(q.workLabel, t)
+    return ok and did
+end
+
+local stepClock = debugprofilestop
+function WorkQueue:Step()
+    if self.holdInCombat and InCombatLockdown and InCombatLockdown() then
+        GuildOS.Compat.After(self.COMBAT_WAIT, self.stepFn)
+        return
+    end
+    local t0, changed = stepClock and stepClock(), false
+    while self.head <= self.tail do
+        local item = self[self.head]
+        self[self.head], self.head = nil, self.head + 1
+        if workOne(self, item) then changed = true end
+        if t0 and stepClock() - t0 >= self.BUDGET then break end
+    end
+    if changed and self.onStep then GuildOS:SafeCall(self.onStep, true) end
+    if self.head > self.tail then
+        self.head, self.tail, self.running = 1, 0, false
+        return
+    end
+    GuildOS.Compat.After(self.GAP, self.stepFn)
+end
+
+-- Everything waiting, now (no timer; tests; a reader that needs the result).
+function WorkQueue:Drain()
+    local changed = false
+    while self.head <= self.tail do
+        local item = self[self.head]
+        self[self.head], self.head = nil, self.head + 1
+        if workOne(self, item) then changed = true end
+    end
+    self.head, self.tail = 1, 0
+    if changed and self.onStep then GuildOS:SafeCall(self.onStep, true) end
+end
+
+----------------------------------------------------------------------
 -- Where the time goes (issue #324): calls, milliseconds and bytes per label since login or the last
 -- reset, for /gos perf and Audit > Sync. A report of high CPU came with no logs, and nothing kept
 -- how often the guild's traffic or the roster events arrive. Session only; two clock reads a call.
@@ -1362,7 +1474,13 @@ local Perf = {}
 GuildOS.Perf = Perf
 local clock = debugprofilestop   -- the client's milliseconds; absent off the game, and only counts then
 
-function Perf:Start() return clock and clock() or nil end
+-- While /gos debug mem who measures (Core/MemWho.lua), each timed section also says what it allocated.
+function Perf:Start()
+    local t = clock and clock() or nil
+    local W = GuildOS.MemWho
+    if t and W and W.active then W:SectionStart(t) end
+    return t
+end
 
 local function perfRow(label)
     local st = GuildOS.State.perf
@@ -1381,6 +1499,8 @@ function Perf:Count(label)
 end
 
 function Perf:Stop(label, t0, bytes)
+    local W = GuildOS.MemWho
+    if t0 and W and W.active then W:SectionStop(label, t0) end
     local row = perfRow(label)
     row.n = row.n + 1
     if t0 and clock then
@@ -1925,6 +2045,8 @@ end
 -- The roster changed: every map above is read again on its next ask (into the same table).
 function GuildOS:ForgetRosterRanks()
     for _, c in pairs(rosterRanks) do c.stale = true end
+    -- And the roster's name index (Compat.FindGuildRosterIndex, issue #501).
+    if self.Compat and self.Compat.ForgetRosterIndex then self.Compat.ForgetRosterIndex() end
 end
 
 ----------------------------------------------------------------------

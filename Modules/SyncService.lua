@@ -394,10 +394,49 @@ function SyncService:OnEnvelope(sender, raw, channel)
 
     local handler = self.handlers[env.dom]
     if handler then
-        GuildOS:SafeCall(handler, env, sender)
+        local q = self:_InboundQueue(env.dom)
+        if q then
+            local keyed = self.COALESCE_ACTS[env.dom]
+            q:Push(handler, env, sender, nil, (keyed and keyed[env.act]) and sender or nil)
+        else
+            GuildOS:SafeCall(handler, env, sender)
+        end
     end
 
     if env.ack then sendAck(env.id, sender) end
+end
+
+-- Domains whose handling waits out of the receive frame and out of combat (issue #501, the guild bank's way of
+-- #499): the professions (65 a minute measured, a list's recipes checked and hashed) and the audit trail (140 a
+-- minute). Their envelope is still read, checked and deduplicated, and acknowledged, in the frame it comes; only
+-- the handler waits (GuildOS.WorkQueue). Nothing they do is urgent.
+SyncService.DEFERRED_DOMAINS = { prof = true, audit = true }
+-- Acts whose newer envelope from the same sender replaces one still waiting: a profession summary holds all an
+-- older one did.
+SyncService.COALESCE_ACTS = { prof = { sum = true } }
+
+-- The queue a deferred domain's handling waits in (made on first use), or nil when the domain runs at once.
+function SyncService:_InboundQueue(dom)
+    if not self.DEFERRED_DOMAINS[dom] or not GuildOS.NewWorkQueue then return nil end
+    self._inbound = self._inbound or {}
+    local q = self._inbound[dom]
+    if not q then
+        q = GuildOS:NewWorkQueue(kindLabel(self, dom))
+        self._inbound[dom] = q
+    end
+    return q
+end
+
+-- How many handlings wait, all deferred domains together (tests, /gos debug perf).
+function SyncService:InboundPending()
+    local n = 0
+    for _, q in pairs(self._inbound or {}) do n = n + q:Pending() end
+    return n
+end
+
+-- Every handling waiting, now (tests; a reader that needs the result).
+function SyncService:DrainInbound()
+    for _, q in pairs(self._inbound or {}) do q:Drain() end
 end
 
 ----------------------------------------------------------------------

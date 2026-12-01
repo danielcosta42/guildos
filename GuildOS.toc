@@ -2,7 +2,7 @@
 ## Title: |cffFFD700GuildOS|r |cff888888Guild Manager|r
 ## Notes: Guild manager for WoW: Forever and Retail: roster, raid attendance, cores, recruitment and professions
 ## Author: Chehul (danielcosta42)
-## Version: 2.9.9
+## Version: 2.9.11
 ## SavedVariables: GuildOSDB
 ## DefaultState: enabled
 ## IconTexture: Interface\AddOns\GuildOS\Media\minimap-logo
@@ -48,6 +48,7 @@ Core\Style.lua
 Core\Utils.lua
 Core\WhisperQueue.lua
 Core\Commands.lua
+Core\MemWho.lua
 Core\Probe.lua
 
 # Data Modules

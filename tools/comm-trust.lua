@@ -81,6 +81,7 @@ GuildOS.RaidTracker  = { HandleIncoming = spy("RD") }
 
 local function receive(msgType, data, sender, channel)
   CS:OnMessageReceived("S:" .. msgType .. ":" .. data, channel or "GUILD", sender)
+  CS:DrainBroadcasts()   -- handled out of the receive frame (#501): now
 end
 
 -- ── 1. The officer modules' messages ────────────────────────────────────

@@ -104,7 +104,7 @@ function CommSystem:Initialize()
     end)
 
     -- Periodic sync timer (every 5 minutes): PUSH our own data.
-    C_Timer.NewTicker(300, function()
+    GuildOS.Compat.NewTicker(300, function()
         if IsInGuild() then
             CommSystem:BroadcastMyData(false, true)   -- only when it changed (audit D1)
             if GuildOS:IsOfficer() then
@@ -418,7 +418,7 @@ function CommSystem:OnMessageReceived(msg, channel, sender)
     GuildOS.State.comm.recvKind = msgType   -- for /gos perf; SyncService narrows SV to its domain
 
     if msgType == CommSystem.MSG_TYPES.BROADCAST then
-        self:HandleBroadcast(sender, data, channel)
+        self:QueueBroadcast(sender, data, channel)
     elseif msgType == CommSystem.MSG_TYPES.REQUEST then
         self:HandleRequest(sender, data)
     elseif msgType == CommSystem.MSG_TYPES.RESPONSE then
@@ -623,6 +623,23 @@ end
 ----------------------------------------------------------------------
 -- Handle incoming broadcast
 ----------------------------------------------------------------------
+-- A member's broadcast waits out of the receive frame and out of combat (issue #501: 49 a minute measured, up to
+-- 40 ms in the frame it came), undecoded: a newer one from the same sender replaces it while it waits (it holds
+-- all the older one did, and the older would be refused as stale anyway), so a burst is read once.
+local function handleQueued(sender, data, channel)
+    CommSystem:HandleBroadcast(sender, data, channel)
+end
+function CommSystem:QueueBroadcast(sender, data, channel)
+    if not GuildOS.NewWorkQueue then return self:HandleBroadcast(sender, data, channel) end
+    self._bcQueue = self._bcQueue or GuildOS:NewWorkQueue("guild sync BC")
+    self._bcQueue:Push(handleQueued, sender, data, channel, sender)
+end
+
+-- Every broadcast waiting, now (tests; a reader that needs the result).
+function CommSystem:DrainBroadcasts()
+    if self._bcQueue then self._bcQueue:Drain() end
+end
+
 function CommSystem:HandleBroadcast(sender, data, channel)
     local ok, playerData = LibSerialize:Deserialize(data)
     if not ok or type(playerData) ~= "table" then self:_CountPayload(sender, "dropped", "decode"); return end
