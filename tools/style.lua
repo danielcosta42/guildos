@@ -259,9 +259,9 @@ for _, opts in ipairs({ { db = {}, noArt = true }, { db = { style = "forever" } 
   f = newRegion("Frame")
   local wood = S:PaintWood(f)
   check(art(wood.wood) == "wood" and wood.wood.horizTile and wood.wood.vertTile and art(wood.glow) == "glow"
-    and not wood.snow.shown, "the wood: tiled boards and the fire's glow" .. where)
+    and wood.snow == nil, "the wood: tiled boards and the fire's glow" .. where)
   wood:SetWinter(true)
-  check(wood.snow.shown, "with snow in Winter Veil" .. where)
+  check(wood.snow == nil, "Winter Veil paints no still snow on the boards (only the falling flakes)" .. where)
 end
 
 -- A nine-piece box: corners of its size, the middle stretched between them; the door's open at the bottom.

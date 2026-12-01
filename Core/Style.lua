@@ -351,17 +351,14 @@ function Style:Paint(frame, role)
     return "art", self:Hand(frame, fill, line)
 end
 
--- The wood behind a room's screen: vertical boards, the fire's glow in the bottom-right corner and, while
--- Winter Veil is on (SetWinter), snow on the boards. Drawn on `frame` over `area` (the window's view), so the
--- screens' own frames, at the levels they always had, stay over it. Returns the layer: layer:SetWinter(on).
+-- The wood behind a room's screen: vertical boards and the fire's glow in the bottom-right corner. Drawn on `frame`
+-- over `area` (the window's view), so the screens' own frames, at the levels they always had, stay over it. Returns
+-- the layer: layer:SetWinter(on), kept for its callers, paints nothing now: Winter Veil is only the falling flakes
+-- (UI/Snow.lua); the still snow on the boards read as dirt on the wood and went (2.9.13).
 function Style:PaintWood(frame, area)
     area = area or frame
     local wood = self:Texture(frame, "wood", "BACKGROUND", 0, true)
     wood:SetAllPoints(area)
-    local snow = self:Texture(frame, "snow", "BACKGROUND", 1, true)
-    snow:SetAllPoints(area)
-    snow:SetVertexColor(1, 1, 1, 0.7)
-    snow:Hide()
     local glow = self:Texture(frame, "glow", "BACKGROUND", 2)
     glow:SetPoint("BOTTOMRIGHT", area, "BOTTOMRIGHT")
     local function size()
@@ -370,9 +367,7 @@ function Style:PaintWood(frame, area)
     end
     size()
     area:HookScript("OnSizeChanged", size)
-    local layer = { wood = wood, glow = glow, snow = snow }
-    function layer:SetWinter(on)
-        snow:SetShown(on and true or false)
-    end
+    local layer = { wood = wood, glow = glow }
+    function layer:SetWinter() end
     return layer
 end
