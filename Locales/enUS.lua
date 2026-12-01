@@ -3226,3 +3226,6 @@ L["Add GP"] = "Add GP"
 L["Take back EP"] = "Take back EP"
 L["Take back GP"] = "Take back GP"
 L["No points found for %s."] = "No points found for %s."
+
+-- Modules/CoreManager.lua: a Discord rename into a name another core here has (web #928)
+L["The core %s is called %s on Discord now, but another core here has that name: it keeps its own until that one is renamed or deleted."] = "The core %s is called %s on Discord now, but another core here has that name: it keeps its own until that one is renamed or deleted."

@@ -384,10 +384,24 @@ local function moveCore(oldName, newName)
                 session.groupTag = newName
             end
         end
-        -- Move the attendance bucket
+        -- Move the attendance bucket. One may already be under the new name: another officer's client
+        -- that followed the Discord's rename first sent its attendance under it (web #928). Both are this
+        -- core's, merged by the rule RaidTracker:HandleIncoming merges a peer's with: per member, the
+        -- record with more nights, the later one on a tie. Never two cores' (the caller checks the name
+        -- is no other core's).
         local att = rtDB.attendance or {}
-        if att[oldName] then
-            att[newName] = att[oldName]
+        local from, into = att[oldName], att[newName]
+        if type(from) == "table" and type(into) == "table" then
+            for key, rec in pairs(from) do
+                local have = into[key]
+                if type(rec) == "table" and (type(have) ~= "table" or (rec.raids or 0) > (have.raids or 0)
+                    or ((rec.raids or 0) == (have.raids or 0) and (rec.lastRaid or 0) > (have.lastRaid or 0))) then
+                    into[key] = rec
+                end
+            end
+            att[oldName] = nil
+        elseif from then
+            att[newName] = from
             att[oldName] = nil
         end
     end
@@ -1630,10 +1644,6 @@ end
 
 local SITE_ROLES = { tank = true, healer = true, mdps = true, rdps = true }
 
--- This game's core for a Discord core: the one already linked to its tag; else the one whose name
--- reduces to the tag, the one named as on the Discord when two do. Else one made now, named as on
--- the Discord, or by the tag when the name does not reduce to it (a name the Discord reused is
--- "alfa-2"), so its nights count on the site.
 -- The name a Discord core has here: the Discord's, cut on a character to the 48 bytes a core's name
 -- has (the site allows 32 UTF-16 characters, up to 96 bytes), its trailing spaces off.
 local DISCORD_NAME_MAX = 128   -- bytes of a Discord name read at all
@@ -1643,6 +1653,22 @@ local function discordNameHere(name)
     return cut ~= "" and cut or nil
 end
 
+-- Whether a core is named by its Discord tag: the tag itself ("momdwacht4"), or the tag and a number
+-- ("alfa-2"), as coreFor names a core whose Discord name another core here had. Never a name an officer
+-- chose, so the Discord's name takes its place once free (web #928).
+local function tagNamed(name, tag)
+    if type(name) ~= "string" or type(tag) ~= "string" or tag == "" then return false end
+    return name == tag or (name:sub(1, #tag + 1) == tag .. "-" and name:sub(#tag + 2):match("^%d+$") ~= nil)
+end
+CoreManager.TagNamed = tagNamed
+
+-- This game's core for a Discord core: the one already linked to its tag; else the one whose name
+-- reduces to the tag, the one named as on the Discord when two do. Else one made now, named as on
+-- the Discord (web #928: before, a Discord name that did not reduce to the tag gave the tag, a
+-- "momdwacht4" in the panel, and a name no rename ever replaced). Only when another core here has
+-- that name, by the tag ("alfa-2" when the tag is taken too), until followName can give it the
+-- Discord's: two cores are never one. Its nights count on the site by the tag (CompanionExport), never
+-- by the name.
 local function coreFor(self, c)
     local want = discordNameHere(c.name) or c.name
     local held
@@ -1662,8 +1688,8 @@ local function coreFor(self, c)
         end
     end
     if found then return found, false end
-    local name = CoreManager.Slug(c.name) == c.tag and want or c.tag
-    if GuildOS.db.cores[name] then name = c.tag end
+    local name = discordNameHere(c.name)
+    if not name or badCoreName(name) or GuildOS.db.cores[name] then name = c.tag end
     local n = 2
     while GuildOS.db.cores[name] do
         name = string.format("%s-%d", c.tag, n)                 -- a core name, not a member key
@@ -1673,44 +1699,66 @@ local function coreFor(self, c)
     return name, true
 end
 
--- The Discord renamed a core (#339): the game's follows on the next import, nights, points and rule
--- along (moveCore). The link is the tag, so the core is the same one whatever it is called; the name
--- follows only when the game's core carried the Discord's previous name, so a core named by its tag
--- (a name the Discord reused) or linked by hand under another name keeps it, and only to a name no
--- other core here has. `discordName` is remembered for the next time; a core holding a tag with none
--- remembered (imported before it was kept) follows a Discord name that no longer reduces to its tag,
--- unless named by its tag. Returns the core's name now.
-local function followName(self, name, discordName)
+-- The Discord renamed a core (#339; the site's rename, web #928): the game's follows by its tag, nights,
+-- attendance, points and rule along, all in one moveCore with nothing yielding in between, so nothing is
+-- left under the old name. The core follows when its name is the Discord's: the one it carried
+-- (`discordName`), or its tag (coreFor's name while the Discord's was another core's, and what 2.9.14
+-- and before gave a Discord name that did not reduce to the tag: "momdwacht4"). A core linked by hand
+-- (`linkAt`) under an officers' name keeps it. A core holding a tag with no Discord name remembered
+-- (imported before it was kept) follows a Discord name that no longer reduces to its tag.
+--
+-- Never into another core (the review's question, web #928): a new name another core here has is
+-- neither followed nor recorded, the core keeps its old name, and a later package or list follows it
+-- once that name is free. No suffix: a "Nucleo Beta (2)" would be one more name the Discord never had,
+-- and two cores' nights, attendance and points are never merged. The officer is told once, on the import.
+--
+-- Converges between officers (web #928): `discordNameAt` is the time of the package or list the name
+-- was taken from. The site's package (`heard` false) is the Discord's word and follows unless older
+-- than that; another officer's list (`heard` true) only when strictly newer. So an officer's client
+-- that kept the old name (an older addon, or the new name taken there) and sends it again, with the
+-- same time or an older one, never renames the core back. `quiet`: the import's first pass, whose
+-- collision may clear once another core of the package has moved, says nothing. Returns the core's
+-- name now.
+local function followName(self, name, discordName, at, heard, tag, quiet)
     local core = GuildOS.db.cores[name]
     -- A name past 48 bytes is followed cut (discordNameHere), never left behind for being long.
     discordName = discordNameHere(discordName)
     if type(core) ~= "table" or not discordName then return name end
+    tag = core.discordTag or tag
+    at = tonumber(at)
+    local nameAt = tonumber(core.discordNameAt)
+    if nameAt and (heard and (not at or at <= nameAt) or (not heard and at and at < nameAt)) then return name end
     local before = core.discordName
-    local follow = before and before ~= discordName and name == before
+    local follow
     -- A core imported by a version from before `discordName` (#339) has none: the first package after
     -- the update may already carry the new name, and recording it alone left this client on the old one
     -- forever while an officer who saw both followed. The tag is the Discord name the core was made
     -- with, reduced: a Discord name that still reduces to it is the one the core had, nothing changed
     -- there, so an officers' "Nucleo Alfa" adopted by its slug keeps its name; one that no longer does
     -- was renamed on Discord, and the core follows, whatever 1.24.0 called it here (the Discord's old
-    -- name, an officers' name of the same slug). Never when named by its tag (a name the Discord
-    -- reused, "alfa-2"), nor linked by hand (`linkAt`, LinkDiscord). The Discord name is recorded either
-    -- way, so the next rename follows by the rule above.
+    -- name, an officers' name of the same slug, its tag). Never when linked by hand (`linkAt`,
+    -- LinkDiscord).
     local legacy = not before and core.discordTag and not core.linkAt and name ~= discordName
     if legacy then
-        local tag = core.discordTag
-        follow = name ~= tag and CoreManager.Slug(discordName) ~= tag
-            and not (name:sub(1, #tag + 1) == tag .. "-" and name:sub(#tag + 2):match("^%d+$"))
+        follow = tagNamed(name, tag) or CoreManager.Slug(discordName) ~= tag
+        -- A legacy core kept under the officers' name ("Nucleo Alfa" for the Discord's "Núcleo Alfa"):
+        -- nothing is recorded, so a later rename on Discord is judged by the same rule and followed by
+        -- every officer, whichever package each saw first.
+        if not follow then return name end
+    else
+        follow = name ~= discordName and ((before ~= nil and name == before) or (not core.linkAt and tagNamed(name, tag)))
     end
-    -- A legacy core kept under the officers' name ("Nucleo Alfa" for the Discord's "Núcleo Alfa"):
-    -- nothing is recorded, so a later rename on Discord is judged by the same rule and followed by every
-    -- officer, whichever package each saw first. Recorded, an officer who saw the old name first would
-    -- read the next one as "not my name, not followed" while one who saw the new name first followed.
-    if legacy and not follow then return name end
-    -- A new name another core here has: neither followed nor recorded, so a later package tries again
-    -- once that name is free (recorded, it read as already followed).
-    if follow and GuildOS.db.cores[discordName] then return name end
-    core.discordName = discordName
+    -- A Discord name no core may have here (a | in it): the core keeps its own, as the site keeps it.
+    if follow and badCoreName(discordName) then return name end
+    if follow and GuildOS.db.cores[discordName] then
+        if not (heard or quiet) and core.discordNameTaken ~= discordName then
+            core.discordNameTaken = discordName
+            GuildOS:Print(string.format(L["The core %s is called %s on Discord now, but another core here has that name: it keeps its own until that one is renamed or deleted."], name, discordName))
+        end
+        return name
+    end
+    core.discordName, core.discordNameTaken = discordName, nil
+    if at and at > (nameAt or 0) then core.discordNameAt = at end
     if follow then
         moveCore(name, discordName)
         return discordName
@@ -2150,12 +2198,21 @@ function CoreManager:ImportFromSite(data, at, received)
     if at and isStale(at) then return {}, 0, true end
     if received ~= nil and beforeRelease(received) then return {}, 0, true end
     local cores, sent, catalog = {}, {}, {}
+    -- The renames first (web #928): a core the Discord renamed into a name another Discord core here
+    -- still has, that one renamed in the same package (Alfa to Beta, Beta to Gama), is followed once the
+    -- other has moved, in this import rather than the next.
+    for _ = 1, 2 do
+        for _, c in ipairs(data.cores) do
+            local here = type(c) == "table" and type(c.tag) == "string" and c.tag ~= "" and holderOf(c.tag)
+            if here then followName(self, here, c.name, at, false, c.tag, true) end
+        end
+    end
     for _, c in ipairs(data.cores) do
         if type(c) == "table" and type(c.tag) == "string" and c.tag ~= "" and type(c.name) == "string"
             and type(c.members) == "table" then
             catalog[#catalog + 1] = { tag = c.tag, name = c.name }
             local name, created = coreFor(self, c)
-            name = followName(self, name, c.name)
+            name = followName(self, name, c.name, at, false, c.tag)
             sent[c.tag] = name
             local linked = GuildOS.db.cores[name].discordTag == c.tag
             -- A package from before #352 says nothing of either: no elenco, its own pool.
@@ -2515,7 +2572,13 @@ function CoreManager:InitSync()
             local giveBack = not list and d.tag == false
             if not (giveBack and olderThanMark(at) or not giveBack and stale) then
                 if list then
-                    local name = followName(self, (coreFor(self, { tag = d.tag, name = d.coreName })), d.discordName)
+                    -- Made under the sender's name, as the officers have it, but for one named by its tag
+                    -- (an older addon's "momdwacht4"): the Discord's then, when the list says it. Followed
+                    -- only from a list newer than the name here (web #928).
+                    local wanted = d.coreName
+                    if tagNamed(wanted, d.tag) and type(d.discordName) == "string" then wanted = d.discordName end
+                    local made = coreFor(self, { tag = d.tag, name = wanted })
+                    local name = followName(self, made, d.discordName, at, true, d.tag)
                     -- The elenco only from a client that says it (#352): one from before sends no `pool`.
                     local tree = d.pool ~= nil and treeOf(d) or nil
                     -- Role targets (web #911) only from a client that says them: one from before sends none.

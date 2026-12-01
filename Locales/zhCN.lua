@@ -2256,6 +2256,7 @@ L["Fit to plan"] = "按计划调整"
 L["Remove %d who are not in the plan?\n%s"] = "移出不在计划中的 %d 人？\n%s"
 -- The site's cores in the game (issue #293)
 L["This core is managed on guildos.me and its Discord: rename it there."] = "此核心团在 guildos.me 及其 Discord 上管理：请在那里改名。"
+L["The core %s is called %s on Discord now, but another core here has that name: it keeps its own until that one is renamed or deleted."] = "核心团 %s 在 Discord 上现在叫 %s，但这里已有另一个核心团使用该名称：在那个被改名或删除之前，它保留原名。"
 L["This core is managed on guildos.me and its Discord: close it there."] = "此核心团在 guildos.me 及其 Discord 上管理：请在那里关闭。"
 L["Managed on guildos.me and Discord: name, members and closing are changed there."] = "在 guildos.me 和 Discord 上管理：名称、成员和关闭都在那里更改。"
 L["Only on this client."] = "仅在此客户端。"

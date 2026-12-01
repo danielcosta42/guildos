@@ -1515,14 +1515,26 @@ function RaidTracker:HandleIncoming(data)
         end
     end
 
-    for outerKey, outerVal in pairs(payload.attendance or {}) do
+    -- A core's name as this client has it (web #928): an officer whose client has not followed a
+    -- rename yet (the Discord's, or one made here) still sends the old name, or the tag an older addon
+    -- named the core by. Points:CoreNamed walks this client's renames and the Discord names and tags
+    -- its cores carry; a name it does not know stays as it came. A name of a core here is that core's,
+    -- so two cores are never merged.
+    local P = GuildOS.Points
+    local function hereName(tag)
+        if type(tag) ~= "string" or tag == "" or not (P and P.CoreNamed) then return tag end
+        return P:CoreNamed(tag) or tag
+    end
+
+    for rawKey, outerVal in pairs(payload.attendance or {}) do
         if type(outerVal) == "table" then
             if outerVal.raids ~= nil or outerVal.lastRaid ~= nil then
-                -- Old flat format: outerKey is playerKey, outerVal is attendance data
+                -- Old flat format: the key is playerKey, outerVal is attendance data
                 if not raidDB.attendance[""] then raidDB.attendance[""] = {} end
-                mergePlayerRecord(raidDB.attendance[""], GuildOS:LocalMemberKey(outerKey), outerVal)
+                mergePlayerRecord(raidDB.attendance[""], GuildOS:LocalMemberKey(rawKey), outerVal)
             else
-                -- New nested format: outerKey is groupTag, outerVal is { playerKey → data }
+                -- New nested format: the key is groupTag, outerVal is { playerKey → data }
+                local outerKey = hereName(rawKey)
                 if not raidDB.attendance[outerKey] then
                     raidDB.attendance[outerKey] = {}
                 end
@@ -1572,6 +1584,7 @@ function RaidTracker:HandleIncoming(data)
             if type(session) == "table" and type(session.players) == "table" then
                 session.players = GuildOS:LocalizeMemberTable(session.players)   -- issue #97
             end
+            if type(session) == "table" then session.groupTag = hereName(session.groupTag) end   -- web #928
             raidDB.sessions[sessionID] = session
         end
     end
