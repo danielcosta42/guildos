@@ -139,7 +139,7 @@ check(b.h == 26, "a button defaults to 26px")
 check(UI:CreateButton(parent, "salvar", 80, 22).h == 22, "a caller's own button height is kept")
 check(same(tint(b, "button"), C.darkButton, 1) and same(tint(b, "button-line"), C.lineHi, 1),
   "secondary at rest: the dark button, the metal's line")
-check(art(b, "button").pieces.L.file:find("Media\\Salao\\button.tga", 1, true), "drawn from Media/Salao's button art")
+check(art(b, "button").pieces.L.file:find("Media\\Salao\\button$"), "drawn from Media/Salao's button art")
 check(same(b.label.color, C.darkInk), "secondary label is the dark button's ink")
 check(b.label.font.file == F.uiBold and b.label.font.size == 12 and b.label.font.flags == "",
   "a button label is Alegreya Sans Bold 12 and not outlined")
@@ -375,7 +375,7 @@ check(same(UI:CreateHeaderText(paperCard, "membro").color, C.paperTitle), "a hea
 local panel = UI:CreatePanel(parent)
 check(same(panel.__look.fill.color, C.darkCard, C.darkCard.a) and same(panel.__look.line.color, C.lineHi, 1),
   "a panel: the dark card, see-through, with the metal's line")
-check(panel.__look.fill.pieces.TL.file:find("card.tga", 1, true), "rounded: drawn from Media/Salao's card")
+check(panel.__look.fill.pieces.TL.file:find("\\card$"), "rounded: drawn from Media/Salao's card")
 local well = UI:CreateDarkPanel(parent)
 check(same(well.__look.fill.color, C.well, 0.8), "an inset panel: well")
 panel:SetBackdropColor(0.1, 0.2, 0.3, 1)
@@ -387,12 +387,12 @@ check(sep.h == 1 and same(sep.color, C.line, 1), "a separator: 1px line")
 
 -- ── Close button and round tool ─────────────────────────────────────────
 local close = UI:CreateCloseButton(parent)
-check(close.orb.file:find("orb.tga", 1, true) and same(close.ring.color, C.crimsonLine, 1) and close.x.text == "\195\151",
+check(close.orb.file:find("\\orb$") and same(close.ring.color, C.crimsonLine, 1) and close.x.text == "\195\151",
   "close button: a round crimson button, a gold ring, a ×")
 close:Fire("OnEnter")
 check(close.orb.color[1] > 0.765, "close hover: brighter")
 local tool = UI:CreateToolButton(parent, "icon-gear", 28)
-check(tool.w == 28 and same(tool.ring.color, C.lineHi, 1) and tool.icon.file:find("icon-gear.tga", 1, true),
+check(tool.w == 28 and same(tool.ring.color, C.lineHi, 1) and tool.icon.file:find("\\icon%-gear$"),
   "a round tool: the metal's ring, its icon")
 tool:SetPressed(true)
 check(same(tool.ring.color, C.gold2, 1), "a pressed tool: the soft gold ring")

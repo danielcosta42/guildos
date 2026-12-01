@@ -224,7 +224,7 @@ local function RefreshCoreSignupFrame()
         y = y - 18
 
         -- The role coverage, the player's own role larger and underlined.
-        local T = CM:RaidTargets(raidSize)
+        local T = CM:RaidTargets(coreName)
         local ROLE_DEFS = {
             { key="tank",   short="T", target=T.tank },
             { key="healer", short="H", target=T.healer },

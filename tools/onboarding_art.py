@@ -1403,7 +1403,8 @@ PICTURES = {
 
 def on_wood(img):
     """The painting as the game shows it: over the holder's wood, tiled at its own size."""
-    tile = Image.open(os.path.join(ROOT, "Media", "Salao", "wood.tga")).convert("RGBA")
+    wood = os.path.join(ROOT, "Media", "Salao", "wood")
+    tile = Image.open(wood + (".tga" if os.path.exists(wood + ".tga") else ".blp")).convert("RGBA")
     out = Image.new("RGBA", img.size)
     for y in range(0, img.size[1], tile.size[1]):
         for x in range(0, img.size[0], tile.size[0]):

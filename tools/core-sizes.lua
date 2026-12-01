@@ -114,7 +114,7 @@ check(GuildOS.db.cores.Nowhere == nil, "reading a core's size, loot, penalties, 
 check(CM:GetLootConfig("Nowhere").rollDuration ~= nil, "and still reads the guild's defaults")
 CM:SetRaidSize("Nowhere", 10)
 check(GuildOS.db.cores.Nowhere ~= nil, "a write makes the core on purpose, as before")
-for _, path in ipairs({ "UI/CorePanel.lua", "UI/FeaturePanels.lua" }) do
+for _, path in ipairs({ "UI/CorePanel.lua", "UI/FeaturePanels.lua", "Modules/Readiness.lua" }) do
   check(not read(path):find("RAID_TARGETS%s*%["), path .. " asks RaidTargets, never indexes RAID_TARGETS itself")
 end
 

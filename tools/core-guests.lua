@@ -240,7 +240,7 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   CM:AddGuest(K("Hoje"), { name = "Hoje" }, "Núcleo Alfa")
   CM:AddGuest(K("Fica"), { name = "Fica" }, "Núcleo Alfa", false)
   CM:SetGuestStay(K("Fica"), "Núcleo Alfa", true)
-  CM:AddGuest(K("Beta"), { name = "Beta" }, "alfa-2")
+  CM:AddGuest(K("Beta"), { name = "Beta" }, "Alfa")
   sent = {}
   -- Every officer's client that ends the night tells the others (review of #340), with when it ended.
   local me = GuildOS:GetPlayerKey(GuildOS.Compat.PlayerName())
@@ -248,7 +248,7 @@ for _, game in ipairs({ "anniversary", "forever" }) do
     G("one guest of the night leaves"))
   local nucleo = GuildOS.db.cores["Núcleo Alfa"]
   check(nucleo.guests[K("Hoje")] == nil and nucleo.guests[K("Fica")], G("the one marked to stay stays"))
-  check(GuildOS.db.cores["alfa-2"].guests[K("Beta")], G("another core's guests are its own night's"))
+  check(GuildOS.db.cores["Alfa"].guests[K("Beta")], G("another core's guests are its own night's"))
   local gone = published("guests")
   check(#gone == 1 and gone[1].data.gone[1] == K("Hoje") and gone[1].data.put == nil and gone[1].data.ended == true
     and gone[1].data.endAt == NOW, G("the other officers hear who left, as the night's end"))
@@ -357,7 +357,7 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   check(#published("guests") == 1 and published("guests")[1].data.ended == true,
     G("and this officer's end is told all the same"))
   local elsewhere = client(false)
-  GuildOS.RaidTracker.currentRaid = { groupTag = "alfa-2" }
+  GuildOS.RaidTracker.currentRaid = { groupTag = "Alfa" }
   handlers["core.roster"]({ act = ended[1].act, data = ended[1].data }, "Leader-Firemaw")
   check(count(elsewhere) == 0, G("and so does one raiding another core"))
 

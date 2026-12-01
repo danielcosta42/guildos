@@ -144,9 +144,42 @@ function CoreManager:NextRaidSize(size)
     end
 end
 
-function CoreManager:RaidTargets(size)
+-- The composition a core plans for. `of` is a size (a size this game lacks reads as the default) or a
+-- core's name: that core's size, with the targets the site set for it (web #911, `roleTargets`, see
+-- RoleTargetsOf) when they still add up to its size here, else the size's own. The site says dps as
+-- one number; it is split into melee and ranged as the size's own targets split theirs, rounded to
+-- the nearest, ranged taking the rest (25's 9:8 makes 15 dps 8 melee and 7 ranged).
+-- `roleTargets` is the checked table, false when the site said none, nil when this client never heard
+-- (a package from before #911): anything else read from the saved variables plans with the size's own.
+-- What a core's targets read as is kept per core (weak), and read again once its `roleTargets` or its
+-- size changes (setRoleTargets drops it at once).
+local function isCount(n)
+    return type(n) == "number" and n >= 0 and n == math.floor(n) and n < 1000
+end
+local targetsRead = setmetatable({}, { __mode = "k" })
+local function setRoleTargets(core, t)
+    core.roleTargets = t
+    targetsRead[core] = nil
+end
+function CoreManager:RaidTargets(of)
+    local size = of
+    if type(of) == "string" then size = self:GetRaidSize(of) end
     local _, default = sizesOfThisGame()
-    return self.RAID_TARGETS[isSizeOfThisGame(size) and size or default]
+    local base = self.RAID_TARGETS[isSizeOfThisGame(size) and size or default]
+    if type(of) ~= "string" then return base end
+    local core = GuildOS.db and GuildOS.db.cores and GuildOS.db.cores[of]
+    local t = type(core) == "table" and core.discordTag and core.roleTargets
+    if type(t) ~= "table" then return base end
+    local read = targetsRead[core]
+    if read and read.src == t and read.size == size then return read.out end
+    local out = base
+    if isCount(t.tank) and isCount(t.healer) and isCount(t.dps) and t.tank + t.healer + t.dps == size then
+        local split = base.mdps + base.rdps
+        local mdps = split > 0 and math.floor(t.dps * base.mdps / split + 0.5) or 0
+        out = { tank = t.tank, healer = t.healer, mdps = mdps, rdps = t.dps - mdps }
+    end
+    targetsRead[core] = { src = t, size = size, out = out }
+    return out
 end
 
 -- The role a member starts in on the core screen; `key` lets a retail spec decide (DefaultRole).
@@ -351,10 +384,24 @@ local function moveCore(oldName, newName)
                 session.groupTag = newName
             end
         end
-        -- Move the attendance bucket
+        -- Move the attendance bucket. One may already be under the new name: another officer's client
+        -- that followed the Discord's rename first sent its attendance under it (web #928). Both are this
+        -- core's, merged by the rule RaidTracker:HandleIncoming merges a peer's with: per member, the
+        -- record with more nights, the later one on a tie. Never two cores' (the caller checks the name
+        -- is no other core's).
         local att = rtDB.attendance or {}
-        if att[oldName] then
-            att[newName] = att[oldName]
+        local from, into = att[oldName], att[newName]
+        if type(from) == "table" and type(into) == "table" then
+            for key, rec in pairs(from) do
+                local have = into[key]
+                if type(rec) == "table" and (type(have) ~= "table" or (rec.raids or 0) > (have.raids or 0)
+                    or ((rec.raids or 0) == (have.raids or 0) and (rec.lastRaid or 0) > (have.lastRaid or 0))) then
+                    into[key] = rec
+                end
+            end
+            att[oldName] = nil
+        elseif from then
+            att[newName] = from
             att[oldName] = nil
         end
     end
@@ -661,6 +708,23 @@ end
 local LOOT_FUTURE_SLACK = 300   -- seconds a peer's clock may run ahead of this one
 local CORE_NAME_MAX = 64        -- bytes of a core's name an officer's message may carry
 
+-- The core here holding a Discord tag, or nil (web #928): what another officer's attendance, nights
+-- and points name first, so they reach the same core whatever it is called on either client.
+function CoreManager:TagHolder(tag)
+    if type(tag) ~= "string" or tag == "" or type(GuildOS.db) ~= "table" or type(GuildOS.db.cores) ~= "table" then return nil end
+    for name, core in pairs(GuildOS.db.cores) do
+        if type(core) == "table" and core.discordTag == tag then return name end
+    end
+    return nil
+end
+
+-- The Discord tag of the core `name` here, or nil: what this client sends with a core's name.
+function CoreManager:TagOf(name)
+    local core = type(name) == "string" and name ~= "" and type(GuildOS.db) == "table" and type(GuildOS.db.cores) == "table"
+        and GuildOS.db.cores[name]
+    return type(core) == "table" and type(core.discordTag) == "string" and core.discordTag or nil
+end
+
 -- A core that exists, by name (nil: the active one), without making one.
 local function coreNamed(self, coreName)
     if coreName == nil then coreName = self:GetActiveName() end
@@ -806,20 +870,167 @@ function CoreManager:GetPenalties(coreName)
     return out
 end
 
--- A weight is a whole number of points from 0 (off) to 100.
+-- Where a scope's weights live: the guild's ("") in db.attendancePenalties, a core's in its own table.
+-- Beside them, when an officer set each weight (#487), per weight: db.attendancePenaltyAt[key],
+-- core.attendance.penaltyAt[key]. A weight with no stamp was never set by an officer this client heard
+-- since 2.9.8 (or is the default): it is never sent, and never vouched for to the site.
+-- `make` creates the tables; without it a scope that has none answers nil.
+local function penaltyScope(self, coreName, make)
+    if coreName == "" then
+        local db = GuildOS.db
+        if make then
+            db.attendancePenalties = db.attendancePenalties or {}
+            if type(db.attendancePenaltyAt) ~= "table" then db.attendancePenaltyAt = {} end
+        end
+        return db.attendancePenalties, type(db.attendancePenaltyAt) == "table" and db.attendancePenaltyAt or nil
+    end
+    local core = make and self:GetCore(coreName) or self:FindCore(coreName)
+    if not core then return nil end
+    if make then
+        if not core.attendance           then core.attendance           = {} end
+        if not core.attendance.penalties then core.attendance.penalties = {} end
+        if type(core.attendance.penaltyAt) ~= "table" then core.attendance.penaltyAt = {} end
+    end
+    local att = core.attendance
+    return att and att.penalties, att and type(att.penaltyAt) == "table" and att.penaltyAt or nil
+end
+
+local PENALTY_FUTURE_SLACK = 300   -- seconds a peer's clock may run ahead of this one, as for loot
+
+-- A stamp as it may be kept: a whole number of server seconds, never past this clock's slack.
+local function penaltyStamp(at)
+    at = tonumber(at)
+    if not (at and at >= 1 and at < math.huge) then return nil end
+    return math.floor(math.min(at, GetServerTime() + PENALTY_FUTURE_SLACK))
+end
+
+-- A weight is a whole number of points from 0 (off) to 100. A change is stamped, that weight alone, with
+-- the realm's clock (#487) and told to the other officers; the newest stamp wins per weight, here and on
+-- the site (guildos-web #900/#904). The weights the officer did not touch keep whatever stamp they had,
+-- or none.
 function CoreManager:SetPenalty(key, value, coreName)
     if DEFAULT_PENALTIES[key] == nil then return end
     value = math.max(0, math.min(100, math.floor(tonumber(value) or 0)))
-    if coreName == "" then
-        GuildOS.db.attendancePenalties = GuildOS.db.attendancePenalties or {}
-        GuildOS.db.attendancePenalties[key] = value
-        return
+    if coreName == nil then   -- the active core, as before; none is no scope (the guild's is "")
+        coreName = self:GetActiveName()
+        if type(coreName) ~= "string" or coreName == "" then return end
     end
-    local core = self:GetCore(coreName)
-    if not core then return end
-    if not core.attendance           then core.attendance           = {} end
-    if not core.attendance.penalties then core.attendance.penalties = {} end
-    core.attendance.penalties[key] = value
+    local own, at = penaltyScope(self, coreName, true)
+    if not own then return end
+    if own[key] == value then return end   -- the same weight again is no change, and no newer stamp
+    own[key] = value
+    at[key] = math.max(GetServerTime(), (tonumber(at[key]) or 0) + 1)
+    self:PublishPenalties(coreName)
+end
+
+-- The stamp of each weight a tag shows, as this client reads it (server seconds, by key), or nil when
+-- none has one; and, by key, which of them the tag inherits. A weight's stamp is the one of the scope it
+-- is read from:
+--   * the core's own weight, set and stamped: the core's stamp for that key;
+--   * one the core reads from the guild's, set and stamped there: the guild's stamp for that key, marked
+--     inherited. The site lets a core's own weight beat an inherited one whatever their times, and between
+--     two of one kind the newer (guildos-web #904): another officer's guild change, made before it heard of
+--     a core's own weight, never keeps that core's own weight off the site;
+--   * a default, or a weight from before 2.9.8 nobody stamped: none. Another officer may hold a weight
+--     that never reached this client, and nothing here vouches for it.
+-- The guild's tag ("") reads the guild's own weights: never inherited. A tag no core here has reads the
+-- guild's for a core this client does not know: inherited.
+function CoreManager:GetPenaltyStamps(coreName)
+    coreName = coreName or ""
+    local guild, guildAt = penaltyScope(self, "", false)
+    local own, ownAt
+    if coreName ~= "" then own, ownAt = penaltyScope(self, coreName, false) end
+    local out, inherited, any = {}, {}, false
+    for key in pairs(DEFAULT_PENALTIES) do
+        local t
+        if own and own[key] ~= nil then
+            t = ownAt and penaltyStamp(ownAt[key])
+        elseif guild and guild[key] ~= nil then
+            t = guildAt and penaltyStamp(guildAt[key])
+            if t and coreName ~= "" then inherited[key] = true end
+        end
+        if t then out[key], any = t, true end
+    end
+    if not any then return nil end
+    return out, inherited
+end
+
+-- One scope's stamped weights to the other officers, each with its own stamp: when one changes, and on
+-- the officers' regular sync. Only what an officer set since the stamp: never a weight the scope does not
+-- set, nor a default, nor one from before 2.9.8 nobody stamped. It travels with the cores (domain
+-- "core.roster", action "penalties"), which a client from before ignores: it carries no `members`, and
+-- the guild's own (`coreName` "") is no core name to it.
+function CoreManager:PublishPenalties(coreName)
+    if not (GuildOS.SyncService and GuildOS:IsOfficer()) then return end
+    local own, at = penaltyScope(self, coreName, false)
+    if not (own and at) then return end
+    local data, stamps, rev = { coreName = coreName }, {}, nil
+    for key in pairs(DEFAULT_PENALTIES) do
+        local t = penaltyStamp(at[key])
+        if t and own[key] ~= nil then
+            data[key], stamps[key] = own[key], t
+            if not rev or t > rev then rev = t end
+        end
+    end
+    if not rev then return end
+    data.at = stamps
+    GuildOS.SyncService:Publish("core.roster", "penalties", data, { rev = rev })
+end
+
+function CoreManager:PublishAllPenalties()
+    self:PublishPenalties("")
+    for _, name in ipairs(self:GetSortedNames()) do self:PublishPenalties(name) end
+end
+
+-- Another officer's weights for a scope (the handler has checked the officer). Per weight, the newest
+-- stamp wins, the weight and its stamp together; a weight the message does not carry keeps what this
+-- client has. A weight that is not a whole number from 0 to 100, or that comes without a stamp, refuses
+-- the message whole. A core this client does not have is not made by this message. Returns whether
+-- anything applied.
+function CoreManager:OnPenaltiesSync(env)
+    local d = env and env.data
+    if type(d) ~= "table" or type(d.coreName) ~= "string" or #d.coreName > CORE_NAME_MAX then return false end
+    if type(d.at) ~= "table" then return false end
+    local incoming, any = {}, false
+    for key in pairs(DEFAULT_PENALTIES) do
+        local v = d[key]
+        if v ~= nil then
+            if type(v) ~= "number" or v ~= math.floor(v) or v < 0 or v > 100 then return false end
+            local t = penaltyStamp(d.at[key])
+            if not t then return false end
+            incoming[key], any = { v = v, at = t }, true
+        end
+    end
+    if not any then return false end
+    if d.coreName ~= "" and not self:FindCore(d.coreName) then return false end
+    local own, at = penaltyScope(self, d.coreName, true)
+    local applied = false
+    for key, w in pairs(incoming) do
+        local mine = penaltyStamp(at[key])
+        if not mine or w.at > mine then
+            own[key], at[key], applied = w.v, w.at, true
+        end
+    end
+    if applied then self:RebuildSoon() end
+    return applied
+end
+
+-- Attendance scored again with the weights that came in, once for a burst: the officers' regular sync
+-- sends every core's at once, and each would otherwise rebuild the whole history. Without a timer (a
+-- client that has none), at once.
+local REBUILD_DELAY = 1
+local function rebuildNow()
+    CoreManager._rebuildPending = nil
+    local tracker = GuildOS.RaidTracker
+    if tracker and tracker.RebuildAttendanceFromSessions then tracker:RebuildAttendanceFromSessions() end
+    if GuildOS.coresPanelRefresh then GuildOS.coresPanelRefresh() end
+end
+function CoreManager:RebuildSoon()
+    local RT = GuildOS.RaidTracker
+    if not (RT and RT.RebuildAttendanceFromSessions) or self._rebuildPending then return end
+    if not GuildOS.Compat.HasTimer() then return rebuildNow() end
+    self._rebuildPending = true
+    GuildOS.Compat.After(REBUILD_DELAY, rebuildNow)
 end
 
 ----------------------------------------------------------------------
@@ -1383,7 +1594,7 @@ end
 -- playing it; the total is what the size still has room for, whatever the roles say.
 function CoreManager:OpenSlots(coreName)
     local size = self:GetRaidSize(coreName)
-    local T = self:RaidTargets(size)
+    local T = self:RaidTargets(coreName)
     local comp = self:GetComposition(coreName)
     local out = { total = math.max(0, size - comp.total) }
     for _, role in ipairs({ "tank", "healer", "mdps", "rdps" }) do
@@ -1450,10 +1661,6 @@ end
 
 local SITE_ROLES = { tank = true, healer = true, mdps = true, rdps = true }
 
--- This game's core for a Discord core: the one already linked to its tag; else the one whose name
--- reduces to the tag, the one named as on the Discord when two do. Else one made now, named as on
--- the Discord, or by the tag when the name does not reduce to it (a name the Discord reused is
--- "alfa-2"), so its nights count on the site.
 -- The name a Discord core has here: the Discord's, cut on a character to the 48 bytes a core's name
 -- has (the site allows 32 UTF-16 characters, up to 96 bytes), its trailing spaces off.
 local DISCORD_NAME_MAX = 128   -- bytes of a Discord name read at all
@@ -1463,6 +1670,22 @@ local function discordNameHere(name)
     return cut ~= "" and cut or nil
 end
 
+-- Whether a core is named by its Discord tag: the tag itself ("momdwacht4"), or the tag and a number
+-- ("alfa-2"), as coreFor names a core whose Discord name another core here had. Never a name an officer
+-- chose, so the Discord's name takes its place once free (web #928).
+local function tagNamed(name, tag)
+    if type(name) ~= "string" or type(tag) ~= "string" or tag == "" then return false end
+    return name == tag or (name:sub(1, #tag + 1) == tag .. "-" and name:sub(#tag + 2):match("^%d+$") ~= nil)
+end
+CoreManager.TagNamed = tagNamed
+
+-- This game's core for a Discord core: the one already linked to its tag; else the one whose name
+-- reduces to the tag, the one named as on the Discord when two do. Else one made now, named as on
+-- the Discord (web #928: before, a Discord name that did not reduce to the tag gave the tag, a
+-- "momdwacht4" in the panel, and a name no rename ever replaced). Only when another core here has
+-- that name, by the tag ("alfa-2" when the tag is taken too), until followName can give it the
+-- Discord's: two cores are never one. Its nights count on the site by the tag (CompanionExport), never
+-- by the name.
 local function coreFor(self, c)
     local want = discordNameHere(c.name) or c.name
     local held
@@ -1482,8 +1705,8 @@ local function coreFor(self, c)
         end
     end
     if found then return found, false end
-    local name = CoreManager.Slug(c.name) == c.tag and want or c.tag
-    if GuildOS.db.cores[name] then name = c.tag end
+    local name = discordNameHere(c.name)
+    if not name or badCoreName(name) or GuildOS.db.cores[name] then name = c.tag end
     local n = 2
     while GuildOS.db.cores[name] do
         name = string.format("%s-%d", c.tag, n)                 -- a core name, not a member key
@@ -1493,44 +1716,72 @@ local function coreFor(self, c)
     return name, true
 end
 
--- The Discord renamed a core (#339): the game's follows on the next import, nights, points and rule
--- along (moveCore). The link is the tag, so the core is the same one whatever it is called; the name
--- follows only when the game's core carried the Discord's previous name, so a core named by its tag
--- (a name the Discord reused) or linked by hand under another name keeps it, and only to a name no
--- other core here has. `discordName` is remembered for the next time; a core holding a tag with none
--- remembered (imported before it was kept) follows a Discord name that no longer reduces to its tag,
--- unless named by its tag. Returns the core's name now.
-local function followName(self, name, discordName)
+-- The Discord renamed a core (#339; the site's rename, web #928): the game's follows by its tag, nights,
+-- attendance, points and rule along, all in one moveCore with nothing yielding in between, so nothing is
+-- left under the old name. The core follows when its name is the Discord's: the one it carried
+-- (`discordName`), or its tag (coreFor's name while the Discord's was another core's, and what 2.9.14
+-- and before gave a Discord name that did not reduce to the tag: "momdwacht4"). A core linked by hand
+-- (`linkAt`) under an officers' name keeps it. A core holding a tag with no Discord name remembered
+-- (imported before it was kept) follows a Discord name that no longer reduces to its tag.
+--
+-- Never into another core (the review's question, web #928): a new name another core here has is
+-- neither followed nor recorded, the core keeps its old name, and a later package or list follows it
+-- once that name is free. No suffix: a "Nucleo Beta (2)" would be one more name the Discord never had,
+-- and two cores' nights, attendance and points are never merged. The officer is told once, on the import.
+--
+-- Converges between officers (web #928): `discordNameAt` is the time of the package or list the name
+-- was taken from. The site's package (`heard` false) is the Discord's word and follows unless older
+-- than that; another officer's list (`heard` true) only when strictly newer. So an officer's client
+-- that kept the old name (an older addon, or the new name taken there) and sends it again, with the
+-- same time or an older one, never renames the core back. `discordSiteName` is the Discord's latest
+-- name for the core with that time, recorded even when the core could not follow it (a name taken
+-- here): it is what this client tells the other officers (BackfillDiscord), never `discordName`, which
+-- stays the old name while a follow is blocked and, sent with a newer time, renamed their core back
+-- (review of 0d82875). `quiet`: the import's rename passes, whose collision may clear once another
+-- core of the package has moved, say nothing. Returns the core's name now, and the name of the core
+-- that holds the Discord's when that alone kept it from following.
+local followAll, siteNameFor
+local function followName(self, name, discordName, at, heard, tag, quiet)
     local core = GuildOS.db.cores[name]
     -- A name past 48 bytes is followed cut (discordNameHere), never left behind for being long.
     discordName = discordNameHere(discordName)
     if type(core) ~= "table" or not discordName then return name end
+    tag = core.discordTag or tag
+    at = tonumber(at)
+    local nameAt = tonumber(core.discordNameAt)
+    if nameAt and (heard and (not at or at <= nameAt) or (not heard and at and at < nameAt)) then return name end
+    core.discordSiteName = discordName
+    if at and at > (nameAt or 0) then core.discordNameAt = at end
     local before = core.discordName
-    local follow = before and before ~= discordName and name == before
+    local follow
     -- A core imported by a version from before `discordName` (#339) has none: the first package after
     -- the update may already carry the new name, and recording it alone left this client on the old one
     -- forever while an officer who saw both followed. The tag is the Discord name the core was made
     -- with, reduced: a Discord name that still reduces to it is the one the core had, nothing changed
     -- there, so an officers' "Nucleo Alfa" adopted by its slug keeps its name; one that no longer does
     -- was renamed on Discord, and the core follows, whatever 1.24.0 called it here (the Discord's old
-    -- name, an officers' name of the same slug). Never when named by its tag (a name the Discord
-    -- reused, "alfa-2"), nor linked by hand (`linkAt`, LinkDiscord). The Discord name is recorded either
-    -- way, so the next rename follows by the rule above.
+    -- name, an officers' name of the same slug, its tag). Never when linked by hand (`linkAt`,
+    -- LinkDiscord).
     local legacy = not before and core.discordTag and not core.linkAt and name ~= discordName
     if legacy then
-        local tag = core.discordTag
-        follow = name ~= tag and CoreManager.Slug(discordName) ~= tag
-            and not (name:sub(1, #tag + 1) == tag .. "-" and name:sub(#tag + 2):match("^%d+$"))
+        follow = tagNamed(name, tag) or CoreManager.Slug(discordName) ~= tag
+        -- A legacy core kept under the officers' name ("Nucleo Alfa" for the Discord's "Núcleo Alfa"):
+        -- nothing is recorded, so a later rename on Discord is judged by the same rule and followed by
+        -- every officer, whichever package each saw first.
+        if not follow then return name end
+    else
+        follow = name ~= discordName and ((before ~= nil and name == before) or (not core.linkAt and tagNamed(name, tag)))
     end
-    -- A legacy core kept under the officers' name ("Nucleo Alfa" for the Discord's "Núcleo Alfa"):
-    -- nothing is recorded, so a later rename on Discord is judged by the same rule and followed by every
-    -- officer, whichever package each saw first. Recorded, an officer who saw the old name first would
-    -- read the next one as "not my name, not followed" while one who saw the new name first followed.
-    if legacy and not follow then return name end
-    -- A new name another core here has: neither followed nor recorded, so a later package tries again
-    -- once that name is free (recorded, it read as already followed).
-    if follow and GuildOS.db.cores[discordName] then return name end
-    core.discordName = discordName
+    -- A Discord name no core may have here (a | in it): the core keeps its own, as the site keeps it.
+    if follow and badCoreName(discordName) then return name end
+    if follow and GuildOS.db.cores[discordName] then
+        if not (heard or quiet) and core.discordNameTaken ~= discordName then
+            core.discordNameTaken = discordName
+            GuildOS:Print(string.format(L["The core %s is called %s on Discord now, but another core here has that name: it keeps its own until that one is renamed or deleted."], name, discordName))
+        end
+        return name, discordName
+    end
+    core.discordName, core.discordNameTaken = discordName, nil
     if follow then
         moveCore(name, discordName)
         return discordName
@@ -1593,6 +1844,65 @@ local function holderOf(tag)
     return nil
 end
 
+-- The renames of one package, before anything else of it (web #928; review of 0d82875). A core the
+-- Discord renamed into a name another Discord core here still has, that one renamed in the same
+-- package, follows once the other has moved: passes until nothing moves, so a chain in any order
+-- (Alfa to Beta, Beta to Gama, Gama to Delta, in reverse) settles in this import, with no notice. A
+-- cycle (Alfa and Beta swapped) never frees a name by itself: when every core still blocked is blocked
+-- by another that is blocked too, one of them steps aside to its tag (tag-N when taken), a name it
+-- follows from on the next pass, and the others then move into place. Only between cores of the
+-- package that would follow: a core that keeps its name (linked by hand, an officers' name) is never
+-- moved aside. Bounded: every pass moves a core or ends.
+local function stepAsideName(tag)
+    local name, n = tag, 2
+    while GuildOS.db.cores[name] do
+        name = string.format("%s-%d", tag, n)                 -- a core name, not a member key
+        n = n + 1
+    end
+    return name
+end
+followAll = function(self, list, at)
+    local entries = {}
+    for _, c in ipairs(list) do
+        if type(c) == "table" and type(c.tag) == "string" and c.tag ~= "" and type(c.name) == "string" then
+            entries[#entries + 1] = c
+        end
+    end
+    for _ = 1, 2 * #entries + 2 do
+        local moved, blocked, blockedBy = false, {}, {}
+        for _, c in ipairs(entries) do
+            local here = holderOf(c.tag)
+            if here then
+                local now, by = followName(self, here, c.name, at, false, c.tag, true)
+                if now ~= here then moved = true elseif by then
+                    blocked[#blocked + 1] = { here = here, tag = c.tag }
+                    blockedBy[here] = by
+                end
+            end
+        end
+        if not moved then
+            -- Only a core on a true cycle steps aside: the walk along who blocks whom comes back to it
+            -- (review of 284ca07: a chain ending on a core that keeps its name, an officers' "Gama", is no
+            -- cycle, and its first core was pushed to its tag for nothing).
+            local function onCycle(start)
+                local seen, step = {}, blockedBy[start]
+                while step and not seen[step] do
+                    if step == start then return true end
+                    seen[step] = true
+                    step = blockedBy[step]
+                end
+                return false
+            end
+            local aside
+            for _, b in ipairs(blocked) do
+                if onCycle(b.here) then aside = b; break end
+            end
+            if not aside then return end
+            moveCore(aside.here, stepAsideName(aside.tag))
+        end
+    end
+end
+
 ----------------------------------------------------------------------
 -- Elenco e grupos (issue #352; guildos-web specs/086). A Discord core can have one parent, its
 -- elenco: a 25 split into Karazhan groups of 10, a 40 into two 20s. The GOSCORE1 says it per core as
@@ -1603,6 +1913,19 @@ end
 -- (40 -> 20 -> 10), never a cycle: a walk up stops at TREE_DEPTH, or at a core seen already.
 ----------------------------------------------------------------------
 local TREE_DEPTH = 3
+
+-- The role targets a site's core entry says (web #911): `targets`, { tank, healer, dps } of whole
+-- numbers from 0 that add up to its `size`, dps being melee and ranged together. Taken whole or not
+-- at all: a key missing, a number that is not a whole one from 0 (a string "2" included), or a sum
+-- other than the size, and the core plans with its size's own (nil).
+function CoreManager.RoleTargetsOf(c)
+    local t = type(c) == "table" and c.targets
+    if type(t) ~= "table" then return nil end
+    local tank, healer, dps = t.tank, t.healer, t.dps
+    if not (isCount(tank) and isCount(healer) and isCount(dps)) then return nil end
+    if tank + healer + dps ~= tonumber(c.size) then return nil end
+    return { tank = tank, healer = healer, dps = dps }
+end
 
 -- The elenco and pool a site's core entry (or another officer's list) says, checked: a tag of a few
 -- dozen bytes that is not the core's own, and "parent" or nothing.
@@ -1750,6 +2073,7 @@ local function release(name, moved)
     if type(core) ~= "table" then return end
     core.discordTag, core.discordWaiting, core.linkAt, core.importedAt = nil, nil, nil, nil
     core.discordParent, core.pointsPool = nil, nil   -- the elenco is the Discord's too (#352)
+    setRoleTargets(core, nil)   -- and its role targets (web #911)
     -- Whoever MigrateGuests made a guest is a member of the officers' core again, as before the link; a
     -- guest an officer added as one stays a guest. An officer on an earlier build of this version sent
     -- the migrated without `migrated`: they are the guests marked to stay that nobody added (AddGuest
@@ -1804,6 +2128,7 @@ local function moveTag(self, coreName, tag, linkAt)
         end
         core.discordWaiting = old.discordWaiting
         core.discordParent, core.pointsPool = old.discordParent, old.pointsPool   -- the elenco rides with the tag (#352)
+        setRoleTargets(core, old.roleTargets)   -- and the role targets (web #911)
         self:SetRaidSize(coreName, self:GetRaidSize(from))
         release(from, true)
     end
@@ -1831,9 +2156,17 @@ end
 -- `tree` is its elenco and pool (treeOf, #352): nil leaves them as they are (a list from an officer's
 -- client from before them, which says nothing of either).
 -- Returns how many joined, left and were taken over.
-function CoreManager:SyncDiscordCore(coreName, list, size, tag, waiting, tree)
+-- `targets` is the core's role targets as the site sent them (raw, checked by RoleTargetsOf): nil
+-- leaves them as they are (a list from an officer's client that never heard of them: from before web
+-- #911, or that imported its package before), riding with the tag from a core here that held it; false
+-- or a table that fails the check is the site's none (stored false), so the core plans with its size's own.
+function CoreManager:SyncDiscordCore(coreName, list, size, tag, waiting, tree, targets)
+    local carried
     for name, other in pairs(GuildOS.db.cores) do
-        if name ~= coreName and type(other) == "table" and other.discordTag == tag then release(name, true) end
+        if name ~= coreName and type(other) == "table" and other.discordTag == tag then
+            if carried == nil then carried = other.roleTargets end
+            release(name, true)
+        end
     end
     local core = self:GetCore(coreName)
     if not core then return 0, 0, 0 end
@@ -1842,6 +2175,11 @@ function CoreManager:SyncDiscordCore(coreName, list, size, tag, waiting, tree)
     if type(tree) == "table" then core.discordParent, core.pointsPool = tree.parent, tree.pool end
     core.importedAt = GetServerTime()   -- when this client last took the Discord's list for it (#347)
     if tonumber(size) then self:SetRaidSize(coreName, tonumber(size)) end
+    if targets ~= nil then
+        setRoleTargets(core, CoreManager.RoleTargetsOf({ targets = targets, size = size }) or false)
+    elseif carried ~= nil and core.roleTargets == nil then
+        setRoleTargets(core, carried)
+    end
     local members, incoming, added, removed, adopted = self:GetMembers(coreName), {}, 0, 0, 0
     for _, m in ipairs(list) do
         local key = type(m) == "table" and localKey(m.key)
@@ -1942,22 +2280,26 @@ function CoreManager:ImportFromSite(data, at, received)
     if at and isStale(at) then return {}, 0, true end
     if received ~= nil and beforeRelease(received) then return {}, 0, true end
     local cores, sent, catalog = {}, {}, {}
+    followAll(self, data.cores, at)
     for _, c in ipairs(data.cores) do
         if type(c) == "table" and type(c.tag) == "string" and c.tag ~= "" and type(c.name) == "string"
             and type(c.members) == "table" then
             catalog[#catalog + 1] = { tag = c.tag, name = c.name }
             local name, created = coreFor(self, c)
-            name = followName(self, name, c.name)
+            name = followName(self, name, c.name, at, false, c.tag)
             sent[c.tag] = name
             local linked = GuildOS.db.cores[name].discordTag == c.tag
             -- A package from before #352 says nothing of either: no elenco, its own pool.
             local tree = treeOf(c)
-            local added, removed, adopted = self:SyncDiscordCore(name, c.members, c.size, c.tag, c.waiting, tree)
+            -- Role targets (web #911): absent, or not whole, the size's own.
+            local targets = CoreManager.RoleTargetsOf(c)
+            local added, removed, adopted = self:SyncDiscordCore(name, c.members, c.size, c.tag, c.waiting, tree,
+                targets or false)
             cores[#cores + 1] = {
                 name = name, added = added, removed = removed, adopted = adopted,
                 list = c.members, size = self:GetRaidSize(name), tag = c.tag, waiting = namesOnly(c.waiting), at = at,
                 linkAt = GuildOS.db.cores[name].linkAt, discordName = c.name,
-                parent = tree.parent or "", pool = tree.pool or "own",
+                parent = tree.parent or "", pool = tree.pool or "own", targets = targets or false,
                 quiet = not (created or not linked or added > 0 or removed > 0 or adopted > 0),
             }
         end
@@ -2103,6 +2445,7 @@ function CoreManager:SendDiscordChanges()
                 coreName = c.name, list = c.list, size = c.size, tag = c.tag, waiting = c.waiting, at = c.at,
                 linkAt = c.linkAt, discordName = c.discordName, seenAt = self:LinkSeenAt(),
                 parent = c.parent, pool = c.pool,   -- the elenco (#352); a client from before ignores both
+                targets = c.targets,   -- the role targets (web #911), false for none; a client from before ignores it
             })
         end
     end
@@ -2116,6 +2459,16 @@ end
 -- one answer serves every member online, and a request inside the gap gets one more at its end. Releases
 -- are not sent again.
 CoreManager.BACKFILL_GAP = 120
+-- The Discord name a list sent at `at` may carry (review of 0d82875): the package's name for the core
+-- (`discordSiteName`, recorded even when this client could not follow it), and only when it is as new
+-- as `at`; else none, and the receiver follows nothing from this list. Never `discordName`: kept old
+-- while a follow is blocked here, it went out with the newer time and renamed the others' core back.
+-- A core from before `discordSiteName` sends its `discordName` only with the time it was taken from.
+siteNameFor = function(core, at)
+    local nameAt = tonumber(core.discordNameAt)
+    if at and not (nameAt and nameAt >= at) then return nil end
+    return core.discordSiteName or (nameAt and core.discordName) or nil
+end
 function CoreManager:BackfillDiscord()
     -- no mark (an import from before the site dated its packages): sent without one, so only a client that
     -- has no mark either takes it
@@ -2139,8 +2492,9 @@ function CoreManager:BackfillDiscord()
         if core.discordTag then
             GuildOS.SyncService:Publish("core.roster", "discordList", {
                 coreName = name, list = discordPeople(self, name), size = self:GetRaidSize(name), tag = core.discordTag,
-                waiting = core.discordWaiting, at = at, linkAt = core.linkAt, discordName = core.discordName,
+                waiting = core.discordWaiting, at = at, linkAt = core.linkAt, discordName = siteNameFor(core, at),
                 seenAt = self:LinkSeenAt(), parent = core.discordParent or "", pool = core.pointsPool or "own",
+                targets = core.roleTargets,   -- as stored: nil (never heard) leaves the receiver's as they are
             })
         end
     end
@@ -2164,7 +2518,7 @@ function CoreManager:LinkDiscord(coreName, tag)
     local pending = GuildOS.State.discordCores or {}
     pending[#pending + 1] = { name = coreName, list = list, size = self:GetRaidSize(coreName), tag = tag,
         waiting = core.discordWaiting, at = GuildOS.db.discordAt, linkAt = core.linkAt,
-        parent = core.discordParent or "", pool = core.pointsPool or "own" }
+        parent = core.discordParent or "", pool = core.pointsPool or "own", targets = core.roleTargets }
     GuildOS.State.discordCores = pending
     self:SendDiscordChanges()
     return true
@@ -2264,6 +2618,13 @@ function CoreManager:InitSync()
     -- before them ignores, as they carry no `members`. Never one older than what this client has.
     GuildOS.SyncService:On("core.roster", function(env, sender)
         local d = env.data
+        -- A scope's attendance weights (#487), the guild's own under coreName "".
+        if env.act == "penalties" then
+            if GuildOS:IsOfficerByName(sender) and self:OnPenaltiesSync(env) and GuildOS.coresPanelRefresh then
+                GuildOS.coresPanelRefresh()
+            end
+            return
+        end
         if type(d) ~= "table" or type(d.coreName) ~= "string" or d.coreName == "" then return end
         local discord = env.act == "discord" or env.act == "discordList"
         -- A core's own loot system and rule (issue #338).
@@ -2295,10 +2656,17 @@ function CoreManager:InitSync()
             local giveBack = not list and d.tag == false
             if not (giveBack and olderThanMark(at) or not giveBack and stale) then
                 if list then
-                    local name = followName(self, (coreFor(self, { tag = d.tag, name = d.coreName })), d.discordName)
+                    -- Made under the sender's name, as the officers have it, but for one named by its tag
+                    -- (an older addon's "momdwacht4"): the Discord's then, when the list says it. Followed
+                    -- only from a list newer than the name here (web #928).
+                    local wanted = d.coreName
+                    if tagNamed(wanted, d.tag) and type(d.discordName) == "string" then wanted = d.discordName end
+                    local made = coreFor(self, { tag = d.tag, name = wanted })
+                    local name = followName(self, made, d.discordName, at, true, d.tag)
                     -- The elenco only from a client that says it (#352): one from before sends no `pool`.
                     local tree = d.pool ~= nil and treeOf(d) or nil
-                    self:SyncDiscordCore(name, d.list, d.size, d.tag, d.waiting, tree)
+                    -- Role targets (web #911) only from a client that says them: one from before sends none.
+                    self:SyncDiscordCore(name, d.list, d.size, d.tag, d.waiting, tree, d.targets)
                     linkOn(sane(d.seenAt))
                     self:MigrateGuests(name)
                     replayWaiting(name)

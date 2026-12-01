@@ -202,7 +202,7 @@ for k, c in pairs(C) do
 end
 for i, s in ipairs(GuildOS.PaperShades) do check(same(s.c, shadesBefore[i]), ("back to the Salão, screen shade #%d"):format(i)) end
 for k, f in pairs(fontsBefore) do check(GuildOS.Fonts[k].file == f, "back to the Salão, the face of " .. k) end
-check(GuildOS.Style.ART.wood:find("\\Salao\\wood.tga", 1, true), "back to the Salão, its boards")
+check(GuildOS.Style.ART.wood:find("\\Salao\\wood$"), "back to the Salão, its boards")
 check(GuildOS.WoodTint == nil, "and no tint on them")
 -- The Salão's light palette is the shipped one (the parchment, the gold, the crimson, the crest's red).
 local SHIPPED = { paper = "f3e4c2", gold = "ffd100", crimson = "b0261b", bg = "24170d", lineHi = "6b5326",
@@ -218,20 +218,32 @@ local function onDisk(path)
   f:close()
   return data
 end
+-- A texture's sides, from its BLP2 (tools/tga2blp.py) or its 32-bit top-left TGA; the path has no extension, so
+-- the client takes the .blp, else the .tga.
 local function size(data)
+  if data:sub(1, 4) == "BLP2" then
+    return data:byte(13) + data:byte(14) * 256, data:byte(17) + data:byte(18) * 256
+  end
   return data:byte(13) + data:byte(14) * 256, data:byte(15) + data:byte(16) * 256
+end
+local function texture(path)
+  return onDisk(path .. ".blp") or onDisk(path .. ".tga")
 end
 for id, own in pairs(GuildOS.Style.SKIN_ART) do
   check(GuildOS.Style:Has(id), id .. "'s art belongs to a skin")
   for _, name in ipairs(own.names) do
     check(GuildOS.Style.ART[name] ~= nil, ("%s's %s replaces a texture the look names"):format(id, name))
-    local data = onDisk(own.dir .. name .. ".tga")
-    check(data ~= nil, ("%s's %s.tga is on disk"):format(id, name))
-    check(data:byte(3) == 2 and data:byte(17) == 32 and data:byte(18) == 0x28, ("%s's %s is a 32-bit top-left TGA"):format(id, name))
+    local data = texture(own.dir .. name)
+    check(data ~= nil, ("%s's %s is on disk (.blp or .tga)"):format(id, name))
     local w, h = size(data)
-    check(#data == 18 + w * h * 4, ("%s's %s holds every pixel"):format(id, name))
+    if data:sub(1, 4) == "BLP2" then
+      check(data:byte(5) == 1 and data:byte(12) == 1, ("%s's %s is a BLP2 with mipmaps"):format(id, name))
+    else
+      check(data:byte(3) == 2 and data:byte(17) == 32 and data:byte(18) == 0x28, ("%s's %s is a 32-bit top-left TGA"):format(id, name))
+      check(#data == 18 + w * h * 4, ("%s's %s holds every pixel"):format(id, name))
+    end
     -- The same shape as the Salão's, where the slices depend on it (a box, a bar, a disc).
-    local mine = onDisk(GuildOS.Style.ART_DIR .. name .. ".tga")
+    local mine = texture(GuildOS.Style.ART_DIR .. name)
     if ({ card = 1, ["card-line"] = 1, shadow = 1, button = 1, ["button-soft"] = 1, ["button-line"] = 1, pill = 1,
           ["pill-line"] = 1, orb = 1, disc = 1, circle = 1, ring = 1, ["ring-dash"] = 1 })[name] then
       local sw, sh = size(mine)

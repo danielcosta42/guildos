@@ -159,7 +159,7 @@ local S = load()
 local names = {}
 for name, path in pairs(S.ART) do
   names[#names + 1] = name
-  check(path == "Interface\\AddOns\\GuildOS\\Media\\Salao\\" .. name .. ".tga", name .. " is a file of Media/Salao")
+  check(path == "Interface\\AddOns\\GuildOS\\Media\\Salao\\" .. name, name .. " is a file of Media/Salao")
 end
 check(#names >= 20, "the look names its textures (" .. #names .. ")")
 for _, k in ipairs({ "FOREVER", "KEY_ATLASES", "_PaintNine", "_PaintThree", "SkinButton", "SkinTab", "SkinClose" }) do
@@ -204,14 +204,14 @@ do
   local C, GOLD = GuildOS.Colors, GuildOS.Colors.gold
   check(S:Resolve() == "engenhoca" and GuildOS.skin == "engenhoca", "a saved Engenhoca is drawn")
   check(C.gold == GOLD and math.abs(GOLD.r - 0xf0 / 255) < 1e-9, "its palette is written into the same tables")
-  check(S.ART.wood:find("Media\\Engenhoca\\wood.tga", 1, true) and S.ART.snow:find("Media\\Salao\\", 1, true),
+  check(S.ART.wood:find("Media\\Engenhoca\\wood$") and S.ART.snow:find("Media\\Salao\\", 1, true),
     "its own art where it has it, the Salão's elsewhere")
   check(GuildOS.Fonts.windowTitle.file:find("ChakraPetch", 1, true) and GuildOS.Fonts.metricValue.file:find("IBMPlexMono", 1, true),
     "its title and number faces")
 end
 S = load({ db = {} })
 S:Resolve()
-check(S.ART.wood:find("Media\\Salao\\wood.tga", 1, true) and GuildOS.Fonts.windowTitle.file:find("Cinzel", 1, true),
+check(S.ART.wood:find("Media\\Salao\\wood$") and GuildOS.Fonts.windowTitle.file:find("Cinzel", 1, true),
   "the Salão draws its own art and faces")
 
 -- ── 5. The palette and the fonts, on every client ──────────────────────
@@ -230,7 +230,7 @@ end
 
 -- ── 6. Painting by role ────────────────────────────────────────────────
 local function pieces(box) local n = 0; for _ in pairs(box.pieces) do n = n + 1 end; return n end
-local function art(t) return t and tostring(t.texture or ""):match("Salao\\(.-)%.tga$") end
+local function art(t) return t and tostring(t.texture or ""):match("Salao\\([^\\]+)$") end
 for _, opts in ipairs({ { db = {}, noArt = true }, { db = { style = "forever" } } }) do
   S = load(opts); S:Resolve()
   local C = GuildOS.Colors

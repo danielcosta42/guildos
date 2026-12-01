@@ -883,6 +883,7 @@ function Link:_GuildChanged()
     if not GuildOS.db or GuildOS:StillOnGuildDB() then return false end
     self._pact, self._config, self._text, self._textName, self._textVersion = nil, nil, nil, nil, nil
     self._joinError, self._tries, self._triedAt, self._joinAt = nil, 0, nil, nil
+    if GuildOS.CancelChannelJoin then GuildOS:CancelChannelJoin(nil, "alliance") end   -- one held for the old guild (#494)
     self:LeaveStale()
     if GuildOS.AllianceChat then GuildOS.AllianceChat:_Notify() end
     return true
@@ -958,7 +959,9 @@ function Link:EnsureJoined()
         local now = (GetTime and GetTime()) or 0
         if self._joinFor == name and self._joinAt and now - self._joinAt < Link.JOIN_GAP then return false end
         self._joinFor, self._joinAt = name, now
-        GuildOS.Compat.JoinPrivateChannel(name, self:Config().key)
+        -- After the game's own channels (#494): one held is not a try, and the next pass finds it joined.
+        local _, held = GuildOS:JoinChannelLate(name, self:Config().key, { owner = "alliance", own = true })
+        if held then return false end
     end
     local ok = self:ChannelIndex() ~= nil
     self:_JoinTried(name, ok)
@@ -1834,4 +1837,18 @@ function Link:Initialize()
     if GuildOS.SyncService then
         GuildOS.SyncService:On("allylink", function(env, sender) Link:OnSync(env, sender) end)
     end
+end
+
+-- The alliance's channel, while the room is on, is the one a held join of ours may still go to (#494): an alliance
+-- that ended, a key that changed or the room turned off while the join waited for the game's channels calls it off.
+if GuildOS.RegisterOwnChannel then
+    GuildOS:RegisterOwnChannel(function()
+        if not GuildOS.db then return nil end
+        local prefs = GuildOS.db.alliancePrefs
+        if type(prefs) == "table" and prefs.chat == false then return nil end
+        local name = Link:Active() and Link:ChannelName()
+        local cfg = name and Link:Config()
+        if cfg then return name, cfg.key end
+        return nil
+    end)
 end

@@ -2217,6 +2217,9 @@ L["Channel probe: command sent %s, timer sent %s  -  heard back: command %s, tim
 L["Channel probe: not run"] = "Проверка канала: не запускалась"
 L["The channel has no number yet: press the command or the button again within a few seconds. The second press is the one that counts."] = "У канала ещё нет номера: нажмите команду или кнопку ещё раз в течение нескольких секунд. Засчитывается второе нажатие."
 L["not tried: the channel had no number yet"] = "не пробовали: у канала ещё не было номера"
+L["The channel waits for the game's own channels or for the end of a fight: press the command or the button again in a few seconds."] = "Канал ждёт стандартных каналов игры или конца боя: нажмите команду или кнопку ещё раз через несколько секунд."
+L["The channel's join was held for the game's own channels or a fight: nothing was measured. Try again in a few seconds."] = "Вход в канал отложен до стандартных каналов игры или конца боя: ничего не измерено. Попробуйте снова через несколько секунд."
+L["not tried: the join was held"] = "не пробовали: вход отложен"
 L["not tried"] = "не пробовали"
 -- O trial da guilda: a duração, os novos membros e o "pronto para avaliar" (issue #249)
 L["Trial length (days)"] = "Испытательный срок (дней)"
@@ -2253,6 +2256,7 @@ L["Fit to plan"] = "Подогнать под план"
 L["Remove %d who are not in the plan?\n%s"] = "Убрать %d, которых нет в плане?\n%s"
 -- The site's cores in the game (issue #293)
 L["This core is managed on guildos.me and its Discord: rename it there."] = "Этим кором управляют на guildos.me и в его Discord: переименуйте его там."
+L["The core %s is called %s on Discord now, but another core here has that name: it keeps its own until that one is renamed or deleted."] = "Кор %s теперь называется в Discord %s, но здесь это имя уже у другого кора: он сохраняет своё, пока тот не переименуют или не удалят."
 L["This core is managed on guildos.me and its Discord: close it there."] = "Этим кором управляют на guildos.me и в его Discord: закройте его там."
 L["Managed on guildos.me and Discord: name, members and closing are changed there."] = "Управляется на guildos.me и в Discord: имя, участники и закрытие меняются там."
 L["Only on this client."] = "Только в этом клиенте."

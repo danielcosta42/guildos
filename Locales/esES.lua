@@ -2338,6 +2338,9 @@ L["Channel probe: command sent %s, timer sent %s  -  heard back: command %s, tim
 L["Channel probe: not run"] = "Sonda de canal: no ejecutada"
 L["The channel has no number yet: press the command or the button again within a few seconds. The second press is the one that counts."] = "El canal aún no tiene número: usa el comando o el botón otra vez en unos segundos. La segunda vez es la que cuenta."
 L["not tried: the channel had no number yet"] = "no intentado: el canal aún no tenía número"
+L["The channel waits for the game's own channels or for the end of a fight: press the command or the button again in a few seconds."] = "El canal espera a los canales del juego o al final de un combate: usa el comando o el botón otra vez en unos segundos."
+L["The channel's join was held for the game's own channels or a fight: nothing was measured. Try again in a few seconds."] = "La unión al canal quedó en espera de los canales del juego o de un combate: no se midió nada. Inténtalo de nuevo en unos segundos."
+L["not tried: the join was held"] = "no intentado: la unión quedó en espera"
 L["not tried"] = "no intentado"
 -- O trial da guilda: a duração, os novos membros e o "pronto para avaliar" (issue #249)
 L["Trial length (days)"] = "Duración de la prueba (días)"
@@ -2374,6 +2377,7 @@ L["Fit to plan"] = "Ajustar al plan"
 L["Remove %d who are not in the plan?\n%s"] = "¿Sacar a %d que no están en el plan?\n%s"
 -- The site's cores in the game (issue #293)
 L["This core is managed on guildos.me and its Discord: rename it there."] = "Este core se gestiona en guildos.me y su Discord: cámbiale el nombre allí."
+L["The core %s is called %s on Discord now, but another core here has that name: it keeps its own until that one is renamed or deleted."] = "El core %s ahora se llama %s en Discord, pero otro core de aquí tiene ese nombre: conserva el suyo hasta que ese se renombre o se borre."
 L["This core is managed on guildos.me and its Discord: close it there."] = "Este core se gestiona en guildos.me y su Discord: ciérralo allí."
 L["Managed on guildos.me and Discord: name, members and closing are changed there."] = "Gestionado en guildos.me y Discord: nombre, miembros y cierre se cambian allí."
 L["Only on this client."] = "Solo en este cliente."

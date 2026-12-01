@@ -245,15 +245,16 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   for i = 1, 20 do P:NoteRename("Velho" .. i, "Novo" .. i) end
   check(count(GuildOS.db.pointsAliases) == 16, G("sixteen renames kept at most"))
   GuildOS.db.pointsWaiting, GuildOS.db.pointsAliases = nil, nil
-  -- Kept under the Discord's name, the core reaches this client renamed there since and named by its tag
-  -- (q2): what was kept lands on it, and what an officer sends under either name too.
+  -- Kept under the Discord's name, the core reaches this client renamed there since, and made under its
+  -- new name (web #928; before, its tag): what was kept lands on it, and what an officer sends under
+  -- either name too.
   ph({ act = "delta", data = { entries = { { op = "op-13", key = "Guildguy", delta = 20, core = "Omega", kind = "award" } } } },
     "Officer-Firemaw")
   handlers["core.roster"]({ act = "discordList", data = { coreName = "Omega Nova", list = {}, tag = "omega", size = 10, at = NOW,
     discordName = "Omega Nova" } }, "Officer-Firemaw")
-  local omega = CM:GetPointsDB("omega")
+  local omega = CM:GetPointsDB("Omega Nova")
   check(omega and omega.appliedOps["op-13"] and (GuildOS.db.pointsWaiting or {}).Omega == nil,
-    G("kept under the Discord's old name, it lands on the core named by its tag"))
+    G("kept under the Discord's old name, it lands on the core under its new one"))
   ph({ act = "delta", data = { entries = { { op = "op-14", key = "Guildguy", delta = 1, core = "Omega Nova", kind = "award" } } } },
     "Officer-Firemaw")
   ph({ act = "delta", data = { entries = { { op = "op-15", key = "Guildguy", delta = 1, core = "Omega", kind = "award" } } } },
@@ -427,7 +428,8 @@ for _, game in ipairs({ "anniversary", "forever" }) do
     at = 2001, discordName = "Núcleo Beta", seenAt = 2001 } }, "Officer-Firemaw")
   check(early == "Núcleo Beta" and late == "Núcleo Beta" and count(GuildOS.db.cores) == 1 and next(GuildOS.db.cores) == "Núcleo Beta",
     G("two officers who saw different packages end on the same core: " .. tostring(early) .. " / " .. tostring(late)))
-  -- Nor when the core is named by its tag, or the name is another core's.
+  -- Reversed by web #928: a core named by its tag (what 2.9.14 and before gave a Discord name that did
+  -- not reduce to it) follows the Discord's name; one whose new name another core has keeps its own.
   CM = load(game)
   GuildOS.db.cores["alfa-2"] = { name = "alfa-2", members = {}, discordTag = "alfa" }
   GuildOS.db.cores["nucleo-alfa"] = { name = "nucleo-alfa", members = {}, discordTag = "nucleo-alfa" }
@@ -436,16 +438,18 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   CM:Initialize()
   CM:ImportFromSite(package(2000, { { tag = "alfa", name = "Alfa Nova", size = 10, members = {} }, alfa("Núcleo Beta"),
     { tag = "gama", name = "Delta", size = 10, members = {} } }), 2000)
-  check(GuildOS.db.cores["alfa-2"] and GuildOS.db.cores["nucleo-alfa"] and GuildOS.db.cores["Gama"]
-    and CM:IsFromDiscord("Gama") and not CM:IsFromDiscord("Delta"),
-    G("a core named by its tag, or whose new name another core has, keeps its own"))
+  check(GuildOS.db.cores["Alfa Nova"] and GuildOS.db.cores["alfa-2"] == nil and GuildOS.db.cores["Núcleo Beta"]
+    and GuildOS.db.cores["nucleo-alfa"] == nil, G("a core named by its tag follows the Discord's name"))
+  check(GuildOS.db.cores["Gama"] and CM:IsFromDiscord("Gama") and not CM:IsFromDiscord("Delta"),
+    G("one whose new name another core has keeps its own"))
 
-  -- A core named apart from the Discord (by its tag, or linked by hand) keeps its name.
+  -- A core made under the Discord's name follows the next rename; a core linked by hand keeps its name.
   CM = load(game)
   CM:Initialize()
   CM:ImportFromSite(package(1000, { { tag = "alfa-2", name = "Alfa", size = 10, members = {} } }), 1000)
+  check(GuildOS.db.cores["Alfa"] and GuildOS.db.cores["alfa-2"] == nil, G("a core is made under the Discord's name"))
   CM:ImportFromSite(package(2000, { { tag = "alfa-2", name = "Bravo", size = 10, members = {} } }), 2000)
-  check(GuildOS.db.cores["alfa-2"] and GuildOS.db.cores["Bravo"] == nil, G("a core named by its tag keeps it"))
+  check(GuildOS.db.cores["Bravo"] and GuildOS.db.cores["Alfa"] == nil, G("and follows the next rename"))
   -- A new name another core here already has: the core keeps its own.
   CM = load(game)
   CM:Create("Núcleo Beta")

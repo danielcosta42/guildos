@@ -1,7 +1,9 @@
 -- The Salão's art (specs/salao/fase3.md, #449): every texture the look names, and every Media/Salao file the
--- source refers to, is on disk and is a TGA WoW draws: 32-bit, uncompressed, top-left origin, power-of-two
--- sides. A file the client cannot read draws as a green square in game, or nothing; this catches it here.
--- tools/salao_art.py draws them (`--check` says whether the files on disk are what it draws).
+-- source refers to, is on disk and is a file WoW draws: a BLP2 (DXT1, DXT5 or palettized, with its mip chain,
+-- tools/tga2blp.py) or a TGA (32-bit, uncompressed, top-left origin), power-of-two sides. Paths have no
+-- extension, so the client takes the .blp, else the .tga; both at once would be ambiguous, and fails here.
+-- A file the client cannot read draws as a green square in game, or nothing; this catches it here.
+-- tools/salao_art.py draws them as TGA; tools/tga2blp.py turns them into BLP.
 --
 --   luajit -e 'ADDON="."' tools/salao-art.lua
 --
@@ -37,8 +39,35 @@ local function onDisk(path)
   return data
 end
 
-local function tga(name, data)
-  check(data ~= nil, name .. " is on disk")
+local function u32(data, at)
+  return data:byte(at) + data:byte(at + 1) * 256 + data:byte(at + 2) * 65536 + data:byte(at + 3) * 16777216
+end
+
+-- A BLP2 as tools/tga2blp.py writes it: type 1; DXT1 (alpha 0), DXT5 (alpha 8, encoding 7) or palettized (alpha 0
+-- or 8); a mip chain down to 1x1, laid end to end after the 1172-byte header and palette.
+local function blp(name, data)
+  check(#data >= 1172 and data:sub(1, 4) == "BLP2" and u32(data, 5) == 1, name .. " is a BLP2, type 1")
+  local enc, depth, aenc, mips = data:byte(9), data:byte(10), data:byte(11), data:byte(12)
+  local w, h = u32(data, 13), u32(data, 17)
+  check((enc == 2 and ((depth == 0 and aenc == 0) or (depth == 8 and aenc == 7))) or (enc == 1 and (depth == 0 or depth == 8)),
+    name .. " is DXT1, DXT5 or palettized")
+  check(mips == 1, name .. " has mipmaps")
+  check(isPot(w) and isPot(h) and w <= 512 and h <= 512, string.format("%s is %dx%d, power-of-two sides", name, w, h))
+  local pos, level = 1172, 0
+  while true do
+    local lw, lh = math.max(1, math.floor(w / 2 ^ level)), math.max(1, math.floor(h / 2 ^ level))
+    local want = enc == 1 and lw * lh * (1 + depth / 8)
+      or math.max(1, math.ceil(lw / 4)) * math.max(1, math.ceil(lh / 4)) * (aenc == 0 and 8 or 16)
+    check(u32(data, 21 + level * 4) == pos and u32(data, 85 + level * 4) == want, name .. " mip " .. level .. " is laid out")
+    pos = pos + want
+    if lw == 1 and lh == 1 then break end
+    level = level + 1
+  end
+  check(pos == #data, name .. " holds its mip chain and nothing else")
+  return w, h, #data
+end
+
+local function tgaFile(name, data)
   check(#data >= 18, name .. " has a TGA header")
   local idLen, cmap, kind = data:byte(1), data:byte(2), data:byte(3)
   local w = data:byte(13) + data:byte(14) * 256
@@ -48,21 +77,33 @@ local function tga(name, data)
   check(depth == 32 and desc == 0x28, name .. " is 32-bit with 8 alpha bits, top-left origin")
   check(isPot(w) and isPot(h) and w <= 512 and h <= 512, string.format("%s is %dx%d, power-of-two sides", name, w, h))
   check(#data == 18 + w * h * 4, name .. " holds every pixel")
-  return w * h * 4 + 18
+  return w, h, #data
+end
+
+-- The texture an extensionless client path names: its .blp or its .tga, never both. Returns w, h, bytes.
+local function texture(name, path)
+  local b, t = onDisk(path .. ".blp"), onDisk(path .. ".tga")
+  check(b or t, name .. " is on disk (.blp or .tga)")
+  check(not (b and t), name .. " is a .blp or a .tga, not both")
+  if b then return blp(name, b) end
+  return tgaFile(name, t)
 end
 
 -- Every texture the look names.
 local total, n = 0, 0
 for name, path in pairs(S.ART) do
-  check(path:find("^Interface\\AddOns\\GuildOS\\Media\\Salao\\") and path:find("%.tga$"), name .. " is a Media/Salao TGA")
-  total = total + tga(name, onDisk(path))
+  check(path:find("^Interface\\AddOns\\GuildOS\\Media\\Salao\\") and not path:find("%.%w+$"),
+    name .. " is a Media/Salao texture, named without an extension")
+  local _, _, bytes = texture(name, path)
+  total = total + bytes
   n = n + 1
 end
 check(n >= 20, "the look names its textures (" .. n .. ")")
 -- The Members list's marks (#449): a round chip each, drawn at 32px and shown at 18.
 for _, name in ipairs({ "mark-crest", "mark-warn", "mark-banner" }) do
-  local data = S.ART[name] and onDisk(S.ART[name])
-  check(data ~= nil and data:byte(13) == 32 and data:byte(15) == 32, name .. " is named by the look, 32x32")
+  check(S.ART[name] ~= nil, name .. " is named by the look")
+  local w, h = texture(name, S.ART[name])
+  check(w == 32 and h == 32, name .. " is 32x32")
 end
 check(total < 1.5 * 1024 * 1024, string.format("the art stays small: %d KB", math.floor(total / 1024)))
 
@@ -79,7 +120,8 @@ for _, rel in ipairs(files) do
   fh:close()
   for name in src:gmatch("Media\\\\Salao\\\\([%w%-_]+)") do
     direct = direct + 1
-    check(onDisk("Media\\Salao\\" .. name .. (name:find("%.tga$") and "" or ".tga")), rel .. " names Media/Salao/" .. name .. ", which ships")
+    check(not name:find("%.tga$") and not name:find("%.blp$"), rel .. " names Media/Salao/" .. name .. " without an extension")
+    texture(rel .. "'s Media/Salao/" .. name, "Media\\Salao\\" .. name)
   end
   for name in src:gmatch('Style:Texture%([^,]+,%s*"([%w%-]+)"') do
     asked = asked + 1
@@ -100,7 +142,7 @@ for _, rel in ipairs(files) do
 end
 check(asked > 20, "the source asks for the art by name (" .. asked .. " times)")
 
--- The onboarding's paintings (UI.Picture, #449): every key UI/Onboarding.lua lists is a 512x256 TGA in
+-- The onboarding's paintings (UI.Picture, #449): every key UI/Onboarding.lua lists is a 512x256 texture in
 -- Media/Salao/onboarding, every picture the source asks for is one of them, and the help's guides each
 -- have their own.
 do
@@ -114,10 +156,9 @@ do
     keys[key] = true
     nk = nk + 1
     local name = "onboarding/" .. key
-    bytes = bytes + tga(name, onDisk(S.ART_DIR .. "onboarding\\" .. key .. ".tga"))
-    local data = onDisk(S.ART_DIR .. "onboarding\\" .. key .. ".tga")
-    check(data:byte(13) + data:byte(14) * 256 == 512 and data:byte(15) + data:byte(16) * 256 == 256,
-      name .. " is 512x256, the shape UI.Picture crops from")
+    local w, h, size = texture(name, S.ART_DIR .. "onboarding\\" .. key)
+    bytes = bytes + size
+    check(w == 512 and h == 256, name .. " is 512x256, the shape UI.Picture crops from")
   end
   check(nk >= 20, "the pictures are paintings (" .. nk .. ")")
   local guide = {}

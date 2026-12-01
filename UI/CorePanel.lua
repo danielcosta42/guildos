@@ -456,7 +456,7 @@ function GuildOS:CreateCoresPanel(panel)
     local function RoleCards(coreName, W, track)
         local CM = GuildOS.CoreManager
         local roles = CM:GetComposition(coreName).roleCounts
-        local T = CM:RaidTargets(CM:GetRaidSize(coreName))
+        local T = CM:RaidTargets(coreName)
         local METERS = {
             { key = "tank", label = L["Tanks"] }, { key = "healer", label = L["Healers"] },
             { key = "mdps", label = L["Melee"] }, { key = "rdps", label = L["Ranged"] },

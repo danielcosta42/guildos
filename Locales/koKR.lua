@@ -2217,6 +2217,9 @@ L["Channel probe: command sent %s, timer sent %s  -  heard back: command %s, tim
 L["Channel probe: not run"] = "채널 점검: 실행 안 함"
 L["The channel has no number yet: press the command or the button again within a few seconds. The second press is the one that counts."] = "채널에 아직 번호가 없습니다. 몇 초 안에 명령어나 버튼을 한 번 더 누르세요. 두 번째로 누른 것이 기준입니다."
 L["not tried: the channel had no number yet"] = "시도 안 함: 채널에 아직 번호가 없었음"
+L["The channel waits for the game's own channels or for the end of a fight: press the command or the button again in a few seconds."] = "채널이 게임 기본 채널이나 전투 종료를 기다리고 있습니다. 몇 초 후 명령어나 버튼을 다시 누르세요."
+L["The channel's join was held for the game's own channels or a fight: nothing was measured. Try again in a few seconds."] = "게임 기본 채널이나 전투 때문에 채널 참여가 보류되어 아무것도 측정하지 못했습니다. 몇 초 후 다시 시도하세요."
+L["not tried: the join was held"] = "시도 안 함: 참여가 보류됨"
 L["not tried"] = "시도 안 함"
 -- O trial da guilda: a duração, os novos membros e o "pronto para avaliar" (issue #249)
 L["Trial length (days)"] = "수습 기간(일)"
@@ -2253,6 +2256,7 @@ L["Fit to plan"] = "계획에 맞추기"
 L["Remove %d who are not in the plan?\n%s"] = "계획에 없는 %d명을 내보낼까요?\n%s"
 -- The site's cores in the game (issue #293)
 L["This core is managed on guildos.me and its Discord: rename it there."] = "이 코어는 guildos.me와 해당 Discord에서 관리됩니다. 이름은 그곳에서 바꾸세요."
+L["The core %s is called %s on Discord now, but another core here has that name: it keeps its own until that one is renamed or deleted."] = "코어 %s의 Discord 이름이 이제 %s입니다. 하지만 여기의 다른 코어가 그 이름을 쓰고 있어, 그 코어의 이름이 바뀌거나 삭제될 때까지 기존 이름을 유지합니다."
 L["This core is managed on guildos.me and its Discord: close it there."] = "이 코어는 guildos.me와 해당 Discord에서 관리됩니다. 닫기는 그곳에서 하세요."
 L["Managed on guildos.me and Discord: name, members and closing are changed there."] = "guildos.me와 Discord에서 관리: 이름, 멤버, 닫기는 그곳에서 변경합니다."
 L["Only on this client."] = "이 클라이언트에만 있음."

@@ -145,7 +145,7 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   CM = load(game)
   CM:Initialize()
   for _, s in ipairs(received) do handlers["core.roster"]({ act = s.act, data = s.data }, "Officer-Firemaw") end
-  check(GuildOS.db.cores["Núcleo Alfa"] and CM:IsFromDiscord("Núcleo Alfa") and CM:IsFromDiscord("alfa-2"),
+  check(GuildOS.db.cores["Núcleo Alfa"] and CM:IsFromDiscord("Núcleo Alfa") and CM:IsFromDiscord("Alfa"),
     G("an officer online gets the pasted cores through core.roster"))
 
   -- ── Newest wins by the package's `at` ─────────────────────────────────

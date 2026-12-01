@@ -2217,6 +2217,9 @@ L["Channel probe: command sent %s, timer sent %s  -  heard back: command %s, tim
 L["Channel probe: not run"] = "頻道探測：未執行"
 L["The channel has no number yet: press the command or the button again within a few seconds. The second press is the one that counts."] = "頻道尚無編號：請在幾秒內再次輸入指令或按下按鈕。以第二次為準。"
 L["not tried: the channel had no number yet"] = "未嘗試：頻道當時尚無編號"
+L["The channel waits for the game's own channels or for the end of a fight: press the command or the button again in a few seconds."] = "頻道正在等待遊戲內建頻道或戰鬥結束：請在幾秒後再次輸入指令或按下按鈕。"
+L["The channel's join was held for the game's own channels or a fight: nothing was measured. Try again in a few seconds."] = "加入頻道因等待遊戲內建頻道或戰鬥而被暫緩：未測得任何結果。請在幾秒後重試。"
+L["not tried: the join was held"] = "未嘗試：加入被暫緩"
 L["not tried"] = "未嘗試"
 -- O trial da guilda: a duração, os novos membros e o "pronto para avaliar" (issue #249)
 L["Trial length (days)"] = "試用期（天）"
@@ -2253,6 +2256,7 @@ L["Fit to plan"] = "按計畫調整"
 L["Remove %d who are not in the plan?\n%s"] = "移出不在計畫中的 %d 人？\n%s"
 -- The site's cores in the game (issue #293)
 L["This core is managed on guildos.me and its Discord: rename it there."] = "此核心團在 guildos.me 及其 Discord 上管理：請在那裡改名。"
+L["The core %s is called %s on Discord now, but another core here has that name: it keeps its own until that one is renamed or deleted."] = "核心團 %s 在 Discord 上現在叫 %s，但這裡已有另一個核心團使用該名稱：在那個被改名或刪除之前，它保留原名。"
 L["This core is managed on guildos.me and its Discord: close it there."] = "此核心團在 guildos.me 及其 Discord 上管理：請在那裡關閉。"
 L["Managed on guildos.me and Discord: name, members and closing are changed there."] = "在 guildos.me 和 Discord 上管理：名稱、成員和關閉都在那裡更改。"
 L["Only on this client."] = "僅在此用戶端。"

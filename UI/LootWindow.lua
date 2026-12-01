@@ -74,6 +74,19 @@ function GuildOS:DefaultLootScope()
 end
 GuildOS.LootScopeOptions = scopeOptions
 
+-- The core a panel's scope names, now (review of web #928): itself while a core has the name; renamed
+-- since (here, by the Discord's rename, or another officer's), the core it is now (Points:CoreNamed,
+-- the renames this client made and the Discord names its cores carry), so the Rule and Accounts tabs
+-- stay on the same core; "" (the guild's) only when no core answers to it any more.
+function GuildOS:ScopeNow(scope)
+    if type(scope) ~= "string" or scope == "" then return "" end
+    local cores = self.db and self.db.cores
+    if type(cores) == "table" and type(cores[scope]) == "table" then return scope end
+    local P = self.Points
+    local now = P and P.CoreNamed and P:CoreNamed(scope)
+    return (now and type(cores) == "table" and type(cores[now]) == "table") and now or ""
+end
+
 -- A section title (#371): the shared one, at the content's left edge. A later one leaves HEAD_ABOVE
 -- over itself for its rule. Returns the y under it.
 local function sectionTitle(content, text, y, first)
@@ -759,7 +772,7 @@ local function ruleTabSig(content, scope)
     local CM, LR, LM = self.CoreManager, self.LootRule, self.LootMaster
     if not LR then return nil end
     if scope == nil then scope = content.__lootScope or self:DefaultLootScope() end
-    if scope ~= "" and not (self.db.cores and self.db.cores[scope]) then scope = "" end
+    scope = self:ScopeNow(scope)
     local out = { scope, "|", tostring(math.floor(laidW(content) + 0.5)), "|", tostring(self:IsOfficer()), "|" }
     local function add(v) ser(v, out, 0); out[#out + 1] = "|" end
     add(LR:For(scope ~= "" and scope or nil)); add(LR:For(nil)); add(LR.Night and LR:Night())
@@ -782,7 +795,7 @@ function GuildOS:RefreshLootRuleTab(content, scope)
     clear(content)
     local CM, LR, LM = self.CoreManager, self.LootRule, self.LootMaster
     if scope == nil then scope = content.__lootScope or self:DefaultLootScope() end
-    if scope ~= "" and not (self.db.cores and self.db.cores[scope]) then scope = "" end
+    scope = self:ScopeNow(scope)
     content.__lootScope = scope
     local isOfficer = self:IsOfficer()
     local function redraw()
