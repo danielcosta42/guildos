@@ -180,8 +180,9 @@ function ChatTweaks:_MakeFilter()
     return function(_, event, msg, author, ...)
         local cfg = GuildOS.db.chatTweaks
         if not cfg or not cfg.enabled then return false end
-        if ChatTweaks._stale then
-            ChatTweaks:_RefreshCache()   -- turned on since the last roster pass
+        if ChatTweaks._stale or (ChatTweaks._rosterDirty and next(ChatTweaks._cache) == nil) then
+            -- turned on since the last roster pass, or nothing read yet (the first line after login): now
+            ChatTweaks:_RefreshCache()
         elseif ChatTweaks._rosterDirty then
             -- The roster moved since the last pass: at most one every ROSTER_GAP (issue #324), in a frame of its own
             -- after this line (GuildOS:RosterStage, reading the roster pass's snapshot when it has one); this line
@@ -200,6 +201,11 @@ function ChatTweaks:_MakeFilter()
             authors[author] = key
         end
         local cached = key and ChatTweaks._cache[key]
+        if not cached and key and ChatTweaks._rosterDirty then
+            -- Someone the last pass did not know (a new member's first line), with the roster moved since: read now.
+            ChatTweaks:_RefreshCache()
+            cached = ChatTweaks._cache[key]
+        end
         if not cached then return false end
         local prefix = ChatTweaks:_PrefixFor(cached, cfg, cfgSig(cfg))
         if prefix == "" then return false end

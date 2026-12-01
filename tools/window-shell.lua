@@ -860,6 +860,7 @@ do
   titleTicker.fn()
   check(f.metaText.text == "3 online", "and the tick picks up who came online")
   roster[2][2] = false
+  GuildOS:RosterChanged()   -- Core's own frame takes the same GUILD_ROSTER_UPDATE (OnGuildRosterUpdate)
   fire(f, "OnEvent", "GUILD_ROSTER_UPDATE")
   check(f.metaText.text == "2 online", "so does a roster update")
   f:Hide()

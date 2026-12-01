@@ -13,7 +13,7 @@
 --
 --   luajit -e 'ADDON="."' tools/session-perf.lua                       (the suite's run: 2 minutes a stretch)
 --   SESSION_MINUTES=10 lua5.1 -e 'ADDON="."' tools/session-perf.lua    (the client's Lua: the numbers that matter)
---   SESSION_TOP=n: rows a stretch (default 12); SESSION_STRICT=0: report only
+--   SESSION_TOP=n: rows a stretch (default 12); SESSION_STRICT=1: the ms limits fail the run too (they only report)
 --   SESSION_ROSTER_US=n: n microseconds of client time a roster line (GetGuildRosterInfo), which the stub has none of
 --   SESSION_API=1: also the calls into the client a minute by trigger (widget methods, GetGuildRosterInfo): what the
 --     stub answers at once costs the real client C time (layout, text measuring)
@@ -25,7 +25,9 @@ ADDON = ADDON or "."
 
 local MINUTES = tonumber(os.getenv("SESSION_MINUTES") or "") or 2
 local TOP = tonumber(os.getenv("SESSION_TOP") or "") or 12
-local STRICT = os.getenv("SESSION_STRICT") ~= "0"
+-- Wall-clock limits only report unless SESSION_STRICT=1 (a CI runner's clock is no gate); the gate is what the stub
+-- counts the same on every machine: the calls into the client and the OnUpdates run while the window is closed.
+local STRICT = os.getenv("SESSION_STRICT") == "1"
 local SPIKE_MS = tonumber(os.getenv("SESSION_SPIKE_MS") or "") or 50
 local IDLE_MS = tonumber(os.getenv("SESSION_IDLE_MS") or "") or 0.02
 local FPS = 60
@@ -82,7 +84,7 @@ function ALLOC_HARNESS(H)
   -- Calls into the client by trigger (SESSION_API=1): the widgets' methods through their shared metatable, and the
   -- roster's reads.
   local APIN, APIWHAT = {}, {}
-  if API then
+  do   -- counted always (the gate); listed with SESSION_API=1
     local mt = getmetatable(CreateFrame("Frame"))
     local rawIndex = mt.__index
     local wrapped = {}
@@ -209,6 +211,10 @@ function ALLOC_HARNESS(H)
       print(string.format("  %9.2f  %10.1f  %8.2f  %4d %4d %5d  %s", r.h.ms / minutes, r.h.n / minutes, r.h.max,
         r.h.o1, r.h.o5, r.h.o16, r.k))
     end
+    local calls = 0
+    for _, v in pairs(APIN) do calls = calls + v end
+    local onUpdates = 0
+    for k, h in pairs(HIST) do if k:find("^OnUpdate") then onUpdates = onUpdates + h.n end end
     if API then
       local list = {}
       for k, v in pairs(APIN) do list[#list + 1] = { k, v } end
@@ -222,8 +228,8 @@ function ALLOC_HARNESS(H)
         for j = 1, math.min(API_DETAIL, #top) do s2[j] = top[j][1] .. " " .. math.floor(top[j][2] / minutes) end
         print(string.format("  %9.0f  %s  (%s)", list[i][2] / minutes, list[i][1], table.concat(s2, ", ")))
       end
-      for k in pairs(APIN) do APIN[k] = nil; APIWHAT[k] = nil end
     end
+    for k in pairs(APIN) do APIN[k] = nil; APIWHAT[k] = nil end
     if PROFILE and samples > 0 then
       for _, pair in ipairs({ { "self", SELF }, { "inclusive", INCL } }) do
         local list = {}
@@ -234,7 +240,8 @@ function ALLOC_HARNESS(H)
       end
     end
     HIST = nil
-    return { perFrame = total / simFrames, max = math.max(maxAll, WORST), maxWhat = WORST > maxAll and ("frame of " .. WORST_AT) or maxWhat }
+    print(string.format("   client calls %d a minute, OnUpdates run %d a minute", calls / minutes, onUpdates / minutes))
+    return { calls = calls / minutes, onUpdates = onUpdates / minutes, perFrame = total / simFrames, max = math.max(maxAll, WORST), maxWhat = WORST > maxAll and ("frame of " .. WORST_AT) or maxWhat }
   end
 
   local closed = stretch("idle, window closed", H.SC.idle, MINUTES)
@@ -259,6 +266,25 @@ function ALLOC_HARNESS(H)
   end
   guard(after.perFrame < IDLE_MS, string.format("the window closed again costs %.3f ms a frame idle, over %.2f", after.perFrame, IDLE_MS))
   guard(closed.perFrame < IDLE_MS, string.format("the closed window costs %.3f ms a frame idle, over %.2f", closed.perFrame, IDLE_MS))
+  -- The deterministic gate: what the stub counts, the same on any machine. Budgets a minute, for a guild of 500
+  -- (scaled with its size), with room over what this build makes (about 600 idle and 5,300 in the raid, window closed;
+  -- 2,500 and 12,000 before the 2.9.15 launch pass).
+  local scale = ALLOC_GUILD_N / 500
+  local function gate(cond, what)
+    if cond then return end
+    print("session-perf: FAIL: " .. what)
+    failed = true
+  end
+  -- Closed again after the Members tab the player is still in the raid with Chat Tweaks on (about 3,400; 4,600 before).
+  local IDLE_CALLS, RAID_CALLS, AFTER_CALLS = 1500 * scale, 8000 * scale, 4000 * scale
+  gate(closed.calls <= IDLE_CALLS, string.format(
+    "the closed window idle makes %d calls into the client a minute, budget %d", closed.calls, IDLE_CALLS))
+  gate(after.calls <= AFTER_CALLS, string.format(
+    "the window closed again makes %d calls into the client a minute, budget %d", after.calls, AFTER_CALLS))
+  gate(raidClosed.calls <= RAID_CALLS, string.format(
+    "the raid with the window closed makes %d calls into the client a minute, budget %d", raidClosed.calls, RAID_CALLS))
+  gate(closed.onUpdates == 0 and raidClosed.onUpdates == 0 and after.onUpdates == 0, string.format(
+    "OnUpdates run while the window is closed: %d / %d / %d a minute", closed.onUpdates, raidClosed.onUpdates, after.onUpdates))
   local errs = H.errors()
   print(string.format("session-perf: %d handler errors under the stub", #errs))
   os.exit(failed and 1 or 0)

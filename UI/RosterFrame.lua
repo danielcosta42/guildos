@@ -1620,7 +1620,11 @@ function GuildOS:CreateRosterPanel(parent, host)
         -- In the roster pass's stages (GuildOS:RosterStage), the counts and the rail in the frame after the list.
         if GuildOS.InRosterStage and GuildOS:InRosterStage() then
             GuildOS:RosterStage(function()
-                if parent:IsVisible() then host:UpdateStats(); host:LayoutLegend() end
+                if parent:IsVisible() then
+                    host:UpdateStats(); host:LayoutLegend()
+                else
+                    host.rosterDirty = true   -- hidden in between: drawn whole when it shows again
+                end
             end)
         else
             self:UpdateStats()

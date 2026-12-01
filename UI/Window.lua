@@ -1542,7 +1542,6 @@ local function createWindow()
     local function recheckTabs() if f:IsShown() then f:UpdateTabVisibility() end end
     f:SetScript("OnEvent", function(self, event)
         if event == "GUILD_ROSTER_UPDATE" then
-            GuildOS:RosterChanged()   -- the online count is read again (Core's own frame says so too)
             GuildOS:Coalesce("windowTitle", GuildOS.ROSTER_GAP, shownTitle)
         elseif event == "PLAYER_GUILD_UPDATE" then
             if self:IsShown() then GuildOS:SafeCall(UI.DrawTabard, UI, crest) end

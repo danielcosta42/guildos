@@ -1090,18 +1090,31 @@ local function readSnapshot()
         if r[1] and r[9] then count = count + 1 end
     end
     wipeRows(rows, n)
-    rsnap.n, rsnap.online, rsnap.mobile, rsnap.read = n, online, mobile, true
+    rsnap.n, rsnap.online, rsnap.mobile, rsnap.read, rsnap.fresh = n, online, mobile, true, true
     rsnap.onlineGen, rsnap.onlineN = rsnap.gen, count
 end
 
 -- Runs fn(...) with the roster read once for everything it reads through RosterCount / RosterInfo. Nested passes
 -- share the outer one's snapshot. Returns what fn returns; an error in fn closes the pass and is raised again.
+-- An error inside a pass keeps where it happened (/guildos errors): xpcall with a traceback, raised again with it.
+local function withTrace(e)
+    e = tostring(e)
+    if e:find("stack traceback:", 1, true) or not (debug and debug.traceback) then return e end   -- a nested pass's
+    return debug.traceback(e, 2)
+end
+local XPCALL_ARGS = select(2, xpcall(function(a) return a end, withTrace, true)) == true   -- the game's passes them on
+local function trapped(fn, ...)
+    if XPCALL_ARGS then return xpcall(fn, withTrace, ...) end
+    local n, args = select("#", ...), { ... }
+    return xpcall(function() return fn(unpack(args, 1, n)) end, withTrace)
+end
 local function closePass(ok, ...)
     rsnap.depth = rsnap.depth - 1
     if rsnap.depth == 0 then
         -- Kept for the roster pass's later parts (GuildOS:RosterStage), a frame each, until the roster changes.
-        if rsnap.read then rsnap.keptGen, rsnap.keptAt = rsnap.gen, GetTime and GetTime() or 0 end
-        rsnap.read, rsnap.reuse = false, false
+        -- Only a pass that read the roster restarts the keep: a reuse does not stretch STAGE_KEEP.
+        if rsnap.fresh then rsnap.keptGen, rsnap.keptAt = rsnap.gen, GetTime and GetTime() or 0 end
+        rsnap.read, rsnap.reuse, rsnap.fresh = false, false, false
     end
     if not ok then error((...), 0) end
     return ...
@@ -1128,7 +1141,7 @@ function GuildOS:InRosterPass(fn, ...)
             rsnap.read = true
         end
     end
-    return closePass(pcall(fn, ...))
+    return closePass(trapped(fn, ...))
 end
 
 ----------------------------------------------------------------------
@@ -1263,14 +1276,6 @@ local function refreshRosterWindow()
 end
 
 local function rosterPassBody()
-    -- The window's roster first, in the next frames (read, then drawn): what is on screen goes before the passes it
-    -- does not show. Not on screen, the window only notes it is due (RefreshRoster), now.
-    local win = GuildOS.RosterFrame
-    if win and win:IsShown() and win.RosterOnScreen and win:RosterOnScreen() then
-        GuildOS:RosterStage(refreshRosterWindow)
-    else
-        refreshRosterWindow()
-    end
     local t = GuildOS.Perf:Start()
     if GuildOS.RecordFirstSeen then
         if (GetNumGuildMembers and GetNumGuildMembers() or 0) ~= GuildOS.State.firstSeenCount then
@@ -1293,6 +1298,14 @@ local function rosterPassBody()
     -- Which ranks the game lets read officer chat (#464): its own coalesce, every 30 s at most.
     GuildOS:ScheduleOfficerDetection()
     GuildOS.Perf:Stop("roster pass", t)
+    -- The window's roster after the parts queued above (first-seen, trials: a new joiner's trial shows on this
+    -- drawing), in a frame of its own. Not on screen, the window only notes it is due (RefreshRoster), now.
+    local win = GuildOS.RosterFrame
+    if win and win:IsShown() and win.RosterOnScreen and win:RosterOnScreen() then
+        GuildOS:RosterStage(refreshRosterWindow)
+    else
+        refreshRosterWindow()
+    end
 end
 -- Everything a pass runs now reads the roster once (InRosterPass).
 local function rosterPass() GuildOS:InRosterPass(rosterPassBody) end
