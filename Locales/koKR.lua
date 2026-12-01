@@ -5228,3 +5228,18 @@ L["This character changed guild: type /reload first."] = "이 캐릭터는 길�
 -- /gos debug perf's rows of the load, and an older copy of this guild's data said once (#484; Core/Core.lua, Core/Utils.lua)
 L["Since load:"] = "로드 이후:"
 L["An older copy of this guild's data is on this account: %s. Merge it in Settings › Data and support."] = "이 계정에 이 길드 데이터의 이전 사본이 있습니다: %s. 설정 › 데이터 및 지원에서 병합하세요."
+
+-- EPGP corrections: EP or GP taken back (#511; Modules/Points.lua, UI/PointsPanel.lua, Core/Commands.lua)
+L["Correction"] = "정정"
+L["%s (EP taken back)"] = "%s (EP 회수)"
+L["%s (GP taken back)"] = "%s (GP 회수)"
+L["Usage: /gos points correct <ep|gp> <name> <amount> [reason]"] = "사용법: /gos points correct <ep|gp> <이름> <수량> [사유]"
+L["%s: -%d %s (%s)"] = "%s: -%d %s (%s)"
+L["Corrections are for EPGP: the points are not in EPGP."] = "정정은 EPGP 전용입니다: 점수가 EPGP 방식이 아닙니다."
+L["Nothing to take back: that is already at its lowest."] = "회수할 것이 없습니다: 이미 최저치입니다."
+L["Take back EP or GP given by mistake (EPGP)"] = "실수로 준 EP 또는 GP 회수 (EPGP)"
+L["Charge as"] = "차감 방식"
+L["Add GP"] = "GP 추가"
+L["Take back EP"] = "EP 회수"
+L["Take back GP"] = "GP 회수"
+L["No points found for %s."] = "%s의 점수를 찾을 수 없습니다."

@@ -5228,3 +5228,18 @@ L["This character changed guild: type /reload first."] = "Этот персон�
 -- /gos debug perf's rows of the load, and an older copy of this guild's data said once (#484; Core/Core.lua, Core/Utils.lua)
 L["Since load:"] = "С момента загрузки:"
 L["An older copy of this guild's data is on this account: %s. Merge it in Settings › Data and support."] = "На этой учётной записи есть старая копия данных этой гильдии: %s. Объедините её в Настройки › Данные и поддержка."
+
+-- EPGP corrections: EP or GP taken back (#511; Modules/Points.lua, UI/PointsPanel.lua, Core/Commands.lua)
+L["Correction"] = "Исправление"
+L["%s (EP taken back)"] = "%s (EP списаны)"
+L["%s (GP taken back)"] = "%s (GP списаны)"
+L["Usage: /gos points correct <ep|gp> <name> <amount> [reason]"] = "Использование: /gos points correct <ep|gp> <имя> <количество> [причина]"
+L["%s: -%d %s (%s)"] = "%s: -%d %s (%s)"
+L["Corrections are for EPGP: the points are not in EPGP."] = "Исправления только для EPGP: очки не в режиме EPGP."
+L["Nothing to take back: that is already at its lowest."] = "Нечего списывать: значение уже минимальное."
+L["Take back EP or GP given by mistake (EPGP)"] = "Списать EP или GP, выданные по ошибке (EPGP)"
+L["Charge as"] = "Списать как"
+L["Add GP"] = "Добавить GP"
+L["Take back EP"] = "Списать EP"
+L["Take back GP"] = "Списать GP"
+L["No points found for %s."] = "Очки для %s не найдены."

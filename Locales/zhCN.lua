@@ -5228,3 +5228,18 @@ L["This character changed guild: type /reload first."] = "该角色已更换公�
 -- /gos debug perf's rows of the load, and an older copy of this guild's data said once (#484; Core/Core.lua, Core/Utils.lua)
 L["Since load:"] = "自加载以来："
 L["An older copy of this guild's data is on this account: %s. Merge it in Settings › Data and support."] = "此账号上有本公会数据的旧副本：%s。请在 设置 › 数据与支持 中合并它。"
+
+-- EPGP corrections: EP or GP taken back (#511; Modules/Points.lua, UI/PointsPanel.lua, Core/Commands.lua)
+L["Correction"] = "更正"
+L["%s (EP taken back)"] = "%s（收回 EP）"
+L["%s (GP taken back)"] = "%s（收回 GP）"
+L["Usage: /gos points correct <ep|gp> <name> <amount> [reason]"] = "用法：/gos points correct <ep|gp> <名字> <数量> [原因]"
+L["%s: -%d %s (%s)"] = "%s：-%d %s（%s）"
+L["Corrections are for EPGP: the points are not in EPGP."] = "更正仅用于 EPGP：当前分数不是 EPGP 模式。"
+L["Nothing to take back: that is already at its lowest."] = "没有可收回的：已经是最低值。"
+L["Take back EP or GP given by mistake (EPGP)"] = "收回误给的 EP 或 GP（EPGP）"
+L["Charge as"] = "扣除方式"
+L["Add GP"] = "增加 GP"
+L["Take back EP"] = "收回 EP"
+L["Take back GP"] = "收回 GP"
+L["No points found for %s."] = "没有找到 %s 的分数。"
