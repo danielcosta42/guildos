@@ -3,9 +3,8 @@
 -- What's new opens with them at the first login with this version (Modules/Onboarding.lua).
 ----------------------------------------------------------------------
 GuildOS.RELEASE_NOTES = {
-    version = "2.9.11",
+    version = "2.9.12",
     lines = {
-        "Fewer stutters: profession, broadcast and audit sync now wait out combat and run in small pieces; the roster no longer redraws on every update.",
-        "New /gos debug mem who shows which parts of GuildOS create the most memory churn."
+        "The raid event GuildOS puts in the game's calendar now says to sign up in Discord or on guildos.me, since answers in the game calendar don't count yet."
     },
 }
