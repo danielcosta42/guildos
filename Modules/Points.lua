@@ -884,7 +884,7 @@ function Points:AwardRaidGroup(amount, reason)
     for i = 1, n do
         local unit = "raid" .. i
         local nm, realm, cls
-        if UnitExists(unit) then nm, realm, cls = GuildOS.Compat.UnitIdentity(unit) end
+        if UnitExists(unit) then nm, realm, cls = GuildOS.Compat.UnitWholeName(unit) end
         if nm then
             realm = (realm and realm ~= "") and realm or GetRealmName()
             local key = GuildOS:GetPlayerKey(nm, realm)
@@ -948,7 +948,7 @@ function Points:OnBossKill(encounterName)
         for i = 1, GetNumGroupMembers() do
             local unit = "raid" .. i
             local nm, realm
-            if UnitExists(unit) then nm, realm = GuildOS.Compat.UnitIdentity(unit) end
+            if UnitExists(unit) then nm, realm = GuildOS.Compat.UnitWholeName(unit) end
             if nm then keys[#keys + 1] = GuildOS:GetPlayerKey(nm, (realm and realm ~= "") and realm or GetRealmName()) end
         end
         self:EarnCounters("boss", keys)
@@ -1441,7 +1441,7 @@ function Points:RaidKeys()
     for i = 1, GetNumGroupMembers() do
         local unit = "raid" .. i
         local nm, realm
-        if UnitExists(unit) then nm, realm = GuildOS.Compat.UnitIdentity(unit) end
+        if UnitExists(unit) then nm, realm = GuildOS.Compat.UnitWholeName(unit) end
         local key = nm and GuildOS:GetPlayerKey(nm, (realm and realm ~= "") and realm or GetRealmName())
         if key and not seen[key] then
             seen[key] = true

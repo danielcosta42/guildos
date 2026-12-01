@@ -270,13 +270,15 @@ for _, game in ipairs({ "forever", "anniversary" }) do
   check(RT.currentRaid.groupTag == "Alpha", G("an alt in the raid counts as their main, for their main's core alone"))
 
   -- ── A realm is someone's, or not, as the game says ─────────────────────
+  -- On WoW: Forever there are no realms: a unit's second name is its surname, joined to the first as
+  -- the roster writes it (issue #26, Compat.UnitWholeName).
   RT, CM = load(game)
-  roster(CM, "Alpha", { "Ann", "Bob" })
+  roster(CM, "Alpha", game == "forever" and { "Ann Lima", "Bob Reis" } or { "Ann", "Bob" })
   RT:SetGroupTag("Zulu")
-  group({ { "Ann", "Elsewhere" }, { "Bob", "Elsewhere" } })
+  group(game == "forever" and { { "Ann", "Lima" }, { "Bob", "Reis" } } or { { "Ann", "Elsewhere" }, { "Bob", "Elsewhere" } })
   RT:StartSession(409)
   if game == "forever" then
-    check(RT.currentRaid.groupTag == "Alpha", G("a realm the client reports is no one's, as every Forever key"))
+    check(RT.currentRaid.groupTag == "Alpha", G("a surname the client gives apart is the roster's whole name"))
   else
     check(RT.currentRaid.groupTag == "Zulu", G("namesakes from another realm are not the roster's"))
   end

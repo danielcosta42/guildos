@@ -624,7 +624,8 @@ function RaidTracker:TakeSnapshot(reason)
         local unit = isRaid and ("raid" .. i) or ("party" .. i)
         -- I am added below under my whole name; my raid unit may carry only the first (issue #26).
         if UnitExists(unit) and not GuildOS.Compat.IsPlayer(unit) then
-            local name, realm, classFile = GuildOS.Compat.UnitIdentity(unit)
+            -- The whole name: on WoW: Forever a unit may answer its surname apart (issue #26).
+            local name, realm, classFile = GuildOS.Compat.UnitWholeName(unit)
             if name then
                 local key = GuildOS:GetPlayerKey(name, realm)
                 members[key] = {
@@ -652,7 +653,7 @@ function RaidTracker:TakeSnapshot(reason)
                 local unit = "raid" .. i
                 local leads = UnitExists(unit) and UnitIsGroupLeader(unit)
                 if not GuildOS.Compat.IsSecret(leads) and leads and not GuildOS.Compat.IsPlayer(unit) then
-                    local name, realm = GuildOS.Compat.UnitIdentity(unit)
+                    local name, realm = GuildOS.Compat.UnitWholeName(unit)
                     if name then self.currentRaid.leader = GuildOS:GetPlayerKey(name, realm) end
                     break
                 end

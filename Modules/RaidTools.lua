@@ -128,7 +128,7 @@ function RaidTools:GetSource()
         for i = 1, (GetNumGroupMembers() or 1) - 1 do
             local unit = "party" .. i
             local nm, _, cf
-            if UnitExists(unit) then nm, _, cf = GuildOS.Compat.UnitIdentity(unit) end
+            if UnitExists(unit) then nm, _, cf = GuildOS.Compat.UnitWholeName(unit) end
             if nm then
                 list[#list + 1] = { name = nm, class = cf or "" }
             end
@@ -463,11 +463,7 @@ local function groupIndex()
         for i = 1, (GetNumGroupMembers() or 1) - 1 do
             local unit = "party" .. i
             if UnitExists(unit) then
-                local nm, realm, cf = Compat.UnitIdentity(unit)
-                if GuildOS.Client.has and GuildOS.Client.has.surnames then
-                    if type(realm) == "string" and realm ~= "" and nm and not nm:find(" ", 1, true) then nm = nm .. " " .. realm end
-                    realm = nil
-                end
+                local nm, realm, cf = Compat.UnitWholeName(unit)
                 put(nm, realm, 1, nil, cf)
             end
         end
