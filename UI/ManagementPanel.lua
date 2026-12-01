@@ -825,7 +825,12 @@ local function BuildLogSub(panel)
         refresh()
     end
 
-    if GuildOS.RosterLog then GuildOS.RosterLog.uiRefresh = onChange end
+    -- Chained, not replaced: the screens are built in the order they are opened (issue #493), and Former members
+    -- may have hooked the log first.
+    if GuildOS.RosterLog then
+        local prev = GuildOS.RosterLog.uiRefresh
+        GuildOS.RosterLog.uiRefresh = prev and function(...) prev(...); onChange() end or onChange
+    end
     return refresh
 end
 
@@ -1144,8 +1149,11 @@ local function BuildBanSub(panel)
     searchBox:HookScript("OnTextChanged", function() refresh() end)
     -- let sync / mutations repaint this tab: only while it is on screen, else when it shows (memory audit)
     local stale = false
+    -- Chained, not replaced: Former members may have hooked the ban list first (issue #493).
     if GuildOS.BanList then
-        GuildOS.BanList.uiRefresh = function()
+        local prev = GuildOS.BanList.uiRefresh
+        GuildOS.BanList.uiRefresh = function(...)
+            if prev then prev(...) end
             if panel:IsVisible() then refresh() else stale = true end
         end
     end
@@ -1629,15 +1637,27 @@ function GuildOS:CreateManagementPanel(parent, _mainFrame)
     local subTabBtns = {}
     local subTabList = {}
 
+    -- Each sub-panel is built the first time it shows (issue #493): the room opened on Ranks no longer makes the
+    -- other fourteen screens' frames. `build` is filled in once the builders are known, below.
+    local build
     local function selectSub(key)
+        local info = parent.subPanels[key]
+        -- A deep link builds the screen it names; one whose builder raised says so once and stays where the room was.
+        local tried = info and info.built
+        if info and not build(key) then
+            if not tried then
+                GuildOS:Print(string.format(L["%s could not start on this client. Type /guildos errors for details."],
+                    info.label or key))
+            end
+            if parent.activeSub ~= key and parent.subPanels[parent.activeSub] then return end
+        end
         parent.activeSub = key
-        for k, info in pairs(parent.subPanels) do
-            info.panel:SetShown(k == key)
+        for k, other in pairs(parent.subPanels) do
+            other.panel:SetShown(k == key)
         end
         for k, btn in pairs(subTabBtns) do
             btn:SetActive(k == key)
         end
-        local info = parent.subPanels[key]
         if info and info.refresh then GuildOS:SafeCall(info.refresh) end
     end
     parent.SelectSub = selectSub   -- deep links: /gos banlist, the Now tab
@@ -1693,10 +1713,30 @@ function GuildOS:CreateManagementPanel(parent, _mainFrame)
         alerts   = function(p) return GuildOS.BuildModAlertsSub and GuildOS:BuildModAlertsSub(p) end,
         alertrules = function(p) return GuildOS.BuildModRulesSub and GuildOS:BuildModRulesSub(p) end,
     }
+    -- Only each sub-tab's empty area now; its screen is built when it first shows. The area the layout last
+    -- gave the cards, so a screen built later lays its board out at once.
+    local areaW, areaH
+    local function layBoard(info)
+        local b = info.built and rawget(info.panel, "board")
+        if areaW and type(b) == "table" and b.Layout then b:Layout(areaW - GUTTER, areaH) end
+    end
     for _, t in ipairs(SUBTABS) do
-        local p = makeSubPanel(t.key)
-        local refresh = builders[t.key](p)
-        parent.subPanels[t.key] = { panel = p, refresh = refresh }
+        parent.subPanels[t.key] = { panel = makeSubPanel(t.key), label = t.label }
+    end
+    build = function(key)
+        local info = parent.subPanels[key]
+        if not info then return false end
+        if info.built then return not info.failed end
+        local ok = UI:BuildSubOnce(info, "management/" .. key, builders[key])
+        if ok then layBoard(info) end
+        return ok
+    end
+    -- The screen the room opens on is built with the tab, so a builder that raises there still fails the tab's own
+    -- start-up guard, as it did when every screen was built at once.
+    do
+        local first = parent.subPanels[parent.activeSub]
+        first.built = true
+        first.refresh = builders[parent.activeSub](first.panel)
     end
 
     parent:SetScript("OnShow", function()
@@ -1715,12 +1755,9 @@ function GuildOS:CreateManagementPanel(parent, _mainFrame)
         bar:SetWidth(math.max(TAB_MIN_W, w - 20))
         UI:FlowBar(bar, subTabList, { gap = 4, rowGap = 4, rowH = TAB_H })
         -- Each screen's cards at the area's width and height (its anchors say so; the game says so a frame later).
-        local areaW = w - 20 - GAP
-        local areaH = h - 8 - 10 - (bar:IsShown() and ((tonumber(bar:GetHeight()) or TAB_H) + GAP) or 0)
-        for _, info in pairs(parent.subPanels) do
-            local b = rawget(info.panel, "board")
-            if type(b) == "table" and b.Layout then b:Layout(areaW - GUTTER, areaH) end
-        end
+        areaW = w - 20 - GAP
+        areaH = h - 8 - 10 - (bar:IsShown() and ((tonumber(bar:GetHeight()) or TAB_H) + GAP) or 0)
+        for _, info in pairs(parent.subPanels) do layBoard(info) end
         parent.RefreshActive()
     end)
 end

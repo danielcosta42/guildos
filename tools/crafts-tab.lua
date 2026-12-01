@@ -379,9 +379,11 @@ container.LayoutCrafts(1200)
 check(container.dock.shown, "wide again, the queue beside the catalog")
 
 -- ── Search the realm, a screen of the tab (#449) ────────────────────────
-local finder = container.finder
-check(finder ~= nil, "the tab builds the realm's search")
+-- Built the first time it opens (issue #493), not with the tab.
+check(container.finder == nil, "the tab does not build the realm's search until it opens")
 container.SelectSub("realm", 2840)
+local finder = container.finder
+check(finder ~= nil, "opening it builds the realm's search")
 check(container.activeSub == "realm" and not panel.parent.shown and not container.dock.shown,
       "the Workshop's Search the realm shows it in place of the catalog and the queue")
 check(finder.query and finder.query.itemId == 2840 and showing("Item 2840"), "on the item it was opened with")

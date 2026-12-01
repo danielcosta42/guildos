@@ -1551,28 +1551,18 @@ function GuildOS:CreateGuildHub(parent, _mainFrame)
         achievements = function(p) return GuildOS:CreateAchievementsPanel(p) end,
     }
     local failed = {}
-    -- The six built with the tab raise as they did, into the tab's own start-up guard. Journal and
-    -- Achievements are built the first time they open: one that errors is recorded, with its stack, and
-    -- refused for the session rather than left half built (issue #367).
+    -- Every sub-tab is built the first time it opens (issues #367, #493): the one Guild opens on is built with the
+    -- tab, so a builder that raises there still fails the tab's own start-up guard, as it did; any other that
+    -- errors is recorded, with its stack, and refused for the session rather than left half built.
     local function build(key)
         local info = parent.subPanels[key]
         if not info or info.built then return end
-        info.built = true
         local def
         for _, t in ipairs(HUB_SUBTABS) do if t.key == key then def = t end end
-        if not (def and def.feature) then
-            info.refresh = builders[key](info.panel)
-            return
-        end
-        local ok, res = xpcall(function() return builders[key](info.panel) end, function(e)
-            return tostring(e) .. (debugstack and ("\n" .. debugstack(2)) or "")
-        end)
-        if ok then
-            info.refresh = res
-        else
+        if not UI:BuildSubOnce(info, "guild/" .. key, builders[key]) then
             failed[key] = true
-            GuildOS:RecordError("Guild hub " .. key .. ": " .. tostring(res))
-            GuildOS:Print(string.format(L["%s could not start on this client. Type /guildos errors for details."], def.label))
+            GuildOS:Print(string.format(L["%s could not start on this client. Type /guildos errors for details."],
+                def and def.label or key))
         end
     end
 
@@ -1628,7 +1618,15 @@ function GuildOS:CreateGuildHub(parent, _mainFrame)
 
     for _, t in ipairs(HUB_SUBTABS) do
         parent.subPanels[t.key] = { panel = makeSubPanel() }
-        if not t.feature then build(t.key) end
+    end
+    -- The screen Guild opens on is built with the tab when it is one of the hub's own (the calendar); a feature's
+    -- (Achievements) keeps its guarded first build and its fall-back to the calendar (#367).
+    for _, t in ipairs(HUB_SUBTABS) do
+        if t.key == parent.activeSub and not t.feature then
+            local first = parent.subPanels[t.key]
+            first.built = true
+            first.refresh = builders[t.key](first.panel)
+        end
     end
 
     -- A room that opens one of these sub-tabs as its own entry (the Salão's Notices, Raids' Calendar,

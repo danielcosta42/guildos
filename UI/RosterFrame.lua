@@ -633,22 +633,23 @@ function GuildOS:CreateRaidHubPanel(container, mainFrame)
     local auditPanel   = MakeSubPanel()
     local rtPanel      = MakeSubPanel()
 
-    -- Populate each sub-panel using the existing builders
+    -- Sessions, where the hub opens, is built with the tab. The other four are built the first time they show
+    -- (issue #493): until then each is an empty frame.
     GuildOS:CreateRaidsPanel(sessPanel, mainFrame)
-    if GuildOS.CreateRaiderPanel then GuildOS:CreateRaiderPanel(raidersPanel, mainFrame) end
-    GuildOS:CreateCoresPanel(coresPanel)           -- new signature (no contentTop)
-    GuildOS:CreateAuditPanel(auditPanel, mainFrame)
-    GuildOS:CreateRaidToolsPanel(rtPanel, mainFrame)
 
     ----------------------------------------------------------------
     -- Sub-tab definitions (Cores is officer-only)
     ----------------------------------------------------------------
     local SUBTABS = {
-        { key = "sessions",  label = L["Sessions"],   panel = sessPanel,    officerOnly = false },
-        { key = "raiders",   label = L["Raiders"],    panel = raidersPanel, officerOnly = false },
-        { key = "cores",     label = L["Cores"],      panel = coresPanel,   officerOnly = true  },
-        { key = "audit",     label = L["Audit"],      panel = auditPanel,   officerOnly = false },
-        { key = "raidtools", label = L["Raid Tools"], panel = rtPanel,      officerOnly = false },
+        { key = "sessions",  label = L["Sessions"],   panel = sessPanel,    officerOnly = false, built = true },
+        { key = "raiders",   label = L["Raiders"],    panel = raidersPanel, officerOnly = false,
+          build = function(p) if GuildOS.CreateRaiderPanel then GuildOS:CreateRaiderPanel(p, mainFrame) end end },
+        { key = "cores",     label = L["Cores"],      panel = coresPanel,   officerOnly = true,
+          build = function(p) GuildOS:CreateCoresPanel(p) end },           -- new signature (no contentTop)
+        { key = "audit",     label = L["Audit"],      panel = auditPanel,   officerOnly = false,
+          build = function(p) GuildOS:CreateAuditPanel(p, mainFrame) end },
+        { key = "raidtools", label = L["Raid Tools"], panel = rtPanel,      officerOnly = false,
+          build = function(p) GuildOS:CreateRaidToolsPanel(p, mainFrame) end },
     }
 
     local activeSubTab = nil
@@ -661,6 +662,17 @@ function GuildOS:CreateRaidHubPanel(container, mainFrame)
         -- so a non-officer key must be refused here too.
         for _, st in ipairs(SUBTABS) do
             if st.key == key and st.officerOnly and not GuildOS:IsOfficer() then return end
+            -- Built on its first show; one whose builder raised says so once and is refused for the session, the
+            -- hub staying put.
+            if st.key == key then
+                local tried = st.built
+                if not UI:BuildSubOnce(st, "raids/" .. key, st.build) then
+                    if not tried then
+                        GuildOS:Print(string.format(L["%s could not start on this client. Type /guildos errors for details."], st.label))
+                    end
+                    return
+                end
+            end
         end
         activeSubTab = key
         for _, t in ipairs(subTabBtns) do t:SetActive(t.key == key) end
@@ -715,6 +727,7 @@ function GuildOS:CreateRaidHubPanel(container, mainFrame)
     -- Exposed so the hub and /gos can deep-link a sub-tab (same contract as
     -- CommunityPanel / AlliancePanel).
     container.SelectSub = SetSubTab
+    container.subTabs = SUBTABS   -- inspected by the tests: which sub-panels are built (issue #493)
     -- Raids' entries open these sub-tabs themselves (#445): the bar goes, Core Sign-up is the room's entry.
     UI:CollapsibleSubBar(container, subBar, function()
         local t = {}
@@ -2463,7 +2476,9 @@ end
 ----------------------------------------------------------------------
 -- Right-click context menu (mimics default guild roster menu)
 ----------------------------------------------------------------------
-local memberDropdown = CreateFrame("Frame", "GuildOSMemberDropdown", UIParent, "UIDropDownMenuTemplate")
+-- Made on the first right-click (issue #493): the template's button, text and icon are not made at load for a
+-- menu most sessions never open.
+local memberDropdown
 
 local function MemberDropdown_Initialize(self, level)
     local data = self.memberData
@@ -2635,6 +2650,7 @@ local function MemberDropdown_Initialize(self, level)
 end
 
 function GuildOS:ShowMemberContextMenu(_anchor, memberData)
+    memberDropdown = memberDropdown or CreateFrame("Frame", "GuildOSMemberDropdown", UIParent, "UIDropDownMenuTemplate")
     memberDropdown.memberData = memberData
     UIDropDownMenu_Initialize(memberDropdown, MemberDropdown_Initialize, "MENU")
     ToggleDropDownMenu(1, nil, memberDropdown, "cursor", 3, -3)
