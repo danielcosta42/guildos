@@ -417,6 +417,9 @@ local function digestOnly(op) return op:find("-#", 1, true) ~= nil or op:byte(1)
 -- end award, "S<night>-<tag>-<key>", kept so for the clients from before; any name from before), whose bucket
 -- no figure counts. Covered, Ahead and Behind check such an op against the sender's list, wherever it falls.
 local function oneByOne(op) return digestOnly(op) or opTime(op) == 0 end
+-- Whether `pool` holds the op with no second `op` (its time-less list, kept 30 days): applied already, though
+-- its mark in appliedOps may be trimmed by then (OPS_KEEP). Set up by knownOf.
+local heldTimeless
 local function digestBytes(hex)
     local n = tonumber(hex, 16) or 0
     return string.char(math.floor(n / 16777216) % 256, math.floor(n / 65536) % 256, math.floor(n / 256) % 256, n % 256)
@@ -442,6 +445,12 @@ local function knownOf(pool)
     end
     return k
 end
+heldTimeless = function(pool, op)
+    if type(op) ~= "string" or opTime(op) ~= 0 then return false end
+    local t = knownOf(pool).timeless
+    return type(t) == "table" and t[digest(op)] ~= nil
+end
+
 -- A bucket: { count, sum of digests, the digests (hex) }. The digests are what a snapshot's receiver checks
 -- its own against when the two buckets differ (Covered); a bucket whose digests are not all known has none.
 local function bucketAdd(k, op)
@@ -1452,7 +1461,7 @@ function Points:OnRaidEnd(session)
         if amount <= 0 then return end
         local op = string.format("S%s-%s-%s", night, tag, key)
         -- Taken already, by its entry or with a snapshot that held it (by its digest, Adopt).
-        if pool.appliedOps[op] or pool.appliedOps["#" .. digest(op)] then return end
+        if pool.appliedOps[op] or pool.appliedOps["#" .. digest(op)] or heldTimeless(pool, op) then return end
         local e = self:EarnEntry(key, amount, label, "raid")
         e.op, e.ts = op, session.endTime or e.ts
         self:ApplyEntry(e); self:MarkApplied(e.op)
@@ -2333,7 +2342,8 @@ function Points:OnSync(env, sender)
             local pool = poolFor(e.core, e.coreTag)
             if not pool then keepForLater("delta", e) end
             -- An op held by a snapshot's digest only (OnSync) is applied already too.
-            if pool and e.op and not pool.appliedOps[e.op] and not pool.appliedOps["#" .. digest(e.op)] then
+            if pool and e.op and not pool.appliedOps[e.op] and not pool.appliedOps["#" .. digest(e.op)]
+                and not heldTimeless(pool, e.op) then
                 self:ApplyEntry(e, pool)
                 self:MarkApplied(e.op, pool)
                 applied = true

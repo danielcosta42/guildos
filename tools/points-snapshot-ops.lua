@@ -329,6 +329,37 @@ tonight.leader = K("B7 Er")
 check(as("B7", function() return P:OnRaidEnd(tonight) end) == 0 and get("B7", "Ana") == 40,
   "Bob, ending the same raid himself, pays none of them again")
 
+-- ── Seventh review: an award taken with a snapshot, its delta arriving after the marks were trimmed ──
+-- (repro sop-late.lua) A new install takes Ann's snapshot holding tonight's on-time award; the award's own
+-- delta reaches it once at once, and again after 1600 more entries, when its mark is long trimmed (OPS_KEEP).
+boot("A8"); boot("D8")
+local night8 = { instanceID = 532, startTime = NOW - 7200, endTime = NOW, leader = K("D8 Er"), snapshots = {
+  { time = 1, members = { [K("Ana")] = true } } } }
+local OP8 = "S" .. P:RaidNight(night8) .. "-in-" .. K("Ana")
+tick(); mark = #outbox
+as("A8", function() P:Adjust(K("Ana"), 40, "On time", "raid", nil, OP8) end)
+local late8 = take(mark)   -- held back from Dan
+for _ = 1, 30 do
+  tick(); as("A8", function() for i = 1, 40 do P:Award(K("R" .. i), 1, "boss") end end)
+end
+tick(); mark = #outbox
+as("A8", function() P:BroadcastSnapshot("", "send") end)
+deliver(take(mark)[1], "D8")
+check(get("D8", "Ana") == 40, "a new install takes the award with the snapshot")
+for _, env in ipairs(late8) do deliver(env, "D8") end
+check(get("D8", "Ana") == 40, "its delta arriving after pays nothing more")
+for _ = 1, 40 do
+  tick(); mark = #outbox
+  as("A8", function() for i = 1, 40 do P:Award(K("R" .. i), 1, "boss") end end); sendAll(mark, { "D8" })
+end
+check(as("D8", function() return GuildOS.db.points.appliedOps["#" .. P.Digest(OP8)] end) == nil,
+  "1600 entries later its mark is trimmed")
+for _, env in ipairs(late8) do deliver(env, "D8") end
+check(get("D8", "Ana") == 40, "and the same delta again still pays nothing: " .. get("D8", "Ana"))
+as("D8", function() GuildOS.db.points.config.raidEndAwards, GuildOS.db.points.config.onTimeAward = true, 40 end)
+check(as("D8", function() return P:OnRaidEnd(night8) end) == 0 and get("D8", "Ana") == 40,
+  "nor does Dan ending that raid himself")
+
 -- ── A probe after an absence, five officers, no storm ────────────────
 boot("O1"); boot("O2"); boot("O3"); boot("O4"); boot("Eve")
 local O = { "O1", "O2", "O3", "O4", "Eve" }
