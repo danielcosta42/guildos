@@ -55,6 +55,8 @@ local function fire(event, ...)
   for _, f in ipairs(frames) do
     if f.events[event] and f.onEvent then f.onEvent(f, event, ...) end
   end
+  -- The roster pass's parts run a frame each after it (GuildOS:RosterStage): run now, as the frames after would.
+  if event == "GUILD_ROSTER_UPDATE" and GuildOS.FlushRosterStage then GuildOS:FlushRosterStage() end
 end
 function GetServerTime() return NOW end
 function time() return NOW end

@@ -1492,6 +1492,14 @@ local function createWindow()
         if changed then self:RefreshTitle() end
     end
 
+    -- The title and the tabs' check read the roster for several counts (who is online, the officers' work): one
+    -- read each time (GuildOS:InRosterPass, Core/Core.lua).
+    do
+        local title, tabs = f.RefreshTitle, f.UpdateTabVisibility
+        function f:RefreshTitle() return GuildOS:InRosterPass(title, self) end
+        function f:UpdateTabVisibility() return GuildOS:InRosterPass(tabs, self) end
+    end
+
     ------------------------------------------------------------------
     -- Show, hide, events
     ------------------------------------------------------------------
@@ -1529,13 +1537,15 @@ local function createWindow()
     -- A raid's group events come in bursts many times a minute: the tabs are checked again at most every
     -- TABS_GAP seconds, the last one never lost (memory audit, memoria.md).
     local TABS_GAP = 2
-    local function recheckTabs() f:UpdateTabVisibility() end
+    -- Closed, nothing is checked or laid out (the officers' counts walk the whole roster three times): OnShow checks
+    -- the tabs again (UpdateTabVisibility) before the window is drawn. A raid's events came every few seconds.
+    local function recheckTabs() if f:IsShown() then f:UpdateTabVisibility() end end
     f:SetScript("OnEvent", function(self, event)
         if event == "GUILD_ROSTER_UPDATE" then
             GuildOS:Coalesce("windowTitle", GuildOS.ROSTER_GAP, shownTitle)
         elseif event == "PLAYER_GUILD_UPDATE" then
             if self:IsShown() then GuildOS:SafeCall(UI.DrawTabard, UI, crest) end
-        else
+        elseif self:IsShown() then
             GuildOS:Coalesce("windowTabs", TABS_GAP, recheckTabs)
         end
     end)

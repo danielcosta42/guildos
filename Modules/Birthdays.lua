@@ -465,9 +465,9 @@ function Birthdays:People()
     p = { at = t, birthdays = {}, joins = {} }
     local links, seen, floor = GuildOS.db.altLinks or {}, {}, firstLook()
     local inRoster = {}
-    local n = GetNumGuildMembers() or 0
+    local n = GuildOS.RosterCount() or 0
     for i = 1, n do
-        local name = GetGuildRosterInfo(i)
+        local name = GuildOS.RosterInfo(i)
         if name then inRoster[GuildOS:KeyOfRosterName(name)] = name end
     end
     for key in pairs(inRoster) do

@@ -581,7 +581,7 @@ function TrialTracker:ScanRoster()
     end
     if type(asOfficer) ~= "table" then asOfficer = {}; db.trialScannedAsOfficer = asOfficer end
     local wasOfficer = asOfficer[me] == true
-    local n = GetNumGuildMembers() or 0
+    local n = GuildOS.RosterCount() or 0
     if n == 0 then return end
     local maxRank = GuildOS:GetSetting("officerMaxRank") or 1
     -- The pass's own tables are the last pass's, emptied (memory audit: a table a member every pass was
@@ -589,7 +589,7 @@ function TrialTracker:ScanRoster()
     local keys, officers, present, newcomers = scratch.keys, scratch.officers, wipe(scratch.present), scratch.newcomers
     local nNew = 0
     for i = 1, n do
-        local full, _, rankIndex = GetGuildRosterInfo(i)
+        local full, _, rankIndex = GuildOS.RosterInfo(i)
         if not full then return end
         keys[i], officers[i] = GuildOS:KeyOfRosterName(full), rankIndex ~= nil and rankIndex <= maxRank
     end

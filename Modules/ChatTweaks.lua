@@ -43,13 +43,17 @@ function ChatTweaks:Initialize()
 
     local f = CreateFrame("Frame")
     GuildOS.Compat.RegisterEvent(f, "GUILD_ROSTER_UPDATE")
-    -- A pass over the whole roster: at most one every ROSTER_GAP seconds (issue #324).
-    f:SetScript("OnEvent", function()
-        GuildOS:Coalesce("chatTweaks", GuildOS.ROSTER_GAP, ChatTweaks.TimedRefresh)
-    end)
+    -- A pass over the whole roster: at most one every ROSTER_GAP seconds (issue #324), and only once a line needs
+    -- it (the 2.9.15 launch pass): a roster update marks the cache, the next line a filter reads makes the pass. A
+    -- quiet chat made one every five seconds for nothing.
+    f:SetScript("OnEvent", function() ChatTweaks._rosterDirty = true end)
 
     self:_RegisterFilters()
     self:_RegisterTests()
+end
+
+function ChatTweaks.StagedRefresh()
+    if GuildOS.RosterStage then GuildOS:RosterStage(ChatTweaks.TimedRefresh) else ChatTweaks.TimedRefresh() end
 end
 
 function ChatTweaks.TimedRefresh()
@@ -78,7 +82,7 @@ function ChatTweaks:_RefreshCache()
         self._stale = true
         return
     end
-    self._stale = nil
+    self._stale, self._rosterDirty = nil, nil
     passGen = passGen + 1
     local gen = passGen
     local cache = self._cache
@@ -89,9 +93,9 @@ function ChatTweaks:_RefreshCache()
         e.classFile, e.level, e.fullKey, e.gen = classFile, level, key, gen
         e.prefix, e.sig = nil, nil
     end
-    local n = GetNumGuildMembers() or 0
+    local n = GuildOS.RosterCount() or 0
     for i = 1, n do
-        local name, _, _, level, _, _, _, _, _, _, classFile = GetGuildRosterInfo(i)
+        local name, _, _, level, _, _, _, _, _, _, classFile = GuildOS.RosterInfo(i)
         if name then
             local key = ChatTweaks.KeyOf(name)
             if key then put(key, classFile, level) end
@@ -176,7 +180,15 @@ function ChatTweaks:_MakeFilter()
     return function(_, event, msg, author, ...)
         local cfg = GuildOS.db.chatTweaks
         if not cfg or not cfg.enabled then return false end
-        if ChatTweaks._stale then ChatTweaks:_RefreshCache() end   -- turned on since the last roster pass
+        if ChatTweaks._stale or (ChatTweaks._rosterDirty and next(ChatTweaks._cache) == nil) then
+            -- turned on since the last roster pass, or nothing read yet (the first line after login): now
+            ChatTweaks:_RefreshCache()
+        elseif ChatTweaks._rosterDirty then
+            -- The roster moved since the last pass: at most one every ROSTER_GAP (issue #324), in a frame of its own
+            -- after this line (GuildOS:RosterStage, reading the roster pass's snapshot when it has one); this line
+            -- keeps the prefixes it had, as every line before the pass did.
+            GuildOS:Coalesce("chatTweaks", GuildOS.ROSTER_GAP, ChatTweaks.StagedRefresh)
+        end
         local only = EVENT_SETTING[event]
         if only and not cfg[only] then return false end
         if GuildOS.Compat.IsSecret and GuildOS.Compat.IsSecret(msg, author) then return false end   -- chat in lockdown
@@ -189,6 +201,11 @@ function ChatTweaks:_MakeFilter()
             authors[author] = key
         end
         local cached = key and ChatTweaks._cache[key]
+        if not cached and key and ChatTweaks._rosterDirty then
+            -- Someone the last pass did not know (a new member's first line), with the roster moved since: read now.
+            ChatTweaks:_RefreshCache()
+            cached = ChatTweaks._cache[key]
+        end
         if not cached then return false end
         local prefix = ChatTweaks:_PrefixFor(cached, cfg, cfgSig(cfg))
         if prefix == "" then return false end

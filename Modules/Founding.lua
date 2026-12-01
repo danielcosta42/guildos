@@ -44,9 +44,9 @@ local function onGuild() return GuildOS:IsOnGuildDB() end
 
 -- Whether a key is the GM's on the guild roster this client holds.
 local function isGMKey(key)
-    local n = GetNumGuildMembers() or 0
+    local n = GuildOS.RosterCount() or 0
     for i = 1, n do
-        local name, _, rankIndex = GetGuildRosterInfo(i)
+        local name, _, rankIndex = GuildOS.RosterInfo(i)
         if name and rankIndex == 0 then
             return GuildOS:KeyOfRosterName(name) == key
         end
@@ -265,9 +265,9 @@ function Founding:_Founders()
     local f = self:Get()
     if not f then return {} end
     local out, last = {}, Founding.WindowEnd(f.foundedAt)
-    local n = GetNumGuildMembers() or 0
+    local n = GuildOS.RosterCount() or 0
     for i = 1, n do
-        local name, _, rankIndex = GetGuildRosterInfo(i)
+        local name, _, rankIndex = GuildOS.RosterInfo(i)
         if name then
             local key = GuildOS:KeyOfRosterName(name)
             -- The member's own claim and this client's first sighting both only bound the join from

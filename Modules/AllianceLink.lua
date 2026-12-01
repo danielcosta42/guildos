@@ -1472,8 +1472,8 @@ end
 -- The guild master's roster row: name and public note, or nil before the
 -- roster has come in.
 function Link.GuildMaster()
-    for i = 1, (GetNumGuildMembers and GetNumGuildMembers() or 0) do
-        local name, _, rankIndex, _, _, _, note = GetGuildRosterInfo(i)
+    for i = 1, (GetNumGuildMembers and GuildOS.RosterCount() or 0) do
+        local name, _, rankIndex, _, _, _, note = GuildOS.RosterInfo(i)
         if rankIndex == 0 and name then
             if GuildOS.Compat.IsSecret(name, note) then return nil end
             return name, note or ""

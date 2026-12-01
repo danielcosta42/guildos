@@ -1516,7 +1516,7 @@ end
 -- or keeps it secret. Outlives a rename; a realm transfer changes it.
 function Compat.GuildRosterGUID(index)
     if not GetGuildRosterInfo then return nil end
-    local guid = select(17, GetGuildRosterInfo(index))
+    local guid = select(17, (GuildOS.RosterInfo or GetGuildRosterInfo)(index))   -- in a roster pass, its snapshot
     if type(guid) ~= "string" or guid == "" or Compat.IsSecret(guid) then return nil end
     return guid
 end
