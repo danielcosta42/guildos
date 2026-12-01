@@ -1578,8 +1578,10 @@ function RaidTracker:HandleIncoming(data)
     if type(raidDB) ~= "table" then return end
     if not raidDB.attendance then raidDB.attendance = {} end
     if not raidDB.sessions   then raidDB.sessions   = {} end
-    -- Whether this broadcast changed the sessions: only then is there a merge pass and a rebuild of
-    -- attendance to run (the five-minute rebroadcast, most of the time, changes nothing).
+    -- Whether this broadcast changed anything here: a session, or a peer's attendance record taken over
+    -- this client's. Only then is there a merge pass and a rebuild of attendance to run (the five-minute
+    -- rebroadcast, most of the time, changes nothing). A taken record must be rebuilt over: attendance is
+    -- this client's sessions' answer, and an older client's inflated count would otherwise stay.
     local changed = false
 
     -- Merge attendance.
@@ -1589,18 +1591,11 @@ function RaidTracker:HandleIncoming(data)
     local function mergePlayerRecord(localGroup, playerKey, incoming)
         if type(incoming) ~= "table" then return end
         local existing = localGroup[playerKey]
-        if not existing then
+        local inRaids, exRaids = incoming.raids or 0, existing and existing.raids or 0
+        if not existing or inRaids > exRaids
+            or (inRaids == exRaids and (incoming.lastRaid or 0) > (existing.lastRaid or 0)) then
             localGroup[playerKey] = incoming
-        else
-            local inRaids = incoming.raids or 0
-            local exRaids = existing.raids or 0
-            if inRaids > exRaids then
-                localGroup[playerKey] = incoming
-            elseif inRaids == exRaids then
-                if (incoming.lastRaid or 0) > (existing.lastRaid or 0) then
-                    localGroup[playerKey] = incoming
-                end
-            end
+            changed = true
         end
     end
 
