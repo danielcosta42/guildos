@@ -146,6 +146,8 @@ end
 local function from(sender, t, data, chan)
   local enc = LibDeflate:EncodeForWoWAddonChannel(LibDeflate:CompressDeflate(t .. ":" .. data))
   CS:OnMessageReceived("S:" .. enc, chan or "GUILD", sender)
+  if CS.DrainBroadcasts then CS:DrainBroadcasts() end   -- handled out of the receive frame (#501): now
+  if GuildOS.SyncService then GuildOS.SyncService:DrainInbound() end
 end
 
 -- Collections counted, the real one still run.

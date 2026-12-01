@@ -48,6 +48,7 @@ Core\Style.lua
 Core\Utils.lua
 Core\WhisperQueue.lua
 Core\Commands.lua
+Core\MemWho.lua
 Core\Probe.lua
 
 # Data Modules

@@ -183,6 +183,7 @@ local function flush()
           delivered[name] = delivered[name] or {}
           table.insert(delivered[name], { channel = msg.channel, env = store[msg.data] })
           CS:OnMessageReceived("S:" .. msg.t .. ":" .. msg.data, msg.channel, msg.from .. "-Realm")
+          GuildOS.SyncService:DrainInbound(); CS:DrainBroadcasts()   -- handled out of the receive frame (#501): now
           save()
         end
       end

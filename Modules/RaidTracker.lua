@@ -443,7 +443,7 @@ end
 
 -- Periodic snapshots every 5 minutes
 function RaidTracker:StartSnapshots()
-    self.snapshotTimer = C_Timer.NewTicker(300, function()
+    self.snapshotTimer = GuildOS.Compat.NewTicker(300, function()
         if self.trackingActive then
             self:TakeSnapshot("periodic")
         end

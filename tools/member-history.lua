@@ -121,6 +121,7 @@ local sent = {}
 CS.SendMessage = function(_, msgType, data, target) sent[#sent + 1] = { t = msgType, data = data, target = target } end
 local function deliver(msg, sender)
   CS:OnMessageReceived("S:" .. msg.t .. ":" .. msg.data, "GUILD", sender)
+  GuildOS.SyncService:DrainInbound()   -- handled out of the receive frame (#501): now
 end
 local function K(name) return GuildOS:GetPlayerKey(name) end
 -- The records of a "hist" envelope: the single one every version sends ({ r }) or a diff's batch (2.9.5, { rs }).

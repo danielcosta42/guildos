@@ -338,15 +338,27 @@ function Compat.QuestLog(out)
 end
 
 -- Schedule a one-shot callback after `delay` seconds
+-- (While /gos debug mem who measures, the callback is measured under the file that started it: Core/MemWho.lua.)
 function Compat.After(delay, fn)
     if C_Timer and C_Timer.After then
+        local W = GuildOS.MemWho
+        if W and W.active then fn = W:WrapTimer(fn) end
         C_Timer.After(delay, fn)
     end
 end
 
--- Create a repeating ticker (returns a ticker object with :Cancel())
+-- ChatThrottleLib's frame, whichever addon's copy runs it (/gos debug mem who measures its scripts), or nil.
+function Compat.ChatThrottleFrame()
+    local ctl = rawget(_G, "ChatThrottleLib")
+    return type(ctl) == "table" and ctl.Frame or nil
+end
+
+-- Create a repeating ticker (returns a ticker object with :Cancel()). Named once by the file that starts it, for
+-- /gos debug mem who; outside a measurement the wrapper only tests a flag.
 function Compat.NewTicker(interval, fn, iterations)
     if C_Timer and C_Timer.NewTicker then
+        local W = GuildOS.MemWho
+        if W then fn = W:WrapTicker(fn) end
         return C_Timer.NewTicker(interval, fn, iterations)
     end
     return nil
@@ -1079,12 +1091,57 @@ end
 -- earlier, so: an exact Name-Realm match wins outright, a short-name match is
 -- accepted only when it is unique, and anything ambiguous returns nil rather
 -- than guessing.
+--
+-- A found member comes from an index of the roster (issue #501: every inbound profession message scanned the whole
+-- roster, two string cuts a member, for its sender), made once per roster change (Compat.ForgetRosterIndex, on
+-- every roster event, or a different member count) and checked at the index it gives. Whoever the index does not
+-- place uniquely (not found, or a namesake) is looked for line by line as before, so a stale index never answers
+-- "absent" or "ambiguous" on its own.
+-- A name the roster holds once is that line whatever realm is asked (an exact match or the only one, as the scan
+-- below answers), so the index keeps only those; namesakes go to the scan.
+local rosterIndex = { stale = true, n = -1, short = {}, shortHits = {}, at = {} }
+function Compat.ForgetRosterIndex() rosterIndex.stale = true end
+
+local function readRosterIndex()
+    local n = GetNumGuildMembers() or 0
+    local ix = rosterIndex
+    if not ix.stale and ix.n == n then return ix end
+    local short, hits, at = ix.short, ix.shortHits, ix.at
+    for k in pairs(short) do short[k] = nil end
+    for k in pairs(hits) do hits[k] = nil end
+    for k in pairs(at) do at[k] = nil end
+    for i = 1, n do
+        local f = GetGuildRosterInfo(i)
+        if type(f) == "string" and not Compat.IsSecret(f) then
+            at[i] = f
+            local fs = f:match("^([^-]+)") or f
+            local h = (hits[fs] or 0) + 1
+            hits[fs] = h
+            if h == 1 then short[fs] = i end
+        end
+    end
+    ix.n, ix.stale = n, false
+    return ix
+end
+
+-- The index's answer, only when the roster line it names still holds that member.
+local function indexedRosterIndex(short)
+    local ix = readRosterIndex()
+    if ix.shortHits[short] ~= 1 then return nil end
+    local i = ix.short[short]
+    if i and GetGuildRosterInfo(i) == ix.at[i] then return i end
+    return nil
+end
+Compat._RosterIndexFor = indexedRosterIndex   -- tests
+
 function Compat.FindGuildRosterIndex(name, realm)
     if not name or name == "" then return nil, "absent" end
     local short = name:match("^([^-]+)") or name
     realm = realm or name:match("^[^-]+%-(.+)$")
     -- Retail's roster spells realms normalized; "Tol Barad" from GetRealmName() is its "TolBarad" (ADR-0026).
     if realm and GuildOS.Client.isRetail then realm = realm:gsub("[%s%-]", "") end
+    local found = indexedRosterIndex(short)
+    if found then return found end
     local n = GetNumGuildMembers() or 0
     local onlyIdx, hits = nil, 0
     for i = 1, n do

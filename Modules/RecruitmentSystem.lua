@@ -1328,7 +1328,7 @@ function Recruitment:StartAutoRecruit()
 
     -- NOTE: SendChatMessage("CHANNEL") requires a hardware event (Blizzard restriction).
     -- We show a clickable popup instead of sending automatically.
-    self.ticker = C_Timer.NewTicker(interval, function() self:_OfficerTick() end)
+    self.ticker = GuildOS.Compat.NewTicker(interval, function() self:_OfficerTick() end)
 
     -- Show first popup after a short delay
     C_Timer.After(2, function() self:_OfficerTick() end)
@@ -1435,7 +1435,7 @@ function Recruitment:StartMemberRecruit(quiet)
     end
     if self.memberTicker then self.memberTicker:Cancel() end
     local interval = math.max(info.interval or 120, 60)
-    self.memberTicker = C_Timer.NewTicker(interval, function() Recruitment:_AutoTick() end)
+    self.memberTicker = GuildOS.Compat.NewTicker(interval, function() Recruitment:_AutoTick() end)
     C_Timer.After(2, function() Recruitment:_AutoTick() end)
     if not quiet then
         GuildOS:Print(string.format(L["Recruitment |cff4CFF4Cstarted|r - popup every %ds. Click to send!"], interval))
@@ -2370,7 +2370,7 @@ function Recruitment:HandleCommand(args)
                 -- period here, or it would come back on at the old one.
                 if self.ticker and not GuildOS:IsFeatureEnabled("recruitment") then
                     self.ticker:Cancel()
-                    self.ticker = C_Timer.NewTicker(secs, function() self:_OfficerTick() end)
+                    self.ticker = GuildOS.Compat.NewTicker(secs, function() self:_OfficerTick() end)
                 end
                 self:StartAutoRecruit()
             end
