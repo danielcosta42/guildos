@@ -354,10 +354,24 @@ end
 -- Entry point called by CommSystem when an "SV" wire message arrives.
 -- `raw` is the serialized v2 envelope (already de-chunked/decompressed).
 ----------------------------------------------------------------------
+-- "SV <domain>", /gos perf's name for an envelope's domain, made once per domain (issue #499: joined per message).
+local kindLabels, nKindLabels = {}, 0
+local function kindLabel(self, dom)
+    local l = kindLabels[dom]
+    if l then return l end
+    l = self.ENVELOPE_MSGTYPE .. " " .. tostring(dom)
+    -- Any value a peer put there: only short strings are kept, and past 128 the cache starts again.
+    if type(dom) == "string" and #dom <= 32 then
+        if nKindLabels >= 128 then kindLabels, nKindLabels = {}, 0 end
+        kindLabels[dom], nKindLabels = l, nKindLabels + 1
+    end
+    return l
+end
+
 function SyncService:OnEnvelope(sender, raw, channel)
     local ok, env = LibSerialize:Deserialize(raw)
     if not ok or type(env) ~= "table" then return end
-    if GuildOS.State.comm then GuildOS.State.comm.recvKind = self.ENVELOPE_MSGTYPE .. " " .. tostring(env.dom) end
+    if GuildOS.State.comm then GuildOS.State.comm.recvKind = kindLabel(self, env.dom) end
 
     -- ACK frames clear a pending entry and never dispatch.
     if env.dom == "ack" then

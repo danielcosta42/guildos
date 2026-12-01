@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.9.9] - 2026-12-01
+
+### Other
+- Fewer stutters: guild bank, map and audit sync no longer do heavy work in the frame a message arrives.
+
+
 ## [2.9.8] - 2026-11-30
 
 ### Other

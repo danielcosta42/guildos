@@ -1845,12 +1845,12 @@ function GuildOS:HasRankUpToByName(fullName, maxRank)
     -- Retail: connected realms put namesakes in one guild, so only the whole key is trusted: an
     -- officer's name on another realm carries no rank (ADR-0026). No realm means this client's.
     if GuildOS.Client and GuildOS.Client.isRetail then
-        local key = self:KeyOfRosterName(fullName)
+        local key = self:RankName("key", fullName)
         rankIndex = key ~= nil and self:RosterRanks("key")[key]
     else
         -- Normalise: strip realm if present. On WoW: Forever a sender's "Chehul-Costa" is the roster's "Chehul Costa",
         -- never every officer named Chehul (audit N1).
-        local shortName = self:ShortName(fullName)
+        local shortName = self:RankName("short", fullName)
         rankIndex = shortName ~= nil and self:RosterRanks("short")[shortName]
     end
     return type(rankIndex) == "number" and rankIndex <= maxRank
@@ -1868,17 +1868,42 @@ local RANK_MATCH = {
     key = function(name) return GuildOS:KeyOfRosterName(name) end,
     short = function(name) return GuildOS:ShortName(name) end,
 }
+-- A name as `kind` matches it (RANK_MATCH), worked out once per name and realm (issue #499): the roster read again
+-- after every roster event cut and joined every member's name, and every officer write that arrived its sender's,
+-- a string or three each, in the frame the message came. The answer depends only on the name and this client's
+-- realm (the client's flavour does not change in a session).
+local rankNames, rankNamesRealm, rankNamesN = { key = {}, short = {} }, nil, 0
+local RANK_NAMES_MAX = 8192
+function GuildOS:RankName(kind, name)
+    if type(name) ~= "string" or self.Compat.IsSecret(name) then return RANK_MATCH[kind](name) end
+    local realm = self:GetClientRealm()
+    if realm ~= rankNamesRealm or rankNamesN >= RANK_NAMES_MAX then
+        rankNames, rankNamesRealm, rankNamesN = { key = {}, short = {} }, realm, 0
+    end
+    local memo = rankNames[kind]
+    local k = memo[name]
+    if k == nil then
+        k = RANK_MATCH[kind](name)
+        memo[name], rankNamesN = (k == nil) and false or k, rankNamesN + 1
+        return k
+    end
+    if k == false then return nil end
+    return k
+end
+
 function GuildOS:RosterRanks(kind)
     local n = GetNumGuildMembers() or 0
     local realm = self:GetClientRealm()
     local c = rosterRanks[kind]
-    if c and c.n == n and c.realm == realm then return c.map end
-    local match, lowest = RANK_MATCH[kind], kind == "short"
-    local map = {}
+    if c and not c.stale and c.n == n and c.realm == realm then return c.map end
+    local lowest = kind == "short"
+    -- The same table read again in place: a roster event a few seconds apart made a new map of every member each time.
+    local map = c and c.map
+    if map then for k in pairs(map) do map[k] = nil end else map = {} end
     for i = 1, n do
         local name, _, rankIndex = GetGuildRosterInfo(i)
         if name and not self.Compat.IsSecret(name, rankIndex) then
-            local k = match(name)
+            local k = self:RankName(kind, name)
             if k ~= nil then
                 local had = map[k]
                 if lowest then
@@ -1889,13 +1914,17 @@ function GuildOS:RosterRanks(kind)
             end
         end
     end
-    rosterRanks[kind] = { map = map, n = n, realm = realm }
+    if c then
+        c.map, c.n, c.realm, c.stale = map, n, realm, nil
+    else
+        rosterRanks[kind] = { map = map, n = n, realm = realm }
+    end
     return map
 end
 
--- The roster changed: every map above is read again on its next ask.
+-- The roster changed: every map above is read again on its next ask (into the same table).
 function GuildOS:ForgetRosterRanks()
-    rosterRanks = {}
+    for _, c in pairs(rosterRanks) do c.stale = true end
 end
 
 ----------------------------------------------------------------------

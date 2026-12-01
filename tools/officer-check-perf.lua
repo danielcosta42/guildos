@@ -33,6 +33,7 @@ function ALLOC_HARNESS(H)
   for _ = 1, 60 * 200 do H.stepFrame() end
   outbox = {}
   GuildOS.State.comm.answeredAt = nil
+  GuildOS.State.auditBackfillSig = nil   -- a whole answer, as if this were its first (the #499 gate would hold the audit back)
   CS:HandleRequest("Member3", "ALL")
   for _ = 1, 60 * 30 do H.stepFrame() end      -- 30 s: the staggered answer and its backfills go out
   local msgs = {}

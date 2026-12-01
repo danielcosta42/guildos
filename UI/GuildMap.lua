@@ -567,7 +567,7 @@ local function RefreshDots()
     dotsUsed = 0
     local G = GM()
     -- Nobody to draw (no guildmate heard, no group member read): no map reads at all, ten times a second.
-    local show = G:IsMinimapDots() and G:IsShowingOthers() and (next(G.peers) ~= nil or (IsInGroup and IsInGroup()) or next(G.group) ~= nil)
+    local show = G:IsMinimapDots() and G:IsShowingOthers() and (next(G.peers) ~= nil or next(G.held) ~= nil or (IsInGroup and IsInGroup()) or next(G.group) ~= nil)
         and not Compat.InstanceState()
     local myMap = show and Compat.GetBestMapForUnit("player")
     local mx, my
