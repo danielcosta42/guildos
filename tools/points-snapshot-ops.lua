@@ -173,9 +173,9 @@ check(get("Ann", "Cy") == 25, "and Ann gets it once")
 deliver(annSnap, "Bob")
 check(get("Bob", "Cy") == 25 and get("Bob", "Ana") == 120, "Bob, its author, keeps it under Ann's snapshot too")
 
--- ── A snapshot that lists only its newest ops vouches from a second on ──
--- Both officers apply 230 entries; Ann one more. Bob's snapshot lists his newest 200: Ann's older 30, which
--- Bob holds, are not played again; her extra one is.
+-- ── A snapshot names its older ops by digest ────────────────────────
+-- Both officers apply 230 entries; Ann one more. Bob's snapshot lists his newest 200 whole and the rest as
+-- digests: Ann's older 30, which Bob holds, are not played again; her extra one is.
 for i = 1, 230 do
   tick(); mark = #outbox
   as("Bob", function() P:Award(K("Dee"), 1, "tick " .. i) end)
@@ -186,11 +186,63 @@ as("Ann", function() P:Award(K("Dee"), 1000, "extra") end)
 tick(); mark = #outbox
 as("Bob", function() P:BroadcastSnapshot("") end)
 local wide = take(mark)[1]
-check(#wide.data.ops == 200 and tonumber(wide.data.opsSince), "a long history sends its newest 200 ops and the second it vouches from")
+check(#wide.data.ops == 200 and #wide.data.opsHash % 4 == 0 and #wide.data.opsHash >= 4 * 30,
+  "a long history sends its newest 200 ops whole and every older one as a four-byte digest")
 mark = #outbox
 deliver(wide, "Ann")
 check(get("Ann", "Dee") == 1230, "nothing Bob holds is played twice, Ann's extra entry is kept: " .. tostring(get("Ann", "Dee")))
 check(#take(mark) == 1 and #take(mark)[1].data.entries == 1, "only the extra entry is told again")
+
+-- ── Re-review of #518: an op older than the newest 200 that the sender lacks ──
+-- Bob misses Ann's +50, then takes 250 entries from Cid and sends a snapshot: the +50 is older than every op
+-- he lists whole, and is still played again on Ann's and Cid's standings, and told to Bob.
+boot("Ann2"); boot("Bob2"); boot("Cid2")
+local function sendAll(m, tos) for _, env in ipairs(take(m)) do for _, t in ipairs(tos) do deliver(env, t) end end end
+tick(); mark = #outbox
+as("Ann2", function() P:Award(K("Ana"), 100, "start") end); sendAll(mark, { "Bob2", "Cid2" })
+tick(); mark = #outbox
+as("Ann2", function() P:Award(K("Ana"), 50, "monday") end); sendAll(mark, { "Cid2" })
+for i = 1, 250 do
+  tick(); mark = #outbox
+  as("Cid2", function() P:Award(K("R" .. i), 1, "night") end); sendAll(mark, { "Ann2", "Bob2" })
+end
+tick(); mark = #outbox
+as("Bob2", function() P:SetConfigKey("bossAward", 12) end)
+local bob2 = take(mark)
+mark = #outbox
+for _, env in ipairs(bob2) do deliver(env, "Ann2"); deliver(env, "Cid2") end
+sendAll(mark, { "Ann2", "Bob2", "Cid2" })
+check(get("Ann2", "Ana") == 150 and get("Bob2", "Ana") == 150 and get("Cid2", "Ana") == 150,
+  "the +50 Bob missed, older than his newest 200, is kept everywhere: "
+  .. get("Ann2", "Ana") .. " " .. get("Bob2", "Ana") .. " " .. get("Cid2", "Ana"))
+
+-- A sender that lacks more entries than the receiver's history holds (LOG_MAX, 500): what cannot be played
+-- again is never lost silently. The receiver keeps its standings and answers with its snapshot.
+boot("Ann3"); boot("Bob3")
+tick(); mark = #outbox
+as("Ann3", function() P:Award(K("Ana"), 10, "start") end); sendAll(mark, { "Bob3" })
+for i = 1, 520 do tick(); as("Ann3", function() P:Award(K("Big"), 1, "offline " .. i) end) end   -- Bob3 offline
+tick(); mark = #outbox
+as("Bob3", function() P:SetConfigKey("bossAward", 9) end)
+local bob3 = take(mark)[1]
+mark = #outbox
+deliver(bob3, "Ann3")
+check(get("Ann3", "Big") == 520, "a sender missing more than the history holds never replaces the standings: " .. get("Ann3", "Big"))
+check(as("Ann3", function() return GuildOS.db.points.config.bossAward end) == 9, "its settings are still taken")
+local answer3 = take(mark)[1]
+check(answer3 and answer3.act == "snapshot" and answer3.rev > bob3.rev, "and the receiver answers with its own, newer snapshot")
+deliver(answer3, "Bob3")
+check(get("Bob3", "Big") == 520 and get("Bob3", "Ana") == 10, "which brings the sender every entry it lacked")
+-- An op the sender lacks and older than the second it vouches from: kept the same way.
+as("Bob3", function() GuildOS.db.points.knownOps.floor = NOW + 1000 end)
+tick(); as("Ann3", function() P:Award(K("Old"), 4, "older than Bob's floor") end)
+tick(); mark = #outbox
+as("Bob3", function() P:BroadcastSnapshot("") end)
+local bob3b = take(mark)[1]
+mark = #outbox
+deliver(bob3b, "Ann3")
+check(get("Ann3", "Old") == 4 and take(mark)[1] and take(mark)[1].act == "snapshot",
+  "an op older than the sender vouches for keeps the standings, and the receiver answers")
 
 -- ── A client from before: no ops in its snapshot ────────────────────
 -- Ann moved standings since her last snapshot: an old officer's snapshot is kept from her standings, and
@@ -219,7 +271,7 @@ check(get("Cid", "Fay") == 33 and get("Cid", "Ana") == 0, "with nothing moved si
 -- 2.9.15 read core, mode, config, standings, accounts, queues, weekly and bankDone, and nothing else: the
 -- new snapshot has them all with their shapes, and only two fields more.
 local known = { core = true, mode = true, config = true, standings = true, accounts = true, queues = true,
-  weekly = true, bankDone = true, ops = true, opsSince = true }
+  weekly = true, bankDone = true, ops = true, opsSince = true, opsHash = true }
 for k in pairs(answer.data) do check(known[k], "a snapshot field a client from before does not expect: " .. tostring(k)) end
 check(type(answer.data.standings) == "table" and type(answer.data.config) == "table" and answer.data.mode == "dkp",
   "standings, settings and mode as always")

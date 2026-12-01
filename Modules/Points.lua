@@ -45,8 +45,8 @@ local L = GuildOS.L
 local LOG_MAX = 500
 local OPS_MAX = 2000               -- applied op ids a pool remembers, to apply a resent op once
 local OPS_KEEP = 1500              -- how many of the newest stay when OPS_MAX is passed (audit R15)
-local KNOWN_MAX = 600              -- standings op ids a pool lists, newest last, for its snapshots
-local KNOWN_SEND = 200             -- of those, the newest a snapshot carries
+local KNOWN_MAX = 1000             -- standings op ids a pool lists, newest last, for its snapshots
+local KNOWN_SEND = 200             -- of those, the newest a snapshot carries whole; the rest as digests
 local SIDES_SINCE = "1.23.0"       -- the first version that reads an EPGP entry's side (issue #319)
 local WEEK = 604800               -- seconds: a reason's weekly cap counts within one of these
 local MAX_REASONS = 12            -- named reasons a pool keeps
@@ -401,33 +401,72 @@ local function know(pool, op)
     end
 end
 
--- What a snapshot says its pool holds: the newest KNOWN_SEND ops listed, and the second from which every
--- op the pool holds is among them (nil: every op it ever held is).
+-- An op's digest: 32 bits, as eight hex digits here and four bytes on the wire. A snapshot names its older
+-- ops by digest (compact), and an op this pool holds only by a snapshot's digest is listed as "#" and its
+-- digest. Two ops meet one digest about once in four billion pairs.
+local DIGEST_MOD = 4294967291   -- the largest prime below 2^32
+local function digest(op)
+    if type(op) ~= "string" then return nil end
+    if op:sub(1, 1) == "#" then return op:sub(2) end
+    local h = #op
+    for i = 1, #op do h = (h * 31 + op:byte(i)) % DIGEST_MOD end
+    return string.format("%08x", h)
+end
+Points.Digest = digest
+local function digestBytes(hex)
+    local n = tonumber(hex, 16) or 0
+    return string.char(math.floor(n / 16777216) % 256, math.floor(n / 65536) % 256, math.floor(n / 256) % 256, n % 256)
+end
+local function bytesDigest(b)
+    local b1, b2, b3, b4 = b:byte(1, 4)
+    return string.format("%08x", ((b1 * 256 + b2) * 256 + b3) * 256 + b4)
+end
+
+-- What a snapshot says its pool holds: the newest KNOWN_SEND ops whole (a receiver marks them applied), every
+-- other op it lists as a digest, and the second from which every op it holds is among them (nil: every op
+-- it ever held is).
 function Points:SnapshotOps(pool)
     local k = knownOf(pool)
     local n = #k.list
     local first = math.max(1, n - KNOWN_SEND + 1)
-    local ops = {}
-    for i = first, n do ops[#ops + 1] = k.list[i] end
+    local ops, older = {}, {}
+    for i = 1, n do
+        local op = k.list[i]
+        if i >= first and op:sub(1, 1) ~= "#" then ops[#ops + 1] = op else older[#older + 1] = digestBytes(digest(op)) end
+    end
     local floor = tonumber(k.floor) or 0
-    for i = 1, first - 1 do floor = math.max(floor, opTime(k.list[i])) end
-    return ops, floor > 0 and floor + 1 or nil
+    return ops, floor > 0 and floor + 1 or nil, table.concat(older)
 end
 
 -- Plays again on `pool`'s standings, just replaced by a snapshot's, the entries of its history that the
--- snapshot's sender did not hold: an op it does not list, from the second it vouches for on (`since`).
--- Oldest first. Returns the history lines played.
-function Points:PlayMissing(pool, have, since)
+-- snapshot's sender did not hold (`held` says no). Oldest first. Returns the history lines played.
+function Points:PlayMissing(pool, held)
     local missing, log = {}, pool.log or {}
     for i = #log, 1, -1 do
         local l = log[i]
-        if type(l) == "table" and type(l.op) == "string" and not have[l.op] and type(l.key) == "string"
-            and tonumber(l.delta) and (not since or opTime(l.op) >= since) then
+        if type(l) == "table" and type(l.op) == "string" and not held(l.op) and type(l.key) == "string"
+            and tonumber(l.delta) then
             missing[#missing + 1] = l
         end
     end
     for _, l in ipairs(missing) do moveStanding(pool, l) end
     return missing
+end
+
+-- Whether a snapshot whose sender holds what `held` says may be taken, with this pool's missing entries
+-- played on top: no op this pool holds and the sender lacks may be one it cannot play again (not in its
+-- history, past LOG_MAX or known only from another snapshot) or one older than the second the sender
+-- vouches from (`since`), which the sender may have held once and let go. Either way taking the sender's
+-- standings could lose it: this client keeps its own and answers with its snapshot (Reconcile).
+function Points:Coverable(pool, held, since)
+    local inLog = {}
+    for _, l in ipairs(pool.log or {}) do
+        if type(l) == "table" and type(l.op) == "string" then inLog[l.op] = true end
+    end
+    for _, op in ipairs(knownOf(pool).list) do
+        if not held(op) and (not inLog[op] or (since and opTime(op) < since)) then return false end
+    end
+    return true
 end
 
 -- Clients from before EPGP's two sides (SIDES_SINCE) read an EP taken back, a decay's GP or an undo's
@@ -660,7 +699,7 @@ end
 function Points:Award(key, amount, reason) return self:Adjust(key, math.abs(amount), reason, "award") end
 function Points:Charge(key, amount, reason, op) return self:Adjust(key, -math.abs(amount), reason, "spend", nil, op) end
 -- Give back what a charge took: never held to a cap, and in EPGP it comes off the GP.
-function Points:Refund(key, amount, reason) return self:Adjust(key, math.abs(amount), reason, "undo") end
+function Points:Refund(key, amount, reason, op) return self:Adjust(key, math.abs(amount), reason, "undo", nil, op) end
 
 -- One of the guild's named reasons, `times` over (a stack donated, a dungeon run), up to its weekly cap.
 function Points:AwardReason(key, rk, times)
@@ -2010,7 +2049,8 @@ function Points:OnSync(env)
             -- A core this client does not have (yet): kept, never marked, so it lands once it arrives.
             local pool = poolFor(e.core, e.coreTag)
             if not pool then keepForLater("delta", e) end
-            if pool and e.op and not pool.appliedOps[e.op] then
+            -- An op held by a snapshot's digest only (OnSync) is applied already too.
+            if pool and e.op and not pool.appliedOps[e.op] and not pool.appliedOps["#" .. digest(e.op)] then
                 self:ApplyEntry(e, pool)
                 self:MarkApplied(e.op, pool)
                 applied = true
@@ -2078,7 +2118,9 @@ function Points:OnSync(env)
             -- to the guild again so the sender gets them. A snapshot from a client from before says
             -- nothing of its ops: its standings are taken only when this client applied no entry since
             -- it last sent or took a snapshot, else kept, and this officer sends its own (Reconcile).
-            local have, since, theirs = nil, tonumber(d.opsSince), {}
+            -- An op the sender lacks that this client cannot play again, or older than the second the sender
+            -- vouches from, keeps its standings too (Coverable), and this officer answers the same way.
+            local have, since, theirs, hashed = nil, tonumber(d.opsSince), {}, {}
             if type(d.ops) == "table" then
                 have = {}
                 for i, op in ipairs(d.ops) do
@@ -2088,9 +2130,18 @@ function Points:OnSync(env)
                         theirs[#theirs + 1] = op
                     end
                 end
+                local blob = type(d.opsHash) == "string" and d.opsHash:sub(1, KNOWN_MAX * 4) or ""
+                for i = 1, #blob - 3, 4 do hashed[bytesDigest(blob:sub(i, i + 3))] = true end
             end
+            for _, op in ipairs(theirs) do hashed[digest(op)] = true end
+            local function sent(op) return (have and have[op]) or hashed[digest(op)] or false end
             local known = knownOf(pool)
-            local keepOurs = have == nil and (tonumber(known.fresh) or 0) > 0
+            local keepOurs
+            if have then
+                keepOurs = not self:Coverable(pool, sent, since)
+            else
+                keepOurs = (tonumber(known.fresh) or 0) > 0
+            end
             local missing = {}
             if d.mode     then pool.mode     = modeOf(d.mode) end
             if d.config   then pool.config   = d.config   end
@@ -2103,14 +2154,25 @@ function Points:OnSync(env)
                     a.spent   = (a.spent or 0) + (b.spent or 0)
                     return a
                 end)
-                if have then missing = self:PlayMissing(pool, have, since) end
+                if have then missing = self:PlayMissing(pool, sent) end
             end
-            if have then
+            if have and not keepOurs then
                 -- What the sender holds, this client holds now: never applied again when its entry arrives.
+                -- Ops it named by digest only are listed and marked by their digest ("#").
                 local listed = {}
-                for _, op in ipairs(known.list) do listed[op] = true end
+                for _, op in ipairs(known.list) do listed[digest(op)] = true end
+                for h in pairs(hashed) do
+                    if not listed[h] and not have[h] then
+                        local whole
+                        for _, op in ipairs(theirs) do if digest(op) == h then whole = op break end end
+                        if not whole then
+                            know(pool, "#" .. h)
+                            self:MarkApplied("#" .. h, pool)
+                        end
+                    end
+                end
                 for _, op in ipairs(theirs) do
-                    if not listed[op] then know(pool, op) end
+                    if not listed[digest(op)] then know(pool, op) end
                     self:MarkApplied(op, pool)
                 end
                 if since then known.floor = math.max(tonumber(known.floor) or 0, since - 1) end
@@ -2193,7 +2255,7 @@ function Points:BroadcastSnapshot(coreName)
             SS:SetRevision(domain, "standings", rev)
         end
     end
-    local ops, since = self:SnapshotOps(pool)
+    local ops, since, hashes = self:SnapshotOps(pool)
     knownOf(pool).fresh = 0
     publish("snapshot", {
         core     = coreName,
@@ -2209,6 +2271,7 @@ function Points:BroadcastSnapshot(coreName)
         -- The ops these standings hold (launch blocker 1); a client from before reads none of it.
         ops      = ops,
         opsSince = since,
+        opsHash  = hashes,   -- every other op it holds, four bytes each (Digest)
     }, { rev = rev })
 end
 
