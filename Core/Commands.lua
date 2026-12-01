@@ -203,7 +203,6 @@ local function printHelp()
         helpLine("/gos note <name> <text>",    L["Add an officer note"])
         if GuildOS.Points then
             helpLine("/gos points correct <ep|gp> <name> <amount>", L["Take back EP or GP given by mistake (EPGP)"])
-            helpLine("/gos points undo", L["Undo your last manual points entry"])
         end
         if GuildOS.BulkActions then
             helpLine("/gos bulk [next | skip | retry | stop]",L["Promote, demote or remove by rules, one member per click"])
@@ -343,7 +342,7 @@ local KEYWORD_PAIRS = {
     ["probe chat"] = true, ["probe channel"] = true, ["probe invite"] = true, ["perf reset"] = true, ["lm undo"] = true,
     ["lm announce"] = true, ["raid start"] = true, ["attune debug"] = true, ["attunements debug"] = true,
     ["attune dumpquests"] = true, ["record term"] = true, ["web on"] = true, ["web off"] = true,
-    ["companion on"] = true, ["companion off"] = true, ["points undo"] = true, ["points correct"] = true,
+    ["companion on"] = true, ["companion off"] = true, ["points correct"] = true,
 }
 
 -- The verb in any case: "/gos Help" is "/gos help" (audit C16). After /gos debug, every word is a keyword.
@@ -410,8 +409,8 @@ local function handleCommand(msg)
         if GuildOS.ShowPointsFrame then
             GuildOS:ShowPointsFrame()
         end
-    elseif msg == "points undo" or msg:match("^points correct") then
-        -- /gos points undo | correct <ep|gp> <name> <amount> [reason]: EPGP corrections (#511).
+    elseif msg:match("^points correct") then
+        -- /gos points correct <ep|gp> <name> <amount> [reason]: EPGP corrections (#511).
         local said = GuildOS.Points and GuildOS.Points:Command(msg:match("^points%s+(.*)$"))
         if said then GuildOS:Print(said) end
     elseif msg == "equity" or msg == "lootequity" then

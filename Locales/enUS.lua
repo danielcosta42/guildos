@@ -3209,21 +3209,17 @@ L["This character changed guild: type /reload first."] = "This character changed
 L["Since load:"] = "Since load:"
 L["An older copy of this guild's data is on this account: %s. Merge it in Settings › Data and support."] = "An older copy of this guild's data is on this account: %s. Merge it in Settings › Data and support."
 
--- EPGP corrections and the undo of the last manual points entry (#511; Modules/Points.lua, UI/PointsPanel.lua, Core/Commands.lua)
+-- EPGP corrections: EP or GP taken back (#511; Modules/Points.lua, UI/PointsPanel.lua, Core/Commands.lua)
 L["Correction"] = "Correction"
 L["%s (EP taken back)"] = "%s (EP taken back)"
 L["%s (GP taken back)"] = "%s (GP taken back)"
-L["Only an officer can undo an entry."] = "Only an officer can undo an entry."
-L["No manual entry to undo."] = "No manual entry to undo."
-L["Undone: %s, %+d (%s)"] = "Undone: %s, %+d (%s)"
 L["Usage: /gos points correct <ep|gp> <name> <amount> [reason]"] = "Usage: /gos points correct <ep|gp> <name> <amount> [reason]"
 L["%s: -%d %s (%s)"] = "%s: -%d %s (%s)"
 L["Corrections are for EPGP: the points are not in EPGP."] = "Corrections are for EPGP: the points are not in EPGP."
 L["Nothing to take back: that is already at its lowest."] = "Nothing to take back: that is already at its lowest."
 L["Take back EP or GP given by mistake (EPGP)"] = "Take back EP or GP given by mistake (EPGP)"
-L["Undo your last manual points entry"] = "Undo your last manual points entry"
 L["Charge as"] = "Charge as"
 L["Add GP"] = "Add GP"
 L["Take back EP"] = "Take back EP"
 L["Take back GP"] = "Take back GP"
-L["Undo last"] = "Undo last"
+L["No points found for %s."] = "No points found for %s."

@@ -1,4 +1,4 @@
--- EPGP corrections and the undo of the last manual points entry (issue #511), run against the real
+-- EPGP corrections (issue #511), run against the real
 -- Core/Core.lua, Modules/CoreManager.lua and Modules/Points.lua:
 --   * an officer takes back EP or GP given or charged by mistake, from the award row and from
 --     /gos points correct; EP stops at 0 and GP at the base GP;
@@ -7,7 +7,7 @@
 --     follows it;
 --   * an addon from before (2.9.13, and one from before EPGP's two sides) applies the same entry the
 --     same way: its accounting reads the side and the sign, never the kind;
---   * /gos points undo takes back the officer's last manual entry, only theirs, only manual ones, once.
+--   * /gos points correct finds the player whatever the case the name is typed in.
 --
 --   luajit -e 'ADDON="."' tools/points-correct.lua
 --
@@ -125,7 +125,14 @@ check(e and e.delta == -10 and P:EP(K("Bo")) == 10 and e.reason == "Flask (EP ta
 -- ── The slash command ───────────────────────────────────────────────
 local said = P:Command("correct ep Bo 4 double flask")
 check(P:EP(K("Bo")) == 6 and said and said:find("-4 EP", 1, true), "/gos points correct ep takes EP back: " .. tostring(said))
-check(home.log[1].m, "and is a manual entry")
+said = P:Command("correct ep bo 1 lower case")
+check(P:EP(K("Bo")) == 5 and said and said:find("Bo: -1 EP", 1, true), "a name typed in lower case is the player: " .. tostring(said))
+said = P:Command("correct EP BO 1")
+check(P:EP(K("Bo")) == 4, "and in upper case, the side too")
+said = P:Command("correct ep Nobody 1")
+check(said == ("No points found for %s."):format("Nobody"),
+  "a name nobody has says so, not that it is at its lowest: " .. tostring(said))
+P:AwardRow({ name = "Bo", amount = 2 })
 said = P:Command("correct xp Bo 4")
 check(said and said:find("Usage", 1, true) and P:EP(K("Bo")) == 6, "a side that is neither EP nor GP is refused with the usage")
 said = P:Command("correct gp Bo 4")
@@ -196,50 +203,6 @@ none, why = P:Correct(K("Bo"), "ep", 1)
 check(not none and why == "mode", "and a correction is refused")
 said = P:Command("correct ep Bo 1")
 check(said and said:find("EPGP", 1, true), "/gos points correct says it is for EPGP")
-P:UndoLastManual()
-check(P:Get(K("Bo")) == dkpBefore, "an undo in DKP gives the charge back")
 home.mode = "epgp"
-
--- ── Undo of the last manual entry ───────────────────────────────────
-P:AwardRow({ name = "Dee", amount = 40, note = "first" })
-P:AwardRow({ name = "Dee", amount = 7, note = "second" })
-P:Charge(K("Dee"), 25, "loot")                       -- the loot's own: never a manual entry
-check(P:EP(K("Dee")) == 47 and P:GP(K("Dee")) == 75, "Dee holds 47 EP and 25 GP spent")
-local u = P:UndoLastManual()
-check(u and u.uop and u.acct == "ep" and u.delta == -7 and P:EP(K("Dee")) == 40 and P:GP(K("Dee")) == 75,
-  "undo takes back the last manual entry, not the loot charge after it")
-check(u.reason == "Undo: second", "and says what it undoes: " .. tostring(u.reason))
-u = P:UndoLastManual()
-check(u and u.delta == -40 and P:EP(K("Dee")) == 0, "a second undo takes the one before")
--- A GP correction undone gives the GP back.
-P:AwardRow({ name = "Dee", amount = 25, charge = true, take = "gp" })
-check(P:GP(K("Dee")) == 50, "the loot's GP taken back")
-u = P:UndoLastManual()
-check(u and u.acct == "gp" and u.delta == -25 and P:GP(K("Dee")) == 75, "and its undo charges it again")
--- Another officer's manual entries are theirs to undo.
-player = "Other"
-local theirs = P:AwardRow({ name = "Eve", amount = 9 })
-player = "Lead"
-u = P:UndoLastManual()
-check(u and u.key ~= K("Eve"), "an officer's undo skips another officer's entry")
--- The undo travels: another client marks the line it undoes.
-local mark = { mode = "epgp", config = cfg, standings = {}, log = {}, appliedOps = {}, appliedCount = 0 }
-GuildOS.db.points = mark
-P:OnSync({ act = "delta", data = { entries = deltas } })
-local undone = 0
-for _, row in ipairs(mark.log) do if row.undone then undone = undone + 1 end end
-check(undone >= 4, "every line undone here reads undone on another officer's client too: " .. undone)
-check(mark.standings[K("Dee")].earned == home.standings[K("Dee")].earned
-  and mark.standings[K("Dee")].spent == home.standings[K("Dee")].spent, "and ends on the same EP and GP")
-GuildOS.db.points = home
-local theirRow
-for _, row in ipairs(home.log) do if theirs and row.op == theirs.op then theirRow = row end end
-check(theirRow and not theirRow.undone and P:EP(K("Eve")) == 9, "the other officer's entry is left alone")
-said = P:Command("undo")
-check(said and said:find("Undone", 1, true), "/gos points undo says what it undid: " .. tostring(said))
--- Nothing left of this officer's: said so.
-for _ = 1, 20 do if not P:UndoLastManual() then break end end
-local nothing, msg = P:UndoLastManual()
-check(not nothing and msg == "No manual entry to undo.", "with nothing left to undo, it says so")
 
 print(("points-correct: %d checks passed"):format(checks))

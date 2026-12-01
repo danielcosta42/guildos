@@ -5226,21 +5226,17 @@ L["This character changed guild: type /reload first."] = "Этот персон�
 L["Since load:"] = "С момента загрузки:"
 L["An older copy of this guild's data is on this account: %s. Merge it in Settings › Data and support."] = "На этой учётной записи есть старая копия данных этой гильдии: %s. Объедините её в Настройки › Данные и поддержка."
 
--- EPGP corrections and the undo of the last manual points entry (#511; Modules/Points.lua, UI/PointsPanel.lua, Core/Commands.lua)
+-- EPGP corrections: EP or GP taken back (#511; Modules/Points.lua, UI/PointsPanel.lua, Core/Commands.lua)
 L["Correction"] = "Исправление"
 L["%s (EP taken back)"] = "%s (EP списаны)"
 L["%s (GP taken back)"] = "%s (GP списаны)"
-L["Only an officer can undo an entry."] = "Отменить запись может только офицер."
-L["No manual entry to undo."] = "Нет ручной записи для отмены."
-L["Undone: %s, %+d (%s)"] = "Отменено: %s, %+d (%s)"
 L["Usage: /gos points correct <ep|gp> <name> <amount> [reason]"] = "Использование: /gos points correct <ep|gp> <имя> <количество> [причина]"
 L["%s: -%d %s (%s)"] = "%s: -%d %s (%s)"
 L["Corrections are for EPGP: the points are not in EPGP."] = "Исправления только для EPGP: очки не в режиме EPGP."
 L["Nothing to take back: that is already at its lowest."] = "Нечего списывать: значение уже минимальное."
 L["Take back EP or GP given by mistake (EPGP)"] = "Списать EP или GP, выданные по ошибке (EPGP)"
-L["Undo your last manual points entry"] = "Отменить вашу последнюю ручную запись очков"
 L["Charge as"] = "Списать как"
 L["Add GP"] = "Добавить GP"
 L["Take back EP"] = "Списать EP"
 L["Take back GP"] = "Списать GP"
-L["Undo last"] = "Отменить последнее"
+L["No points found for %s."] = "Очки для %s не найдены."

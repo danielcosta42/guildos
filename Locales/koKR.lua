@@ -5226,21 +5226,17 @@ L["This character changed guild: type /reload first."] = "이 캐릭터는 길�
 L["Since load:"] = "로드 이후:"
 L["An older copy of this guild's data is on this account: %s. Merge it in Settings › Data and support."] = "이 계정에 이 길드 데이터의 이전 사본이 있습니다: %s. 설정 › 데이터 및 지원에서 병합하세요."
 
--- EPGP corrections and the undo of the last manual points entry (#511; Modules/Points.lua, UI/PointsPanel.lua, Core/Commands.lua)
+-- EPGP corrections: EP or GP taken back (#511; Modules/Points.lua, UI/PointsPanel.lua, Core/Commands.lua)
 L["Correction"] = "정정"
 L["%s (EP taken back)"] = "%s (EP 회수)"
 L["%s (GP taken back)"] = "%s (GP 회수)"
-L["Only an officer can undo an entry."] = "항목은 관리자만 취소할 수 있습니다."
-L["No manual entry to undo."] = "취소할 수동 항목이 없습니다."
-L["Undone: %s, %+d (%s)"] = "취소됨: %s, %+d (%s)"
 L["Usage: /gos points correct <ep|gp> <name> <amount> [reason]"] = "사용법: /gos points correct <ep|gp> <이름> <수량> [사유]"
 L["%s: -%d %s (%s)"] = "%s: -%d %s (%s)"
 L["Corrections are for EPGP: the points are not in EPGP."] = "정정은 EPGP 전용입니다: 점수가 EPGP 방식이 아닙니다."
 L["Nothing to take back: that is already at its lowest."] = "회수할 것이 없습니다: 이미 최저치입니다."
 L["Take back EP or GP given by mistake (EPGP)"] = "실수로 준 EP 또는 GP 회수 (EPGP)"
-L["Undo your last manual points entry"] = "마지막 수동 점수 항목 취소"
 L["Charge as"] = "차감 방식"
 L["Add GP"] = "GP 추가"
 L["Take back EP"] = "EP 회수"
 L["Take back GP"] = "GP 회수"
-L["Undo last"] = "마지막 취소"
+L["No points found for %s."] = "%s의 점수를 찾을 수 없습니다."

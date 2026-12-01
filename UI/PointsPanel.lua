@@ -238,14 +238,6 @@ function GuildOS:BuildLootAccounts(panel)
             P:BroadcastSnapshot(scope)
             status:SetText(L["Points snapshot sent to guild."])
         end)
-        -- The last manual entry this officer made, taken back (#511), as /gos points undo.
-        local undoBtn = UI:CreateButton(row2, L["Undo last"], 90, 20)
-        undoBtn:SetPoint("LEFT", syncBtn, "RIGHT", 6, 0)
-        undoBtn:SetScript("OnClick", function()
-            if not scopeHolds() then panel.Refresh(); return end
-            local e, why = inScope(P.UndoLastManual, P)
-            status:SetText(e and string.format(L["Undone: %s, %+d (%s)"], e.name or "?", e.delta or 0, e.reason or "") or why or "")
-        end)
         settingsBtn = UI:CreateButton(row2, L["Account settings"], 130, 20)
         settingsBtn:SetPoint("RIGHT", 0, 0)
         settingsBtn:ClearAllPoints()
@@ -266,7 +258,7 @@ function GuildOS:BuildLootAccounts(panel)
             row2:ClearAllPoints()
             row2:SetPoint("TOPLEFT", PAD, -top2)
             row2:SetPoint("TOPRIGHT", -PAD, -top2)
-            local h2 = UI:FlowBar(row2, { raidBtn, decayBtn, syncBtn, undoBtn, settingsBtn }, { gap = 6, rowGap = 4, rowH = 20 })
+            local h2 = UI:FlowBar(row2, { raidBtn, decayBtn, syncBtn, settingsBtn }, { gap = 6, rowGap = 4, rowH = 20 })
             return top2 + h2 + 4 + 16 + 10
         end
     end
