@@ -5345,3 +5345,18 @@ L["This character changed guild: type /reload first."] = "Ce personnage a chang�
 -- /gos debug perf's rows of the load, and an older copy of this guild's data said once (#484; Core/Core.lua, Core/Utils.lua)
 L["Since load:"] = "Depuis le chargement :"
 L["An older copy of this guild's data is on this account: %s. Merge it in Settings › Data and support."] = "Une ancienne copie des données de cette guilde est sur ce compte : %s. Fusionnez-la dans Paramètres › Données et aide."
+
+-- EPGP corrections: EP or GP taken back (#511; Modules/Points.lua, UI/PointsPanel.lua, Core/Commands.lua)
+L["Correction"] = "Correction"
+L["%s (EP taken back)"] = "%s (EP retirés)"
+L["%s (GP taken back)"] = "%s (GP retirés)"
+L["Usage: /gos points correct <ep|gp> <name> <amount> [reason]"] = "Utilisation : /gos points correct <ep|gp> <nom> <montant> [raison]"
+L["%s: -%d %s (%s)"] = "%s : -%d %s (%s)"
+L["Corrections are for EPGP: the points are not in EPGP."] = "Les corrections sont pour l'EPGP : les points ne sont pas en EPGP."
+L["Nothing to take back: that is already at its lowest."] = "Rien à retirer : c'est déjà au plus bas."
+L["Take back EP or GP given by mistake (EPGP)"] = "Retirer des EP ou GP donnés par erreur (EPGP)"
+L["Charge as"] = "Débiter en"
+L["Add GP"] = "Ajouter des GP"
+L["Take back EP"] = "Retirer des EP"
+L["Take back GP"] = "Retirer des GP"
+L["No points found for %s."] = "Aucun point trouvé pour %s."
