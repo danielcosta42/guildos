@@ -1137,4 +1137,29 @@ check(LR:Active().model == "rolls" and LM:Rule() == announced and LM:System() ==
 NOW = NOW - 9 * 3600
 LM:CancelRolling()
 
+-- Launch blocker 3: a site raid's rule holds in its own place only, as SiteLoot holds its sheet. Kara's night
+-- rule with the raid group in Zul'Gurub, or still in a city, is not in force; it is kept, and back in Kara it is.
+dawn()
+inRaid = true
+local realInstance = GetInstanceInfo
+GetInstanceInfo = function() return "Zul'Gurub", "raid", 9, "", 20, 0, false, 309 end
+Import:Load(wire("kara1", NOW, jsonOf("dkp")))
+check(LR:Night() == nil and LR:Active().model == "rolls", "Kara's night rule is not in force in Zul'Gurub: " .. tostring(LR:Active().model))
+GetInstanceInfo = function() return "Orgrimmar", "none", 0, "", 0, 0, false, 1 end
+check(LR:Active().model == "rolls", "nor in a city")
+GetInstanceInfo = realInstance
+check(LR:Active().model == "dkp" and GuildOS.db.lootNight.raidId == "kara1", "in Karazhan it is, kept for the night")
+GetInstanceInfo = function() return "Zul'Gurub", "raid", 9, "", 20, 0, false, 309 end
+RT.currentRaid = { raidId = "kara1" }
+check(LR:Active().model == "dkp", "a raid stamped at zone-in is its place already (run out after a wipe)")
+RT.currentRaid = nil
+GetInstanceInfo = realInstance
+-- A night of two places (instanceKeys) holds in either.
+dawn()
+Import:Load(wire("two", NOW, jsonOf("dkp"), ',"instanceKeys":["kara","gruul"]'))
+check(LR.InPlaceOf({ instanceKey = "kara", instanceKeys = { "kara", "gruul" } }) and LR:Active().model == "dkp",
+  "a night of two places holds in its first")
+check(not LR.InPlaceOf({ instanceKey = "gruul" }) and LR.InPlaceOf({ instanceKey = "nowhere-known" }) and LR.InPlaceOf({}),
+  "another place does not hold; a place no map id gives, or none named, cannot be checked and holds")
+
 print(("loot-contract: %d checks passed (%d models play, %d wait)"):format(checks, modelsPlayed, modelsRefused))

@@ -1470,6 +1470,33 @@ function LootRule:NightSystem()
     return sys
 end
 
+-- Whether the player stands in the place a night's roster names (launch blocker 3), as SiteLoot:ActiveRaid
+-- holds its sheet: the site's key of this instance (RaidTracker:RaidKeyOf) is its instanceKey or one of its
+-- instanceKeys. A roster that names no place, or only places no map id of this client gives (a raid of
+-- WoW: Forever nobody has the map id of yet), cannot be checked and holds anywhere, as before.
+local function inPlaceOf(place)
+    local RT = GuildOS.RaidTracker
+    if type(place) ~= "table" or not (RT and RT.RaidKeyOf and GetInstanceInfo) then return true end
+    local keys = {}
+    if type(place.instanceKey) == "string" then keys[#keys + 1] = place.instanceKey end
+    for _, k in ipairs(type(place.instanceKeys) == "table" and place.instanceKeys or {}) do
+        if type(k) == "string" then keys[#keys + 1] = k end
+    end
+    local checkable = false
+    for _, k in ipairs(keys) do
+        if not RT.MakesKey or RT:MakesKey(k) then checkable = true end
+    end
+    if not checkable then return true end
+    local _, _, _, _, _, _, _, instanceID = GetInstanceInfo()
+    local here = instanceID and RT:RaidKeyOf(instanceID)
+    if not here then return false end
+    for _, k in ipairs(keys) do
+        if k == here then return true end
+    end
+    return false
+end
+LootRule.InPlaceOf = inPlaceOf
+
 function LootRule:Night()
     local db = GuildOS.db
     if not db then return nil end
@@ -1493,12 +1520,21 @@ function LootRule:Night()
         if self:Validate(kept.rule) then self.nightKept = kept else kept = nil end
     end
     if not kept and seen and seen.ok and inWindow(roster.startsAt, now) and IsInRaid() then
-        kept = { raidId = roster.raidId, startsAt = roster.startsAt, rule = copyOf(roster.lootRule) }
+        kept = { raidId = roster.raidId, startsAt = roster.startsAt, rule = copyOf(roster.lootRule),
+            instanceKey = roster.instanceKey, instanceKeys = copyOf(roster.instanceKeys) }
         self.nightKept = kept
     end
     db.lootNight = kept
     if not kept then return nil end
     if GuildOS.BaseLootSystem and GuildOS:BaseLootSystem() == "external" then return nil end
+    -- Only in its own place (launch blocker 3): the raid group in another raid, or still in a city, plays the
+    -- guild's rule; the night's stays kept for when it zones in. A raid stamped at zone-in is its place already.
+    -- A rule kept before it carried its place reads it from the roster in hand, when that is its raid's.
+    if not stamped then
+        local place = kept
+        if kept.instanceKey == nil and kept.instanceKeys == nil and roster and roster.raidId == kept.raidId then place = roster end
+        if not inPlaceOf(place) then return nil end
+    end
     return kept.rule
 end
 

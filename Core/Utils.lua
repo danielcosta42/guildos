@@ -389,6 +389,44 @@ function GuildOS:SenderName(sender)
     return first .. " " .. surname
 end
 
+-- Whether a guildmate of the roster other than `whole` has the first name `first` (both lower-case): on WoW:
+-- Forever "Ana" alone may then be either of them, and is neither's.
+function GuildOS:FirstNameTaken(first, whole)
+    for key, m in pairs(self.db and self.db.members or {}) do
+        local name = type(m) == "table" and type(m.name) == "string" and m.name or (type(key) == "string" and key:match("^([^-]+)"))
+        if name then
+            local low = name:lower()
+            if low ~= whole and low:match("^%S+") == first and low:find(" ", 1, true) then return true end
+        end
+    end
+    return false
+end
+
+-- Who is in the group, by lower-case name: { [name] = classFile }, and { [name] = whole name } beside it, for
+-- the units `prefix`1 to `prefix``n`. On WoW: Forever each one under the whole "First Surname"
+-- (Compat.UnitWholeName), and under the first name alone too when no other member has it and no other
+-- guildmate of the roster either (FirstNameTaken), so a list kept by first name (an old wishlist line, a
+-- sheet typed in game) still finds them. What is recorded is the whole name the second table gives, never the
+-- first name the list held.
+function GuildOS:GroupNameMap(prefix, n)
+    local map, wholes, firsts = {}, {}, {}
+    for i = 1, n or 0 do
+        local name, _, classFile = GuildOS.Compat.UnitWholeName(prefix .. i)
+        if name then
+            local low = name:lower()
+            map[low], wholes[low] = classFile or "UNKNOWN", name
+            local first = hasSurnames() and low:find(" ", 1, true) and low:match("^%S+")
+            if first then firsts[first] = (firsts[first] == nil) and { classFile or "UNKNOWN", name } or false end
+        end
+    end
+    for first, one in pairs(firsts) do
+        if one and map[first] == nil and not self:FirstNameTaken(first, one[2]:lower()) then
+            map[first], wholes[first] = one[1], one[2]
+        end
+    end
+    return map, wholes
+end
+
 -- A name without its realm, the short form a ban, a roster event and the officer check compare: the roster's
 -- whole "First Surname" on WoW: Forever (SenderName), what comes before the first hyphen elsewhere.
 function GuildOS:ShortName(name)
