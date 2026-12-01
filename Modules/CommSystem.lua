@@ -49,6 +49,46 @@ local ALT_LINK_MARK = { v = 2 }
 -- The officers' safe list and nicknames (issue #429) on a sync request's answer at most once per 10 minutes.
 CommSystem.MARKS_BACKFILL_GAP = 600
 
+-- /gos perf's row names, made once per kind (issue #499: a string joined for every message, 900 a minute, on the
+-- path where GuildOS's garbage was measured at 640 KB/s).
+-- A peer chooses the type it sends: past LABELS_MAX names a cache starts again.
+local inLabels, outLabels, nLabels, LABELS_MAX = {}, {}, 0, 256
+local function label(cache, prefix, kind)
+    local l = cache[kind]
+    if l then return l end
+    l = prefix .. tostring(kind)
+    if kind ~= nil then
+        if nLabels >= LABELS_MAX then inLabels, outLabels, nLabels = {}, {}, 0; return l end
+        cache[kind], nLabels = l, nLabels + 1
+    end
+    return l
+end
+local function inLabel(kind) return label(inLabels, "guild sync in ", kind) end
+local function outLabel(kind) return label(outLabels, "guild sync out ", kind) end
+CommSystem._InLabel, CommSystem._OutLabel = inLabel, outLabel
+
+-- Whether a sender is this client's own character, worked out once per sender and character (on WoW: Forever,
+-- SenderName cuts, strips and lowers strings: every message did it). Reset when the character's name or key changes.
+local selfSenders, selfSendersName, selfSendersKey, nSelfSenders = {}, nil, nil, 0
+local function isOwnSender(sender)
+    local myName = GuildOS.Compat.PlayerName()
+    local myKey = GuildOS:GetPlayerKey(myName)   -- the realm it carries can come late (a key without one at first)
+    if myName ~= selfSendersName or myKey ~= selfSendersKey or nSelfSenders >= 4096 then
+        selfSenders, selfSendersName, selfSendersKey, nSelfSenders = {}, myName, myKey, 0
+    end
+    local mine = selfSenders[sender]
+    if mine == nil then
+        -- WoW: Forever writes a surname with a hyphen ("Ana-Costa") where PlayerName says "Ana Costa" (#448).
+        mine = sender == myName or sender == myKey
+            or (GuildOS.SenderName and GuildOS:SenderName(sender) == myName) or false
+        selfSenders[sender], nSelfSenders = mine, nSelfSenders + 1
+    end
+    return mine
+end
+
+-- The chunks of a long message joined into this one buffer, emptied after (a new table a message before).
+local chunkParts = {}
+
 function CommSystem:Initialize()
     -- Addon messages on Guild OS's prefix.
     local frame = CreateFrame("Frame")
@@ -59,7 +99,7 @@ function CommSystem:Initialize()
             local st, t = GuildOS.State.comm, GuildOS.Perf:Start()
             st.recvKind = nil
             CommSystem:OnMessageReceived(msg, channel, sender)
-            GuildOS.Perf:Stop("guild sync in " .. (st.recvKind or "chunk"), t, #msg)
+            GuildOS.Perf:Stop(inLabel(st.recvKind or "chunk"), t, #msg)
         end
     end)
 
@@ -199,7 +239,7 @@ function CommSystem:SendMessage(msgType, data, target, priority, kind, channel)
     local t = GuildOS.Perf:Start()
     local compressed = LibDeflate:CompressDeflate(payload)
     local encoded = LibDeflate:EncodeForWoWAddonChannel(compressed)
-    GuildOS.Perf:Stop("guild sync out " .. (kind or msgType), t, #encoded)
+    GuildOS.Perf:Stop(outLabel(kind or msgType), t, #encoded)
 
     local len = #encoded
     if len <= 250 then
@@ -305,12 +345,7 @@ end
 -- chunk; every chunk of one message travels over the same distribution.
 function CommSystem:OnMessageReceived(msg, channel, sender)
     -- Don't process our own messages
-    -- WoW: Forever writes a surname with a hyphen ("Ana-Costa") where PlayerName says "Ana Costa" (#448).
-    local myName = GuildOS.Compat.PlayerName()
-    if sender == myName or sender == GuildOS:GetPlayerKey(myName)
-        or (GuildOS.SenderName and GuildOS:SenderName(sender) == myName) then
-        return
-    end
+    if type(sender) ~= "string" or isOwnSender(sender) then return end
 
     local encoded
     local prefix = msg:sub(1, 2)
@@ -356,11 +391,13 @@ function CommSystem:OnMessageReceived(msg, channel, sender)
         end
 
         -- All chunks received, reassemble
-        local parts = {}
-        for i = 1, pending.total do
+        local parts = chunkParts
+        local n = pending.total
+        for i = 1, n do
             parts[i] = pending.chunks[i] or ""
         end
-        encoded = table.concat(parts)
+        encoded = table.concat(parts, "", 1, n)
+        for i = #parts, 1, -1 do parts[i] = nil end
         self.pendingMessages[key] = nil
     else
         -- Legacy (untagged) message — treat as single
@@ -760,7 +797,7 @@ function CommSystem:_Answer(now)
 
         if GuildOS:IsOfficer() and GuildOS.RosterLog then
             C_Timer.After(5.5, function()
-                GuildOS.RosterLog:Backfill()
+                GuildOS.RosterLog:Backfill(now)  -- a NOW request (/gos sync) always gets the tail
             end)
         end
 
