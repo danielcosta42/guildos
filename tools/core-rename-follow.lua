@@ -252,4 +252,89 @@ CM:ImportFromSite(package(2000, { { tag = "a", name = "Beta", size = 10, members
 check(GuildOS.db.cores["Beta"] and GuildOS.db.cores["Beta"].discordTag == "a" and GuildOS.db.cores["Gama"].discordTag == "b"
   and count(GuildOS.db.cores) == 2 and said(TAKEN) == 0, "a chain of renames settles in one import, saying nothing")
 
+-- ── A blocked officer's backfill does not rename the others' core back (review of 0d82875) ──
+-- Officer A: the Discord renamed Alfa to Beta, but A has an officers' Beta, so A's core stays Alfa.
+-- A newer package (same names) moves A's mark on; its backfill must not tell B the core is "Alfa".
+CM = load()
+GuildOS.db.cores["Beta"] = { name = "Beta", members = {} }
+local function ab(at, name) return package(at, { { tag = "alfa", name = name, size = 10, members = {} } }) end
+CM:ImportFromSite(ab(1000, "Alfa"), 1000)
+CM:ImportFromSite(ab(2000, "Beta"), 2000)
+CM:ImportFromSite(ab(3000, "Beta"), 3000)
+check(GuildOS.db.cores["Alfa"] and GuildOS.db.cores["Alfa"].discordTag == "alfa" and GuildOS.db.cores["Beta"].discordTag == nil,
+  "officer A: the follow is blocked, the core keeps its old name")
+sent = {}
+GuildOS.State.coreBackfillAt = nil
+CM:BackfillDiscord()
+local backfill
+for _, s in ipairs(sent) do if s.act == "discordList" and s.data.tag == "alfa" then backfill = s end end
+check(backfill and backfill.data.at == 3000 and backfill.data.discordName == "Beta",
+  "A's backfill says the Discord's name for the core, not the old one it is stuck on: " .. tostring(backfill and backfill.data.discordName))
+-- Officer B followed at 2000.
+CM = load()
+CM:ImportFromSite(ab(1000, "Alfa"), 1000)
+CM:ImportFromSite(ab(2000, "Beta"), 2000)
+local bCore = GuildOS.db.cores["Beta"]
+check(bCore and bCore.discordTag == "alfa", "officer B followed the rename")
+handlers["core.roster"]({ act = "discordList", data = backfill.data }, "OfficerA-Firemaw")
+check(GuildOS.db.cores["Beta"] == bCore and GuildOS.db.cores["Alfa"] == nil,
+  "A's newer backfill does not rename B's core back")
+-- A core from before `discordSiteName`, blocked: its old Discord name never goes out with a newer time.
+CM = load()
+GuildOS.db.cores["Alfa"] = { name = "Alfa", members = {}, discordTag = "alfa", discordName = "Alfa", discordNameAt = 1000 }
+GuildOS.db.discordAt = 3000
+sent = {}
+CM:BackfillDiscord()
+check(sent[1] and sent[1].data.at == 3000 and sent[1].data.discordName == nil,
+  "a name older than the list's time is not sent with it")
+
+-- ── A swap settles in one import (review of 0d82875) ─────────────────
+CM = load()
+CM:ImportFromSite(package(1000, { { tag = "a", name = "Alfa", size = 10, members = {} },
+  { tag = "b", name = "Beta", size = 10, members = {} } }), 1000)
+local coreA, coreB = GuildOS.db.cores["Alfa"], GuildOS.db.cores["Beta"]
+CM:GetPointsDB("Alfa").standings.Ana = { current = 11 }
+CM:GetPointsDB("Beta").standings.Ana = { current = 22 }
+GuildOS.db.raidTracker.attendance["Alfa"] = { ["Ana-Firemaw"] = { raids = 1 } }
+GuildOS.db.raidTracker.attendance["Beta"] = { ["Ana-Firemaw"] = { raids = 2 } }
+local swap = package(2000, { { tag = "a", name = "Beta", size = 10, members = {} },
+  { tag = "b", name = "Alfa", size = 10, members = {} } })
+CM:ImportFromSite(swap, 2000)
+check(GuildOS.db.cores["Beta"] == coreA and GuildOS.db.cores["Alfa"] == coreB and count(GuildOS.db.cores) == 2,
+  "Alfa and Beta swapped on Discord: the two cores swap names here, in one import")
+check(coreA.points.standings.Ana.current == 11 and coreB.points.standings.Ana.current == 22
+  and GuildOS.db.raidTracker.attendance["Beta"]["Ana-Firemaw"].raids == 1
+  and GuildOS.db.raidTracker.attendance["Alfa"]["Ana-Firemaw"].raids == 2,
+  "each with its own points and attendance, none merged")
+check(said(TAKEN) == 0 and GuildOS.db.cores["a"] == nil and GuildOS.db.cores["b"] == nil,
+  "no notice, and no core left under the tag it stepped aside to")
+CM:ImportFromSite(swap, 2000)
+check(GuildOS.db.cores["Beta"] == coreA and GuildOS.db.cores["Alfa"] == coreB and said(TAKEN) == 0,
+  "the same package again changes nothing")
+-- A core that keeps its name (linked by hand) is never stepped aside for a swap.
+CM = load()
+GuildOS.db.cores["Quinta"] = { name = "Quinta", members = {}, discordTag = "q", discordName = "Q Discord", linkAt = 500 }
+GuildOS.db.cores["Sexta"] = { name = "Sexta", members = {}, discordTag = "s", discordName = "Sexta", discordNameAt = 1000 }
+CM:ImportFromSite(package(2000, { { tag = "q", name = "Sexta", size = 10, members = {} },
+  { tag = "s", name = "Quinta", size = 10, members = {} } }), 2000)
+check(GuildOS.db.cores["Quinta"].discordTag == "q" and GuildOS.db.cores["Sexta"].discordTag == "s" and count(GuildOS.db.cores) == 2,
+  "a core linked by hand keeps its name, and the other is not moved aside for it")
+
+-- ── A reversed chain of four settles in one import, with no notice ────
+CM = load()
+local function chain(at, names)
+  local out = {}
+  for i, tag in ipairs({ "a", "b", "c", "d" }) do out[i] = { tag = tag, name = names[i], size = 10, members = {} } end
+  return package(at, out)
+end
+CM:ImportFromSite(chain(1000, { "A", "B", "C", "D" }), 1000)
+local was = {}
+for _, n in ipairs({ "A", "B", "C", "D" }) do was[n] = GuildOS.db.cores[n] end
+-- Listed so each rename waits on the one after it: A to B, B to C, C to D, D to E.
+CM:ImportFromSite(chain(2000, { "B", "C", "D", "E" }), 2000)
+check(GuildOS.db.cores["B"] == was.A and GuildOS.db.cores["C"] == was.B and GuildOS.db.cores["D"] == was.C
+  and GuildOS.db.cores["E"] == was.D and GuildOS.db.cores["A"] == nil and count(GuildOS.db.cores) == 4,
+  "a reversed chain of four renames settles in one import")
+check(said(TAKEN) == 0, "with no notice")
+
 print(string.format("core-rename-follow: %d checks passed", checks))

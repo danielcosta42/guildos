@@ -1716,9 +1716,14 @@ end
 -- was taken from. The site's package (`heard` false) is the Discord's word and follows unless older
 -- than that; another officer's list (`heard` true) only when strictly newer. So an officer's client
 -- that kept the old name (an older addon, or the new name taken there) and sends it again, with the
--- same time or an older one, never renames the core back. `quiet`: the import's first pass, whose
--- collision may clear once another core of the package has moved, says nothing. Returns the core's
--- name now.
+-- same time or an older one, never renames the core back. `discordSiteName` is the Discord's latest
+-- name for the core with that time, recorded even when the core could not follow it (a name taken
+-- here): it is what this client tells the other officers (BackfillDiscord), never `discordName`, which
+-- stays the old name while a follow is blocked and, sent with a newer time, renamed their core back
+-- (review of 0d82875). `quiet`: the import's rename passes, whose collision may clear once another
+-- core of the package has moved, say nothing. Returns the core's name now, and the name of the core
+-- that holds the Discord's when that alone kept it from following.
+local followAll, siteNameFor
 local function followName(self, name, discordName, at, heard, tag, quiet)
     local core = GuildOS.db.cores[name]
     -- A name past 48 bytes is followed cut (discordNameHere), never left behind for being long.
@@ -1728,6 +1733,8 @@ local function followName(self, name, discordName, at, heard, tag, quiet)
     at = tonumber(at)
     local nameAt = tonumber(core.discordNameAt)
     if nameAt and (heard and (not at or at <= nameAt) or (not heard and at and at < nameAt)) then return name end
+    core.discordSiteName = discordName
+    if at and at > (nameAt or 0) then core.discordNameAt = at end
     local before = core.discordName
     local follow
     -- A core imported by a version from before `discordName` (#339) has none: the first package after
@@ -1755,10 +1762,9 @@ local function followName(self, name, discordName, at, heard, tag, quiet)
             core.discordNameTaken = discordName
             GuildOS:Print(string.format(L["The core %s is called %s on Discord now, but another core here has that name: it keeps its own until that one is renamed or deleted."], name, discordName))
         end
-        return name
+        return name, discordName
     end
     core.discordName, core.discordNameTaken = discordName, nil
-    if at and at > (nameAt or 0) then core.discordNameAt = at end
     if follow then
         moveCore(name, discordName)
         return discordName
@@ -1819,6 +1825,53 @@ local function holderOf(tag)
         if type(core) == "table" and core.discordTag == tag then return name end
     end
     return nil
+end
+
+-- The renames of one package, before anything else of it (web #928; review of 0d82875). A core the
+-- Discord renamed into a name another Discord core here still has, that one renamed in the same
+-- package, follows once the other has moved: passes until nothing moves, so a chain in any order
+-- (Alfa to Beta, Beta to Gama, Gama to Delta, in reverse) settles in this import, with no notice. A
+-- cycle (Alfa and Beta swapped) never frees a name by itself: when every core still blocked is blocked
+-- by another that is blocked too, one of them steps aside to its tag (tag-N when taken), a name it
+-- follows from on the next pass, and the others then move into place. Only between cores of the
+-- package that would follow: a core that keeps its name (linked by hand, an officers' name) is never
+-- moved aside. Bounded: every pass moves a core or ends.
+local function stepAsideName(tag)
+    local name, n = tag, 2
+    while GuildOS.db.cores[name] do
+        name = string.format("%s-%d", tag, n)                 -- a core name, not a member key
+        n = n + 1
+    end
+    return name
+end
+followAll = function(self, list, at)
+    local entries = {}
+    for _, c in ipairs(list) do
+        if type(c) == "table" and type(c.tag) == "string" and c.tag ~= "" and type(c.name) == "string" then
+            entries[#entries + 1] = c
+        end
+    end
+    for _ = 1, 2 * #entries + 2 do
+        local moved, blocked, blockedBy = false, {}, {}
+        for _, c in ipairs(entries) do
+            local here = holderOf(c.tag)
+            if here then
+                local now, by = followName(self, here, c.name, at, false, c.tag, true)
+                if now ~= here then moved = true elseif by then
+                    blocked[#blocked + 1] = { here = here, tag = c.tag }
+                    blockedBy[here] = by
+                end
+            end
+        end
+        if not moved then
+            local aside
+            for _, b in ipairs(blocked) do
+                if blockedBy[blockedBy[b.here]] then aside = b; break end
+            end
+            if not aside then return end
+            moveCore(aside.here, stepAsideName(aside.tag))
+        end
+    end
 end
 
 ----------------------------------------------------------------------
@@ -2198,15 +2251,7 @@ function CoreManager:ImportFromSite(data, at, received)
     if at and isStale(at) then return {}, 0, true end
     if received ~= nil and beforeRelease(received) then return {}, 0, true end
     local cores, sent, catalog = {}, {}, {}
-    -- The renames first (web #928): a core the Discord renamed into a name another Discord core here
-    -- still has, that one renamed in the same package (Alfa to Beta, Beta to Gama), is followed once the
-    -- other has moved, in this import rather than the next.
-    for _ = 1, 2 do
-        for _, c in ipairs(data.cores) do
-            local here = type(c) == "table" and type(c.tag) == "string" and c.tag ~= "" and holderOf(c.tag)
-            if here then followName(self, here, c.name, at, false, c.tag, true) end
-        end
-    end
+    followAll(self, data.cores, at)
     for _, c in ipairs(data.cores) do
         if type(c) == "table" and type(c.tag) == "string" and c.tag ~= "" and type(c.name) == "string"
             and type(c.members) == "table" then
@@ -2385,6 +2430,16 @@ end
 -- one answer serves every member online, and a request inside the gap gets one more at its end. Releases
 -- are not sent again.
 CoreManager.BACKFILL_GAP = 120
+-- The Discord name a list sent at `at` may carry (review of 0d82875): the package's name for the core
+-- (`discordSiteName`, recorded even when this client could not follow it), and only when it is as new
+-- as `at`; else none, and the receiver follows nothing from this list. Never `discordName`: kept old
+-- while a follow is blocked here, it went out with the newer time and renamed the others' core back.
+-- A core from before `discordSiteName` sends its `discordName` only with the time it was taken from.
+siteNameFor = function(core, at)
+    local nameAt = tonumber(core.discordNameAt)
+    if at and not (nameAt and nameAt >= at) then return nil end
+    return core.discordSiteName or (nameAt and core.discordName) or nil
+end
 function CoreManager:BackfillDiscord()
     -- no mark (an import from before the site dated its packages): sent without one, so only a client that
     -- has no mark either takes it
@@ -2408,7 +2463,7 @@ function CoreManager:BackfillDiscord()
         if core.discordTag then
             GuildOS.SyncService:Publish("core.roster", "discordList", {
                 coreName = name, list = discordPeople(self, name), size = self:GetRaidSize(name), tag = core.discordTag,
-                waiting = core.discordWaiting, at = at, linkAt = core.linkAt, discordName = core.discordName,
+                waiting = core.discordWaiting, at = at, linkAt = core.linkAt, discordName = siteNameFor(core, at),
                 seenAt = self:LinkSeenAt(), parent = core.discordParent or "", pool = core.pointsPool or "own",
                 targets = core.roleTargets,   -- as stored: nil (never heard) leaves the receiver's as they are
             })
