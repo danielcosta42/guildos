@@ -360,9 +360,17 @@ function Points:ApplyEntry(e, pool)
     -- A bank donation's EP (Snuchyboochy): its ledger line, granted once, on every officer's client.
     if type(e.lid) == "string" then self:NoteBankDone(pool, e.lid, e.bt, e.bs) end
     local log = pool.log
+    -- An undo of a manual entry (#511) names the entry it takes back: that line reads undone here too.
+    if type(e.uop) == "string" then
+        for _, row in ipairs(log) do
+            if row.op == e.uop then row.undone = true; break end
+        end
+    end
+    -- The op, the side and the manual mark stay on the line, for the undo of the last manual entry.
     table.insert(log, 1, {
         ts = e.ts, key = e.key, name = e.name, delta = e.delta,
         reason = e.reason, author = e.author, kind = e.kind, rk = e.rk, lid = e.lid,
+        op = e.op, acct = e.acct, m = e.m and true or nil, uop = e.uop,
     })
     while #log > LOG_MAX do table.remove(log) end
 end
@@ -513,6 +521,10 @@ function Points:EarnEntry(key, amount, reason, kind, rk)
     return e
 end
 
+-- Set while the award row (or /gos points) makes an entry: the entry is marked manual (`m`), for the
+-- undo of the last manual entry (#511). A loot charge or a raid's award is never one.
+local manualRow = false
+
 -- Award (positive) or charge (negative) a single player. reason is free text. An award is held to the
 -- caps; a refund or an undo (any other kind) is not.
 function Points:Adjust(key, amount, reason, kind, rk)
@@ -528,6 +540,7 @@ function Points:Adjust(key, amount, reason, kind, rk)
         e = self:MakeEntry(key, amount, reason, kind)
         if self:GetMode() == "epgp" then e.acct = amount < 0 and "gp" or (kind == "undo" and "gp" or "ep") end
     end
+    if manualRow then e.m = 1 end
     self:ApplyEntry(e)
     self:MarkApplied(e.op)
     publishDelta({ e })
@@ -552,22 +565,126 @@ end
 -- how many times or how many points, and whether it is an award or a charge. A named reason given is
 -- its points `times` over, held to its weekly cap; charged, it takes its points `times` over. A typed
 -- reason moves `amount` points. Returns the entry, or nil and why ("name", "amount", "reason").
-function Points:AwardRow(spec)
-    spec = spec or {}
+-- In EPGP a charge may instead take back (`spec.take`, "ep" or "gp") what was given or charged by
+-- mistake (#511, Points:Correct); in DKP `take` is ignored and a charge is a charge, as before. Every
+-- entry the row makes is marked manual, for Points:UndoLastManual.
+local function awardRow(self, spec)
     local name = strtrim(tostring(spec.name or ""))
     if name == "" then return nil, "name" end
     local key = self:KeyOf(name)
     local times = math.max(1, math.floor(tonumber(spec.times) or 1))
+    local take = spec.charge and (spec.take == "ep" or spec.take == "gp") and self:GetMode() == "epgp" and spec.take
     if spec.reason then
         local r = self:GetReason(spec.reason)
         if not r then return nil, "reason" end
+        if take then return self:Correct(key, take, r.value * times, r.name) end
         if spec.charge then return self:Charge(key, r.value * times, r.name) end
         return self:AwardReason(key, r.key, times)
     end
     local amount = math.abs(math.floor(tonumber(spec.amount) or 0))
     if amount == 0 then return nil, "amount" end
     local note = strtrim(tostring(spec.note or ""))
+    if take then return self:Correct(key, take, amount, note) end
     return self:Adjust(key, spec.charge and -amount or amount, note, spec.charge and "spend" or "award")
+end
+
+function Points:AwardRow(spec)
+    manualRow = true
+    local ok, e, why = pcall(awardRow, self, spec or {})
+    manualRow = false
+    if not ok then error(e, 0) end
+    return e, why
+end
+
+-- An EPGP correction (#511): takes back `amount` of a player's EP ("ep") or GP ("gp"), what an officer
+-- gave or charged by mistake. Never below nothing: EP stops at 0 and GP at the base GP (what was spent
+-- stops at 0, as ApplyEntry holds it), and the entry says what was taken. Returns the entry, or nil and
+-- why ("officer", "mode", "acct", "amount", "floor").
+--
+-- Its own kind, "correct", with its side named (`acct`). Every client since EPGP's two sides (#319)
+-- applies an entry by its side and sign alone, keeps its kind only for the history, and already
+-- applies these very shapes: EP taken is a decay's EP line (acct "ep", delta < 0), GP taken an undo's
+-- (acct "gp", delta > 0). A client from before #319 reads the side from the sign, as it does a decay or
+-- an undo, so a snapshot follows, as it does after those.
+function Points:Correct(key, acct, amount, reason)
+    if not GuildOS:IsOfficer() then
+        GuildOS:Print(L["|cffFF4444Points are officer-managed.|r"])
+        return nil, "officer"
+    end
+    if self:GetMode() ~= "epgp" then return nil, "mode" end
+    if acct ~= "ep" and acct ~= "gp" then return nil, "acct" end
+    amount = math.abs(math.floor(tonumber(amount) or 0))
+    if not key or amount == 0 then return nil, "amount" end
+    local s = standings()[key]
+    local held = math.max(0, tonumber(s and (acct == "ep" and s.earned or s.spent)) or 0)
+    amount = math.min(amount, held)
+    if amount == 0 then return nil, "floor" end
+    reason = strtrim(tostring(reason or ""))
+    if reason == "" then reason = L["Correction"] end
+    local e = self:MakeEntry(key, acct == "ep" and -amount or amount,
+        string.format(acct == "ep" and L["%s (EP taken back)"] or L["%s (GP taken back)"], reason), "correct")
+    e.acct = acct
+    if manualRow then e.m = 1 end
+    self:ApplyEntry(e)
+    self:MarkApplied(e.op)
+    publishDelta({ e })
+    self:BroadcastSnapshot()
+    self:Refresh()
+    return e
+end
+
+-- Takes back the last manual entry this officer made in the pool (the award row or /gos points), the
+-- way /gos lm undo does for loot (#511): the same amount off the same side, in an entry of its own that
+-- names the one it undoes (`uop`), so every client marks that line undone. Returns the entry, or nil
+-- and what to say.
+function Points:UndoLastManual()
+    if not GuildOS:IsOfficer() then return nil, L["Only an officer can undo an entry."] end
+    local me = GuildOS.Compat.PlayerName()
+    local row
+    for _, r in ipairs(self:Pool().log) do
+        if r.m and r.author == me and not r.undone and type(r.op) == "string" and (tonumber(r.delta) or 0) ~= 0 then
+            row = r
+            break
+        end
+    end
+    if not row then return nil, L["No manual entry to undo."] end
+    local e = self:MakeEntry(row.key, -row.delta, L["Undo: "] .. (row.reason or ""), "correct")
+    if row.name then e.name = row.name end
+    -- Off the side it went on: an EPGP line's own, else an award's earned or a charge's spent.
+    e.acct = row.acct or (row.delta > 0 and "ep" or "gp")
+    e.uop = row.op
+    self:ApplyEntry(e)
+    self:MarkApplied(e.op)
+    publishDelta({ e })
+    self:BroadcastSnapshot()
+    self:Refresh()
+    return e
+end
+
+-- /gos points correct <ep|gp> <name> <amount> [reason] and /gos points undo (#511). Returns what to say.
+function Points:Command(rest)
+    rest = strtrim(tostring(rest or ""))
+    local verb, tail = rest:match("^(%S+)%s*(.-)$")
+    verb = verb and verb:lower()
+    if verb == "undo" then
+        local e, why = self:UndoLastManual()
+        if not e then return why end
+        return string.format(L["Undone: %s, %+d (%s)"], e.name or "?", e.delta or 0, e.reason or "")
+    end
+    if verb == "correct" then
+        local acct, name, amount, note = tail:match("^(%a+)%s+(%S+)%s+(%d+)%s*(.-)$")
+        acct = acct and acct:lower()
+        if acct ~= "ep" and acct ~= "gp" then return L["Usage: /gos points correct <ep|gp> <name> <amount> [reason]"] end
+        manualRow = true
+        local ok, e, why = pcall(self.Correct, self, self:KeyOf(name), acct, amount, note)
+        manualRow = false
+        if not ok then error(e, 0) end
+        if e then return string.format(L["%s: -%d %s (%s)"], e.name or "?", math.abs(e.delta or 0), acct:upper(), e.reason or "") end
+        if why == "mode" then return L["Corrections are for EPGP: the points are not in EPGP."] end
+        if why == "floor" then return L["Nothing to take back: that is already at its lowest."] end
+        return why ~= "officer" and L["Usage: /gos points correct <ep|gp> <name> <amount> [reason]"] or nil
+    end
+    return nil
 end
 
 -- One of the points' settings of a core's pool ("" the guild's), from the Accounts tab (issue #346):
