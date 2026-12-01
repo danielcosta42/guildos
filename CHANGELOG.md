@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.9.10] - 2026-12-01
+
+### Other
+- Faster tabs and less memory: the window builds each screen the first time you open it.
+
+
 ## [2.9.9] - 2026-12-01
 
 ### Other

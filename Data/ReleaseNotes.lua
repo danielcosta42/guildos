@@ -3,8 +3,8 @@
 -- What's new opens with them at the first login with this version (Modules/Onboarding.lua).
 ----------------------------------------------------------------------
 GuildOS.RELEASE_NOTES = {
-    version = "2.9.9",
+    version = "2.9.10",
     lines = {
-        "Fewer stutters: guild bank, map and audit sync no longer do heavy work in the frame a message arrives."
+        "Faster tabs and less memory: the window builds each screen the first time you open it."
     },
 }
