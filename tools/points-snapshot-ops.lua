@@ -1,15 +1,17 @@
--- A points snapshot never wipes another officer's entries (launch blocker 1), run against the real
--- Core/Core.lua, Core/Compat.lua, Core/Utils.lua, Modules/CoreManager.lua, Modules/Points.lua and
--- Modules/SyncService.lua, with two officers' clients (and a third) in one state, each with its own
--- saved variables, and what one publishes handed to the other:
---   * a snapshot carries the ops its standings hold; the receiver plays again on top the entries of its own
---     history the sender lacks, and tells them to the guild again so the sender gets them;
---   * an op a snapshot holds is never applied again when its entry arrives later;
---   * a snapshot that lists only its newest ops says from when it vouches: nothing older is played twice;
---   * a snapshot from a client from before (no ops) never replaces standings this client moved since its
---     last snapshot: it keeps its own, and an officer answers with its own snapshot; with nothing moved
---     it is taken, as before;
---   * what a client from before reads of a new snapshot is what it always read;
+-- Points snapshots never destroy points held elsewhere, and a client that missed entries catches up (launch
+-- blocker 1), run against the real Core/Core.lua, Core/Compat.lua, Core/Utils.lua, Modules/CoreManager.lua,
+-- Modules/Points.lua and Modules/SyncService.lua, with up to five clients in one state, each with its own
+-- saved variables, what one publishes handed to the others and the timers run in order:
+--   * a settings change carries no standings, and merges key by key: the newest edit of each key wins, an item
+--     price and a named reason each on its own, a client from before's only where no edit was stamped;
+--   * a snapshot's standings are taken only by a fresh install, or from a Send to guild or an answer whose
+--     sender holds every op the receiver holds (op by op in the newest, bucket by bucket beyond); the extra
+--     it holds is what the receiver lacked;
+--   * otherwise the receiver keeps its standings, tells again what the sender lacks, answers a Send to guild
+--     (never an answer: no ping-pong), and probes when the sender holds what it lacks;
+--   * a probe after an absence brings what was missed, through one answer, with no storm of officers;
+--   * the third-review cases: ping-pong over 1200 and 600 entries, and catching up after 1200 entries;
+--   * a client from before: its snapshot never replaces standings; what it reads of the new ones;
 --   * a correction and a decay send no snapshot unless a client from before EPGP's two sides is around.
 --
 --   luajit -e 'ADDON="."' tools/points-snapshot-ops.lua
@@ -66,7 +68,6 @@ dofile(ADDON .. "/Modules/SyncService.lua")
 local P, SS = GuildOS.Points, GuildOS.SyncService
 GuildOS.IsOfficer = function() return true end
 GuildOS.IsOfficerByName = function() return true end
-P.RECONCILE_WAIT = 0
 local function K(name) return GuildOS:GetPlayerKey(name) end
 
 local function copy(v)
@@ -76,32 +77,40 @@ local function copy(v)
   return t
 end
 
--- One client: its own saved variables and its player's name.
-local clients = {}
+-- One client: its own saved variables, its player's name and the module's session state.
+local clients, states = {}, {}
 local function client(name)
   local db = { settings = { lootSystem = "dkp" }, members = {}, altLinks = {}, cores = {}, lootHistory = {},
     points = {}, raidTracker = { sessions = {}, attendance = {}, deletedSessions = {}, currentGroupTag = "" } }
-  clients[name] = db
+  clients[name], states[name] = db, {}
   return db
 end
+local SESSION = { "probedAt", "answered", "told", "oldSidesAt" }
 local outbox = {}
 SS.Publish = function(_, dom, act, data, opts)
   outbox[#outbox + 1] = { dom = dom, act = act, data = copy(data), rev = opts and opts.rev, from = player, av = GuildOS.VERSION }
 end
 local function as(name, fn)
   local was, wasDb = player, GuildOS.db
+  if was and states[was] then for _, f in ipairs(SESSION) do states[was][f] = P[f] end end
   player, GuildOS.db = name, clients[name]
+  for _, f in ipairs(SESSION) do P[f] = states[name][f] end
   local r = fn()
+  for _, f in ipairs(SESSION) do states[name][f] = P[f] end
   player, GuildOS.db = was, wasDb
+  if was and states[was] then for _, f in ipairs(SESSION) do P[f] = states[was][f] end end
   return r
 end
+-- The timers: run in the order they fall due, each as the client that set it.
+local timers = {}
+GuildOS.Compat.After = function(delay, fn) timers[#timers + 1] = { at = NOW + delay, n = #timers, who = player, fn = fn } end
 local function boot(name)
   client(name)
   as(name, function() P:Initialize(); SS:Initialize(); GuildOS.db.points.mode = "dkp" end)
+  for i = #timers, 1, -1 do if timers[i].who == name then table.remove(timers, i) end end   -- its login probe: run by hand
 end
--- What `name` published since `mark`, handed to `to` (or kept back when `to` is nil).
 local function deliver(env, to, av)
-  as(to, function() P:OnSync({ act = env.act, data = copy(env.data), rev = env.rev, av = av or env.av }) end)
+  as(to, function() P:OnSync({ act = env.act, data = copy(env.data), rev = env.rev, av = av or env.av }, env.from) end)
 end
 local function take(fromMark)
   local list = {}
@@ -110,27 +119,44 @@ local function take(fromMark)
 end
 local function get(name, who) return as(name, function() return P:Get(K(who)) end) end
 local function tick() NOW = NOW + 7 end
-
-boot("Ann"); boot("Bob"); boot("Cid")
-local function sendAll(m, tos) for _, env in ipairs(take(m)) do for _, t in ipairs(tos) do deliver(env, t) end end end
--- Everything published since `m` goes to every client but its sender, round after round, until nothing new.
+local function sendAll(m, tos) for _, env in ipairs(take(m)) do for _, t in ipairs(tos) do if t ~= env.from then deliver(env, t) end end end end
+-- Everything published since `m` goes to every client of `who` but its sender, and the timers run, until
+-- nothing is left. Returns the rounds and the envelopes by action.
 local function settle(m, who, limit)
-  local rounds, snaps = 0, 0
-  while #outbox > m and rounds < (limit or 20) do
-    local batch = take(m); m = #outbox; rounds = rounds + 1
-    for _, env in ipairs(batch) do
-      if env.act == "snapshot" then snaps = snaps + 1 end
-      for _, t in ipairs(who) do if t ~= env.from then deliver(env, t) end end
+  local rounds, count = 0, { snapshot = 0, delta = 0, probe = 0, answer = 0 }
+  while rounds < (limit or 200) do
+    if #outbox > m then
+      local batch = take(m); m = #outbox; rounds = rounds + 1
+      for _, env in ipairs(batch) do
+        count[env.act] = (count[env.act] or 0) + 1
+        if env.act == "snapshot" and env.data.kind == "answer" then count.answer = count.answer + 1 end
+        for _, t in ipairs(who) do if t ~= env.from then deliver(env, t) end end
+      end
+    elseif #timers > 0 then
+      table.sort(timers, function(a, b) if a.at ~= b.at then return a.at < b.at end return a.n < b.n end)
+      local t = table.remove(timers, 1)
+      if t.at > NOW then NOW = t.at end
+      local inGroup = false
+      for _, w in ipairs(who) do if w == t.who then inGroup = true end end
+      if inGroup then as(t.who, t.fn) end
+    else
+      break
     end
   end
-  return rounds, snaps
+  return rounds, count
 end
+local function same(names, who, want)
+  for _, n in ipairs(names) do if get(n, who) ~= want then return false end end
+  return true
+end
+local function all(names, who) local t = {} for _, n in ipairs(names) do t[#t + 1] = n .. "=" .. get(n, who) end return table.concat(t, " ") end
 
 -- ── A settings change carries no standings ──────────────────────────
-tick()
-local mark = #outbox
+boot("Ann"); boot("Bob"); boot("Cid")
+local ABC = { "Ann", "Bob", "Cid" }
+tick(); local mark = #outbox
 as("Ann", function() P:Award(K("Ana"), 100, "boss") end)
-sendAll(mark, { "Bob", "Cid" })
+sendAll(mark, ABC)
 -- Bob goes offline: Ann awards 50 and charges 30, by entries Bob never gets (Cid does).
 tick(); mark = #outbox
 as("Ann", function() P:Award(K("Ana"), 50, "boss") end)
@@ -143,37 +169,20 @@ as("Bob", function() P:SetConfigKey("itemCost", 15) end)
 local cfgSnap = take(mark)[1]
 check(cfgSnap and cfgSnap.act == "snapshot" and cfgSnap.data.standings == nil and cfgSnap.data.config.itemCost == 15,
   "Bob's setting goes out with no standings at all")
-sendAll(mark, { "Ann", "Cid" })
+sendAll(mark, ABC)
 check(get("Ann", "Ana") == 120 and get("Cid", "Ana") == 120, "Ann and Cid keep the week Bob missed")
 check(as("Ann", function() return GuildOS.db.points.config.itemCost end) == 15, "and take Bob's setting")
-for _, fn in ipairs({ function() P:SetReason("mats", "Materials", 5, 20) end, function() P:SetItemPrice(28770, 40) end,
-  function() P:SetMode("dkp") end }) do
-  mark = #outbox
-  as("Bob", fn)
-  local env = take(mark)[1]
-  check(env and env.data.standings == nil, "a named reason, an item price and the mode go out with no standings either")
-end
 
--- ── Send to guild from a stale officer: refused, its gaps told again ──
+-- ── A stale Send to guild: refused, its gaps told again, Bob catches up ──
 tick(); mark = #outbox
 as("Bob", function() P:BroadcastSnapshot("", "send") end)
 local stale = take(mark)[1]
-check(stale.data.kind == "send" and type(stale.data.ops) == "table", "Send to guild says it is one, with the ops it holds")
-mark = #outbox
-deliver(stale, "Ann")
-check(get("Ann", "Ana") == 120, "Ann keeps the week Bob's Send to guild lacks: " .. get("Ann", "Ana"))
-local back = take(mark)
-local resent, answer
-for _, env in ipairs(back) do
-  if env.act == "delta" then resent = env elseif env.act == "snapshot" then answer = env end
-end
-check(resent and #resent.data.entries == 2, "Ann tells the two entries Bob lacked to the guild again")
-check(answer and answer.data.kind == "answer" and answer.rev > stale.rev, "and answers with her own snapshot")
-deliver(resent, "Bob")
-check(get("Bob", "Ana") == 120, "Bob gets them at last")
-mark = #outbox
-deliver(answer, "Bob")
-check(#take(mark) == 0, "an answer is never answered: no ping-pong")
+check(stale.data.kind == "send" and type(stale.data.ops) == "table" and type(stale.data.opsBuckets) == "table",
+  "Send to guild says it is one, with the ops and buckets it holds")
+local _, n = settle(mark, ABC)
+check(get("Ann", "Ana") == 120 and get("Cid", "Ana") == 120, "Ann and Cid keep the week Bob's Send to guild lacks")
+check(get("Bob", "Ana") == 120, "Bob gets it: " .. get("Bob", "Ana"))
+check(n.answer <= 2, "with an answer or two, no storm: " .. n.answer)
 
 -- ── Send to guild holding everything: taken, its ops marked ──────────
 tick(); mark = #outbox
@@ -185,30 +194,18 @@ deliver(take(mark)[1], "Ann")
 check(get("Ann", "Bea") == 40 and get("Ann", "Ana") == 120, "a Send to guild that holds every op Ann holds is taken")
 for _, env in ipairs(late) do deliver(env, "Ann") end
 check(get("Ann", "Bea") == 40, "and the entry arriving after it is not applied a second time")
+for _, env in ipairs(late) do deliver(env, "Cid") end
 
 -- ── A fresh install takes a snapshot whole ───────────────────────────
 boot("Dan")
-deliver(answer, "Dan")
-check(get("Dan", "Ana") == 120, "a new install takes the first snapshot it hears, whatever kind")
-
--- ── The race: Cid applies Bob's entry, then Ann's Send to guild built before it ──
 tick(); mark = #outbox
-as("Bob", function() P:Award(K("Cy"), 25, "boss") end)
-local bobs = take(mark)
-tick(); mark = #outbox
-as("Ann", function() P:BroadcastSnapshot("", "send") end)
-local annSnap = take(mark)[1]
-for _, env in ipairs(bobs) do deliver(env, "Cid") end
-mark = #outbox
-deliver(annSnap, "Cid")
-check(get("Cid", "Cy") == 25, "Cid keeps Bob's entry that Ann's snapshot was built without")
-settle(mark, { "Ann", "Bob", "Cid" })
-for _, env in ipairs(bobs) do deliver(env, "Ann") end
-check(get("Ann", "Cy") == 25 and get("Bob", "Cy") == 25, "and Ann gets it once")
+as("Ann", function() P:BroadcastSnapshot("", "answer") end)
+deliver(take(mark)[1], "Dan")
+check(get("Dan", "Ana") == 120 and get("Dan", "Bea") == 40, "a new install takes the first snapshot it hears")
 
--- ── Third review of #518: ping-pong ─────────────────────────────────
+-- ── Third review: ping-pong ─────────────────────────────────────────
 -- Ann and Bob each miss one of the other's entries; then `n` entries everyone gets; then Bob changes a setting
--- and later sends a Send to guild. Nobody ever loses X or Y (scratchpad repro pingpong.lua).
+-- and later sends a Send to guild (scratchpad repro pingpong.lua). Nobody loses X or Y, and all end with both.
 local function pingpong(n, tag)
   local a, b, c = "A" .. tag, "B" .. tag, "C" .. tag
   boot(a); boot(b); boot(c)
@@ -220,7 +217,7 @@ local function pingpong(n, tag)
   for _ = 1, n / 40 do
     tick(); m = #outbox
     as(c, function() for i = 1, 40 do P:Award(K("R" .. i), 1, "boss") end end)
-    sendAll(m, { a, b })
+    sendAll(m, who)
   end
   tick(); m = #outbox
   as(b, function() P:SetConfigKey("bossAward", 12) end)
@@ -229,61 +226,122 @@ local function pingpong(n, tag)
     tag .. ": a setting change wipes nobody's entry")
   tick(); m = #outbox
   as(b, function() P:BroadcastSnapshot("", "send") end)
-  local rounds = settle(m, who)
-  -- X and Y are past every history by now (LOG_MAX): nobody can tell them again, and nobody loses them.
-  check(get(a, "Xa") == 50 and get(c, "Xa") == 50, tag .. ": Bob's Send to guild wipes X nowhere: "
-    .. get(a, "Xa") .. " " .. get(c, "Xa"))
-  check(get(b, "Yb") == 30 and get(c, "Yb") == 30, tag .. ": nor Y, on Bob's or Cid's")
-  check(get(b, "Xa") == 0 and get(a, "Yb") == 0, tag .. ": and the answers wipe nothing of Bob's or Ann's either")
-  check(rounds < 20, tag .. ": and it settles")
+  local rounds, cnt = settle(m, who)
+  check(same(who, "Xa", 50) and same(who, "Yb", 30), tag .. ": X and Y kept, and everyone ends with both: "
+    .. all(who, "Xa") .. " / " .. all(who, "Yb"))
+  check(same(who, "R40", n / 40), tag .. ": the shared entries once each")
+  check(rounds < 60 and cnt.answer <= 3, tag .. ": and it settles, with few answers: " .. rounds .. " rounds, " .. cnt.answer .. " answers")
 end
 pingpong(1200, "1200")
 pingpong(600, "600")
 
--- ── Re-review of #518: an op older than the newest 200 the sender lacks ──
-boot("Ann2"); boot("Bob2"); boot("Cid2")
+-- ── Third review: catching up after 1200 entries (scratchpad repro catchup1200.lua) ──
+boot("Ann5"); boot("Bob5"); boot("Cid5"); boot("Mia5")
+local F = { "Ann5", "Bob5", "Cid5", "Mia5" }
 tick(); mark = #outbox
-as("Ann2", function() P:Award(K("Ana"), 100, "start") end); sendAll(mark, { "Bob2", "Cid2" })
+as("Ann5", function() P:Award(K("Ana"), 100, "start") end); sendAll(mark, F)
 tick(); mark = #outbox
-as("Ann2", function() P:Award(K("Ana"), 50, "monday") end); sendAll(mark, { "Cid2" })
-for i = 1, 250 do
+as("Ann5", function() P:Award(K("Ana"), 50, "monday") end); sendAll(mark, { "Cid5" })   -- Bob and Mia miss it
+for _ = 1, 30 do
   tick(); mark = #outbox
-  as("Cid2", function() P:Award(K("R" .. i), 1, "night") end); sendAll(mark, { "Ann2", "Bob2" })
+  as("Cid5", function() for i = 1, 40 do P:Award(K("R" .. i), 1, "boss") end end); sendAll(mark, F)
 end
+-- Bob, still behind, sends first: nobody loses the +50.
 tick(); mark = #outbox
-as("Bob2", function() P:BroadcastSnapshot("", "send") end)
-settle(mark, { "Ann2", "Bob2", "Cid2" })
-check(get("Ann2", "Ana") == 150 and get("Bob2", "Ana") == 150 and get("Cid2", "Ana") == 150,
-  "the +50 Bob missed, older than his newest 200, is kept everywhere and reaches him")
+as("Bob5", function() P:BroadcastSnapshot("", "send") end)
+for _, t in ipairs({ "Ann5", "Cid5" }) do deliver(take(mark)[1], t) end
+check(get("Ann5", "Ana") == 150 and get("Cid5", "Ana") == 150, "a stale officer's Send to guild after 1200 entries wipes nothing")
+timers = {}
+-- Ann's Send to guild: Bob and Mia hold a strict subset of it, and take it.
+tick(); mark = #outbox
+as("Ann5", function() P:BroadcastSnapshot("", "send") end)
+settle(mark, F)
+check(same(F, "Ana", 150), "after Ann's Send to guild everyone holds 150: " .. all(F, "Ana"))
+tick(); mark = #outbox
+as("Bob5", function() P:BroadcastSnapshot("", "send") end)
+local _, n5 = settle(mark, F)
+check(same(F, "Ana", 150) and same(F, "R1", 30), "and Bob's Send to guild changes nothing now")
+check(n5.answer == 0, "with nothing to answer: " .. n5.answer)
 
--- A sender that lacks more entries than the receiver's history holds (LOG_MAX, 500): never lost.
-boot("Ann3"); boot("Bob3")
+-- ── A probe after an absence, five officers, no storm ────────────────
+boot("O1"); boot("O2"); boot("O3"); boot("O4"); boot("Eve")
+local O = { "O1", "O2", "O3", "O4", "Eve" }
 tick(); mark = #outbox
-as("Ann3", function() P:Award(K("Ana"), 10, "start") end); sendAll(mark, { "Bob3" })
-for i = 1, 520 do tick(); as("Ann3", function() P:Award(K("Big"), 1, "offline " .. i) end) end   -- Bob3 offline
+as("O1", function() P:Award(K("Ana"), 10, "start") end); sendAll(mark, O)
+for i = 1, 1100 do   -- Eve offline: more than any history keeps
+  tick(); mark = #outbox
+  local by = "O" .. (i % 4 + 1)
+  as(by, function() P:Award(K("Big"), 1, "night " .. i) end); sendAll(mark, { "O1", "O2", "O3", "O4" })
+end
+check(get("Eve", "Big") == 0 and get("O3", "Big") == 1100, "Eve missed 1100 entries")
 tick(); mark = #outbox
-as("Bob3", function() P:BroadcastSnapshot("", "send") end)
-local bob3 = take(mark)[1]
+as("Eve", function() P:Probe("") end)
+check(take(mark)[1] and take(mark)[1].act == "probe" and take(mark)[1].data.standings == nil, "back, she sends a probe with no standings")
+local _, np = settle(mark, O)
+check(same(O, "Big", 1100) and same(O, "Ana", 10), "and catches up: " .. all(O, "Big"))
+check(np.answer == 1 and np.delta == 0 and np.snapshot == 1, "through one answer of four officers, nothing told twice: "
+  .. np.answer .. " answers, " .. np.delta .. " deltas")
 mark = #outbox
-deliver(bob3, "Ann3")
-check(get("Ann3", "Big") == 520, "a sender missing more than the history holds never replaces the standings: " .. get("Ann3", "Big"))
-local answer3
-for _, env in ipairs(take(mark)) do if env.act == "snapshot" then answer3 = env end end
-check(answer3 and answer3.rev > bob3.rev, "and the receiver answers with its own, newer snapshot")
--- An officer's Send to guild that vouches from later than the receiver does (its floor): kept the same way.
-boot("Ann4"); boot("Bob4")
+as("Eve", function() P:Probe("") end)
+check(#take(mark) == 0, "and she probes at most once every two minutes")
+NOW = NOW + 200
+mark = #outbox
+as("Eve", function() P:Probe("") end)
+_, np = settle(mark, O)
+check(np.answer == 0 and np.delta == 0, "a probe from a client that lacks nothing gets no answer")
+-- An officer behind one entry only: the others tell it again (from their history), once.
 tick(); mark = #outbox
-as("Ann4", function() P:Award(K("Old"), 4, "old") end); sendAll(mark, { "Bob4" })
-local bobFloor = NOW + 1000
-as("Bob4", function() GuildOS.db.points.knownOps.floor = bobFloor end)
+as("O1", function() P:Award(K("Gap"), 5, "gap") end); sendAll(mark, { "O2", "O3", "Eve" })
+NOW = NOW + 200
+mark = #outbox
+as("O4", function() P:Probe("") end)
+_, np = settle(mark, O)
+check(get("O4", "Gap") == 5 and same(O, "Big", 1100), "a probe for one missed entry brings it")
+check(np.answer <= 1 and np.delta <= 1, "with one envelope: " .. np.answer .. " answers, " .. np.delta .. " deltas")
+
+-- ── Settings merge key by key, the newest edit winning ───────────────
+boot("S1"); boot("S2"); boot("S3")
+local S = { "S1", "S2", "S3" }
+local function cfgOf(n) return as(n, function() return GuildOS.db.points.config end) end
 tick(); mark = #outbox
-as("Bob4", function() P:BroadcastSnapshot("", "send") end)
-local bob4 = take(mark)[1]
-check(tonumber(bob4.data.opsSince) == bobFloor + 1, "the sender says the second it vouches from")
-as("Bob4", function() GuildOS.db.points.standings = {} end)   -- what a snapshot from a stale view would carry
-bob4 = copy(bob4); bob4.data.standings = {}
-deliver(bob4, "Ann4")
-check(get("Ann4", "Old") == 4, "a sender vouching from later than this client does never replaces its standings")
+as("S1", function() P:SetItemPrice(100, 40); P:SetReason("mats", "Materials", 5, 20) end)
+sendAll(mark, { "S3" })   -- S2 misses them
+tick(); mark = #outbox
+as("S2", function() P:SetItemPrice(200, 50); P:SetReason("bank", "Bank", 2, 0) end)
+sendAll(mark, S)
+check(cfgOf("S1").itemPrices[100] == 40 and cfgOf("S1").itemPrices[200] == 50,
+  "a stale officer's item price never reverts another's, and is taken itself")
+local function reasonKeys(n) local t = {} for _, r in ipairs(cfgOf(n).reasons or {}) do t[#t + 1] = r.key end table.sort(t) return table.concat(t, ",") end
+check(reasonKeys("S1") == "bank,mats" and reasonKeys("S3") == "bank,mats", "nor a named reason: " .. reasonKeys("S1"))
+tick(); mark = #outbox
+as("S1", function() P:SetConfigKey("itemCost", 15) end)
+sendAll(mark, { "S3" })
+tick(); mark = #outbox
+as("S2", function() P:SetConfigKey("bossAward", 7) end)
+sendAll(mark, S)
+check(cfgOf("S1").itemCost == 15 and cfgOf("S1").bossAward == 7 and cfgOf("S3").itemCost == 15,
+  "two officers' settings, each the newest of its own key, both stand")
+tick(); mark = #outbox
+as("S2", function() P:SetConfigKey("itemCost", 22) end)
+sendAll(mark, S)
+check(cfgOf("S1").itemCost == 22, "a newer edit of the same key wins")
+tick(); mark = #outbox
+as("S1", function() P:SetItemPrice(100, 0) end)
+sendAll(mark, S)
+check(cfgOf("S2").itemPrices[100] == nil and cfgOf("S2").itemPrices[200] == 50, "a price taken off goes, the other stays")
+-- A client from before stamps nothing: its values count only where no edit was ever stamped.
+deliver({ act = "snapshot", rev = 900, data = { core = "", mode = "epgp",
+  config = { itemCost = 1, bossAward = 1, onTimeAward = 9, itemPrices = { [200] = 1, [300] = 6 } } } }, "S1", "2.9.15")
+local c1 = cfgOf("S1")
+check(c1.itemCost == 22 and c1.bossAward == 7 and c1.itemPrices[200] == 50, "an old client's settings never revert a stamped edit")
+check(c1.onTimeAward == 9 and c1.itemPrices[300] == 6 and as("S1", function() return P:GetMode() end) == "epgp",
+  "and are taken where nothing was stamped")
+-- What a client from before reads of a new settings change: the settings, as it always did.
+tick(); mark = #outbox
+as("S1", function() P:SetConfigKey("decayPct", 10) end)
+local newCfg = take(mark)[1].data
+check(newCfg.standings == nil and type(newCfg.config) == "table" and newCfg.config.decayPct == 10 and type(newCfg.configAt) == "table",
+  "a settings change: its settings whole for a client from before, their stamps for the new ones")
 
 -- ── A client from before: no ops in its snapshot ────────────────────
 tick()
@@ -291,11 +349,12 @@ as("Ann", function() P:Award(K("Eve"), 70, "boss") end)
 local before = get("Ann", "Eve")
 local oldRev = as("Ann", function() return SS:GetRevision("points:", "standings") end) + 1
 local old = { act = "snapshot", rev = oldRev,
-  data = { core = "", mode = "dkp", config = { itemCost = 9, startingPoints = 0 }, standings = { [K("Eve")] = { current = 0, earned = 0, spent = 0, name = "Eve" } } } }
+  data = { core = "", mode = "dkp", config = { startingPoints = 0 }, standings = { [K("Eve")] = { current = 0, earned = 0, spent = 0, name = "Eve" } } } }
+timers = {}
 mark = #outbox
 deliver(old, "Ann", "2.9.15")
+settle(#outbox, { "Ann" })
 check(get("Ann", "Eve") == before, "an old client's snapshot never replaces Ann's standings")
-check(as("Ann", function() return GuildOS.db.points.config.itemCost end) == 9, "its settings are still taken")
 local reply
 for _, env in ipairs(take(mark)) do if env.act == "snapshot" then reply = env end end
 check(reply and reply.rev > oldRev and type(reply.data.ops) == "table", "and Ann answers with her own snapshot, newer, which the old clients take")
@@ -303,33 +362,28 @@ boot("Fay")
 deliver({ act = "snapshot", rev = 999, data = { core = "", mode = "dkp", config = { startingPoints = 0 },
   standings = { [K("Fay")] = { current = 33, earned = 33, spent = 0, name = "Fay" } } } }, "Fay", "2.9.15")
 check(get("Fay", "Fay") == 33, "a new install takes an old client's snapshot, as before")
-
--- ── What a client from before reads of the new messages ─────────────
--- 2.9.15 read core, mode, config, standings, accounts, queues, weekly and bankDone, and nothing else, and
--- replaced standings only when a snapshot carried them.
 local known = { core = true, mode = true, config = true, standings = true, accounts = true, queues = true,
-  weekly = true, bankDone = true, ops = true, opsSince = true, opsHash = true, kind = true, coreTag = true }
-for k in pairs(reply.data) do check(known[k], "a snapshot field a client from before does not expect: " .. tostring(k)) end
+  weekly = true, bankDone = true, ops = true, opsSince = true, opsHash = true, kind = true, coreTag = true,
+  configAt = true, opsCut = true, opsBuckets = true, opsFrom = true }
+for k in pairs(reply.data) do check(known[k], "a snapshot field nobody expects: " .. tostring(k)) end
 check(type(reply.data.standings) == "table" and type(reply.data.config) == "table" and reply.data.mode == "dkp",
-  "standings, settings and mode as always")
-for _, op in ipairs(reply.data.ops) do check(type(op) == "string" and #op <= 64, "each op a short string") end
-for k in pairs(cfgSnap.data) do check(k == "core" or k == "mode" or k == "config" or k == "coreTag", "a settings change carries only its settings: " .. k) end
+  "standings, settings and mode as a client from before always read them")
 
 -- ── Decay and corrections: a snapshot only for the clients from before ──
 local function snapsDuring(fn)
   local m = #outbox
   fn()
-  local n, kind = 0, nil
-  for _, env in ipairs(take(m)) do if env.act == "snapshot" then n = n + 1; kind = env.data.kind end end
-  return n, kind
+  local cnt, kind = 0, nil
+  for _, env in ipairs(take(m)) do if env.act == "snapshot" then cnt = cnt + 1; kind = env.data.kind end end
+  return cnt, kind
 end
 as("Ann", function()
   GuildOS.db.points.mode = "epgp"
   check(snapsDuring(function() P:ApplyDecay(10) end) == 0, "an EPGP decay sends entries only")
   check(snapsDuring(function() P:Correct(K("Ana"), "ep", 5, "typo") end) == 0, "a correction sends its entry only")
   P:NoteVersion("1.22.9")
-  local n, kind = snapsDuring(function() P:ApplyDecay(10) end)
-  check(n == 1 and kind == "sides", "with a client from before EPGP's two sides heard, the decay's snapshot follows, for them")
+  local cnt, kind = snapsDuring(function() P:ApplyDecay(10) end)
+  check(cnt == 1 and kind == "sides", "with a client from before EPGP's two sides heard, the decay's snapshot follows, for them")
   check(snapsDuring(function() P:Correct(K("Ana"), "ep", 5, "typo") end) == 1, "and the correction's")
   P.oldSidesAt = nil
   P:NoteVersion("1.23.0")

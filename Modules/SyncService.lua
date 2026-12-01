@@ -87,6 +87,7 @@ SyncService.MEMBER_ACTIONS = {
     family = { ask = true },                  -- asking for the family an officer's block names
     poll  = { vote = true },    -- poll vote
     cta   = { going = true },   -- "On my way" to an officer's call to arms (issue #108)
+    points = { probe = true },  -- a member's client asking what points entries it missed (no standings, launch blocker 1)
 }
 
 -- Actions inside an officer domain that whoever the guild lets do them may send over GUILD (issue #283).
