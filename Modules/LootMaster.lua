@@ -843,7 +843,7 @@ function LootMaster:ResolveWishlistCouncil(itemId)
     if not interest or #interest == 0 then return nil end
 
     -- Build set of players currently in raid (on WoW: Forever by the whole name, GroupNameMap)
-    local inRaid = GuildOS:GroupNameMap("raid", GetNumGroupMembers())
+    local inRaid, wholes = GuildOS:GroupNameMap("raid", GetNumGroupMembers())
     -- In testMode, treat the current player as in raid so council logic is testable
     if self.testMode then
         local myName = GuildOS.Compat.PlayerName()
@@ -857,7 +857,7 @@ function LootMaster:ResolveWishlistCouncil(itemId)
     for _, entry in ipairs(interest) do
         if inRaid[strlower(entry.name)] then
             table.insert(candidates, {
-                name        = entry.name,
+                name        = wholes[strlower(entry.name)] or entry.name,   -- the raider's whole name
                 class       = inRaid[strlower(entry.name)],
                 wishlistType = "wishlist",
                 order       = entry.order or 999,
@@ -924,7 +924,7 @@ function LootMaster:ResolvePrioList(itemId)
     if not prioList or #prioList == 0 then return nil end
 
     -- Build set of players currently in raid (on WoW: Forever by the whole name, GroupNameMap)
-    local inRaid = GuildOS:GroupNameMap("raid", GetNumGroupMembers())
+    local inRaid, wholes = GuildOS:GroupNameMap("raid", GetNumGroupMembers())
     if self.testMode then
         local myName = GuildOS.Compat.PlayerName()
         if myName then inRaid[strlower(myName)] = true end
@@ -933,7 +933,15 @@ function LootMaster:ResolvePrioList(itemId)
     -- Return only prio entries for raiders present, in order
     local result = {}
     for _, entry in ipairs(prioList) do
+        local whole = wholes[strlower(entry.name or "")]
         if inRaid[strlower(entry.name or "")] then
+            -- Under the raider's whole name (a list kept by first name on WoW: Forever), the list left as it is.
+            if whole and whole ~= entry.name then
+                local copy = {}
+                for k, v in pairs(entry) do copy[k] = v end
+                copy.name = whole
+                entry = copy
+            end
             table.insert(result, entry)
         end
     end
@@ -2074,7 +2082,10 @@ function LootMaster:EnterAnswer(typed, key, bid, note)
                 loose, looseCount = uName, looseCount + 1
             end
         end
-        if not name and looseCount == 1 then name = self:RaidRollerName(loose) end
+        -- Never a first name another guildmate of the roster has too (FirstNameTaken): the whole name is kept.
+        if not name and looseCount == 1 and not GuildOS:FirstNameTaken(low, loose:lower()) then
+            name = self:RaidRollerName(loose)
+        end
         if not name and self.testMode then name = typed end
     end
     if not name then return nil, "raid" end
@@ -2791,12 +2802,16 @@ function LootMaster:OnUnpayMessage(rest, sender)
     if not pKey then return end
     local P = GuildOS.Points
     local pool = P:Pool()
+    -- Confirmed only by an officer that held the charge and so gave it back (now or before): one that never
+    -- charged it stays silent, and the master looter keeps asking until one that did answers.
+    if not pool.appliedOps[op] then return nil end
     local e
-    if pool.appliedOps[op] then
+    if not pool.appliedOps[op .. "-undo"] then
         for _, l in ipairs(pool.log or {}) do
             if l.op == op and tonumber(l.delta) then cost = math.abs(l.delta) break end
         end
         e = P:Refund(pKey, cost, L["Undo: "] .. item, op .. "-undo")
+        if not e then return nil end
     end
     self:SafeSendAddon(LootMaster.PREFIX, "PAYACK|UNPAY|" .. rest, "RAID")
     return e
@@ -2963,7 +2978,7 @@ function LootMaster:UndoLastAward()
         -- one is around (Points:OldSidesHeard).
         if GuildOS.Points and GuildOS.Points:GetMode() == "epgp" and (award.charged or award.paid or award.split)
             and GuildOS.Points:OldSidesHeard() then
-            GuildOS.Points:BroadcastSnapshot()
+            GuildOS.Points:BroadcastSnapshot(nil, "sides")
         end
     end
     local P = GuildOS.Points
@@ -3599,10 +3614,10 @@ local TABLE_COLS = {
 -- Who is in the group now, by lower-case name: their class.
 local function raidMap()
     -- On WoW: Forever by the whole name (GroupNameMap).
-    local map = GuildOS:GroupNameMap(IsInRaid() and "raid" or "party", GetNumGroupMembers())
+    local map, wholes = GuildOS:GroupNameMap(IsInRaid() and "raid" or "party", GetNumGroupMembers())
     local me = GuildOS.Compat.PlayerName()
     if me then map[strlower(me)] = select(2, UnitClass("player")) or "UNKNOWN" end
-    return map
+    return map, wholes
 end
 
 -- Before a roll: who has the item on a list, in the lists' order (officer prio, then wishlist), who
@@ -3612,11 +3627,13 @@ function LootMaster:InterestFor(itemId)
     local rows, top, tied = {}, nil, 0
     local interest = itemId and GuildOS.Wishlist and GuildOS.Wishlist:GetItemInterest(itemId)
     if not interest then return rows, nil, 0 end
-    local here = raidMap()
+    local here, wholes = raidMap()
     for _, e in ipairs(interest) do
         if e.type ~= "received" then
             local row = {
-                name = e.name, class = here[strlower(e.name or "")] or e.class, inRaid = here[strlower(e.name or "")] ~= nil,
+                -- The raider's whole name when a list kept the first name (WoW: Forever, GroupNameMap).
+                name = wholes[strlower(e.name or "")] or e.name, class = here[strlower(e.name or "")] or e.class,
+                inRaid = here[strlower(e.name or "")] ~= nil,
                 prioOrder = e.type == "prio" and e.order or nil,
                 wishlist = e.type ~= "prio" and { order = e.order } or nil, listType = e.type, order = e.order,
             }

@@ -35,6 +35,7 @@ end
 DEFAULT_CHAT_FRAME = { AddMessage = function() end }
 function strtrim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 function wipe(t) for k in pairs(t) do t[k] = nil end return t end
+strlower = string.lower
 function CreateFrame() return setmetatable({}, { __index = function() return function() end end }) end
 function hooksecurefunc() end
 function GetBuildInfo() return "1.60.1", "70205", "", 16001 end
@@ -245,8 +246,13 @@ check(#deltas == 2 and deltas[1].entries[1].op == deltas[2].entries[1].op, "unde
 as("Oda", function() P:OnSync({ act = "delta", data = deltas[2] }) end)
 hear("Oda", unpay)
 check(as("Oda", function() return P:Get(anaKey) end) == 0, "and only once")
+sent = {}
 hear("Oda", "UNPAY|1A3|28770|Ana|20|" .. awardedAt)
-check(as("Oda", function() return P:Get(anaKey) end) == 0, "an officer who never charged an award gives nothing back for it")
+check(as("Oda", function() return P:Get(anaKey) end) == 0, "an officer who missed the WONPAY gives nothing back for it")
+check(#sent == 0, "and stays silent, so the master looter keeps asking until one that charged it answers")
+hear("Ola", unpay)
+check(sentHas("PAYACK|" .. unpay) and as("Ola", function() return P:Get(anaKey) end) == -20,
+  "one that charged it, asked again, confirms again, giving nothing more")
 GuildOS.SyncService = nil
 
 -- ── 2. A master looter from before: no AWARDAT ───────────────────────
@@ -328,6 +334,30 @@ local here = GuildOS:GroupNameMap("raid", 3)
 check(here["ana lima"] == "MAGE" and here["ana costa"] == "PRIEST" and here["bo reis"] == "ROGUE",
   "who is in the raid, by the whole name")
 check(here["bo"] == "ROGUE" and here["ana"] == nil, "and by a first name only one raider has, never one two share")
+-- Third review of #518: a first name another guildmate of the roster has too is nobody's, and a match records
+-- the raider's whole name, never the first name the list kept.
+local realPrios = LM.PrioListFor
+LM.PrioListFor = function() return { { name = "Bo", order = 1 }, { name = "Ana", order = 2 } } end
+local prios = LM:ResolvePrioList(28770)
+check(prios and #prios == 1 and prios[1].name == "Bo Reis", "a prio list kept by first name finds Bo, recorded as Bo Reis: "
+  .. tostring(prios and prios[1] and prios[1].name))
+GuildOS.db.members[GuildOS:GetPlayerKey("Bo Silva")] = { name = "Bo Silva", class = "WARRIOR" }
+local _, wholes2 = GuildOS:GroupNameMap("raid", 3)
+here = GuildOS:GroupNameMap("raid", 3)
+check(here["bo"] == nil and wholes2["bo"] == nil and here["bo reis"] == "ROGUE",
+  "with Bo Silva in the guild's roster, \"Bo\" alone is nobody's, Bo Reis still is by his whole name")
+check(LM:ResolvePrioList(28770) == nil, "and the prio list's \"Bo\" finds nobody")
+as("Ml", function()
+  LM.activeLoot = { link = LINK, itemId = 28770, sid = "3B0", rule = GuildOS.LootRule:Active(), system = "dkp" }
+  LM.rolls = {}
+  local row, why = LM:EnterAnswer("Bo", "MS")
+  check(row == nil and why == "raid", "an answer typed for \"Bo\" is refused while another guildmate is a Bo")
+  GuildOS.db.members[GuildOS:GetPlayerKey("Bo Silva")] = nil
+  row = LM:EnterAnswer("Bo", "MS")
+  check(row and row.name == "Bo Reis", "with no other Bo, it is Bo Reis's, under his whole name: " .. tostring(row and row.name))
+  LM.activeLoot, LM.rolls = nil, {}
+end)
+LM.PrioListFor = realPrios
 check(LM:RaidRollerName("Ana-Lima") == "Ana Lima" and LM:RaidRollerName("Ana-Costa") == "Ana Costa",
   "a roll line's sender is its raider's whole name")
 check(LM:RaidRollerName("Ana") == nil, "a first name two raiders share is neither's")
