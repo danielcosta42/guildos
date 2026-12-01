@@ -263,6 +263,36 @@ local _, n5 = settle(mark, F)
 check(same(F, "Ana", 150) and same(F, "R1", 30), "and Bob's Send to guild changes nothing now")
 check(n5.answer == 0, "with nothing to answer: " .. n5.answer)
 
+-- ── Fifth review: a bucket where the sender holds more proves nothing (repro bucket-more2.lua) ──
+-- In one ten minutes Ann awards X, which Bob misses, and Bob awards Y and Z, which Ann misses; 1200 entries
+-- follow; Bob sends a Send to guild. Ann never takes it while she holds X and Bob does not.
+local function bucketMore(withCid, tag)
+  local a, b, c = "A" .. tag, "B" .. tag, "C" .. tag
+  boot(a); boot(b); if withCid then boot(c) end
+  local who = withCid and { a, b, c } or { a, b }
+  local m
+  tick(); m = #outbox; as(a, function() P:Award(K("Xa"), 50, "X") end); sendAll(m, withCid and { c } or {})
+  tick(); m = #outbox; as(b, function() P:Award(K("Yb"), 30, "Y") end); sendAll(m, withCid and { c } or {})
+  tick(); m = #outbox; as(b, function() P:Award(K("Zb"), 20, "Z") end); sendAll(m, withCid and { c } or {})
+  NOW = NOW + 3600
+  for _ = 1, 30 do
+    tick(); m = #outbox
+    as(withCid and c or a, function() for i = 1, 40 do P:Award(K("R" .. i), 1, "boss") end end)
+    sendAll(m, who)
+  end
+  tick(); m = #outbox
+  as(b, function() P:BroadcastSnapshot("", "send") end)
+  settle(m, who)
+  check(get(a, "Xa") == 50, tag .. ": Ann keeps X: " .. get(a, "Xa"))
+  check(get(b, "Yb") == 30 and get(b, "Zb") == 20, tag .. ": Bob keeps Y and Z")
+  return a, b, c, who
+end
+bucketMore(false, "bm2")
+local a6, b6, _, who6 = bucketMore(true, "bm3")
+check(same(who6, "Xa", 50) and same(who6, "Yb", 30) and same(who6, "Zb", 20),
+  "with Cid holding all three, everyone catches up through his digests: " .. all(who6, "Xa") .. " / " .. all(who6, "Yb"))
+check(get(a6, "R1") == 30 and get(b6, "R1") == 30, "the shared entries once each")
+
 -- ── A probe after an absence, five officers, no storm ────────────────
 boot("O1"); boot("O2"); boot("O3"); boot("O4"); boot("Eve")
 local O = { "O1", "O2", "O3", "O4", "Eve" }
@@ -329,6 +359,14 @@ tick(); mark = #outbox
 as("S1", function() P:SetItemPrice(100, 0) end)
 sendAll(mark, S)
 check(cfgOf("S2").itemPrices[100] == nil and cfgOf("S2").itemPrices[200] == 50, "a price taken off goes, the other stays")
+-- Two first edits of one key in the same second (fifth review): the editor breaks the tie, the same way on both.
+local m1, m2 = #outbox, nil
+as("S1", function() P:SetConfigKey("cap", 300) end)
+m2 = #outbox
+as("S2", function() P:SetConfigKey("cap", 500) end)
+deliver(outbox[m1 + 1], "S2"); deliver(outbox[m2 + 1], "S1")
+check(cfgOf("S1").cap == cfgOf("S2").cap and (cfgOf("S1").cap == 300 or cfgOf("S1").cap == 500),
+  "two edits of one key in one second end the same on both: " .. tostring(cfgOf("S1").cap) .. " " .. tostring(cfgOf("S2").cap))
 -- A client from before stamps nothing: its values count only where no edit was ever stamped.
 deliver({ act = "snapshot", rev = 900, data = { core = "", mode = "epgp",
   config = { itemCost = 1, bossAward = 1, onTimeAward = 9, itemPrices = { [200] = 1, [300] = 6 } } } }, "S1", "2.9.15")
@@ -363,7 +401,7 @@ deliver({ act = "snapshot", rev = 999, data = { core = "", mode = "dkp", config 
   standings = { [K("Fay")] = { current = 33, earned = 33, spent = 0, name = "Fay" } } } }, "Fay", "2.9.15")
 check(get("Fay", "Fay") == 33, "a new install takes an old client's snapshot, as before")
 local known = { core = true, mode = true, config = true, standings = true, accounts = true, queues = true,
-  weekly = true, bankDone = true, ops = true, opsSince = true, opsHash = true, kind = true, coreTag = true,
+  weekly = true, bankDone = true, ops = true, opsSince = true, opsByBucket = true, opsDigests = true, kind = true, coreTag = true,
   configAt = true, opsCut = true, opsBuckets = true, opsFrom = true }
 for k in pairs(reply.data) do check(known[k], "a snapshot field nobody expects: " .. tostring(k)) end
 check(type(reply.data.standings) == "table" and type(reply.data.config) == "table" and reply.data.mode == "dkp",
