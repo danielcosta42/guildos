@@ -67,7 +67,7 @@ local function load()
     minor = 1,
   }, { __call = function(_, name) return registry[name] end })
   -- Raid data arrives as the table itself: the wire format is LibSerialize's own business.
-  registry["GuildOS-LibSerialize"] = { Deserialize = function(_, d) return true, d end }
+  registry["GuildOS-LibSerialize"] = { Deserialize = function(_, d) return true, d end, Serialize = function(_, d) return d end }
   GuildOS = { L = setmetatable({}, { __index = function(_, k) return k end }), VERSION = "test" }
   dofile(ADDON .. "/Core/Core.lua")
   dofile(ADDON .. "/Core/Compat.lua")
@@ -311,6 +311,41 @@ check(said(TAKEN) == 0 and GuildOS.db.cores["a"] == nil and GuildOS.db.cores["b"
 CM:ImportFromSite(swap, 2000)
 check(GuildOS.db.cores["Beta"] == coreA and GuildOS.db.cores["Alfa"] == coreB and said(TAKEN) == 0,
   "the same package again changes nothing")
+-- After the swap, another officer whose client has not followed yet still calls core a "Alfa". Sent
+-- with a's tag (review of 284ca07), it goes to core a, never to the core now called Alfa.
+local ph = handlers["points"]
+ph({ act = "delta", data = { entries = { { op = "sw-1", key = "Guildguy", delta = 5, core = "Alfa", coreTag = "a",
+  kind = "award" } } } }, "Officer-Firemaw")
+check(coreA.points.appliedOps["sw-1"] and coreA.points.standings.Guildguy and coreA.points.standings.Guildguy.current == 5
+  and not coreB.points.appliedOps["sw-1"] and coreB.points.standings.Guildguy == nil,
+  "a points entry tagged with a's tag under the old name Alfa goes to core a")
+ph({ act = "snapshot", data = { core = "Alfa", coreTag = "a", mode = "dkp", config = {}, standings = { Snap = { current = 3 } } } },
+  "Officer-Firemaw")
+check(coreA.points.standings.Snap and coreB.points.standings.Snap == nil, "and so does a snapshot")
+GuildOS.RaidTracker:HandleIncoming({
+  attendance = { Alfa = { ["Dan-Firemaw"] = { raids = 9, lastRaid = 1 } } },
+  coreTags = { Alfa = "a" },
+  sessions = { [NOW - 20] = { groupTag = "Alfa", coreTag = "a", startTime = NOW - 20, players = {} } },
+})
+local att = GuildOS.db.raidTracker.attendance
+check(att["Beta"]["Dan-Firemaw"] and att["Alfa"]["Dan-Firemaw"] == nil
+  and GuildOS.db.raidTracker.sessions[NOW - 20].groupTag == "Beta" and GuildOS.db.raidTracker.sessions[NOW - 20].coreTag == nil,
+  "attendance and a night tagged with a's tag under the old name go to core a")
+-- A client from before sends no tag: by the name, as always.
+ph({ act = "delta", data = { entries = { { op = "sw-2", key = "Guildguy", delta = 1, core = "Alfa", kind = "award" } } } },
+  "Officer-Firemaw")
+check(coreB.points.appliedOps["sw-2"] and not coreA.points.appliedOps["sw-2"], "with no tag, by the name")
+-- What this client sends carries the tag.
+sent = {}
+GuildOS.Points.Publish("delta", { entries = { { op = "sw-3", core = "Beta", key = "X", delta = 1 } } })
+check(sent[1] and sent[1].data.entries[1].coreTag == "a", "an entry this client sends carries the core's tag")
+sent = {}
+GuildOS.CommSystem = { MSG_TYPES = { RAID_DATA = "RD" }, SendMessage = function(_, _, data) sent[#sent + 1] = data end }
+GuildOS.db.raidTracker.sessions[NOW - 5] = { groupTag = "Beta", startTime = NOW - 5, players = {} }
+GuildOS.RaidTracker:BroadcastRaidData()
+check(sent[1] and sent[1].coreTags and sent[1].coreTags.Beta == "a" and sent[1].sessions[NOW - 5].coreTag == "a",
+  "and so does the raid data, per core and per night")
+GuildOS.CommSystem = nil
 -- A core that keeps its name (linked by hand) is never stepped aside for a swap.
 CM = load()
 GuildOS.db.cores["Quinta"] = { name = "Quinta", members = {}, discordTag = "q", discordName = "Q Discord", linkAt = 500 }
@@ -319,6 +354,26 @@ CM:ImportFromSite(package(2000, { { tag = "q", name = "Sexta", size = 10, member
   { tag = "s", name = "Quinta", size = 10, members = {} } }), 2000)
 check(GuildOS.db.cores["Quinta"].discordTag == "q" and GuildOS.db.cores["Sexta"].discordTag == "s" and count(GuildOS.db.cores) == 2,
   "a core linked by hand keeps its name, and the other is not moved aside for it")
+
+-- ── A chain ending on an officers' core is no cycle (review of 284ca07) ──
+-- a to Beta waits on b; b to Gama is blocked by an officers' Gama for good. Nothing steps aside: a stays
+-- Alfa, b stays Beta, and neither is pushed to its tag.
+CM = load()
+GuildOS.db.cores["Gama"] = { name = "Gama", members = {} }
+CM:ImportFromSite(package(1000, { { tag = "a", name = "Alfa", size = 10, members = {} },
+  { tag = "b", name = "Beta", size = 10, members = {} } }), 1000)
+local chA, chB = GuildOS.db.cores["Alfa"], GuildOS.db.cores["Beta"]
+CM:ImportFromSite(package(2000, { { tag = "a", name = "Beta", size = 10, members = {} },
+  { tag = "b", name = "Gama", size = 10, members = {} } }), 2000)
+check(GuildOS.db.cores["Alfa"] == chA and GuildOS.db.cores["Beta"] == chB and GuildOS.db.cores["a"] == nil
+  and GuildOS.db.cores["a-2"] == nil and count(GuildOS.db.cores) == 3,
+  "a chain blocked by an officers' core moves nothing aside: " .. table.concat((function()
+    local n = {} for k in pairs(GuildOS.db.cores) do n[#n + 1] = k end table.sort(n) return n end)(), ","))
+-- Once the officers' Gama is renamed, the next import moves both.
+check(CM:Rename("Gama", "Outra"), "the officers' core renamed")
+CM:ImportFromSite(package(2000, { { tag = "a", name = "Beta", size = 10, members = {} },
+  { tag = "b", name = "Gama", size = 10, members = {} } }), 2000)
+check(GuildOS.db.cores["Beta"] == chA and GuildOS.db.cores["Gama"] == chB, "and both follow once the name is free")
 
 -- ── A reversed chain of four settles in one import, with no notice ────
 CM = load()

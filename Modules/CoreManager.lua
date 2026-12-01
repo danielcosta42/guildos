@@ -708,6 +708,23 @@ end
 local LOOT_FUTURE_SLACK = 300   -- seconds a peer's clock may run ahead of this one
 local CORE_NAME_MAX = 64        -- bytes of a core's name an officer's message may carry
 
+-- The core here holding a Discord tag, or nil (web #928): what another officer's attendance, nights
+-- and points name first, so they reach the same core whatever it is called on either client.
+function CoreManager:TagHolder(tag)
+    if type(tag) ~= "string" or tag == "" or type(GuildOS.db) ~= "table" or type(GuildOS.db.cores) ~= "table" then return nil end
+    for name, core in pairs(GuildOS.db.cores) do
+        if type(core) == "table" and core.discordTag == tag then return name end
+    end
+    return nil
+end
+
+-- The Discord tag of the core `name` here, or nil: what this client sends with a core's name.
+function CoreManager:TagOf(name)
+    local core = type(name) == "string" and name ~= "" and type(GuildOS.db) == "table" and type(GuildOS.db.cores) == "table"
+        and GuildOS.db.cores[name]
+    return type(core) == "table" and type(core.discordTag) == "string" and core.discordTag or nil
+end
+
 -- A core that exists, by name (nil: the active one), without making one.
 local function coreNamed(self, coreName)
     if coreName == nil then coreName = self:GetActiveName() end
@@ -1864,9 +1881,21 @@ followAll = function(self, list, at)
             end
         end
         if not moved then
+            -- Only a core on a true cycle steps aside: the walk along who blocks whom comes back to it
+            -- (review of 284ca07: a chain ending on a core that keeps its name, an officers' "Gama", is no
+            -- cycle, and its first core was pushed to its tag for nothing).
+            local function onCycle(start)
+                local seen, step = {}, blockedBy[start]
+                while step and not seen[step] do
+                    if step == start then return true end
+                    seen[step] = true
+                    step = blockedBy[step]
+                end
+                return false
+            end
             local aside
             for _, b in ipairs(blocked) do
-                if blockedBy[blockedBy[b.here]] then aside = b; break end
+                if onCycle(b.here) then aside = b; break end
             end
             if not aside then return end
             moveCore(aside.here, stepAsideName(aside.tag))

@@ -1452,7 +1452,16 @@ function RaidTracker:BroadcastRaidData()
     local payload = {
         attendance = raidDB.attendance or {},
         sessions   = {},
+        -- Each core's Discord tag, by the name its attendance and nights go under (web #928): a client
+        -- from before ignores it.
+        coreTags   = {},
     }
+    local CM = GuildOS.CoreManager
+    local function tagFor(name)
+        local tag = CM and CM.TagOf and CM:TagOf(name)
+        if tag then payload.coreTags[name] = tag end
+    end
+    for name in pairs(payload.attendance) do tagFor(name) end
     local since = GetServerTime() - SEND_AGE
     for sessionID, session in pairs(raidDB.sessions or {}) do
         if (tonumber(session.startTime) or tonumber(sessionID) or 0) >= since then payload.sessions[sessionID] = {
@@ -1464,6 +1473,7 @@ function RaidTracker:BroadcastRaidData()
             -- as a guild raid and exported it as one.
             isGuildRaid = session.isGuildRaid,
             groupTag   = session.groupTag or "",
+            coreTag    = CM and CM.TagOf and CM:TagOf(session.groupTag) or nil,   -- web #928
             startTime  = session.startTime,
             endTime    = session.endTime,
             players    = session.players,
@@ -1515,14 +1525,19 @@ function RaidTracker:HandleIncoming(data)
         end
     end
 
-    -- A core's name as this client has it (web #928): an officer whose client has not followed a
-    -- rename yet (the Discord's, or one made here) still sends the old name, or the tag an older addon
-    -- named the core by. Points:CoreNamed walks this client's renames and the Discord names and tags
-    -- its cores carry; a name it does not know stays as it came. A name of a core here is that core's,
-    -- so two cores are never merged.
-    local P = GuildOS.Points
-    local function hereName(tag)
-        if type(tag) ~= "string" or tag == "" or not (P and P.CoreNamed) then return tag end
+    -- A core's name as this client has it (web #928). By the Discord tag the sender gives with it first:
+    -- the core holding that tag here, whatever either client calls it (after two cores swapped names on
+    -- Discord, the old "Alfa" is the other core here). With no tag (a client from before, an officers'
+    -- core), by the name: an officer whose client has not followed a rename yet still sends the old one,
+    -- or the tag an older addon named the core by, and Points:CoreNamed walks this client's renames and
+    -- the Discord names and tags its cores carry. A name it does not know stays as it came.
+    local P, CM = GuildOS.Points, GuildOS.CoreManager
+    local sentTags = type(payload.coreTags) == "table" and payload.coreTags or {}
+    local function hereName(tag, discordTag)
+        if type(tag) ~= "string" or tag == "" then return tag end
+        local held = CM and CM.TagHolder and CM:TagHolder(discordTag or sentTags[tag])
+        if held then return held end
+        if not (P and P.CoreNamed) then return tag end
         return P:CoreNamed(tag) or tag
     end
 
@@ -1584,7 +1599,10 @@ function RaidTracker:HandleIncoming(data)
             if type(session) == "table" and type(session.players) == "table" then
                 session.players = GuildOS:LocalizeMemberTable(session.players)   -- issue #97
             end
-            if type(session) == "table" then session.groupTag = hereName(session.groupTag) end   -- web #928
+            if type(session) == "table" then
+                session.groupTag = hereName(session.groupTag, session.coreTag)   -- web #928
+                session.coreTag = nil
+            end
             raidDB.sessions[sessionID] = session
         end
     end
