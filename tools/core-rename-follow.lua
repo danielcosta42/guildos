@@ -319,7 +319,8 @@ ph({ act = "delta", data = { entries = { { op = "sw-1", key = "Guildguy", delta 
 check(coreA.points.appliedOps["sw-1"] and coreA.points.standings.Guildguy and coreA.points.standings.Guildguy.current == 5
   and not coreB.points.appliedOps["sw-1"] and coreB.points.standings.Guildguy == nil,
   "a points entry tagged with a's tag under the old name Alfa goes to core a")
-ph({ act = "snapshot", data = { core = "Alfa", coreTag = "a", mode = "dkp", config = {}, standings = { Snap = { current = 3 } } } },
+ph({ act = "snapshot", data = { core = "Alfa", coreTag = "a", mode = "dkp", config = {}, standings = { Snap = { current = 3 } },
+  ops = { "sw-1" }, kind = "send" } },   -- an officer's Send to guild holding the entry above (launch blocker 1)
   "Officer-Firemaw")
 check(coreA.points.standings.Snap and coreB.points.standings.Snap == nil, "and so does a snapshot")
 GuildOS.RaidTracker:HandleIncoming({

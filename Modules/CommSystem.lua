@@ -894,6 +894,8 @@ CommSystem.NOTICE_WAIT, CommSystem.NOTICE_MAX = 10, 3
 local PLAIN = "^%d%d?%d?%.%d%d?%d?%.%d%d?%d?$"
 function CommSystem:HandleVersionCheck(_sender, ver)
     if type(ver) == "string" and ver:match(PLAIN) and not self:_AfterLegacyAlt(ver) then self:_HeardLegacy() end
+    -- A client from before EPGP's two sides still needs a points snapshot after a decay or a correction.
+    if GuildOS.Points and GuildOS.Points.NoteVersion then GuildOS.Points:NoteVersion(ver) end
     local cur = GuildOS.VERSION
     if type(ver) ~= "string" or not ver:match(PLAIN) or type(cur) ~= "string" or not cur:match(PLAIN) then return end
     if GuildOS.CompareVersions(ver, self.newestSeen or cur) <= 0 then return end

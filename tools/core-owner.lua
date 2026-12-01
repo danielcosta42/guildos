@@ -280,7 +280,8 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   P:ReplayAllWaiting()
   check(GuildOS.db.pointsWaiting == nil, G("and let go after thirty days"))
   NOW = NOW - 31 * DAY - 8
-  ph({ act = "snapshot", rev = 5, data = { core = "Alfa Nova", mode = "dkp", config = {}, standings = { Raider = { current = 42 } } } },
+  ph({ act = "snapshot", rev = 5, data = { core = "Alfa Nova", mode = "dkp", config = {}, standings = { Raider = { current = 42 } },
+    ops = { "op-1" }, kind = "send" } },   -- an officer's Send to guild holding the entry this pool took (launch blocker 1)
     "Officer-Firemaw")
   _, got = next(CM:GetPointsDB("Alfa Nova").standings)
   check(got and got.current == 42 and count(GuildOS.db.points.standings) == 1,
