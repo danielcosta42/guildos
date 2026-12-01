@@ -732,7 +732,7 @@ L["Only an officer can do this, on WoW: Forever."] = "Only an officer can do thi
 L["It is already in the game's calendar."] = "It is already in the game's calendar."
 L["It is not in the game's calendar."] = "It is not in the game's calendar."
 L["The game did not answer. Check its calendar."] = "The game did not answer. Check its calendar."
-L["Sign up here, in Discord or on guildos.me."] = "Sign up here, in Discord or on guildos.me."
+L["Sign up in Discord or on guildos.me: answers here do not count yet."] = "Sign up in Discord or on guildos.me: answers here do not count yet."
 
 -- Core/Core.lua, UI/Window.lua (start-up isolation)
 L["%d start-up problem(s) on this client. Type /guildos errors for details."] = "%d start-up problem(s) on this client. Type /guildos errors for details."
