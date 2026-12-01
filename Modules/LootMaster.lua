@@ -71,6 +71,9 @@ local ROLL_TOP, ROLL_TOP_SECOND = 100, 99   -- /roll 1-100 is the first answer, 
 local ROLLS_LINE_MAX = 200    -- bytes of the line that tells the raid the rolls drawn for it
 local ANSWER_BUDGET = 30      -- answers one raider's client may send for one item; the rest are not read
 local ANSWER_REPEAT = 5       -- seconds within which the same answer sent again is dropped unanswered
+local AWARD_AT_WINDOW = 10    -- seconds an AWARDAT waits for its AWARD, or an AWARD for its AWARDAT
+local AWARD_AT_DRIFT = 86400  -- seconds away from this client's clock an awardedAt may be
+local PAY_MAX = 100000        -- the most one WONPAY charges
 
 -- Config defaults
 LootMaster.ROLL_DURATION = 30     -- seconds to wait for rolls
@@ -1030,6 +1033,7 @@ function LootMaster:AnnounceItem(itemLink, lootSlot)
 
     local itemId = tonumber(itemLink:match("item:(%d+)"))
     self.activeLoot.itemId = itemId
+    self:WarnNotOfficer(rule, system)
 
     -- The guild's chosen loot system (Settings) decides the default flow:
     -- "wishlist" forces wishlist auto-council; "dkp"/"rolls" open a roll
@@ -1589,6 +1593,15 @@ function LootMaster:OnAddonMessage(prefix, msg, channel, sender)
     elseif cmd == "WON" then
         self:OnWonMessage(rest, sender)
 
+    elseif cmd == "WONPAY" then
+        self:OnWonPayMessage(rest, sender)
+
+    elseif cmd == "AWARDAT" then
+        -- The second the master looter recorded the AWARD that follows (launch blocker 2): this client's
+        -- row of it carries the same, so the site sees one row, not one per officer. Its own command: an
+        -- AWARD with one more field would put it into the item link on a client from before.
+        self:OnAwardAt(rest, sender)
+
     elseif cmd == "UNDO" then
         -- An officer took an award back (issue #294): forget it here too.
         local who, id, at = rest:match("^([^|]+)|(%d+)|(%d+)$")
@@ -1609,26 +1622,30 @@ function LootMaster:OnAddonMessage(prefix, msg, channel, sender)
         if awardedTo and link then
             GuildOS:Print(string.format(L["|cffFFD700Loot:|r %s awarded to |cff00ff00%s|r"], link, awardedTo))
 
-            -- Record to loot history only if the sender is an officer and not ourselves
-            -- (the awarder already recorded locally in AwardLoot).
+            -- Record to loot history only if the sender is an officer, or the raid's master looter (who may
+            -- be none: launch blocker 5), and not ourselves (the awarder already recorded locally in AwardLoot).
             if not fromMe(sender)
-                and GuildOS:IsOfficerByName(sender)
+                and (GuildOS:IsOfficerByName(sender) or self:IsFromMasterLooter(sender))
                 and GuildOS.LootTracker
             then
                 local itemName = GuildOS.Compat.GetItemInfo(link)
                 local quality  = tonumber(awardQuality) or 4
-                GuildOS.LootTracker:RecordMLAward({
+                local entry = {
                     itemLink   = link,
                     itemName   = itemName or "",
                     quality    = quality,
                     player     = awardedTo,
                     playerKey  = GuildOS:GetPlayerKey(awardedTo),
                     count      = 1,
-                    timestamp  = GetServerTime(),
+                    -- The master looter's second when its AWARDAT came first; else this client's, as before.
+                    timestamp  = self:TakeAwardAt(sender, awardedTo, link) or GetServerTime(),
                     raid       = awardRaid or "",
                     instanceID = 0,
                     fromML     = true,
-                })
+                }
+                GuildOS.LootTracker:RecordMLAward(entry)
+                self.heardAward = { sender = sender, player = awardedTo, itemId = tonumber(link:match("item:(%d+)")),
+                    entry = entry, at = GetServerTime() }
             end
         end
     end
@@ -2298,27 +2315,29 @@ function LootMaster:SlotOf(link, slot)
 end
 
 -- The game gives a master-looted item a moment after GiveMasterLoot, or not at all (full bags, out of
--- range). The award is written only once the slot clears; after 5 s with the item still there, nothing
--- was written and the master looter is told (audit L2).
+-- range). The award is written only once the slot clears (audit L2), however late, until the loot window
+-- closes (OnLootClosed: then nothing was written). After 5 s with the item still there the master looter
+-- is told, and the wait goes on (launch blocker 4: a late delivery used to be dropped unrecorded).
 function LootMaster:AwaitGive(slot, link, playerName, silent, free)
     local token = {}
     -- The item and answers given (L2): the award is recorded against them, even if activeLoot moved meanwhile.
     local loot, rolls = self.activeLoot, self.rolls
+    -- Recorded from the game's event, with no click behind it: its raid lines go the way of SafeSendChatAuto.
     self.pendingGive = { slot = slot, link = link, player = playerName, token = token, finish = function()
         self.pendingGive = nil
         local cur, curRolls = self.activeLoot, self.rolls
-        if cur == loot then return self:InLootCore(self.RecordAward, self, playerName, silent, free, true) end
+        if cur == loot then return self:InLootCore(self.RecordAward, self, playerName, silent, free, true, nil, true) end
         -- L2: the roll was cancelled or replaced meanwhile: record the captured item all the same, then put
         -- back whatever is open now (its timers untouched).
         self.activeLoot, self.rolls = loot, rolls
-        self:InLootCore(self.RecordAward, self, playerName, silent, free, true, cur ~= nil)
+        self:InLootCore(self.RecordAward, self, playerName, silent, free, true, cur ~= nil, true)
         self.activeLoot, self.rolls = cur, curRolls
     end }
     GuildOS.Compat.After(5, function()
         local p = self.pendingGive
         if p and p.token == token then
-            self.pendingGive = nil
-            GuildOS:Print("|cffFF9900[LootMaster]|r " .. string.format(L["%s did not leave the corpse: %s may have full bags or be out of range. Nothing was recorded: award it again."],
+            p.late = true
+            GuildOS:Print("|cffFF9900[LootMaster]|r " .. string.format(L["%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."],
                 link, playerName))
         end
     end)
@@ -2385,7 +2404,10 @@ end
 
 -- What an award writes: the trade when it was not given, the history, the points, the counters.
 -- `other`: another roll is open now (L2, AwaitGive): its timers are not this award's to stop.
-function LootMaster:RecordAward(playerName, silent, free, awarded, other)
+-- `byEvent`: recorded from LOOT_SLOT_CLEARED (AwaitGive), with no click behind it: its lines to the raid go
+-- by SafeSendChatAuto, which WoW: Forever would otherwise drop (launch blocker 6).
+function LootMaster:RecordAward(playerName, silent, free, awarded, other, byEvent)
+    local say = byEvent and self.SafeSendChatAuto or self.SafeSendChat
     local itemLink = self.activeLoot.link
     -- The winner's answer, when the item was rolled for: what it costs and whether it counts for the
     -- +1 come from it (issue #334). An item given straight from the loot window has none.
@@ -2419,16 +2441,18 @@ function LootMaster:RecordAward(playerName, silent, free, awarded, other)
     -- Broadcast award (extended format: playerName|itemId|quality|raidName|itemLink)
     -- Peers with GuildOS will record this to their loot history after verifying
     -- the sender is an officer.
+    -- The award's second goes first, in its own command (OnAwardAt): every officer's row of it has the same.
+    local awardedAt = GetServerTime()
+    self:SafeSendAddon(LootMaster.PREFIX, string.format("AWARDAT|%s|%d|%d", playerName, itemId, awardedAt), "RAID")
     local payload = string.format("AWARD|%s|%d|%d|%s|%s", playerName, itemId, itemQuality, raidName, itemLink)
     self:SafeSendAddon(LootMaster.PREFIX, payload, "RAID")
 
     -- Announce (skipped when silent=true, e.g. SendToDisenchanter already announced)
     if not silent then
-        self:SafeSendChat(string.format(L["[Loot] %s delivered to %s"], itemLink, playerName), "RAID")
+        say(self, string.format(L["[Loot] %s delivered to %s"], itemLink, playerName), "RAID")
     end
 
     -- Save to LootMaster's own award log (for undo / ML reference)
-    local awardedAt = GetServerTime()
     local lootCore = self.activeLoot.core
     local awardHistory = GuildOS.CoreManager and GuildOS.CoreManager:GetAwardHistory(lootCore)
                          or (GuildOS.db.lootMaster and GuildOS.db.lootMaster.awardHistory) or {}
@@ -2469,14 +2493,16 @@ function LootMaster:RecordAward(playerName, silent, free, awarded, other)
     -- DKP: charge the winner when the guild runs the points system and a
     -- per-item cost is configured (cost 0 = informational standings only).
     -- A rule that names what the winner pays (their bid, issue #334) charges whatever the loot system.
+    -- A master looter who is no officer charges nothing itself: the officers in the raid charge the item's
+    -- price, told by WONPAY (launch blocker 5).
     local pointsReady = GuildOS.Points and GuildOS.Points.GetDB and GuildOS.Points:GetDB()
     local entryEffect = LR:EntryEffect(rule)
-    if pointsReady and not free and (GuildOS:LootSystemUsesPoints(self:System()) or LR:ChargeEffect(rule) or entryEffect)
-        and GuildOS:IsOfficer() then
+    local officer = GuildOS:IsOfficer()
+    if pointsReady and not free and (GuildOS:LootSystemUsesPoints(self:System()) or LR:ChargeEffect(rule) or entryEffect) then
         local pKey = GuildOS:GetPlayerKey(playerName)
         -- The price to enter the roll (issue #309): everyone who asked pays it, and whoever lost gets
         -- part of it back. Only for the item that was rolled, and what each paid is kept for an undo.
-        local rolled = self.activeLoot and self.activeLoot.link == itemLink and self.activeLoot.sortedResults
+        local rolled = officer and self.activeLoot and self.activeLoot.link == itemLink and self.activeLoot.sortedResults
         if rolled then
             local asked = {}
             for _, r in ipairs(rolled) do asked[#asked + 1] = GuildOS:GetPlayerKey(r.name) end
@@ -2498,19 +2524,24 @@ function LootMaster:RecordAward(playerName, silent, free, awarded, other)
             if row and row.bid then
                 reason = string.format(L["%s (bid %d, paid %d)"], reason, row.bid, cost)
             end
-            GuildOS.Points:Charge(pKey, cost, reason)
-            -- What an undo gives back (issue #294).
-            award.charged, award.chargedKey = cost, pKey
-            self:SafeSendChat(string.format(L["[DKP] %s charged %d points for %s"],
+            if officer then
+                GuildOS.Points:Charge(pKey, cost, reason)
+                -- What an undo gives back (issue #294).
+                award.charged, award.chargedKey = cost, pKey
+            elseif self.activeLoot.sid then
+                self:SafeSendAddon(LootMaster.PREFIX, string.format("WONPAY|%s|%d|%s|%d|%d", self.activeLoot.sid, itemId,
+                    playerName, math.min(cost, PAY_MAX), awardedAt), "RAID")
+            end
+            say(self, string.format(L["[DKP] %s charged %d points for %s"],
                 playerName, cost, itemLink), "RAID")
             -- Zero-sum (issue #337): what was charged goes back to whoever is in the raid, in equal
             -- shares, the winner's own among them. What each got is kept for an undo.
-            if LR:Splits(rule) then
+            if officer and LR:Splits(rule) then
                 local shares = GuildOS.Points:Split(GuildOS.Points:RaidKeys(), cost,
                     string.format(L["Share of %s"], GuildOS.Compat.GetItemInfo(itemLink) or itemLink))
                 if #shares > 0 then
                     award.split = shares
-                    self:SafeSendChat(string.format(L["[DKP] %d points each to %d raiders for %s"],
+                    say(self, string.format(L["[DKP] %d points each to %d raiders for %s"],
                         shares[1].amount, #shares, itemLink), "RAID")
                 end
             end
@@ -2640,6 +2671,84 @@ end
 -- own figures, and tells the guild, as it would for an award of its own; the entries carry the award's
 -- name, so several officers in the raid add up to one. Read from the raid's master looter alone, and
 -- only for a raider and an answer this client knows. Queues are not moved from here.
+----------------------------------------------------------------------
+-- The award's own second (launch blocker 2). The master looter sends "AWARDAT|player|itemId|awardedAt" just
+-- before its AWARD; an officer's client records that AWARD at that second. Should the AWARD come first, the
+-- row just recorded from it is set to that second. A client from before never sends one: the receiver's own
+-- clock, as before.
+----------------------------------------------------------------------
+
+function LootMaster:OnAwardAt(rest, sender)
+    if fromMe(sender) then return end
+    local player, itemId, at = rest:match("^([^|]+)|(%d+)|(%d+)$")
+    at = tonumber(at)
+    if not player or #player > 64 or not at or math.abs(at - GetServerTime()) > AWARD_AT_DRIFT then return end
+    itemId = tonumber(itemId)
+    local heard = self.heardAward
+    if heard and heard.sender == sender and heard.player == player and heard.itemId == itemId
+        and GetServerTime() - heard.at <= AWARD_AT_WINDOW then
+        heard.entry.timestamp = at
+        self.heardAward = nil
+        return
+    end
+    self.awardAt = { sender = sender, player = player, itemId = itemId, ts = at, at = GetServerTime() }
+end
+
+-- The awardedAt the master looter `sender` sent for this AWARD of `link` to `player`, once; nil without one.
+function LootMaster:TakeAwardAt(sender, player, link)
+    local a = self.awardAt
+    if not a then return nil end
+    self.awardAt = nil
+    if a.sender == sender and a.player == player and a.itemId == tonumber(link:match("item:(%d+)"))
+        and GetServerTime() - a.at <= AWARD_AT_WINDOW then
+        return a.ts
+    end
+    return nil
+end
+
+----------------------------------------------------------------------
+-- A master looter who is no officer (launch blocker 5) cannot charge anybody: its client tells the raid
+-- "WONPAY|sid|itemId|player|cost|awardedAt" and each officer there charges it, under one op named after the
+-- award (AwardOp and its second), so between them the winner pays once. Only for the roll this client
+-- heard that master looter announce, and once, as WON. Its own command: one more field on WON would make a
+-- client from before drop the WON whole, and its counters with it.
+----------------------------------------------------------------------
+
+function LootMaster:PayOp(sid, itemId, pKey, at)
+    local base = self:AwardOp(sid, itemId, pKey)
+    return base and string.format("%X-%s-pay", at, base) or nil
+end
+
+function LootMaster:OnWonPayMessage(rest, sender)
+    if self:IsMasterLooter() or not GuildOS:IsOfficer() or not self:IsFromMasterLooter(sender) then return end
+    if GuildOS:IsOfficerByName(sender) then return end   -- an officer charges by itself, by the officers' sync
+    local P = GuildOS.Points
+    if not (P and P.GetDB and P:GetDB()) or #rest > 140 then return end
+    local sid, itemId, player, cost, at = rest:match("^(%x+)|(%d+)|([^|]+)|(%d+)|(%d+)$")
+    if not sid or #sid > 8 or #itemId > 9 then return end
+    cost, at = tonumber(cost), tonumber(at)
+    if not cost or cost < 1 or cost > PAY_MAX or math.abs(at - GetServerTime()) > AWARD_AT_DRIFT then return end
+    local heard = self.heard
+    if not (heard and heard.sid == sid and heard.sender == sender) or heard.paid then return end
+    heard.paid = true
+    local name = self:RaidRollerName(player)
+    if not name then return end
+    local pKey = GuildOS:GetPlayerKey(name)
+    local link = heard.link
+    local reason = (link and GuildOS.Compat.GetItemInfo(link)) or link or ("item:" .. itemId)
+    return P:Charge(pKey, cost, reason, self:PayOp(sid, tonumber(itemId), pKey, at))
+end
+
+-- Said to a master looter who is no officer when an item it announces costs points (launch blocker 5): its
+-- client charges nothing, the officers in the raid do (WONPAY). Once a session.
+function LootMaster:WarnNotOfficer(rule, system)
+    if self.warnedNotOfficer or GuildOS:IsOfficer() then return end
+    local LR = GuildOS.LootRule
+    if not (GuildOS:LootSystemUsesPoints(system) or LR:ChargeEffect(rule) or LR:EntryEffect(rule)) then return end
+    self.warnedNotOfficer = true
+    GuildOS:Print("|cffFF9900[LootMaster]|r " .. L["You are not an officer: the points an item costs are charged by the officers in the raid who run GuildOS. With none of them here, nobody is charged."])
+end
+
 function LootMaster:OnWonMessage(rest, sender)
     if self:IsMasterLooter() or not GuildOS:IsOfficer() or not self:IsFromMasterLooter(sender) then return end
     -- An officer's own award reaches the guild by the officers' sync: nothing to do for it here.

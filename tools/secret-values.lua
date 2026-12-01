@@ -444,8 +444,12 @@ do
   afters = {}
   LootMaster:AwardLoot("Ana", true)
   for _, fn in ipairs(afters) do fn() end
+  check(recorded == 1 and LootMaster.pendingGive ~= nil and LootMaster.pendingGive.late and LootMaster.activeLoot ~= nil,
+    "L2: still on the corpse after 5 s: nothing written yet, the master looter told, the wait goes on (launch blocker 4)")
+  LootMaster:OnLootClosed()
   check(recorded == 1 and LootMaster.pendingGive == nil and LootMaster.activeLoot ~= nil,
-    "L2: the item never left (full bags): nothing written, the roll still there to award again")
+    "L2: the item never left (full bags) before the window closed: nothing written, the roll still there to award again")
+  LootMaster.lootWindowOpen = true
   -- L2: the roll cancelled while the item was on its way: still recorded, for the item given.
   local realPrint = GuildOS.Print
   local printed = {}

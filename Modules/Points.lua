@@ -633,12 +633,15 @@ end
 
 -- Award (positive) or charge (negative) a single player. reason is free text. An award is held to the
 -- caps; a refund or an undo (any other kind) is not.
-function Points:Adjust(key, amount, reason, kind, rk)
+-- `op`: the entry's name when several officers make the same one (a master looter's WONPAY, launch
+-- blocker 5): whoever makes it second makes nothing.
+function Points:Adjust(key, amount, reason, kind, rk, op)
     if not GuildOS:IsOfficer() then
         GuildOS:Print(L["|cffFF4444Points are officer-managed.|r"])
         return nil
     end
     if not key or not amount or amount == 0 then return nil end
+    if op and self:Pool().appliedOps[op] then return nil end
     local e
     if amount > 0 and EARN_KINDS[kind or ""] then
         e = self:EarnEntry(key, amount, reason, kind, rk)
@@ -646,6 +649,7 @@ function Points:Adjust(key, amount, reason, kind, rk)
         e = self:MakeEntry(key, amount, reason, kind)
         if self:GetMode() == "epgp" then e.acct = amount < 0 and "gp" or (kind == "undo" and "gp" or "ep") end
     end
+    if op then e.op = op end
     self:ApplyEntry(e)
     self:MarkApplied(e.op)
     publishDelta({ e })
@@ -654,7 +658,7 @@ function Points:Adjust(key, amount, reason, kind, rk)
 end
 
 function Points:Award(key, amount, reason) return self:Adjust(key, math.abs(amount), reason, "award") end
-function Points:Charge(key, amount, reason) return self:Adjust(key, -math.abs(amount), reason, "spend") end
+function Points:Charge(key, amount, reason, op) return self:Adjust(key, -math.abs(amount), reason, "spend", nil, op) end
 -- Give back what a charge took: never held to a cap, and in EPGP it comes off the GP.
 function Points:Refund(key, amount, reason) return self:Adjust(key, math.abs(amount), reason, "undo") end
 
