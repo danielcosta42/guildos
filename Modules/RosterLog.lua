@@ -21,6 +21,7 @@ local NEAR_DUP_SCAN = 20  -- how many of the latest events that check looks back
 local APPROX_TOL = 2 * 3600   -- an approximate event (the game's log: "N hours ago") is the same one within this
 local HIDDEN_CAP = 500        -- lines deleted on this client remembered, so a backfill does not bring them back
 RosterLog.CAP, RosterLog.LOCAL_CAP, RosterLog.BACKFILL_N = CAP, LOCAL_CAP, BACKFILL_N
+RosterLog.BACKFILL_GAP = 600   -- an unchanged audit backfill goes at most this often (seconds, issue #499)
 
 function RosterLog:Initialize()
     GuildOS.db.rosterLog = GuildOS.db.rosterLog or { events = {} }
@@ -428,12 +429,49 @@ function RosterLog:Backfill()
     -- One envelope every SyncService.PACE seconds, not the whole tail in one frame (2.9.5: with the history's and
     -- the departures' after it, some 65 envelopes made a 25 ms frame). Who receives them is unchanged.
     local recent = self:_Recent(nil, nil, synced)
+    -- Unchanged since this client's last audit backfill, and that one under BACKFILL_GAP ago: not sent again (issue
+    -- #499: every officer re-sent its ~65 audit envelopes on every request answer, at most every 2 minutes each, 140
+    -- a minute arriving at an officer, every one already held). What goes is the same; an officer who logs in meanwhile
+    -- gets it from another officer's answer, the next changed one, or this one's after the gap. The officer notes
+    -- (their own domain) are not held back.
+    local sig = self:_BackfillSig(recent)
+    local st = GuildOS.State
+    local t = GetTime()
+    if sig == st.auditBackfillSig and st.auditBackfillAt and t - st.auditBackfillAt < self.BACKFILL_GAP then
+        if GuildOS.Perf and GuildOS.Perf.Count then GuildOS.Perf:Count("audit backfill unchanged") end
+        if GuildOS.MemberHistory and GuildOS.MemberHistory.BackfillNotes then GuildOS.MemberHistory:BackfillNotes() end
+        return
+    end
+    st.auditBackfillSig, st.auditBackfillAt = sig, t
     local SS = GuildOS.SyncService
     for i = 1, #recent do
         if SS.PublishPaced then SS:PublishPaced("audit", "add", { evt = recent[i] }) else self:_Publish(recent[i]) end
     end
     if GuildOS.MemberHistory then GuildOS.MemberHistory:Backfill() end
     if GuildOS.Departure then GuildOS.Departure:Backfill() end
+end
+
+-- What an audit backfill would send, as one string: the Roster Log's ids, the history outbox's ids and the
+-- departure claims' members and times (BACKFILL_GAP's "unchanged").
+function RosterLog:_BackfillSig(recent)
+    local parts = {}
+    for i = 1, #recent do parts[#parts + 1] = tostring(recent[i].id) end
+    parts[#parts + 1] = "/"
+    local out = GuildOS.db and GuildOS.db.memberHistoryOut
+    if type(out) == "table" then
+        for i = 1, #out do parts[#parts + 1] = tostring(type(out[i]) == "table" and out[i].id) end
+    end
+    parts[#parts + 1] = "/"
+    local dep = GuildOS.db and GuildOS.db.departure
+    if type(dep) == "table" and type(dep.handled) == "table" then
+        local claims = {}
+        for k, c in pairs(dep.handled) do
+            if type(c) == "table" then claims[#claims + 1] = tostring(k) .. "@" .. tostring(c.at) .. tostring(c.f) end
+        end
+        table.sort(claims)
+        for i = 1, #claims do parts[#parts + 1] = claims[i] end
+    end
+    return table.concat(parts, "\n")
 end
 
 ----------------------------------------------------------------------

@@ -378,6 +378,30 @@ for _, m in ipairs(sent) do
   elseif env and env.act == "hist" then hists = hists + 1 end
 end
 check(adds > 0 and hists == 2, "the log's tail and the two records")
+-- Issue #499: the same backfill again within RosterLog.BACKFILL_GAP, nothing changed, sends no audit envelope.
+local function auditSent()
+  local n = 0
+  for _, m in ipairs(sent) do
+    local env = store[m.data]
+    if env and env.dom == "audit" then n = n + 1 end
+  end
+  return n
+end
+sent = {}
+RL:Backfill()
+drainPaced()
+check(auditSent() == 0, "an unchanged audit backfill under BACKFILL_GAP after the last is not sent again")
+clock = clock + RL.BACKFILL_GAP
+sent = {}
+RL:Backfill()
+drainPaced()
+check(auditSent() == adds + hists, "past BACKFILL_GAP it goes again, the same envelopes")
+RL:_Insert({ action = "join", target = "Newbie", timestamp = now + 5 })
+sent = {}
+RL:Backfill()
+drainPaced()
+check(auditSent() == math.min(adds + 1, RL.BACKFILL_N) + hists,
+  "a new event changes the backfill: it goes at once (" .. auditSent() .. ")")
 
 -- The log's quotas (issue #425): this client's own lines (a level, a note, a return) make room among themselves,
 -- never by pushing out the guild's events; and the backfill picks the last BACKFILL_N of what it may send.
@@ -403,6 +427,7 @@ for i = 1, RL.BACKFILL_N + 5 do
   RL:_Insert({ action = "note", target = "N" .. i, detail = "x", timestamp = now + i * 10, loc = true })
 end
 sent = {}
+GuildOS.State.auditBackfillSig = nil   -- only this client's own lines changed: the gate (#499) would hold it back
 RL:Backfill()
 drainPaced()
 adds = 0
