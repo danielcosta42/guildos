@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.9.13] - 2026-12-01
+
+### Other
+- Winter Veil looks cleaner: the still snow painted over the window's wood is gone; only the falling flakes remain.
+
+
 ## [2.9.12] - 2026-12-01
 
 ### Other
