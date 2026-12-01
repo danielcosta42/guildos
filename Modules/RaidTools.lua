@@ -118,7 +118,8 @@ function RaidTools:GetSource()
             local name, _, _, _, _, classFile = GetRaidRosterInfo(i)
             -- A member the client keeps secret cannot be matched or counted (issue #184).
             if name and not GuildOS.Compat.IsSecret(name, classFile) then
-                list[#list + 1] = { name = name:match("^([^-]+)") or name, class = classFile or "" }
+                -- Without the realm; on WoW: Forever the hyphen is the surname's ("Ana-Lima" is "Ana Lima").
+                list[#list + 1] = { name = GuildOS:ShortName(name) or name, class = classFile or "" }
             end
         end
         return list, L["Current raid"]
@@ -430,8 +431,8 @@ end
 
 local function shortName(name)
     if type(name) ~= "string" then return "?" end
-    if GuildOS.Client.has and GuildOS.Client.has.surnames then return name end
-    return name:match("^([^-]+)") or name
+    -- WoW: Forever: the whole "First Surname", a hyphen read as the surname's space (GuildOS:ShortName).
+    return GuildOS:ShortName(name) or name
 end
 RaidTools.ShortName = shortName
 

@@ -497,4 +497,13 @@ check(fres.kind == "invite" and #G.invited == 1 and fres.left == 5, "Forever: on
 fres = RT:InviteStep(fl)
 check(#G.invited == 2 and G.invited[2] == "F2", "the next click, the next one")
 
+-- A raid line's hyphen is the surname's on WoW: Forever, never a realm's: "Bia-Souza" is "Bia Souza".
+G.raid, G.party = true, { { "Ana", "PALADIN" }, { "Bia-Souza", "MAGE" }, { "Caio Reis", "PRIEST" } }
+local src2 = RT:GetSource()
+check(src2[2].name == "Bia Souza" and src2[3].name == "Caio Reis", "Forever: the raid list keeps the surname")
+check(RT.ShortName("Bia-Souza") == "Bia Souza", "Forever: the group index reads the hyphen as the surname's space")
+RT = load("anniversary")
+G.raid, G.party = true, { { "Ana", "PALADIN" }, { "Bia-Other", "MAGE" } }
+check(RT:GetSource()[2].name == "Bia" and RT.ShortName("Bia-Other") == "Bia", "Anniversary: the hyphen is still the realm's")
+
 print(("raid-tools: %d checks passed"):format(checks))
