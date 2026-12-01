@@ -6,8 +6,8 @@
 -- a payload pays its AceComm parts; "high" goes first and is never dropped, "low" makes room and goes stale;
 -- the error doubles the interval and empties the bucket, and each quiet RECOVER_SECONDS halves it back; a chat
 -- line waits for a click where the game wants one, and a click's own whisper goes at once and is paid for;
--- the realm bus takes an item only when every whisper the mesh will send for it is paid; and an hour of the
--- load the issue measured (the realm relay, the gossip, sync answers) never draws the error from the server.
+-- an hour of low-priority whispers and sync answers never draws the error from the server; and nothing here
+-- reaches for a ChehulNet mesh: there is none.
 --
 --   luajit -e 'ADDON="."' tools/whisper-queue.lua
 --
@@ -126,11 +126,10 @@ check(onError ~= nil, "the queue listens for the game's error")
 -- A fresh queue, at its defaults, with nothing sent yet.
 local function reset()
   local S = Q._state
-  S.items, S.tokens, S.realm, S.at, S.interval, S.stepAt, S.armed = {}, Q.BURST, Q.REALM_BURST, nil, Q.INTERVAL, 0, false
+  S.items, S.tokens, S.at, S.interval, S.stepAt, S.armed = {}, Q.BURST, nil, Q.INTERVAL, 0, false
   for k in pairs(S.stats) do S.stats[k] = 0 end
   timers, server.log, server.errors, server.limit, chatSent = {}, {}, 0, nil, {}
   Q.enabled = nil
-  ChehulMesh = nil
 end
 
 -- An addon whisper that reaches the fake server, part by part, and remembers what it was.
@@ -259,68 +258,29 @@ check(Q._state.tokens < 0, "and is paid for")
 addon("behind", "normal")
 check(Q:Pending() == 1, "so what comes after it waits longer")
 
--- ── 6. The realm bus ────────────────────────────────────────────────────
-reset()
-local realm = {}
-ChehulMesh = {
-  dead = {}, REALM_FANOUT = 3,
-  Realm = function(_, prefix, payload, key)
-    realm[#realm + 1] = key
-    -- the mesh whispers it to REALM_FANOUT names at its flush, once YELL is dead
-    if ChehulMesh.dead.YELL then at(clock + 5, function() for _ = 1, 3 do wire(parts(payload)) end end) end
-  end,
-}
-check(Q:Realm("ChehulRecruit", "CR2|a", "k1") and Q:Realm("ChehulRecruit", "CR2|b", "k2"), "where YELL lives it goes straight in")
-check(#realm == 2, "both")
-ChehulMesh.dead.YELL = "InvalidChatType"
-realm = {}
-check(Q:Realm("ChehulRecruit", ("a"):rep(200), "k1") == true, "where YELL is dead the first one goes in")
-check(Q:Realm("ChehulRecruit", ("b"):rep(200), "k2") == false, "the next must wait for the room its whispers take")
-run(60)
-check(Q:Realm("ChehulRecruit", ("b"):rep(200), "k2") == true, "a minute later it goes")
-run(60)
-for i = 1, 10 do addon("w" .. i, "low") end
-check(Q:Pending() > 0, "with our own whispers waiting")
-check(Q:Realm("ChehulRecruit", "c", "k3") == false, "the realm bus waits behind them")
-check(Q:Stats().realmSkipped >= 2, "and what it refused is counted")
-
--- ── 7. An evening of the issue's load ───────────────────────────────────
--- RecruitBeacon:RelayTick offers four ads every 30 s, the gossip whispers a round's ten parts every two minutes
--- (a 2 KB ad among them), and a guild mate's sync answers come by whisper. The server takes 30 a minute.
+-- ── 6. An evening of load ───────────────────────────────────────────────
+-- Low-priority whispers every two minutes (a 2 KB one among them), and a guild mate's sync answers by whisper.
+-- The server takes 30 a minute.
 reset()
 server.limit = 30
-ChehulMesh = {
-  dead = { YELL = "InvalidChatType" }, REALM_FANOUT = 3,
-  Realm = function(_, _, payload) at(clock + 10, function() for _ = 1, 3 do wire(parts(payload)) end end) end,
-}
-local offered, taken = 0, 0
-for t = 0, 3600, 30 do
-  at(t, function()
-    for i = 1, 4 do
-      offered = offered + 1
-      if Q:Realm("ChehulRecruit", ("ad"):rep(110) .. i, "ad" .. i) then taken = taken + 1 end
-    end
-  end)
-end
 for t = 0, 3600, 120 do
   at(t + 7, function()
-    addon(("CR3"):rep(680), "low", "Peer A")
-    for i = 1, 4 do addon("CRG|" .. i, "low", "Peer B") end
-    addon("CRD|digest", "low", "Peer C")
+    addon(("low"):rep(680), "low", "Peer A")
+    for i = 1, 4 do addon("ask|" .. i, "low", "Peer B") end
+    addon("list|digest", "low", "Peer C")
   end)
 end
 for t = 0, 3600, 300 do
   at(t + 50, function() for i = 1, 6 do addon("S:sync" .. i, "normal", "Guild Mate") end end)
 end
 run(3700)
-print(("  an evening: %d refused, worst minute %d, realm ads %d of %d, %d dropped stale"):format(
-  server.errors, worstMinute(), taken, offered, Q:Stats().dropped))
+print(("  an evening: %d refused, worst minute %d, %d dropped stale"):format(
+  server.errors, worstMinute(), Q:Stats().dropped))
 check(server.errors == 0, "an hour of it never draws the error, saw " .. server.errors)
 check(worstMinute() <= 20, "the worst minute stays well under the server's 30, saw " .. worstMinute())
-check(taken > 0 and taken < offered, ("the realm bus still carries ads, %d of %d offered"):format(taken, offered))
 check(Q:Stats().sent > 0 and Q:Pending() == 0, "and everything of ours that was not stale went")
 
--- ── 8. One message cut in chunks is one unit ────────────────────────────
+-- ── 7. One message cut in chunks is one unit ────────────────────────────
 -- CommSystem cuts a whisper over 250 bytes into chunks that are each a whisper: the queue takes them all or
 -- none, and none makes way alone, since a message missing one is lost whole.
 local function group(n, prio, tag)
@@ -370,7 +330,7 @@ sent = {}
 Q.enabled = false
 check(group(5, "normal") == "sent" and #sent == 5, "off Forever a message's chunks go at once")
 
--- ── 9. A long whisper reaches the other side whole ──────────────────────
+-- ── 8. A long whisper reaches the other side whole ──────────────────────
 -- CommSystem on both ends: the sender's chunks leave through the queue one every INTERVAL, slower while the
 -- server throttles; the receiver waits for the next chunk as long as a whisper's chunks may take, and so
 -- puts together a message of 40 chunks (~9 KB), which took the old fixed 30 s past its end.
@@ -419,98 +379,9 @@ CS:OnMessageReceived("M:BCDE:1:3:half", "GUILD", "Bruno Melo")
 run(CS.CHUNK_SECONDS + 1)
 check(CS.pendingMessages["Bruno Melo:BCDE"] == nil, "over GUILD the window stays CHUNK_SECONDS")
 
--- ── 10. The shared mesh, until its own budget lands (LibChehulMesh v12) ──
--- The error quiets the mesh's relay and realm flush for MESH_QUIET seconds where it has those knobs, and puts them
--- back as they were; where it has none nothing happens. Where the mesh asks a host before each whisper (whisperGate),
--- its whispers are paid from this queue's bucket.
-reset()
-check(pcall(Q.OnThrottle, Q) and Q:QuietMesh(10) == false, "with no mesh at all the guard does nothing")
-reset()
-ChehulMesh = { version = 11, dead = {} }
-onError({}, "UI_ERROR_MESSAGE", 51, THROTTLE)
-check(ChehulMesh.RELAY_BUDGET == nil and ChehulMesh.YELL_PER_FLUSH == nil and ChehulMesh.whisperGate == nil,
-  "a mesh without the knobs is not touched, and an old one gets no gate")
-reset()
-ChehulMesh = { version = 11, dead = {}, RELAY_BUDGET = 30, YELL_PER_FLUSH = 4 }
-onError({}, "UI_ERROR_MESSAGE", 51, THROTTLE)
-check(ChehulMesh.RELAY_BUDGET == 0 and ChehulMesh.YELL_PER_FLUSH == 0, "the error quiets the mesh's relay and realm flush")
-run(Q.MESH_QUIET / 2)
-onError({}, "UI_ERROR_MESSAGE", 51, THROTTLE)   -- again, halfway
-run(Q.MESH_QUIET / 2 + 1)
-check(ChehulMesh.RELAY_BUDGET == 0 and ChehulMesh.YELL_PER_FLUSH == 0, "a second error keeps it quiet past the first one's minute")
-run(Q.MESH_QUIET / 2)
-check(ChehulMesh.RELAY_BUDGET == 30 and ChehulMesh.YELL_PER_FLUSH == 4, "then the knobs come back as they were")
-onError({}, "UI_ERROR_MESSAGE", 51, THROTTLE)
-ChehulMesh.RELAY_BUDGET = 6   -- the host or a newer lib changed it meanwhile
-run(Q.MESH_QUIET + 1)
-check(ChehulMesh.RELAY_BUDGET == 6 and ChehulMesh.YELL_PER_FLUSH == 4, "a value somebody else set meanwhile stands")
-reset()
-Q.enabled = false
-ChehulMesh = { version = 11, dead = {}, RELAY_BUDGET = 30, YELL_PER_FLUSH = 4 }
-onError({}, "UI_ERROR_MESSAGE", 51, THROTTLE)
-check(ChehulMesh.RELAY_BUDGET == 30, "off WoW: Forever the mesh is left alone")
-
--- v12's gate.
-reset()
-local meshSent = 0
-ChehulMesh = { version = 12, dead = { YELL = "InvalidChatType" }, REALM_FANOUT = 2, RELAY_BUDGET = 6, YELL_PER_FLUSH = 4,
-  Realm = function() end }
--- What the v12 mesh does before each whisper: asks the gate, sends only when it does not say false.
-local function meshWhisper(parts_)
-  local gate = ChehulMesh.whisperGate
-  if gate and gate("Peer A", parts_ or 1, "ChehulRecruit") == false then return false end
-  meshSent = meshSent + 1
-  wire(parts_ or 1)
-  return true
-end
-check(Q:HookMesh() and ChehulMesh.whisperGate == Q.MeshGate, "the gate is registered on a v12 mesh")
-local other = function() return true end
-ChehulMesh.whisperGate = other
-check(not Q:HookMesh() and ChehulMesh.whisperGate == other, "never over another host's gate")
-ChehulMesh.whisperGate = nil
-Q:HookMesh()
-local tokens0 = Q._state.tokens
-check(meshWhisper(1) and Q._state.tokens == tokens0 - 1, "a mesh whisper is paid from the queue's bucket")
-check(meshWhisper(2) and Q._state.tokens == tokens0 - 3, "by its parts")
-check(meshWhisper(1) and Q._state.tokens < 1, "the last token goes")
-check(not meshWhisper(1) and Q:Stats().meshVeto == 1, "an empty bucket vetoes the next")
-run(60)
-for i = 1, 10 do addon("ours" .. i, "normal") end
-check(Q:Pending() > 0 and not meshWhisper(1), "while our own whispers wait, the mesh's wait behind them")
-run(600)
-check(Q:Pending() == 0 and meshWhisper(1), "and go once ours have")
--- A realm item :Realm paid for: its flush whispers draw on what it paid, not on the bucket again.
-reset()
-ChehulMesh = { version = 12, dead = { YELL = "InvalidChatType" }, REALM_FANOUT = 2, Realm = function() end }
-Q:HookMesh()
-check(Q:Realm("ChehulRecruit", "CR2|a", "k1"), "a realm item goes in, paid")
-local afterRealm = Q._state.tokens
-check(meshWhisper(1) and meshWhisper(1) and Q._state.tokens == afterRealm, "its two flush whispers pass on what it paid")
--- One of our own items whose send goes through the mesh is not paid twice.
-reset()
-ChehulMesh = { version = 12, dead = {}, Realm = function() end }
-Q:HookMesh()
-local before10 = Q._state.tokens
-Q:PushAddon("ChehulRecruit", "x", "Peer A", "normal", function() return meshWhisper(1) end)
-check(meshSent > 0 and Q._state.tokens == before10 - 1, "our own item sent through the mesh is paid once")
--- After the error, nothing through the gate for MESH_QUIET seconds.
-onError({}, "UI_ERROR_MESSAGE", 51, THROTTLE)
-run(Q.MESH_QUIET - 1)
-Q._state.tokens = Q.BURST
-check(not meshWhisper(1), "the gate holds the mesh for MESH_QUIET after the error")
-run(2)
-check(meshWhisper(1), "and lets it go after")
--- An evening of the mesh whispering on its own beside ours: with the gate, the server never draws the error.
-reset()
-server.limit = 30
-ChehulMesh = { version = 12, dead = { YELL = "InvalidChatType" }, Realm = function() end }
-Q:HookMesh()
-for t = 0, 3600, 2 do at(t, function() meshWhisper(1) end) end
-for t = 0, 3600, 20 do at(t + 1, function() addon("sync" .. t, "normal") end) end
-run(3700)
-check(server.errors == 0 and worstMinute() <= 30, ("mesh and queue together stay under the server's limit: %d errors, worst minute %d")
-  :format(server.errors, worstMinute()))
-check(Q:Pending() == 0, "and ours all went")
-ChehulMesh = nil
+-- ── 9. No mesh ──────────────────────────────────────────────────────────
+check(Q.Realm == nil and Q.QuietMesh == nil and Q.MeshGate == nil and Q.HookMesh == nil, "the queue has no mesh hooks")
+check(_G.ChehulMesh == nil, "and no mesh is there to hook")
+check(pcall(Q.OnThrottle, Q), "the error backs the queue off and touches nothing else")
 
 print(("whisper-queue: %d checks passed"):format(checks))

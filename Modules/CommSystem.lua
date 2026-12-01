@@ -49,6 +49,46 @@ local ALT_LINK_MARK = { v = 2 }
 -- The officers' safe list and nicknames (issue #429) on a sync request's answer at most once per 10 minutes.
 CommSystem.MARKS_BACKFILL_GAP = 600
 
+-- /gos perf's row names, made once per kind (issue #499: a string joined for every message, 900 a minute, on the
+-- path where GuildOS's garbage was measured at 640 KB/s).
+-- A peer chooses the type it sends: past LABELS_MAX names a cache starts again.
+local inLabels, outLabels, nLabels, LABELS_MAX = {}, {}, 0, 256
+local function label(cache, prefix, kind)
+    local l = cache[kind]
+    if l then return l end
+    l = prefix .. tostring(kind)
+    if kind ~= nil then
+        if nLabels >= LABELS_MAX then inLabels, outLabels, nLabels = {}, {}, 0; return l end
+        cache[kind], nLabels = l, nLabels + 1
+    end
+    return l
+end
+local function inLabel(kind) return label(inLabels, "guild sync in ", kind) end
+local function outLabel(kind) return label(outLabels, "guild sync out ", kind) end
+CommSystem._InLabel, CommSystem._OutLabel = inLabel, outLabel
+
+-- Whether a sender is this client's own character, worked out once per sender and character (on WoW: Forever,
+-- SenderName cuts, strips and lowers strings: every message did it). Reset when the character's name or key changes.
+local selfSenders, selfSendersName, selfSendersKey, nSelfSenders = {}, nil, nil, 0
+local function isOwnSender(sender)
+    local myName = GuildOS.Compat.PlayerName()
+    local myKey = GuildOS:GetPlayerKey(myName)   -- the realm it carries can come late (a key without one at first)
+    if myName ~= selfSendersName or myKey ~= selfSendersKey or nSelfSenders >= 4096 then
+        selfSenders, selfSendersName, selfSendersKey, nSelfSenders = {}, myName, myKey, 0
+    end
+    local mine = selfSenders[sender]
+    if mine == nil then
+        -- WoW: Forever writes a surname with a hyphen ("Ana-Costa") where PlayerName says "Ana Costa" (#448).
+        mine = sender == myName or sender == myKey
+            or (GuildOS.SenderName and GuildOS:SenderName(sender) == myName) or false
+        selfSenders[sender], nSelfSenders = mine, nSelfSenders + 1
+    end
+    return mine
+end
+
+-- The chunks of a long message joined into this one buffer, emptied after (a new table a message before).
+local chunkParts = {}
+
 function CommSystem:Initialize()
     -- Addon messages on Guild OS's prefix.
     local frame = CreateFrame("Frame")
@@ -59,12 +99,12 @@ function CommSystem:Initialize()
             local st, t = GuildOS.State.comm, GuildOS.Perf:Start()
             st.recvKind = nil
             CommSystem:OnMessageReceived(msg, channel, sender)
-            GuildOS.Perf:Stop("guild sync in " .. (st.recvKind or "chunk"), t, #msg)
+            GuildOS.Perf:Stop(inLabel(st.recvKind or "chunk"), t, #msg)
         end
     end)
 
     -- Periodic sync timer (every 5 minutes): PUSH our own data.
-    C_Timer.NewTicker(300, function()
+    GuildOS.Compat.NewTicker(300, function()
         if IsInGuild() then
             CommSystem:BroadcastMyData(false, true)   -- only when it changed (audit D1)
             if GuildOS:IsOfficer() then
@@ -199,7 +239,7 @@ function CommSystem:SendMessage(msgType, data, target, priority, kind, channel)
     local t = GuildOS.Perf:Start()
     local compressed = LibDeflate:CompressDeflate(payload)
     local encoded = LibDeflate:EncodeForWoWAddonChannel(compressed)
-    GuildOS.Perf:Stop("guild sync out " .. (kind or msgType), t, #encoded)
+    GuildOS.Perf:Stop(outLabel(kind or msgType), t, #encoded)
 
     local len = #encoded
     if len <= 250 then
@@ -305,12 +345,7 @@ end
 -- chunk; every chunk of one message travels over the same distribution.
 function CommSystem:OnMessageReceived(msg, channel, sender)
     -- Don't process our own messages
-    -- WoW: Forever writes a surname with a hyphen ("Ana-Costa") where PlayerName says "Ana Costa" (#448).
-    local myName = GuildOS.Compat.PlayerName()
-    if sender == myName or sender == GuildOS:GetPlayerKey(myName)
-        or (GuildOS.SenderName and GuildOS:SenderName(sender) == myName) then
-        return
-    end
+    if type(sender) ~= "string" or isOwnSender(sender) then return end
 
     local encoded
     local prefix = msg:sub(1, 2)
@@ -356,11 +391,13 @@ function CommSystem:OnMessageReceived(msg, channel, sender)
         end
 
         -- All chunks received, reassemble
-        local parts = {}
-        for i = 1, pending.total do
+        local parts = chunkParts
+        local n = pending.total
+        for i = 1, n do
             parts[i] = pending.chunks[i] or ""
         end
-        encoded = table.concat(parts)
+        encoded = table.concat(parts, "", 1, n)
+        for i = #parts, 1, -1 do parts[i] = nil end
         self.pendingMessages[key] = nil
     else
         -- Legacy (untagged) message — treat as single
@@ -381,7 +418,7 @@ function CommSystem:OnMessageReceived(msg, channel, sender)
     GuildOS.State.comm.recvKind = msgType   -- for /gos perf; SyncService narrows SV to its domain
 
     if msgType == CommSystem.MSG_TYPES.BROADCAST then
-        self:HandleBroadcast(sender, data, channel)
+        self:QueueBroadcast(sender, data, channel)
     elseif msgType == CommSystem.MSG_TYPES.REQUEST then
         self:HandleRequest(sender, data)
     elseif msgType == CommSystem.MSG_TYPES.RESPONSE then
@@ -585,6 +622,23 @@ end
 ----------------------------------------------------------------------
 -- Handle incoming broadcast
 ----------------------------------------------------------------------
+-- A member's broadcast waits out of the receive frame and out of combat (issue #501: 49 a minute measured, up to
+-- 40 ms in the frame it came), undecoded: a newer one from the same sender replaces it while it waits (it holds
+-- all the older one did, and the older would be refused as stale anyway), so a burst is read once.
+local function handleQueued(sender, data, channel)
+    CommSystem:HandleBroadcast(sender, data, channel)
+end
+function CommSystem:QueueBroadcast(sender, data, channel)
+    if not GuildOS.NewWorkQueue then return self:HandleBroadcast(sender, data, channel) end
+    self._bcQueue = self._bcQueue or GuildOS:NewWorkQueue("guild sync BC")
+    self._bcQueue:Push(handleQueued, sender, data, channel, sender)
+end
+
+-- Every broadcast waiting, now (tests; a reader that needs the result).
+function CommSystem:DrainBroadcasts()
+    if self._bcQueue then self._bcQueue:Drain() end
+end
+
 function CommSystem:HandleBroadcast(sender, data, channel)
     local ok, playerData = LibSerialize:Deserialize(data)
     if not ok or type(playerData) ~= "table" then self:_CountPayload(sender, "dropped", "decode"); return end
@@ -595,8 +649,10 @@ function CommSystem:HandleBroadcast(sender, data, channel)
     local realm = playerData.realm
     if (not realm or realm == "") and not GuildOS:GetClientRealm() then realm = sender:match("^[^-]+%-(.+)$") end
     -- The name is the sender's: a broadcast is always its own author's data, and on WoW: Forever
-    -- 0.56.0 sends only the first name while the sender carries the surname (issue #26).
-    local name = sender:match("^([^-]+)") or playerData.name
+    -- 0.56.0 sends only the first name while the sender carries the surname (issue #26). There the sender is
+    -- "First-Surname" (#448): ShortName turns it into the roster's "First Surname", where a cut at the hyphen
+    -- filed the member under the first name alone, a key no roster line has (2.9.5). Elsewhere it is that cut.
+    local name = GuildOS:ShortName(sender) or playerData.name
     playerData.name = name
     local key = GuildOS:GetPlayerKey(name, realm)
 
@@ -632,20 +688,25 @@ end
 CommSystem.ANSWER_GAP = 120
 CommSystem.NOW_GAP = 15
 
-local function answer(self)
+-- `now`: a NOW request (somebody's /gos sync) is among those answered: the trials go whole whatever their window.
+local function answer(self, now)
     local st = GuildOS.State.comm
     st.answeredAt, st.answerDue = GetTime(), nil
+    now = now or st.answerNow
+    st.answerNow = nil
     GuildOS.Perf:Count("guild sync request answered")
-    self:_Answer()
+    self:_Answer(now)
 end
 
 function CommSystem:HandleRequest(_sender, data)
     local st = GuildOS.State.comm
     GuildOS.Perf:Count("guild sync request")
     local now = GetTime()
-    local gap = data == "NOW" and self.NOW_GAP or self.ANSWER_GAP
-    if not st.answeredAt or now - st.answeredAt >= gap then return answer(self) end
+    local forced = data == "NOW"
+    local gap = forced and self.NOW_GAP or self.ANSWER_GAP
+    if not st.answeredAt or now - st.answeredAt >= gap then return answer(self, forced) end
     GuildOS.Perf:Count("guild sync request held")
+    if forced then st.answerNow = true end   -- whichever answer comes next is a NOW one
     local at = st.answeredAt + gap
     if st.answerDue and st.answerDue <= at then return end   -- an answer comes by then already
     st.answerDue = at
@@ -654,7 +715,7 @@ function CommSystem:HandleRequest(_sender, data)
     end)
 end
 
-function CommSystem:_Answer()
+function CommSystem:_Answer(now)
     -- Respond with a broadcast to the GUILD channel instead of a direct
     -- WHISPER to the sender.  Using WHISPER caused "No player named X"
     -- spam whenever the requester logged off between their REQUEST and our
@@ -675,7 +736,7 @@ function CommSystem:_Answer()
         -- Officers also send trial data
         if GuildOS:IsOfficer() and GuildOS.TrialTracker then
             C_Timer.After(1, function()
-                GuildOS.TrialTracker:BroadcastTrials()
+                GuildOS.TrialTracker:BackfillTrials(now)   -- every trial, paced, once a FULL_SEND_GAP (2.9.5)
             end)
         end
 
@@ -753,7 +814,7 @@ function CommSystem:_Answer()
 
         if GuildOS:IsOfficer() and GuildOS.RosterLog then
             C_Timer.After(5.5, function()
-                GuildOS.RosterLog:Backfill()
+                GuildOS.RosterLog:Backfill(now)  -- a NOW request (/gos sync) always gets the tail
             end)
         end
 
@@ -831,10 +892,9 @@ CommSystem.NOTICE_WAIT, CommSystem.NOTICE_MAX = 10, 3
 local PLAIN = "^%d%d?%d?%.%d%d?%d?%.%d%d?%d?$"
 function CommSystem:HandleVersionCheck(_sender, ver)
     if type(ver) == "string" and ver:match(PLAIN) and not self:_AfterLegacyAlt(ver) then self:_HeardLegacy() end
-    local cur, M = GuildOS.VERSION, GuildOS.Mesh
-    if not (M and M.CompareVersions) then return end
+    local cur = GuildOS.VERSION
     if type(ver) ~= "string" or not ver:match(PLAIN) or type(cur) ~= "string" or not cur:match(PLAIN) then return end
-    if M.CompareVersions(ver, self.newestSeen or cur) <= 0 then return end
+    if GuildOS.CompareVersions(ver, self.newestSeen or cur) <= 0 then return end
     self.newestSeen = ver
     if self.noticeDue or (self.noticesSaid or 0) >= self.NOTICE_MAX then return end
     self.noticeDue = true
@@ -940,7 +1000,7 @@ function CommSystem:FullSync()
 
     C_Timer.After(2, function()
         if GuildOS.TrialTracker then
-            GuildOS.TrialTracker:BroadcastTrials()
+            GuildOS.TrialTracker:BackfillTrials(true)   -- a manual Sync sends every trial (paced)
         end
         self:PublishOfficerConfig()   -- a manual Sync sends the officer settings whole (D1)
     end)
@@ -1006,7 +1066,7 @@ function CommSystem:GetSyncHealth()
             local d = GuildOS.db.members[key]
             local has = (d and d.lastUpdate and d.lastUpdate > 0) and true or false
             local ver = d and d.addonVersion or nil
-            local isOld = (has and ver and GuildOS.Mesh.CompareVersions(ver, cur) < 0) and true or false
+            local isOld = (has and ver and GuildOS.CompareVersions(ver, cur) < 0) and true or false
             if has then withAddon = withAddon + 1 end
             if isOld then outdated = outdated + 1 end
             rows[#rows + 1] = {

@@ -91,10 +91,69 @@ dofile(ADDON .. "/UI/Spacing.lua"); rawset(GuildOS.UI, "SP", GuildOS.Spacing)   
 dofile(ADDON .. "/UI/Forms.lua")
 GuildOS.Forms = rawget(GuildOS, "Forms")
 dofile(ADDON .. "/UI/ManagementPanel.lua")
+-- The real build-once helper (UI/Helpers.lua, issue #493) and a start-up guard that runs what it is given.
+do
+  local src = assert(io.open(ADDON .. "/UI/Helpers.lua", "rb")):read("*a")
+  local body = assert(src:match("\n(function Helpers:BuildSubOnce.-\nend)\n"), "UI:BuildSubOnce in UI/Helpers.lua")
+  assert(loadstring("local Helpers = GuildOS.UI\n" .. body))()
+end
+local startups = {}
+function GuildOS:RunStartup(name, _, fn, ...)
+  startups[#startups + 1] = name
+  local ok = pcall(fn, ...)
+  return ok
+end
+local printed = {}
+function GuildOS:Print(s) printed[#printed + 1] = s end
+
 local parent = Frame.new(nil)
+local before = created
 GuildOS:CreateManagementPanel(parent, nil)
+local roomFrames = created - before
+-- Issue #493: the room builds the screen it opens on, Ranks; the other fourteen are empty areas until shown.
+check(parent.subPanels.ranks.built and not parent.subPanels.engage.built and not parent.subPanels.log.built
+  and not parent.subPanels.ban.built and not parent.subPanels.former.built, "only Ranks is built with the room")
+check(rawget(GuildOS, "recruitEngagementRefresh") == nil and parent.subPanels.engage.refresh == nil,
+  "the Engagement screen is not built until it shows")
+-- What other modules call before the screen exists does nothing and raises nothing.
+check(pcall(function() GuildOS.RecruitEngagement:GetAggregate() end) and pcall(parent.RefreshActive),
+  "a refresh before the build raises nothing")
+parent.SelectSub("engage")
+check(parent.subPanels.engage.built and parent.activeSub == "engage" and parent.subPanels.engage.panel.shown,
+  "a deep link builds the screen it names and shows it")
+check(startups[#startups] == "Tab:management/engage", "the build is a /gos debug perf row: " .. tostring(startups[#startups]))
 local refresh = GuildOS.recruitEngagementRefresh
 check(type(refresh) == "function", "the Engagement tab registers its repaint")
+local n = #startups
+for _ = 1, 3 do parent.SelectSub("ranks"); parent.SelectSub("engage") end
+check(#startups == n, "each screen is built once")
+-- What the room used to make at once, measured: every screen built, against the room as it now opens.
+do
+  local probe = Frame.new(nil)
+  local at = created
+  GuildOS:CreateManagementPanel(probe, nil)
+  local lazy = created - at
+  for _, key in ipairs({ "inactive", "suggest", "motd", "log", "ban", "engage", "presets", "bulk", "remind", "marks",
+    "audit", "former", "alerts", "alertrules" }) do probe.SelectSub(key) end
+  local all = created - at
+  check(lazy == roomFrames and lazy < all, "the room opens with fewer frames than all its screens: " .. lazy .. " < " .. all)
+  print(string.format("engagement-panel: the Officers' Room opens with %d stub frames; every screen built, %d", lazy, all))
+end
+-- A screen whose builder raises is refused, said once, and the room stays where it was.
+do
+  local probe = Frame.new(nil)
+  GuildOS:CreateManagementPanel(probe, nil)
+  local realBulk = GuildOS.BuildBulkSub
+  GuildOS.BuildBulkSub = function() error("boom") end
+  printed = {}
+  probe.SelectSub("bulk")
+  check(probe.activeSub == "ranks" and probe.subPanels.bulk.failed and not probe.subPanels.bulk.panel.shown,
+    "a builder that raises leaves the room on Ranks")
+  check(#printed == 1 and printed[1]:find("Bulk actions could not start", 1, true), "and says so: " .. tostring(printed[1]))
+  probe.SelectSub("bulk")
+  check(#printed == 1 and probe.activeSub == "ranks", "once: asked again, it is refused quietly")
+  GuildOS.BuildBulkSub = realBulk
+end
 
 refresh()
 local afterFirst = created
@@ -275,9 +334,22 @@ do
   rawset(GuildOS.UI, "SetSelected", function() end)
   rawset(GuildOS.UI, "SetButtonVariant", function() end)
   local p2 = Frame.new(nil)
+  GuildOS.RosterLog.uiRefresh = nil
   GuildOS:CreateManagementPanel(p2, nil)
+  check(p2.subPanels.log.refresh == nil and GuildOS.RosterLog.uiRefresh == nil, "the Audit Log is not built with the room")
+  check(pcall(GuildOS.RosterLog.Refresh, GuildOS.RosterLog), "a log line before it is built raises nothing")
+  -- Former members joins the log's and the ban list's repaints; built first, the Audit Log must not drop its hook.
+  local formerCalls = 0
+  GuildOS.BuildFormerMembersSub = function()
+    local prev = GuildOS.RosterLog.uiRefresh
+    GuildOS.RosterLog.uiRefresh = function(...) if prev then prev(...) end; formerCalls = formerCalls + 1 end
+  end
+  p2.SelectSub("former")
+  p2.SelectSub("log")
   local logPanel, logRefresh = p2.subPanels.log.panel, p2.subPanels.log.refresh
   check(type(GuildOS.RosterLog.uiRefresh) == "function", "the log registers its repaint with RosterLog")
+  GuildOS.RosterLog:Refresh()
+  check(formerCalls == 1, "opened after Former members, the log keeps Former members' hook (" .. formerCalls .. ")")
   local function logRows()
     local out = {}
     local function walk(f)

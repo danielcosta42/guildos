@@ -1,17 +1,13 @@
--- Guildmates' campfires (chehulnet AGENTS.md "ChehulCamp", ChehulNet v17; specs/salao/mapa.md "Fogueiras"), run
--- against the real Core/Core.lua, Core/Compat.lua, Core/Utils.lua, Core/Commands.lua, Modules/ChehulNet.lua (over a
--- mesh that records what it sends), Modules/ChehulNetWire.lua, Modules/Mesh.lua, Modules/GuildMap.lua and
--- UI/GuildMap.lua, with the real AceComm-3.0, under a stubbed WoW: Forever client; then the real UI/SettingsPanel.lua
--- under the Settings harness (tools/settings-panel.lua's frames), on Forever and on Anniversary. With a Warmth
--- checkout next to this one (../warmth, or WARMTH=<path>), every camp line also goes through Warmth's own
--- Wire.Decode, and both must agree.
+-- Guildmates' campfires (the "ChehulCamp" prefix; specs/salao/mapa.md "Fogueiras"), run against the real
+-- Core/Core.lua, Core/Compat.lua, Core/Utils.lua, Core/Commands.lua, Modules/GuildMap.lua and UI/GuildMap.lua, with
+-- the real AceComm-3.0, under a stubbed WoW: Forever client; then the real UI/SettingsPanel.lua under the Settings
+-- harness (tools/settings-panel.lua's frames), on Forever and on Anniversary. With a Warmth checkout next to this
+-- one (../warmth, or WARMTH=<path>), every camp line also goes through Warmth's own Wire.Decode, and both must agree.
 --
--- What it holds: the wire turns the beacon on, opt-out, with a store and a one-line notice, on Forever only; the
--- notice comes once, at the first kit lit, and the announce goes out (named on guild, ownerless on the realm); a no
--- stops it; with Warmth loaded nothing is sent; /gos campfire; the settings toggles; a camp line's decoding in
--- Warmth's real format, valid and not; only GUILD, only a guildmate on the roster, never a sighting; the end, the
--- burn-out and the quiet; the flame on the map, its tooltip and its waypoint; the layer off with Warmth and off
--- Forever; the member window's addon labels.
+-- What it holds: GuildOS reads the camps Warmth and the other Chehul addons announce and sends none of its own (no
+-- beacon, no /gos campfire, no settings toggles); a camp line's decoding in Warmth's real format, valid and not;
+-- only GUILD, only a guildmate on the roster, never a sighting; the end, the burn-out and the quiet; the flame on the
+-- map, its tooltip and its waypoint; the layer off with Warmth and off Forever.
 --
 --   luajit -e 'ADDON="."' tools/guild-camps.lua
 --
@@ -199,24 +195,7 @@ C_SuperTrack = { SetSuperTrackedUserWaypoint = function(on) superTracked = on en
 function UnitPosition() return me.wy, me.wx, 0, 0 end
 local warmth = false
 C_AddOns = { IsAddOnLoaded = function(name) return name == "Warmth" and warmth end }
-local KIT_SPELL = { [279981] = 1279981, [279961] = 1279961, [279974] = 1279974 }
-C_Item = { GetItemSpell = function(item) return KIT_SPELL[item] and "Campfire", KIT_SPELL[item] end }
 C_UnitAuras = { GetPlayerAuraBySpellID = function() return nil end }
-
--- What goes on the wire through the mesh (the beacon's announces).
-local meshSent = {}
-_G.ChehulMesh = setmetatable({ version = 11, stats = { recv = 0 },
-  Guild = function(_, prefix, msg) meshSent[#meshSent + 1] = { bus = "GUILD", prefix = prefix, msg = msg } end,
-  Group = function(_, prefix, msg) meshSent[#meshSent + 1] = { bus = "GROUP", prefix = prefix, msg = msg } end,
-  Realm = function(_, prefix, msg) meshSent[#meshSent + 1] = { bus = "REALM", prefix = prefix, msg = msg } end,
-}, { __index = function() return function() end end })
-local function campsSent(kind)   -- on GUILD (the beacon also sends to the group and the realm)
-  local n = 0
-  for _, s in ipairs(meshSent) do
-    if s.bus == "GUILD" and s.prefix == "ChehulCamp" and (not kind or s.msg:sub(1, 4) == "C2|" .. kind) then n = n + 1 end
-  end
-  return n
-end
 
 -- ── The addon ───────────────────────────────────────────────────────────
 dofile(ADDON .. "/Libs/LibStub.lua")
@@ -240,16 +219,6 @@ local function saidSince(from, text)
   for k = from + 1, #printed do if printed[k]:find(text, 1, true) then return true end end
   return false
 end
-dofile(ADDON .. "/Modules/ChehulNet.lua")
-local CN = _G.ChehulNet
-check(CN and CN.version >= 17 and CN.EnableCamps and CN.SetCampConsent and CN.SetCampRealm and CN.CampRealmOn,
-  "ChehulNet v17's beacon is there")
-
--- The wire, watched: what it hands EnableCamps.
-local realEnable, enabled = CN.EnableCamps, {}
-CN.EnableCamps = function(self, opts) enabled[#enabled + 1] = opts; return realEnable(self, opts) end
-dofile(ADDON .. "/Modules/ChehulNetWire.lua")
-dofile(ADDON .. "/Modules/Mesh.lua")
 dofile(ADDON .. "/Modules/GuildMap.lua")
 local GM = GuildOS.GuildMap
 GuildOS.db = { members = {} }
@@ -323,104 +292,15 @@ SlashCmdList = {}
 dofile(ADDON .. "/Core/Commands.lua")
 local function slash(text) SlashCmdList.GUILDOS(text) end
 
--- ── 1. The wire: EnableCamps, opt-out, with a store and a notice, on Forever only ─
-check(#enabled == 1, "the wire turns the beacon on once on Forever")
-check(type(enabled[1].store) == "function" and enabled[1].default == true and type(enabled[1].notice) == "function",
-  "with a store, default = true and a notice")
-check(enabled[1].ask == nil, "and no question")
-local store = enabled[1].store()
-check(type(store) == "table" and store == GuildOSDB.camps, "the store is GuildOSDB.camps")
-check(enabled[1].store() == store, "the same table each time")
-check(CN:CampState() == "default", "nobody chose: on by default")
-
--- Elsewhere the wire never calls it (a spy that does not reach the lib).
-for _, which in ipairs({ "isAnniversary", "isRetail" }) do
-  local calls = 0
-  local saved = CN.EnableCamps
-  CN.EnableCamps = function() calls = calls + 1 end
-  GuildOS.Client[which] = true
-  dofile(ADDON .. "/Modules/ChehulNetWire.lua")
-  GuildOS.Client[which] = false
-  CN.EnableCamps = saved
-  check(calls == 0, "no beacon when " .. which)
-end
-
--- ── 2. The first kit: one chat line, once ever, and the announce ───────
-local NOTICE = "Your campfire shows on the map for guildmates and players with Warmth (anonymous outside your guild and group). To turn it off: /gos campfire off"
-local castFrame = CN.campFrame
-check(castFrame and castFrame.events.UNIT_SPELLCAST_SUCCEEDED, "the lib listens for the kit's cast")
-local function cast(spell) castFrame.scripts.OnEvent(castFrame, "UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", spell) end
-advance(120)
-check(campsSent() == 0 and not saidSince(0, NOTICE), "nothing said at login, nothing sent")
+-- ── 1. GuildOS sends no camp of its own ─────────────────────────────────
+check(_G.ChehulNet == nil and _G.ChehulMesh == nil and GuildOS.Mesh == nil, "no ChehulNet, no mesh, no beacon")
+check(GuildOSDB.camps == nil, "and no campfire consent is kept")
 local p0 = #printed
-cast(1279961)   -- a Journeyman kit
-check(saidSince(p0, NOTICE), "the first fire says so in one chat line")
-check(store.noticed == true, "once ever (kept in the store)")
-check(_G.GuildOSCampPrompt == nil, "and no window asks anything")
-advance(2)
-check(campsSent("A") == 1, "the fire lit is announced on GUILD")
-local announce
-for _, m in ipairs(meshSent) do if m.bus == "GUILD" and m.prefix == "ChehulCamp" then announce = m.msg end end
-check(announce and announce:find("^C2|A|1429|4000|6000|%d+|2l|1|0||Me~h|$"), "in Warmth's format: " .. tostring(announce))
-local decoded = GM:DecodeCamp(announce)
-check(decoded and decoded.mapID == 1429 and decoded.tier == 2 and near(decoded.x, 0.4) and near(decoded.y, 0.6),
-  "which this client reads back")
-local realmLine
-for _, m in ipairs(meshSent) do if m.bus == "REALM" then realmLine = m.msg end end
-check(realmLine and realmLine:find("^C2|S|1429|4000|6000|%d+|2l$") and not realmLine:find("Me", 1, true),
-  "the realm gets an ownerless sighting: " .. tostring(realmLine))
-check(GM:DecodeCamp(realmLine) == nil, "which the guild map does not draw")
-p0 = #printed
-cast(1279961)
-advance(2)
-check(not saidSince(p0, NOTICE), "the notice never comes twice")
-
--- ── 3. /gos campfire, and Warmth ────────────────────────────────────────
-local x0 = campsSent("X")
-p0 = #printed
 slash("campfire off")
-check(store.consent == false and CN:CampState() == "off", "/gos campfire off keeps a no")
-check(campsSent("X") == x0 + 1, "and ends the camp running")
-check(saidSince(p0, "Campfire announce: off."), "and says so")
-local s0 = campsSent()
-cast(1279981); advance(30)
-check(campsSent() == s0, "off: a fire lit sends nothing")
-slash("campfire on")
-check(store.consent == true and CN:CampState() == "on", "/gos campfire on")
-slash("campfire realm off")
-check(store.realm == false and not CN:CampRealmOn(), "/gos campfire realm off")
-local r0 = 0
-for _, m in ipairs(meshSent) do if m.bus == "REALM" then r0 = r0 + 1 end end
-cast(1279974); advance(2)
-local r1 = 0
-for _, m in ipairs(meshSent) do if m.bus == "REALM" then r1 = r1 + 1 end end
-check(r1 == r0 and campsSent("A") > 1, "realm off: guild still hears it, the realm does not")
-p0 = #printed
-slash("Campfire Realm On")
-check(store.realm == true and CN:CampRealmOn(), "/gos campfire realm on, in any case")
-check(saidSince(p0, "Whole realm, without your name: on."), "and says so")
-p0 = #printed
-slash("campfire status")
-check(saidSince(p0, "Campfire announce: on (guild and group).") and saidSince(p0, "Whole realm, without your name: on."),
-  "/gos campfire status")
-p0 = #printed
-slash("campfire maybe")
-check(saidSince(p0, "Usage: /gos campfire"), "an unknown word prints the usage")
-GuildOS.Client.isAnniversary = true
-p0 = #printed
-slash("campfire off")
-check(saidSince(p0, "Not available on this client.") and store.consent == true, "off Forever the command does nothing")
-GuildOS.Client.isAnniversary = false
-local before = campsSent()
-warmth = true
-cast(1279974)
-advance(10)
-check(campsSent() == before, "with Warmth loaded nothing is announced")
-slash("campfire status")
-check(printed[#printed]:find("Warmth is loaded", 1, true), "and the status says Warmth announces itself")
-warmth = false
+check(not saidSince(p0, "Campfire announce"), "/gos campfire is no command any more")
+advance(120)
 
--- ── 4. A camp line, decoded (Warmth's real format) ──────────────────────
+-- ── 2. A camp line, decoded (Warmth's real format) ──────────────────────
 local BEACON = "C2|A|1429|4000|6000|0|1l|1|0||Chehul Costa~h|"
 local WARMTH = "C2|A|1429|4523|7001|90017|3v|4|75|1,2,5|Ann~f;Bob Rocha~b;Cid~j|bring wood, all welcome"
 local c = GM:DecodeCamp(BEACON)
@@ -484,7 +364,7 @@ else
   print("guild-camps: no Warmth checkout at " .. WARMTH_DIR .. "; Wire.Decode cross-checks skipped")
 end
 
--- ── 5. What arrives: GUILD only, a guildmate on the roster only ─────────
+-- ── 3. What arrives: GUILD only, a guildmate on the roster only ─────────
 check(registeredPrefixes.ChehulCamp, "the prefix is registered")
 local Ace = LibStub("AceComm-3.0")
 local function hear(text, channel, sender)
@@ -516,7 +396,7 @@ check(GM.camps["Bob-Realm"] and GM.camps["Bob-Realm"].mapID == 1436, "Bob's camp
 hear("C2|A|1436|3600|8000|0|1|1|5||Bob~c|", "GUILD", "Bob-Realm")
 check(near(GM.camps["Bob-Realm"].x, 0.35), "a second line within CAMP_GAP is dropped")
 
--- ── 6. The end, the quiet, the burn-out ─────────────────────────────────
+-- ── 4. The end, the quiet, the burn-out ─────────────────────────────────
 hear("C2|X", "PARTY", "Bob-Realm")
 check(GM.camps["Bob-Realm"], "an end over another channel ends nothing")
 hear("C2|X", "GUILD", "Bob-Realm")
@@ -546,7 +426,7 @@ hear("C2|A|1436|3500|8000|0|1|1|5||Bob~c|", "GUILD", "Bob-Realm")
 check(GM.camps["Bob-Realm"] == nil, "no more than CAMP_MAX camps kept")
 GM.CAMP_MAX = 60
 
--- ── 7. The flame on the map, its tooltip, the waypoint ──────────────────
+-- ── 5. The flame on the map, its tooltip, the waypoint ──────────────────
 GuildOS:SetupGuildMapPresence()
 GuildOS:ToggleGuildMap()
 check(WorldMapFrame:IsShown(), "the map opens")
@@ -578,7 +458,7 @@ local cs = GM:GetCamps()
 check(#cs == 2 and GM:CampText(cs[2]) == "Bob lit a campfire in Elwynn Forest · Expert level",
   "an Expert kit; the name from the roster, never the payload")
 
--- ── 8. Off with Warmth, off Forever ─────────────────────────────────────
+-- ── 6. Off with Warmth, off Forever ─────────────────────────────────────
 warmth = true
 layer.scripts.OnUpdate(layer, 1)
 check(not flame:IsShown(), "with Warmth loaded the flames go (Warmth draws them)")
@@ -603,16 +483,9 @@ GuildOS.Client.isAnniversary = false
 GM._ListenCamps(GM2)
 check(type(rawget(GM2, "_campComm")) == "table", "(and on Forever it is)")
 
--- ── 9. The member window's addon labels ─────────────────────────────────
-check(GuildOS.Mesh.ADDON_LABELS.cf == "Warmth" and GuildOS.Mesh.ADDON_LABELS.ls == "Lodestar", "cf and ls labelled")
-CN.peers = CN.peers or {}
-CN.peers["Ann"] = { addons = { gos = true, cf = true, ls = true } }
-local suffix = GuildOS.Mesh:PresenceSuffix("Ann-Realm")
-check(suffix:find("Lodestar, Warmth", 1, true), "the member window says Ann runs Lodestar and Warmth: " .. suffix)
-
 local mapChecks = checks
 
--- ── 10. The settings toggle, on the real Settings page (Forever) ────────
+-- ── 7. No campfire toggle, on the real Settings page (Forever and Anniversary) ─
 -- The Settings harness's frames and client, read from tools/settings-panel.lua up to its first test, on Forever.
 local src = assert(io.open(ADDON .. "/tools/settings-panel.lua")):read("*a")
 local cut = src:find("-- ── 1. Six pages", 1, true)
@@ -623,15 +496,6 @@ local n
 src, n = src:gsub('function GetBuildInfo%(%) return "2%.5%.6", "60000", "", 20506 end\nWOW_PROJECT_BURNING_CRUSADE_CLASSIC, WOW_PROJECT_ID = 5, 5',
   'function GetBuildInfo() return "1.60.1", "70888", "", 16001 end\nWOW_PROJECT_BURNING_CRUSADE_CLASSIC, WOW_PROJECT_ID = nil, 1')
 check(n == 1, "the harness's client line is found (Forever swapped in)")
-local consentCalls, realmCalls = {}, {}
-local state, realmOn, pvp = "default", true, false
-_G.ChehulNet = {
-  SetCampConsent = function(_, yes) consentCalls[#consentCalls + 1] = yes; state = yes and "on" or "off" end,
-  CampState = function() return state end,
-  SetCampRealm = function(_, yes) realmCalls[#realmCalls + 1] = yes; realmOn = yes end,
-  CampRealmOn = function() return realmOn end,
-  IsPvPRealm = function() return pvp end,
-}
 local harness = assert(loadstring(src, "settings-panel harness"))
 -- The harness's own locals (check, walk, find) are out of reach: the page is walked here.
 harness()
@@ -643,42 +507,14 @@ local function findCheck(root, label)
   end)
   return hit
 end
-local function shows(root, text)
-  local seen = false
-  walk(root, function(f) if f.kind == "FontString" and f:IsVisible() and f.text == text then seen = true end end)
-  return seen
-end
 check(GuildOS.Client.game == "FOREVER", "the Settings harness runs as WoW: Forever")
 local parent = CreateFrame("Frame", nil, UIParent)
 parent:SetSize(960, 560)
 GuildOS:CreateSettingsPanel(parent)
 parent.SelectSub("profile")
-local box = findCheck(parent, "Announce my campfires")
-check(box, "Settings › Profile › Privacy has the campfire toggle on Forever")
-check(box.checkbox:GetChecked(), "ticked while nobody chose (on by default)")
-local realmBox = findCheck(parent, "Also to the whole realm, without my name")
-check(realmBox and realmBox.checkbox:GetChecked(), "and the realm toggle under it, ticked where the realm allows it")
-check(shows(parent, "Off by default on PvP realms."), "its hint: off by default on PvP realms")
-box.checkbox.onChanged(box.checkbox, false)
-check(consentCalls[1] == false and not box.checkbox:GetChecked(), "unticking it calls SetCampConsent(false)")
-check(not realmBox.checkbox:IsEnabled(), "and greys the realm toggle out")
-box.checkbox.onChanged(box.checkbox, true)
-check(consentCalls[2] == true and box.checkbox:GetChecked() and realmBox.checkbox:IsEnabled(),
-  "ticking it calls SetCampConsent(true)")
-realmBox.checkbox.onChanged(realmBox.checkbox, false)
-check(realmCalls[1] == false and not realmBox.checkbox:GetChecked(), "the realm toggle calls SetCampRealm(false)")
-realmBox.checkbox.onChanged(realmBox.checkbox, true)
-check(realmCalls[2] == true and realmBox.checkbox:GetChecked(), "and SetCampRealm(true)")
--- On a PvP realm the hint says this realm is one.
-pvp, realmOn = true, false
-assert(loadstring(src, "settings-panel harness (PvP)"))()
-parent = CreateFrame("Frame", nil, UIParent)
-parent:SetSize(960, 560)
-GuildOS:CreateSettingsPanel(parent)
-parent.SelectSub("profile")
-realmBox = findCheck(parent, "Also to the whole realm, without my name")
-check(realmBox and not realmBox.checkbox:GetChecked(), "a PvP realm: the realm toggle unticked by default")
-check(shows(parent, "Off by default on PvP realms, like this one."), "and its hint says this realm is one")
+check(findCheck(parent, "Show login digest"), "(the Profile page is built)")
+check(findCheck(parent, "Announce my campfires") == nil and findCheck(parent, "Also to the whole realm, without my name") == nil,
+  "no campfire toggles on Forever: GuildOS announces no campfire")
 
 -- The harness's own client (TBC Anniversary): no toggle.
 assert(loadstring(anniversarySrc, "settings-panel harness (Anniversary)"))()
@@ -691,4 +527,4 @@ check(findCheck(parent, "Show login digest"), "(the Profile page is built)")
 check(findCheck(parent, "Announce my campfires") == nil and findCheck(parent, "Also to the whole realm, without my name") == nil,
   "and no campfire toggles off Forever")
 
-print(string.format("guild-camps: %d checks passed (%d map and beacon, %d settings)", checks, mapChecks, checks - mapChecks))
+print(string.format("guild-camps: %d checks passed (%d map, %d settings)", checks, mapChecks, checks - mapChecks))

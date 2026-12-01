@@ -31,6 +31,7 @@ GuildMap.SLOW_MAX    = 25     -- and at least this often (under STALE_FADE, so a
 GuildMap.CROWD_RATE  = 5      -- messages a second one map may cost the guild, however many are on it
 GuildMap.MOVE_EPS    = 0.0015 -- of the map's width: under this a guildmate "did not move"
 GuildMap.WHERE_GAP   = 10     -- the zone-change line, at most this often
+GuildMap.WHERE_AFTER = 2      -- and this many seconds after the change, or after the loading screen's settle window (#478)
 GuildMap.STALE_FADE  = 30     -- a pin starts fading this many seconds after its last update
 GuildMap.STALE_GONE  = 120    -- and is gone after this many
 GuildMap.PING_GAP    = 2      -- a watcher never pings more often than this
@@ -340,7 +341,25 @@ GuildMap.watchers = {}   -- [senderKey] = { scope, slow, untilT }
 GuildMap.openMapSeen = {} -- [key] = when this client last heard the guildmate's OpenMap line (what OpenMap draws)
 GuildMap.watch = {}      -- [reason] = scope: this client's own watches ("worldmap", "minimap")
 GuildMap.sent = nil      -- what this client last sent: { t, mapID, x, y, flags }
-GuildMap.stats = { sent = 0, pings = 0, bytes = 0, received = 0 }
+GuildMap.stats = { sent = 0, pings = 0, bytes = 0, received = 0, held = 0 }
+-- While this client draws no guildmate (no world map, no minimap dots: no watch of its own), a position line is
+-- only kept, the newest per guildmate, undecoded (issue #499: 437 lines a minute were decoded and redrawn with the
+-- map closed). They are decoded when something reads the pins (GetPeers, ForEachLive) or a watch starts.
+GuildMap.held = {}       -- [key] = the last line, as it came
+GuildMap.heldAt = {}     -- [key] = when it came
+GuildMap.REDRAW_GAP = 0.4   -- a shown map is told about new positions at most this often (issue #499)
+-- A sender's member key, worked out once (SenderKey cuts and joins strings: a line a second each).
+local senderKeys, nSenderKeys, senderKeysRealm = {}, 0, nil
+local function keyOfSender(sender)
+    local realm = GuildOS:GetClientRealm()   -- a key carries this client's realm: worked out again if it changes
+    if realm ~= senderKeysRealm or nSenderKeys >= 2048 then senderKeys, nSenderKeys, senderKeysRealm = {}, 0, realm end
+    local key = senderKeys[sender]
+    if key ~= nil then return key or nil end
+    key = GuildOS:SenderKey(sender)
+    senderKeys[sender], nSenderKeys = key or false, nSenderKeys + 1
+    return key
+end
+GuildMap._KeyOfSender = function(_, sender) return keyOfSender(sender) end
 
 local function prefs()
     local db = GuildOS.db
@@ -542,10 +561,21 @@ end
 -- How many guildmates were heard lately on map `mapID`, and in all (the crowds the pace spreads over).
 function GuildMap:_Crowd(mapID, t)
     local here, all = 0, 0
-    for _, p in pairs(self.peers) do
-        if t - p.t <= 30 and p.via ~= "openmap" then
+    local held, heldAt = self.held, self.heldAt
+    for k, p in pairs(self.peers) do
+        if not held[k] and t - p.t <= 30 and p.via ~= "openmap" then
             all = all + 1
             if p.mapID == mapID then here = here + 1 end
+        end
+    end
+    -- Lines kept undecoded count by their map, the line's first number (no string made).
+    if next(held) ~= nil then
+        local pre = tostring(mapID) .. ","
+        for k, data in pairs(held) do
+            if t - heldAt[k] <= 30 and data ~= "-" then
+                all = all + 1
+                if data:find(pre, 1, true) == 1 then here = here + 1 end
+            end
         end
     end
     return here, all
@@ -587,6 +617,7 @@ function GuildMap:SetWatch(reason, scope)
     local a, b = self:_CurrentWatch()
     self.watch[reason] = scope
     local c, d = self:_CurrentWatch()
+    if c and not a then self:_FlushHeld() end   -- somebody looks again: the kept lines become pins
     if a == c and b == d then return end   -- the watch that goes out is the same: nothing to say
     self:_PingSoon()
 end
@@ -645,22 +676,54 @@ end
 -- A guildmate's position (GUILD only), keyed by the envelope sender. The pin glides from where it is drawn to
 -- the new spot over the time since the last one (at most FAST_MAX); a new map snaps.
 function GuildMap:HandlePosition(sender, data, channel)
-    if channel ~= "GUILD" or not sender then return end
-    local p = self:DecodePos(data)
-    if not p then return end
-    local key = GuildOS:SenderKey(sender)
+    if channel ~= "GUILD" or not sender or type(data) ~= "string" or #data > 120 then return end
+    local key = keyOfSender(sender)
     if not key then return end
+    if not self:_CurrentWatch() then
+        -- Nobody looks here: the newest line is kept as it came, nothing decoded, nothing redrawn (#499).
+        self.held[key], self.heldAt[key] = data, now()
+        self.stats.held = self.stats.held + 1
+        return
+    end
+    self:_TakeLine(key, data, now(), true)
+end
+
+-- A line decoded into the pins. `redraw`: tell a shown map (at most every REDRAW_GAP seconds).
+function GuildMap:_TakeLine(key, data, t, redraw)
+    local p = self:DecodePos(data)
+    if not p then return false end
     self.stats.received = self.stats.received + 1
     if p.retract then
         self.peers[key] = nil
-        if self.uiRefresh then self.uiRefresh() end
+        if redraw and self.uiRefresh then self.uiRefresh() end
+        return true
+    end
+    self:_Store(key, p, t, not redraw)
+    return true
+end
+
+-- The lines kept while nobody looked, decoded: the newest per guildmate, at the time each came. `key`: that one only.
+function GuildMap:_FlushHeld(key)
+    local held, heldAt = self.held, self.heldAt
+    if key then
+        local data = held[key]
+        if data then
+            local at = heldAt[key]
+            held[key], heldAt[key] = nil, nil
+            self:_TakeLine(key, data, at, false)
+        end
         return
     end
-    self:_Store(key, p, now())
+    if next(held) == nil then return end
+    for k, data in pairs(held) do
+        local at = heldAt[k]
+        held[k], heldAt[k] = nil, nil   -- clearing a field while pairs walks the table is allowed
+        self:_TakeLine(k, data, at, false)
+    end
 end
 
 -- A peer's new place, gliding from where it is drawn (a new map snaps). Class, level and name from the roster.
-function GuildMap:_Store(key, p, t)
+function GuildMap:_Store(key, p, t, quiet)
     local old = self.peers[key]
     local m = self:_Member(key) or {}
     p.key, p.t = key, t
@@ -672,7 +735,16 @@ function GuildMap:_Store(key, p, t)
         p.lerpT, p.lerpDur = t, min(self.FAST_MAX, max(0.5, t - old.t))
     end
     self.peers[key] = p
-    if self.uiRefresh then self.uiRefresh() end
+    if not quiet then self:_Redraw() end
+end
+
+-- A shown map told about new pins at most every REDRAW_GAP seconds; the last news is never lost (Coalesce).
+function GuildMap:_Redraw()
+    if not self.uiRefresh then return end
+    if not GuildOS.Coalesce then return self.uiRefresh() end
+    GuildOS:Coalesce("guildmap.redraw", self.REDRAW_GAP, function()
+        if GuildMap.uiRefresh then GuildMap.uiRefresh() end
+    end)
 end
 
 -- OpenMap's line (GUILD only, from a guildmate on the roster, never this client's own). Read, never answered.
@@ -682,8 +754,9 @@ function GuildMap:HandleOpenMap(sender, text, channel)
     if channel ~= "GUILD" or type(sender) ~= "string" then return end
     local p = self:DecodeOpenMap(text)
     if not p then return end
-    local key = GuildOS:SenderKey(sender)
+    local key = keyOfSender(sender)
     if not key or key == GuildOS:GetPlayerKey(GuildOS.Compat.PlayerName()) then return end
+    self:_FlushHeld(key)   -- Guild OS's own line, kept undecoded, still wins while fresh
     local t, old = now(), self.peers[key]
     if p.retract then
         self.openMapSeen[key] = nil
@@ -704,20 +777,18 @@ function GuildMap:HandleOpenMap(sender, text, channel)
 end
 
 ----------------------------------------------------------------------
--- Guildmates' campfires (WoW: Forever; chehulnet AGENTS.md "ChehulCamp", specs/salao/mapa.md "Fogueiras")
+-- Guildmates' campfires (WoW: Forever; the "ChehulCamp" prefix, specs/salao/mapa.md "Fogueiras")
 --
--- Warmth (the family's campfire addon) and the ChehulNet beacon (v17: on unless the player turned it off) announce
--- a fire the player lit on the ChehulCamp prefix, in Warmth's wire (Warmth's Core/Wire.lua, version C2):
+-- Warmth (the family's campfire addon) and the campfire beacon of the other Chehul addons announce a fire the
+-- player lit on the ChehulCamp prefix, in Warmth's wire (Warmth's Core/Wire.lua, version C2):
 --   C2|A|map|x|y|zuid|tier(+flags)|n|age|objects|people|note   a named announce (guild and group)
 --   C2|X                                                      the camp ended
 --   C2|S|map|x|y|zuid|tier(+flags)                            an ownerless sighting (the realm bus; not drawn here)
 -- x, y in 1/10000 of the map, age in minutes, people "Name~c" separated by ";" (c: the class as one letter), objects
 -- the camp's object indexes. The beacon sends "C2|A|map|x|y|zuid|<tier>l|1|age||Name~c|", again every four minutes
--- while near it. This client READS the A and X that come over GUILD from a guildmate on the roster, never sends one
--- (the beacon, Modules/ChehulNet.lua, does) and never relays one (the mesh does). Its own AceComm route on the
--- prefix, not Mesh:Register: that would take the prefix's handler from the mesh, which relays Warmth's camps. Off
--- WoW: Forever there are no camp kits; with Warmth loaded, Warmth draws the camps itself (with their circle), so this
--- layer is off.
+-- while near it. This client READS the A and X that come over GUILD from a guildmate on the roster, never sends
+-- nor relays one: GuildOS runs no beacon of its own. Its own AceComm route on the prefix. Off WoW: Forever there
+-- are no camp kits; with Warmth loaded, Warmth draws the camps itself (with their circle), so this layer is off.
 ----------------------------------------------------------------------
 GuildMap.CAMP_PREFIX = "ChehulCamp"
 GuildMap.CAMP_ADDON  = "Warmth"
@@ -735,7 +806,7 @@ GuildMap.CAMP_NAME_MAX = 40
 
 GuildMap.camps = {}      -- [key] = { key, name, class, mapID, x, y, tier, lit, heard, life }
 
--- The kit's tier (1..3, ChehulNet.CAMP_KITS) as its name.
+-- The kit's tier (1..3, the beacon's camp kits) as its name.
 local function tierName(tier)
     local L = GuildOS.L
     if tier == 3 then return L["Expert"] end
@@ -945,6 +1016,7 @@ end
 -- within STALE_GONE.
 function GuildMap:GetPeers(t)
     t = t or now()
+    self:_FlushHeld()
     self:_FreshGroup(t)
     local out, seen = {}, {}
     local function add(p)
@@ -980,6 +1052,7 @@ end
 -- fn(p, x, y, alpha) for every guildmate drawn at time t (x, y nil when only the zone is known), group members
 -- first, but those OpenMap draws itself (OnOpenMap); nothing allocated, for what redraws many times a second.
 function GuildMap:ForEachLive(t, fn)
+    self:_FlushHeld()
     self:_FreshGroup(t)
     for _, p in pairs(self.group) do
         if not self:OnOpenMap(p, t) then
@@ -1002,6 +1075,9 @@ function GuildMap:_Prune(t)
     for k, p in pairs(self.peers) do
         local _, gone = self:_Lifetimes(p)
         if t - p.t > gone then self.peers[k] = nil end
+    end
+    for k, at in pairs(self.heldAt) do
+        if t - at > self.STALE_GONE then self.held[k], self.heldAt[k] = nil, nil end
     end
     for k, w in pairs(self.watchers) do if w.untilT < t then self.watchers[k] = nil end end
     for k, seen in pairs(self.openMapSeen) do if t - seen > self.OPENMAP_GONE then self.openMapSeen[k] = nil end end
@@ -1103,11 +1179,15 @@ function GuildMap:Tick()
     if next(self.watchers) then self:_MaybeSend(t) end
 end
 
--- A zone change: the one line that goes unwatched (at most every WHERE_GAP seconds).
+-- A zone change: the one line that goes unwatched (at most every WHERE_GAP seconds), once the settle window after
+-- the loading screen is over (#478: WoW: Forever refused GUILD lines sent just after one).
 function GuildMap:OnZoneEvent()
     chains, infos, zones, yards = {}, {}, {}, {}
     nInfos, nZones = 0, 0
-    GuildOS.Compat.After(2, function() GuildMap:_MaybeSend(now(), true) end)
+    local Compat = GuildOS.Compat
+    local settling, left = false, 0
+    if Compat.Settling then settling, left = Compat.Settling() end
+    Compat.After((settling and left or 0) + self.WHERE_AFTER, function() GuildMap:_MaybeSend(now(), true) end)
     if self.uiRefresh then self.uiRefresh() end
 end
 

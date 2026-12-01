@@ -916,7 +916,6 @@ end
 -- its right; the sections' titles in the serif face in normal case; every field the paper's light one with its
 -- label above it; each block's primary action at its bottom right; nothing in the wood's dark on the paper.
 do
-  ChehulNet = false   -- no sibling addon on the mesh (the stub answers any global)
   local key = GuildOS:GetPlayerKey("Lunara", GetRealmName())
   local alt = GuildOS:GetPlayerKey("Velyra", GetRealmName())
   GuildOS.db.altLinks = GuildOS.db.altLinks or {}

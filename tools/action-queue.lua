@@ -255,7 +255,9 @@ check(env.invited[2] and env.invited[2].name == "Hana", "the answer passes the f
 -- The probe measured /who from an event: then no key press for it.
 GuildOSDB.probeInvite = { build = B.Client.build, results = { who = { click = true, timer = true } } }
 whisper("ginv", "Iris-Realm")
-check(#env.who == 2 and AQ:Pending() == 0, "where the probe says a /who goes from an event, it goes")
+check(#env.who == 1 and AQ:Pending() == 0, "a whisper within 6 s of the last /who does not send another (#476)")
+runTimers(env.clock + 7)
+check(#env.who == 2 and AQ:Pending() == 0, "where the probe says a /who goes from an event, it goes, once the gap ran")
 GuildOSDB.probeInvite = nil
 
 -- The recruit scanner's sweep and the recruitment's /who together (#467): one /who out at a time, neither reads the
@@ -279,6 +281,9 @@ do
   fire("WHO_LIST_UPDATE")
   check(not S._scanBusy and #S:GetResults() == 2 and #env.invited == invited,
     "the sweep's answer is the scanner's: the recruitment does not invite from it")
+  press(AQ)
+  check(#env.who == whos + 1 and AQ:Pending() == 1, "a press within 6 s of the sweep's /who still waits, and keeps the job (#476)")
+  env.clock = env.clock + 6
   press(AQ)
   check(#env.who == whos + 2 and env.who[#env.who].q:find("Juno", 1, true) and AQ:Pending() == 0, "then the press sends the check")
   env.hardware = true

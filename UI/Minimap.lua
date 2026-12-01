@@ -33,7 +33,7 @@ local function GetMinimapCfg()
     return cachedCfg
 end
 
--- The ring's colour: gold, brighter under the cursor; green while a guild is waiting to be looked at.
+-- The ring's colour: gold, brighter under the cursor; green while a request to join is waiting to be looked at.
 local function RingColor(hover)
     if GuildOS.minimapAlert then return C.ok.r, C.ok.g, C.ok.b, 1 end
     return C.gold.r, C.gold.g, C.gold.b, hover and 1 or RING_ALPHA
@@ -311,8 +311,6 @@ function GuildOS:CreateMinimapButton()
         end
         if GuildOS.minimapAlert and IsInGuild() then
             GameTooltip:AddLine(L["Somebody asked to join the guild: right-click for the list"], C.ok.r, C.ok.g, C.ok.b)
-        elseif GuildOS.minimapAlert then
-            GameTooltip:AddLine(L["A guild is recruiting nearby: left-click to look"], C.ok.r, C.ok.g, C.ok.b)
         end
         GameTooltip:Show()
     end)
@@ -337,7 +335,7 @@ function GuildOS:CreateMinimapButton()
     return btn
 end
 
--- Light the ring (or put it out): the guild finder uses it to say a guild was heard (specs/071).
+-- Light the ring (or put it out): the requests to join use it to say somebody asked (specs/071).
 function GuildOS:SetMinimapAlert(on)
     self.minimapAlert = on and true or false
     local btn = self.minimapButton

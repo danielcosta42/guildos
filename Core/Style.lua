@@ -9,6 +9,14 @@
 -- is gone. Frames are built once, at load.
 ----------------------------------------------------------------------
 local Style = {}
+
+-- A colour kept as { r, g, b, a }, written into the table it already has (issue #484): a button's or a card's colour
+-- is set on every redraw, and a new table each time was the Members tab's largest garbage.
+local function rgba(t, r, g, b, a)
+    if type(t) ~= "table" then t = {} end
+    t[1], t[2], t[3], t[4] = r, g, b, a
+    return t
+end
 GuildOS.Style = Style
 local L = GuildOS.L
 
@@ -215,11 +223,11 @@ function Style:Nine(frame, name, size, layer, sub, inset, open)
     end
     local box = { pieces = p, name = name, shown = true }
     function box:SetColor(c, a)
-        self.color = c and { c.r, c.g, c.b, a or c.a or 1 } or nil
+        self.color = c and rgba(self.color, c.r, c.g, c.b, a or c.a or 1) or nil
         for _, t in pairs(p) do tint(t, c, a) end
     end
     function box:SetRGBA(rr, gg, bb, aa)
-        self.color = { rr, gg, bb, aa or 1 }
+        self.color = rgba(self.color, rr, gg, bb, aa or 1)
         for _, t in pairs(p) do t:SetVertexColor(rr, gg, bb, aa or 1) end
     end
     function box:SetShown(v)
@@ -250,11 +258,11 @@ function Style:Three(frame, name, layer, sub)
     frame:HookScript("OnSizeChanged", layout)
     local bar = { pieces = p, name = name, shown = true, Layout = layout }
     function bar:SetColor(c, a)
-        self.color = c and { c.r, c.g, c.b, a or c.a or 1 } or nil
+        self.color = c and rgba(self.color, c.r, c.g, c.b, a or c.a or 1) or nil
         for _, t in pairs(p) do tint(t, c, a) end
     end
     function bar:SetRGBA(rr, gg, bb, aa)
-        self.color = { rr, gg, bb, aa or 1 }
+        self.color = rgba(self.color, rr, gg, bb, aa or 1)
         for _, t in pairs(p) do t:SetVertexColor(rr, gg, bb, aa or 1) end
     end
     function bar:SetShown(v)
@@ -269,11 +277,11 @@ end
 function Style:Hand(frame, fill, line)
     frame.__look = { fill = fill, line = line }
     function frame:SetBackdropColor(r, g, b, a)
-        self.__bg = { r, g, b, a or 1 }
+        self.__bg = rgba(self.__bg, r, g, b, a or 1)
         if fill then fill:SetRGBA(r, g, b, a or 1) end
     end
     function frame:SetBackdropBorderColor(r, g, b, a)
-        self.__edge = { r, g, b, a or 1 }
+        self.__edge = rgba(self.__edge, r, g, b, a or 1)
         if line then line:SetRGBA(r, g, b, a or 1) end
     end
     function frame:GetBackdropColor() if self.__bg then return unpack(self.__bg) end end

@@ -275,6 +275,60 @@ function SyncService:Publish(domain, action, data, opts)
 end
 
 ----------------------------------------------------------------------
+-- Publish, paced (2.9.5): the envelope waits its turn in one queue and the queue sends one every PACE seconds, the
+-- first at once. For the officers' backfills and a roster diff's records: dozens of envelopes, each serialized and
+-- compressed, all in one frame were a 25 to 240 ms stutter at login. Same arguments as Publish; the envelope is
+-- the same and goes to the same channel. Without a timer (off the game) it is sent at once.
+----------------------------------------------------------------------
+SyncService.PACE = 0.15
+SyncService.PACED_MAX = 400   -- envelopes waiting at most: past it PublishPaced refuses (never drops one queued)
+
+-- `onSent(id)`, when given, is called once the envelope was handed to Publish: with its messageId, or nil when it
+-- could not be sent. Returns true when queued (or, without a timer, sent), false when the queue is full: the caller
+-- keeps what it wanted sent and tries again later.
+function SyncService:PublishPaced(domain, action, data, opts, onSent)
+    if not (C_Timer and C_Timer.After) then
+        local id = self:Publish(domain, action, data, opts)
+        if onSent then GuildOS:SafeCall(onSent, id) end
+        return id ~= nil
+    end
+    local q = self._paced
+    if not q then
+        q = { head = 1, tail = 0 }
+        self._paced = q
+    end
+    if q.tail - q.head + 1 >= self.PACED_MAX then return false end
+    q.tail = q.tail + 1
+    q[q.tail] = { domain, action, data, opts, onSent }
+    if not q.running then
+        q.running = true
+        self:_PacedStep()
+    end
+    return true
+end
+
+function SyncService:_PacedStep()
+    local q = self._paced
+    local item = q and q[q.head]
+    if not item then
+        if q then q.running, q.head, q.tail = false, 1, 0 end
+        return
+    end
+    q[q.head] = nil
+    q.head = q.head + 1
+    local ok, id = GuildOS:SafeCall(self.Publish, self, item[1], item[2], item[3], item[4])
+    if item[5] then GuildOS:SafeCall(item[5], ok and id or nil) end
+    -- The next one PACE seconds on, even when none waits yet: one queued meanwhile waits its turn too.
+    GuildOS.Compat.After(self.PACE, function() self:_PacedStep() end)
+end
+
+-- How many envelopes wait in the paced queue (tests, /gos perf).
+function SyncService:PacedPending()
+    local q = self._paced
+    return q and (q.tail - q.head + 1) or 0
+end
+
+----------------------------------------------------------------------
 -- ACK retry: resend the IDENTICAL envelope (same id) so a receiver that
 -- already applied it dedups it (no double-apply) but one that missed it
 -- gets a second chance. Gives up after one retry.
@@ -300,10 +354,24 @@ end
 -- Entry point called by CommSystem when an "SV" wire message arrives.
 -- `raw` is the serialized v2 envelope (already de-chunked/decompressed).
 ----------------------------------------------------------------------
+-- "SV <domain>", /gos perf's name for an envelope's domain, made once per domain (issue #499: joined per message).
+local kindLabels, nKindLabels = {}, 0
+local function kindLabel(self, dom)
+    local l = kindLabels[dom]
+    if l then return l end
+    l = self.ENVELOPE_MSGTYPE .. " " .. tostring(dom)
+    -- Any value a peer put there: only short strings are kept, and past 128 the cache starts again.
+    if type(dom) == "string" and #dom <= 32 then
+        if nKindLabels >= 128 then kindLabels, nKindLabels = {}, 0 end
+        kindLabels[dom], nKindLabels = l, nKindLabels + 1
+    end
+    return l
+end
+
 function SyncService:OnEnvelope(sender, raw, channel)
     local ok, env = LibSerialize:Deserialize(raw)
     if not ok or type(env) ~= "table" then return end
-    if GuildOS.State.comm then GuildOS.State.comm.recvKind = self.ENVELOPE_MSGTYPE .. " " .. tostring(env.dom) end
+    if GuildOS.State.comm then GuildOS.State.comm.recvKind = kindLabel(self, env.dom) end
 
     -- ACK frames clear a pending entry and never dispatch.
     if env.dom == "ack" then
@@ -311,6 +379,10 @@ function SyncService:OnEnvelope(sender, raw, channel)
         if ref then self.pendingAcks[ref] = nil end
         return
     end
+
+    -- A copy already taken, with no ACK asked, ends here either way: before Validate, whose officer check is
+    -- the costly part (issue #473). It is only marked seen once it passed (IsDuplicate below).
+    if env.id ~= nil and self.seenIds[env.id] and not env.ack then return end
 
     if not self:Validate(env, sender, channel) then return end
 
@@ -322,10 +394,49 @@ function SyncService:OnEnvelope(sender, raw, channel)
 
     local handler = self.handlers[env.dom]
     if handler then
-        GuildOS:SafeCall(handler, env, sender)
+        local q = self:_InboundQueue(env.dom)
+        if q then
+            local keyed = self.COALESCE_ACTS[env.dom]
+            q:Push(handler, env, sender, nil, (keyed and keyed[env.act]) and sender or nil)
+        else
+            GuildOS:SafeCall(handler, env, sender)
+        end
     end
 
     if env.ack then sendAck(env.id, sender) end
+end
+
+-- Domains whose handling waits out of the receive frame and out of combat (issue #501, the guild bank's way of
+-- #499): the professions (65 a minute measured, a list's recipes checked and hashed) and the audit trail (140 a
+-- minute). Their envelope is still read, checked and deduplicated, and acknowledged, in the frame it comes; only
+-- the handler waits (GuildOS.WorkQueue). Nothing they do is urgent.
+SyncService.DEFERRED_DOMAINS = { prof = true, audit = true }
+-- Acts whose newer envelope from the same sender replaces one still waiting: a profession summary holds all an
+-- older one did.
+SyncService.COALESCE_ACTS = { prof = { sum = true } }
+
+-- The queue a deferred domain's handling waits in (made on first use), or nil when the domain runs at once.
+function SyncService:_InboundQueue(dom)
+    if not self.DEFERRED_DOMAINS[dom] or not GuildOS.NewWorkQueue then return nil end
+    self._inbound = self._inbound or {}
+    local q = self._inbound[dom]
+    if not q then
+        q = GuildOS:NewWorkQueue(kindLabel(self, dom))
+        self._inbound[dom] = q
+    end
+    return q
+end
+
+-- How many handlings wait, all deferred domains together (tests, /gos debug perf).
+function SyncService:InboundPending()
+    local n = 0
+    for _, q in pairs(self._inbound or {}) do n = n + q:Pending() end
+    return n
+end
+
+-- Every handling waiting, now (tests; a reader that needs the result).
+function SyncService:DrainInbound()
+    for _, q in pairs(self._inbound or {}) do q:Drain() end
 end
 
 ----------------------------------------------------------------------

@@ -121,9 +121,18 @@ local sent = {}
 CS.SendMessage = function(_, msgType, data, target) sent[#sent + 1] = { t = msgType, data = data, target = target } end
 local function deliver(msg, sender)
   CS:OnMessageReceived("S:" .. msg.t .. ":" .. msg.data, "GUILD", sender)
+  GuildOS.SyncService:DrainInbound()   -- handled out of the receive frame (#501): now
 end
 local function K(name) return GuildOS:GetPlayerKey(name) end
-local function hist(m) local env = store[m.data]; return env and env.dom == "audit" and env.act == "hist" and env.data.r end
+-- The records of a "hist" envelope: the single one every version sends ({ r }) or a diff's batch (2.9.5, { rs }).
+local function hist(m)
+  local env = store[m.data]
+  if not (env and env.dom == "audit" and env.act == "hist") then return nil end
+  if env.data.rs then return env.data.rs end
+  return env.data.r and { env.data.r } or nil
+end
+-- The paced queue's timers (SyncService:PublishPaced, one envelope every PACE seconds), run now.
+local function drainPaced() repeat local more = SS:PacedPending() > 0; SS:_PacedStep() until not more end
 
 -- ── 1. Days: the client's calendar, whatever the zone or the year ─────────
 check(MH.DayNumber(1970, 1, 1) == 0, "1970-01-01 is day 0")
@@ -299,7 +308,8 @@ end
 check(gone and gone.loc and gone.detail == "since your last login", "the log: Old gone, since the last login")
 check(level and level.detail == "58 > 60", "the log: Mem's 60")
 local recs = {}
-for _, m in ipairs(sent) do local r = hist(m); if r then recs[#recs + 1] = r end end
+drainPaced()
+for _, m in ipairs(sent) do for _, r in ipairs(hist(m) or {}) do recs[#recs + 1] = r end end
 check(#recs == 2, "two records to the officers: Old's departure and New's join")
 printed = {}
 GuildOS.State.coalesce.at.memberHistory = nil
@@ -359,6 +369,7 @@ check(MH:JoinedAt(K("Gus")) == now - 50, "another officer's diff: Gus joined")
 -- Backfill: this client's records again, never a line of its own diff.
 sent = {}
 RL:Backfill()
+drainPaced()
 local adds, hists = 0, 0
 for _, m in ipairs(sent) do
   local env = store[m.data]
@@ -368,6 +379,34 @@ for _, m in ipairs(sent) do
   elseif env and env.act == "hist" then hists = hists + 1 end
 end
 check(adds > 0 and hists == 2, "the log's tail and the two records")
+-- Issue #499: the same backfill again within RosterLog.BACKFILL_GAP, nothing changed, sends no audit envelope.
+local function auditSent()
+  local n = 0
+  for _, m in ipairs(sent) do
+    local env = store[m.data]
+    if env and env.dom == "audit" then n = n + 1 end
+  end
+  return n
+end
+sent = {}
+RL:Backfill()
+drainPaced()
+check(auditSent() == 0, "an unchanged audit backfill under BACKFILL_GAP after the last is not sent again")
+sent = {}
+RL:Backfill(true)
+drainPaced()
+check(auditSent() == adds + hists, "a forced backfill (a NOW request, /gos sync) goes even unchanged inside BACKFILL_GAP")
+clock = clock + RL.BACKFILL_GAP
+sent = {}
+RL:Backfill()
+drainPaced()
+check(auditSent() == adds + hists, "past BACKFILL_GAP it goes again, the same envelopes")
+RL:_Insert({ action = "join", target = "Newbie", timestamp = now + 5 })
+sent = {}
+RL:Backfill()
+drainPaced()
+check(auditSent() == math.min(adds + 1, RL.BACKFILL_N) + hists,
+  "a new event changes the backfill: it goes at once (" .. auditSent() .. ")")
 
 -- The log's quotas (issue #425): this client's own lines (a level, a note, a return) make room among themselves,
 -- never by pushing out the guild's events; and the backfill picks the last BACKFILL_N of what it may send.
@@ -393,7 +432,9 @@ for i = 1, RL.BACKFILL_N + 5 do
   RL:_Insert({ action = "note", target = "N" .. i, detail = "x", timestamp = now + i * 10, loc = true })
 end
 sent = {}
+GuildOS.State.auditBackfillSig = nil   -- only this client's own lines changed: the gate (#499) would hold it back
 RL:Backfill()
+drainPaced()
 adds = 0
 for _, m in ipairs(sent) do
   local env = store[m.data]
@@ -440,5 +481,100 @@ check(RL:_Insert({ action = "kick", target = "Pip", timestamp = 50000 + 3 * 3600
 RL:_Insert({ action = "warn", target = "Pip", author = "Off", timestamp = now - 5, id = "w-pip" })
 check(RL:Hide("w-pip") and not RL:_Insert({ action = "warn", target = "Pip", author = "Off", timestamp = now - 5, id = "w-pip" }),
   "a deleted line is refused when it comes back")
+
+-- ── 9. A diff's batch the paced queue refused (full) tries once more, FLUSH_RETRY on ──
+do
+  drainPaced()
+  local rawPaced, calls, refuse = SS.PublishPaced, {}, 1
+  SS.PublishPaced = function(self, dom, act, data, opts, cb)
+    if dom == "audit" and act == "hist" then
+      calls[#calls + 1] = data
+      if refuse > 0 then refuse = refuse - 1; return false end
+    end
+    return rawPaced(self, dom, act, data, opts, cb)
+  end
+  for i = #afters, 1, -1 do afters[i] = nil end
+  local batch = { { k = "Q1", a = "j", t = now }, { k = "Q2", a = "j", t = now } }
+  MH:_FlushBatch(batch)
+  check(#calls == 1 and #batch == 0 and #afters == 1, "refused: one retry waits")
+  afters[1]()
+  check(#calls == 2 and calls[2] == calls[1] and #calls[2].rs == 2, "the retry sends the same batch")
+  refuse = 1
+  for i = #afters, 1, -1 do afters[i] = nil end
+  MH:_FlushBatch({ { k = "Q3", a = "j", t = now } })
+  refuse = 1
+  afters[1]()
+  check(#calls == 4 and #afters == 1, "refused twice: no third try (the next backfill has it)")
+  SS.PublishPaced = rawPaced
+  for i = #afters, 1, -1 do afters[i] = nil end
+  drainPaced()
+end
+
+-- ── 10. The ceiling held on insert (issue #484): 1513, then 1519 of 1500 keys within a session ──
+do
+  local rawSlack = MH.CAP_SLACK
+  MH.CAP_SLACK = 0
+  -- Pure: over the ceiling, the former members who left longest ago go; present, noted and just-added ones stay.
+  local hc = {}
+  for i = 1, 10 do hc["F" .. i] = { stints = { { joinAt = 1, leftAt = 100 + i } }, ranks = {} } end
+  hc.P = { stints = { { joinAt = 1 } }, ranks = {} }
+  hc.N = { stints = { { joinAt = 1, leftAt = 2 } }, ranks = {}, note = { text = "kept", rev = 1 } }
+  check(MH.CapOnInsert(hc, 12) == 0, "at the ceiling: nothing goes")
+  hc.F0 = { stints = { { joinAt = 1, leftAt = 50 } }, ranks = {} }
+  check(MH.CapOnInsert(hc, 12) == 1 and hc.F0 == nil and hc.F1 and hc.P and hc.N, "one over: the one who left longest ago goes")
+  hc.R = { stints = {}, ranks = { { at = 5, to = "Raider" } } }   -- a rank change before its join: no passage yet
+  check(MH.CapOnInsert(hc, 12, { R = true }) == 1 and hc.R and hc.F1 == nil, "the key just added is never the one dropped")
+  local many = {}
+  for i = 1, 40 do many["K" .. i] = { stints = { { joinAt = 1, leftAt = i } }, ranks = {} } end
+  check(MH.CapOnInsert(many, 20) == 20 and many.K20 == nil and many.K21 ~= nil, "far over: down to the ceiling")
+  local present = { A = { stints = { { joinAt = 1 } } }, B = { stints = { { joinAt = 2 } } } }
+  check(MH.CapOnInsert(present, 1) == 0 and present.A and present.B, "present members only: nobody goes")
+  MH.CAP_SLACK = rawSlack
+
+  -- With its slack: past the ceiling it goes CAP_SLACK under it, and the next keys cost no pass. 1500 arrivals at a
+  -- ceiling of 1500 stay linear (one pass a key was 0.7 s).
+  local big = {}
+  for i = 1, 1500 do big["B" .. i] = { stints = { { joinAt = 1, leftAt = i } }, ranks = {} } end
+  local t0 = os.clock()
+  for i = 1, 1500 do
+    big["New" .. i] = { stints = { { joinAt = 1, leftAt = 10000 + i } }, ranks = {} }
+    MH.CapOnInsert(big, 1500, { ["New" .. i] = true })
+  end
+  local ms = (os.clock() - t0) * 1000
+  local nb = 0
+  for _ in pairs(big) do nb = nb + 1 end
+  check(nb <= 1500 and nb >= 1500 - MH.CAP_SLACK, "1500 arrivals at the ceiling: within it (" .. nb .. ")")
+  check(ms < 250, string.format("and quickly: %.0f ms", ms))
+
+  -- Through the history's own doors, at a ceiling of 50: a synced event, another officer's records and a note each
+  -- add a key past it, and the history stays at 50.
+  MH.CAP_SLACK = 0
+  local rawMax = MH.MAX_KEYS
+  local hh = db.memberHistory
+  for k in pairs(hh) do hh[k] = nil end
+  MH.MAX_KEYS = 50
+  for i = 1, 50 do hh["Old" .. i] = { stints = { { joinAt = 1000 + i, leftAt = 2000 + i } }, ranks = {} } end
+  MH.Cap(hh, 50)   -- what was written by hand is counted afresh
+  local function keys() local n = 0 for _ in pairs(hh) do n = n + 1 end return n end
+  MH:FromAudit({ action = "join", target = "Newcomer", timestamp = now - 30 })
+  check(keys() == 50 and hh[K("Newcomer")] and hh.Old1 == nil, "a synced join past the ceiling: the oldest former goes")
+  MH:OnSync({ r = { k = K("Synced"), a = "j", t = now - 20 } })
+  check(keys() == 50 and hh[K("Synced")] and hh.Old2 == nil, "another officer's record: the same")
+  MH:OnSync({ rs = { { k = K("Batch1"), a = "r", t = now - 12, to = "Raider" }, { k = K("Batch2"), a = "j", t = now - 9 },
+    { k = K("Batch1"), a = "j", t = now - 8 }, { k = K("Batch3"), a = "j", t = now - 7 } } })
+  check(keys() == 50 and hh[K("Batch3")] and hh.Old5 == nil and hh.Old6 ~= nil, "a batch of three new keys: three go")
+  check(hh[K("Batch1")] and #hh[K("Batch1")].ranks == 1, "its rank change before the join is kept")
+  MH:ApplyNotes({ { k = K("Noted"), x = "a note", a = "Off2", t = now, r = now } }, "Off2")
+  check(keys() == 50 and hh[K("Noted")] and hh[K("Noted")].note and hh.Old6 == nil, "a note on a new key: the same, the note kept")
+  check(MH:SetNote(K("Second"), "mine") and keys() == 50 and hh[K("Second")].note and hh.Old7 == nil,
+    "this officer's note on a new key: the same")
+  check(MH:FromAudit({ action = "promote", target = "Newcomer", author = "Off", detail = "Raider", timestamp = now }) ~= nil
+    and keys() == 50 and hh.Old8 ~= nil, "a key already held: nothing goes")
+  MH:FromAudit({ action = "promote", target = "OnlyRank", author = "Off", detail = "Raider", timestamp = now })
+  check(hh[K("OnlyRank")] and #hh[K("OnlyRank")].ranks == 1, "a rank change for a new key, alone: kept")
+  MH.MAX_KEYS, MH.CAP_SLACK = rawMax, rawSlack
+  for k in pairs(hh) do hh[k] = nil end
+  MH.Cap(hh, rawMax)
+end
 
 print(string.format("member-history: %d checks passed", checks))

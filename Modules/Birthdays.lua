@@ -130,8 +130,7 @@ local function wire(key, e) return { k = key, d = e.d, m = e.m, off = e.off, at 
 local function myKey() return GuildOS:GetPlayerKey(Compat.PlayerName()) end
 
 local function senderKey(sender)
-    local short = sender:match("^([^-]+)") or sender
-    return GuildOS:GetPlayerKey(short, sender:match("-(.+)$"))
+    return GuildOS:SenderKey(sender)   -- Forever's "Ana-Costa" is the roster's "Ana Costa", never "Ana" (#482)
 end
 
 local function onGuild() return GuildOS:IsOnGuildDB() end

@@ -657,6 +657,8 @@ end
 ----------------------------------------------------------------------
 -- Returns true once stored, else false and why ("rejected", "stale"): CommSystem counts both
 -- (issue #312).
+DataCollector.BROADCAST_REDRAW = 2   -- seconds between two roster redraws for guildmates' data
+local function refreshRosterUI() GuildOS:RefreshRosterUI() end
 function DataCollector:StoreReceivedData(playerKey, data)
     if not data or type(data) ~= "table" then return false, "rejected" end
     if not data.name or not data.class then return false, "rejected" end
@@ -735,8 +737,13 @@ function DataCollector:StoreReceivedData(playerKey, data)
     -- GuildOS.RosterFrame:RefreshRoster() call) because the Roster tab builds
     -- lazily now — RefreshRoster does not exist until that tab has been
     -- activated at least once, and RefreshRosterUI nil-guards for that and
-    -- also covers the floating roster window.
-    GuildOS:RefreshRosterUI()
+    -- also covers the floating roster window. At most once every BROADCAST_REDRAW seconds (issue #501): with the
+    -- roster window open every member's broadcast, 49 a minute, redrew the whole list.
+    if GuildOS.Coalesce and GetTime then
+        GuildOS:Coalesce("broadcastRoster", DataCollector.BROADCAST_REDRAW, refreshRosterUI)
+    else
+        refreshRosterUI()   -- a host without a clock (a test's light stub)
+    end
     return true
 end
 
@@ -815,12 +822,6 @@ function DataCollector:GetBroadcastData()
     -- StoreReceivedData into db.members[key].prefRoles.
     if GuildOS.db.profile and GuildOS.db.profile.prefRoles then
         clean.prefRoles = GuildOS.db.profile.prefRoles
-    end
-
-    -- The recruit ad's "Broadcast while I'm online" (audit N11): always a boolean, so turning it off clears
-    -- what the receivers kept; the officers elect the ad's one sender among those with it on.
-    if GuildOS.RecruitBeacon and GuildOS.RecruitBeacon.Advertises then
-        clean.beacon = GuildOS.RecruitBeacon:Advertises()
     end
 
     -- Not named on Discord (issue #205): always a boolean on WoW: Forever, so turning it off clears

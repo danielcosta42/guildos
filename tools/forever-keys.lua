@@ -66,7 +66,6 @@ local function load(game)
   dofile(ADDON .. "/Core/Compat.lua")
   dofile(ADDON .. "/Core/Utils.lua")
   dofile(ADDON .. "/Modules/CommSystem.lua")
-  dofile(ADDON .. "/Modules/Mesh.lua")
   dofile(ADDON .. "/Modules/DataCollector.lua")
   dofile(ADDON .. "/Modules/PugInspector.lua")
   GuildOS.db = { members = {}, settings = {} }

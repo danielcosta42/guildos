@@ -188,6 +188,7 @@ end
 local function reset()
   sent = {}
   GM.watchers, GM.peers, GM.group, GM.watch, GM.sent = {}, {}, {}, {}, nil
+  GM.held, GM.heldAt = {}, {}
   GM.openMapSeen = {}
   GM._pinged, GM._pingAt, GM._pingPending, GM._answerPending = nil, nil, nil, nil
   timers = {}
@@ -238,12 +239,25 @@ reset()
 run(120, 0.002)
 check(count("MP") == 0, "nobody watching: no position goes, however the player moves")
 
--- One line on a zone change, cheap and throttled.
+-- One line on a zone change, cheap and throttled: WHERE_AFTER seconds on, or after the loading screen's settle
+-- window (#478: WoW: Forever refused GUILD lines sent just after one).
+local Compat = GuildOS.Compat
+check(GM.WHERE_AFTER == 2, "the zone line waits WHERE_AFTER (2) seconds past the change or the window")
 GM:OnZoneEvent()
-run(3)
-check(count("MP") == 1 and GM:DecodePos(last("MP").data).flags == GM.F_WHERE, "a zone change sends one 'where' line")
+run(1)
+check(count("MP") == 0, "a border crossing (no window): nothing in the first second")
+run(1)
+check(count("MP") == 1 and GM:DecodePos(last("MP").data).flags == GM.F_WHERE, "a zone change sends one 'where' line, 2 s on")
 GM:OnZoneEvent(); run(3)
 check(count("MP") == 1, "and a second within WHERE_GAP on the same map does not")
+reset()
+Compat.StartSettle(clock)
+GM:OnZoneEvent()
+run(Compat.ZONE_SETTLE + 1)
+check(count("MP") == 0, "after a loading screen nothing goes inside the settle window, nor in the 2 s after it")
+run(1)
+check(count("MP") == 1, "the line goes ZONE_SETTLE + 2 seconds after the loading screen")
+Compat._settleUntil = nil
 
 -- ── 3. A watch on my zone: the fast pace ────────────────────────────────
 reset()
@@ -435,6 +449,35 @@ GM:HandlePosition("Dee", "3457,,,,2,Karazhan", "GUILD")
 p = GM:GetPeers()[1]
 check(p and p.inInstance and p.inst == "Karazhan" and p.x == nil, "a guildmate in an instance is listed with its name, not drawn")
 
+-- ── 8b. Nobody looks here: lines kept, not decoded (issue #499) ────────
+reset()
+do
+  local decodes, redraws = 0, 0
+  local realDecode = GM.DecodePos
+  GM.DecodePos = function(self, s) decodes = decodes + 1; return realDecode(self, s) end
+  GM.uiRefresh = function() redraws = redraws + 1 end
+  for i = 1, 50 do GM:HandlePosition("Ann", "1955," .. (2000 + i) .. ",3000,,0", "GUILD") end
+  GM:HandlePosition("Bob", "1952,5000,5000,,0", "GUILD")
+  check(decodes == 0 and redraws == 0 and next(GM.peers) == nil,
+    "with no watch of its own, 51 lines are only kept: none decoded, nothing redrawn")
+  check(GM.held["Ann-Realm"] == "1955,2050,3000,,0", "the newest line per guildmate is the one kept")
+  local here, all = GM:_Crowd(1955, clock)
+  check(here == 1 and all == 2, "kept lines still count in the crowd that spreads this client's own pace")
+  local list = GM:GetPeers()
+  check(decodes == 2 and #list == 2 and next(GM.held) == nil, "reading the pins decodes only the newest per guildmate")
+  GM:HandlePosition("Bob", "-", "GUILD")
+  GM:SetWatch("worldmap", 1952)
+  check(GM.peers["Bob-Realm"] == nil, "a watch starting takes the kept lines: a retraction removes the pin")
+  -- Looking: a burst of lines redraws at most once per REDRAW_GAP, and the last is never lost.
+  redraws = 0
+  for i = 1, 20 do GM:HandlePosition("Ann", "1955," .. (4000 + i) .. ",3000,,0", "GUILD") end
+  check(redraws == 1, "a burst of positions on a shown map redraws once at once (" .. redraws .. ")")
+  clock = clock + GM.REDRAW_GAP; runTimers()
+  check(redraws == 2, "and once more at the end of the window (" .. redraws .. ")")
+  GM.DecodePos, GM.uiRefresh = realDecode, nil
+  GM:SetWatch("worldmap", nil)
+end
+
 -- ── 9. The group, read here ─────────────────────────────────────────────
 reset()
 groupN = 2
@@ -520,6 +563,7 @@ GM:HandleOpenMap("Bob", "L1\t1952\t0.1\t0.1", "GUILD")
 check(GM.peers["Bob-Realm"].via == "openmap", "once Guild OS's line is gone, OpenMap's shows")
 clock = clock + 3
 GM:HandlePosition("Bob", "1952,5000,5000,,0", "GUILD")
+GM:_FlushHeld()   -- no watch here: the line waits undecoded until the pins are read (#499)
 check(GM.peers["Bob-Realm"].via == nil, "and Guild OS's next line takes over again")
 GM:HandleOpenMap("Cat", "L1\t1955\t0.3\t0.3", "GUILD")
 local here, all = GM:_Crowd(1955, clock)

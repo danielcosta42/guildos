@@ -2,6 +2,92 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.9.12] - 2026-12-01
+
+### Other
+- The raid event GuildOS puts in the game's calendar now says to sign up in Discord or on guildos.me, since answers in the game calendar don't count yet.
+
+
+## [2.9.11] - 2026-12-01
+
+### Other
+- Fewer stutters: profession, broadcast and audit sync now wait out combat and run in small pieces; the roster no longer redraws on every update.
+- New /gos debug mem who shows which parts of GuildOS create the most memory churn.
+
+
+## [2.9.10] - 2026-12-01
+
+### Other
+- Faster tabs and less memory: the window builds each screen the first time you open it.
+
+
+## [2.9.9] - 2026-12-01
+
+### Other
+- Fewer stutters: guild bank, map and audit sync no longer do heavy work in the frame a message arrives.
+
+
+## [2.9.8] - 2026-11-30
+
+### Other
+- Removed: GuildOS's cross-guild network (ChehulNet) for now; features that relied on it are gone until it returns in a reworked form: the recruitment beacon, guild ads heard in the game, the realm-wide crafter search, sending join requests by whisper, and announcing your own campfires.
+- Changed: with no guild, the guild finder shows the site's list of guilds as a link to copy (https://guildos.me/guilds) until the companion brings the list into the game; join requests made in the game reach the guild through the companion.
+
+
+## [2.9.7] - 2026-11-30
+
+### Other
+- Fixed: a big guild's login no longer freezes for a moment while GuildOS reads the website's raids: they are read a little at a time right after you log in.
+- Fixed: the member history now stays within its limit of 1500 members at all times, instead of growing past it until the next roster check.
+- Added: if your account still has an older copy of your guild's GuildOS data (for example from before a realm name change), GuildOS tells you once in chat and points you to Settings › Data and support to merge it.
+- Added: /gos debug perf now shows where the time went while GuildOS loaded, under "Since load", even after resetting the counters.
+
+
+## [2.9.6] - 2026-11-30
+
+### Other
+- Fixed: on WoW: Forever, professions, recipes, raid core sign-ups, journal entries, founding dates, LFG listings, groups, birthdays, event RSVPs, poll votes, craft orders and Winter Veil sign-ups from characters with a surname are now filed under the right member instead of being lost or mixed up with a guildmate of the same first name.
+- Fixed: on WoW: Forever, an officer with a surname can undo a loot award and their awards are recorded in the loot history.
+- Fixed: on WoW: Forever, the guild bank keeps each member's requests apart from a guildmate of the same first name, and crafter lookups no longer answer your own search or merge two crafters who share a first name.
+- Known issue: on WoW: Forever, entries saved before this update under a first name alone (an old poll vote or event sign-up, for example) may stay behind as orphans; new ones go to the right member.
+
+
+## [2.9.5] - 2026-11-30
+
+### Other
+- Fixed: the game no longer freezes for a moment about 45 seconds after an officer logs in. The member history scan is spread over frames, and sync replies and backfills go out paced instead of all at once.
+- Fixed: trials sync only what changed, so officers online together stop resending the same trials to each other, and a decision still reaches an officer who missed it.
+- Fixed: /gos commands now print their error instead of failing silently, and /gos debug mem warns before collecting garbage.
+- Fixed: on WoW: Forever, guild messages from characters named First-Surname are matched to the right member.
+
+
+## [2.9.4] - 2026-11-29
+
+### Other
+- Fixed: on WoW: Forever, "You are doing that too fast" after a loading screen (like the Deeprun Tram into Ironforge). GuildOS now waits a few seconds after each loading screen before sending its guild sync, and loot messages still go first.
+
+
+## [2.9.3] - 2026-11-29
+
+### Other
+- Fixed: whispering the invite keyword twice in a row no longer sends two /who back to back ("You are doing that too fast"). GuildOS now waits 6 seconds after any /who, yours, another addon's or its own.
+
+
+## [2.9.2] - 2026-11-29
+
+### Other
+- Fixed: stutter in big guilds. Checking whether a guild sync message comes from an officer no longer reads the whole roster for every message.
+- Fixed: fewer roster reads while idle. With nothing on the group board, the roster is refreshed every 5 minutes instead of every minute.
+
+
+## [2.9.1] - 2026-11-29
+
+### Other
+- Fixed: a member who leaves for another guild no longer brings that guild into your alliance or family chat. Their client stops using the old keys as soon as the guild changes, and leaves the old channels.
+- Fixed: guilds that joined the alliance after the site's list was last read are still heard.
+- New: /gos family status shows the family channel, key and link state, to diagnose a family chat that does not connect.
+
+
 ## [2.9.0] - 2026-11-29
 
 ### Added

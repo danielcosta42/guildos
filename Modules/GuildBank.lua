@@ -88,10 +88,11 @@ local function backoff(n)
 end
 
 -- Two names for one player: the sender of an addon message comes as "Name-Realm", my own name as
--- "Name". Compared by player key.
+-- "Name". Compared by player key. On WoW: Forever the sender is "Ana-Costa", the roster's "Ana Costa": SenderKey reads
+-- it so, where KeyOfRosterName took "Ana" and gave a namesake Ana Costa's requests (#482).
 local function keyName(name)
     if type(name) ~= "string" or name == "" then return nil end
-    return GuildOS:KeyOfRosterName(name)
+    return GuildOS:SenderKey(name)
 end
 local function sameName(a, b)
     local ka = keyName(a)
@@ -99,8 +100,8 @@ local function sameName(a, b)
 end
 GuildBank.SameName = function(_, a, b) return sameName(a, b) end
 
--- Whether a name is mine.
-function GuildBank:IsMe(name) return sameName(name, GuildOS.Compat.PlayerName()) end
+-- Whether a name (a sender, or a request's `who`) is mine, its realm however it is spelled (#482).
+function GuildBank:IsMe(name) return GuildOS:IsMySender(name) end
 
 local function state()
     local s = GuildOS.State.gbank
@@ -420,9 +421,19 @@ GuildBank._sig = sig
 -- The game gives a line's name as nil until the client knows it (shown as "?"): such a line is the
 -- same event as a named one that agrees in all else (#414).
 local function named(e) return type(e.n) == "string" and e.n ~= "" and e.n ~= "?" end
--- What a line says but its name.
-local function body(e)
-    return table.concat({ e.ty or "", e.id or 0, e.c or 0, e.g or 0, e.t2 or 0 }, "|")
+-- What a line says but its name. A kept line's never changes (a merge fills in only its name and its lid), so it
+-- is worked out once per line and session (issue #499: every shared read built it again for every kept line of
+-- its tab, a table and a string each, some 2000 a message).
+local bodies = setmetatable({}, { __mode = "k" })
+local function bodyOf(e)
+    return (e.ty or "") .. "|" .. (e.id or 0) .. "|" .. (e.c or 0) .. "|" .. (e.g or 0) .. "|" .. (e.t2 or 0)
+end
+local function body(e)   -- a kept line's, cached (a read's lines are new tables each message: bodyOf)
+    local b = bodies[e]
+    if b then return b end
+    b = bodyOf(e)
+    bodies[e] = b
+    return b
 end
 -- Whether two lines with the same body may be one event: same name, or one of them has none.
 local function sameWho(a, b)
@@ -474,8 +485,13 @@ local function freshLid(self, k, e, want)
     return lid
 end
 
--- Every kept line has a lid: those from before lids existed get theirs, in the ledger's order.
+-- Every kept line has a lid: those from before lids existed get theirs, in the ledger's order. Once per ledger and
+-- session: every line that goes in after gets its lid there (MergeStream), and a merge called it for each shared
+-- read, a pattern match per kept line (issue #499).
 function GuildBank:EnsureLids()
+    local s = GuildOS.State.gbank
+    local ledger = self:Store().ledger
+    if s and s.lidsFor == ledger and s.lids then return 0 end
     local set = lidSet(self)
     local n = 0
     for _, e in ipairs(self:Store().ledger) do
@@ -485,6 +501,7 @@ function GuildBank:EnsureLids()
             n = n + 1
         end
     end
+    if s then s.lidsFor = ledger end
     return n
 end
 
@@ -518,7 +535,7 @@ function GuildBank:MergeStream(k, list)
     local kept = self:Stream(k)
     local ks, ls, newest = {}, {}, -math.huge
     for i, e in ipairs(kept) do ks[i] = body(e); newest = math.max(newest, e.t or 0) end
-    for i, e in ipairs(list) do ls[i] = body(e) end
+    for i, e in ipairs(list) do ls[i] = bodyOf(e) end
     local filled = 0
     local lids = lidSet(self)
     local function fill(keptLine, read)   -- a kept line without a name takes the read's
@@ -601,9 +618,16 @@ function GuildBank:MergeStream(k, list)
         e.lid = lid   -- the read shared after this carries it
         table.insert(ledger, pos, { k = k, t = e.t, ty = e.ty, n = e.n, id = e.id, c = e.c, g = e.g, t2 = e.t2, lid = lid })
     end
-    while #ledger > LOG_KEEP do
-        local gone = table.remove(ledger, 1)
-        if gone and gone.lid then lids[gone.lid] = nil end
+    -- The oldest past LOG_KEEP go in one pass (a history of 300 lines into a full ledger was 300 table.remove(_, 1)).
+    local excess = #ledger - LOG_KEEP
+    if excess > 0 then
+        local n = #ledger
+        for i = 1, excess do
+            local gone = ledger[i]
+            if gone and gone.lid then lids[gone.lid] = nil end
+        end
+        for i = 1, n - excess do ledger[i] = ledger[i + excess] end
+        for i = n, n - excess + 1, -1 do ledger[i] = nil end
     end
     if #new > 0 or filled > 0 then self:LedgerChanged() end
     return #new, filled
@@ -860,7 +884,9 @@ GuildBank._encodeSlots, GuildBank._decodeSlots = encodeSlots, decodeSlots
 
 local function cleanText(v, max)
     if type(v) ~= "string" then return nil end
-    v = v:gsub("[%c|]", ""):sub(1, max)
+    -- Copied only when there is something to cut (a shared read's names: hundreds a message, almost all clean).
+    if v:find("[%c|]") then v = v:gsub("[%c|]", "") end
+    if #v > max then v = v:sub(1, max) end
     if v == "" then return nil end
     return v
 end
@@ -922,26 +948,138 @@ local function cleanRead(read, limit)
     if type(read) ~= "table" or type(read.list) ~= "table" then return nil end
     local k = tonumber(read.k)
     if not k or k < 0 or k > MAX_TABS or k ~= math.floor(k) then return nil end
-    local out = {}
+    -- Each line cleaned in its own table, which the message made for this client alone (issue #499: a new table per
+    -- line, 1800 for a history, was most of a message's garbage). Every field a merge reads is written here; the
+    -- ledger only ever takes a copy of these fields (MergeStream).
+    local out, sorted, last = {}, true, -math.huge
     for i, e in ipairs(read.list) do
         if i > HIST_MAX then break end
         local t = GuildOS.Finite(type(e) == "table" and e.t)
         local ty = type(e) == "table" and e.ty
         if t and t <= limit and (ty == "d" or ty == "w" or ty == "m" or ty == "r" or ty == "b" or ty == "s") then
             local id = tonumber(e.id)
-            out[#out + 1] = { t = math.floor(t), ty = ty, n = cleanText(e.n, 60),
-                id = (id and id > 0 and id < MAX_ITEM_ID) and id or nil,
-                c = GuildOS.Finite(e.c) and math.max(0, math.min(MAX_COUNT, math.floor(e.c))) or nil,
-                g = GuildOS.Finite(e.g) and math.max(0, math.floor(e.g)) or nil,
-                t2 = tonumber(e.t2) and math.floor(e.t2) or nil,
-                lid = validLid(e.lid) and e.lid or nil }
+            e.t, e.ty, e.n = math.floor(t), ty, cleanText(e.n, 60)
+            e.id = (id and id > 0 and id < MAX_ITEM_ID) and id or nil
+            e.c = GuildOS.Finite(e.c) and math.max(0, math.min(MAX_COUNT, math.floor(e.c))) or nil
+            e.g = GuildOS.Finite(e.g) and math.max(0, math.floor(e.g)) or nil
+            e.t2 = tonumber(e.t2) and math.floor(e.t2) or nil
+            e.lid = validLid(e.lid) and e.lid or nil
+            e.seq = nil
+            out[#out + 1] = e
+            if e.t < last then sorted = false end
+            last = e.t
         end
     end
-    -- In time order, lines of one time kept in the order sent (table.sort is not stable).
-    for i, e in ipairs(out) do e.seq = i end
-    table.sort(out, function(a, b) if a.t ~= b.t then return a.t < b.t end return a.seq < b.seq end)
-    for _, e in ipairs(out) do e.seq = nil end
+    -- In time order, lines of one time kept in the order sent (table.sort is not stable). Most reads come in order.
+    if not sorted then
+        for i, e in ipairs(out) do e.seq = i end
+        table.sort(out, function(a, b) if a.t ~= b.t then return a.t < b.t end return a.seq < b.seq end)
+        for _, e in ipairs(out) do e.seq = nil end
+    end
     return k, out
+end
+
+----------------------------------------------------------------------
+-- Inbound work, out of the frame a message arrives in (issue #499: a shared read cost 13 ms a message on average,
+-- 63 ms at worst, in the frame it came). A picture or a ledger read waits in a queue; the queue works off what fits
+-- in INBOUND_BUDGET ms a step, at least one item, then gives the frame back for INBOUND_GAP seconds. A newer picture
+-- from the same member replaces one still waiting (a member's picture holds every tab theirs did before). What is
+-- taken, and how, is unchanged: the same ApplySnapshot and MergeStream, in the order the messages came. Without a
+-- timer (off the game) it is worked at once.
+----------------------------------------------------------------------
+GuildBank.INBOUND_BUDGET = 4      -- ms of inbound work a step, past the first item
+GuildBank.INBOUND_GAP = 0.05      -- seconds between two steps
+GuildBank.COMBAT_WAIT = 2         -- seconds between two looks while in combat
+
+local function inbound()
+    local s = state()
+    local q = s.inbound
+    if not q then
+        q = { head = 1, tail = 0, snaps = {} }
+        s.inbound = q
+    end
+    return q
+end
+
+local function msNow() return debugprofilestop and debugprofilestop() or nil end
+
+-- How many items wait (tests, /gos debug perf).
+function GuildBank:InboundPending()
+    local q = state().inbound
+    return q and (q.tail - q.head + 1) or 0
+end
+
+function GuildBank:_Enqueue(item)
+    local q = inbound()
+    if item.snap then
+        local waiting = q.snaps[item.sender]
+        if waiting then
+            waiting.data = item.data   -- coalesced: the newer picture of this member, in the older one's place
+            if GuildOS.Perf and GuildOS.Perf.Count then GuildOS.Perf:Count("gbank snap coalesced") end
+            return
+        end
+        q.snaps[item.sender] = item
+    end
+    q.tail = q.tail + 1
+    q[q.tail] = item
+    if not (C_Timer and C_Timer.After) then return self:DrainInbound() end
+    if not q.running then
+        q.running = true
+        GuildOS.Compat.After(0, function() GuildBank:_InboundStep() end)
+    end
+end
+
+-- One item: a picture applied, or one ledger read cleaned and merged. Returns whether it changed anything.
+function GuildBank:_Work(item)
+    if item.snap then
+        local q = inbound()
+        if q.snaps[item.sender] == item then q.snaps[item.sender] = nil end
+        return self:ApplySnapshot(item.data, item.sender)
+    end
+    local k, list = cleanRead(item.read, item.limit)
+    if k and #list > 0 then
+        local a, f = self:MergeStream(k, list)
+        return a + f > 0
+    end
+    return false
+end
+
+function GuildBank:_InboundStep()
+    local q = inbound()
+    -- In combat it waits: nothing of the bank is urgent, and a pull is where a stutter is felt.
+    if InCombatLockdown and InCombatLockdown() then
+        GuildOS.Compat.After(self.COMBAT_WAIT, function() GuildBank:_InboundStep() end)
+        return
+    end
+    local t0, changed, n = msNow(), false, 0
+    while q.head <= q.tail do
+        local item = q[q.head]
+        q[q.head], q.head = nil, q.head + 1
+        local ok, did = GuildOS:SafeCall(self._Work, self, item)
+        if ok and did then changed = true end
+        n = n + 1
+        if t0 and msNow() - t0 >= self.INBOUND_BUDGET then break end
+    end
+    if changed then self:Refresh() end
+    if q.head > q.tail then
+        q.head, q.tail, q.running = 1, 0, false
+        return
+    end
+    GuildOS.Compat.After(self.INBOUND_GAP, function() GuildBank:_InboundStep() end)
+end
+
+-- Everything waiting, now (no timer; tests; a slash command that reads the ledger).
+function GuildBank:DrainInbound()
+    local q = inbound()
+    local changed = false
+    while q.head <= q.tail do
+        local item = q[q.head]
+        q[q.head], q.head = nil, q.head + 1
+        local ok, did = GuildOS:SafeCall(self._Work, self, item)
+        if ok and did then changed = true end
+    end
+    q.head, q.tail = 1, 0
+    if changed then self:Refresh() end
 end
 
 function GuildBank:OnSync(env, sender)
@@ -949,7 +1087,7 @@ function GuildBank:OnSync(env, sender)
     if type(data) ~= "table" then return end
     local s = state()
     if env.act == "snap" then
-        if self:ApplySnapshot(data, sender) then self:Refresh() end
+        if type(data.tabs) == "table" then self:_Enqueue({ snap = true, data = data, sender = sender }) end
         -- Someone answered at least as new as we would have: our answer is not needed.
         if s.answer and s.answer.snap then
             local newest = 0
@@ -962,15 +1100,11 @@ function GuildBank:OnSync(env, sender)
         return
     elseif env.act == "log" or env.act == "hist" then
         local limit = now() + FUTURE_SLACK
-        local added = 0
-        for _, read in ipairs(type(data.reads) == "table" and data.reads or {}) do
-            local k, list = cleanRead(read, limit)
-            if k and #list > 0 then
-                local a, f = self:MergeStream(k, list)
-                added = added + a + f
+        if type(data.reads) == "table" then
+            for _, read in ipairs(data.reads) do
+                if type(read) == "table" then self:_Enqueue({ read = read, limit = limit }) end
             end
         end
-        if added > 0 then self:Refresh() end
         if env.act == "hist" and s.answer then s.answer.hist = nil end
     elseif env.act == "reqs" then
         -- Requests a member missed, only from an officer: a member could otherwise close or rewrite

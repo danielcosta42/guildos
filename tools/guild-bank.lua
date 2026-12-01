@@ -312,7 +312,11 @@ local officers = { Ana = true }
 local revs = {}
 GuildOS.SyncService = {
   handlers = {},
-  On = function(self, d, fn) self.handlers[d] = fn end,
+  -- A shared picture or read waits in GuildBank's inbound queue (issue #499): the suite's handler works it off at
+  -- once, so each check below reads the ledger as it is after the message. The queue itself is checked further down.
+  On = function(self, d, fn)
+    self.handlers[d] = d == "gbank" and function(...) fn(...); GuildOS.GuildBank:DrainInbound() end or fn
+  end,
   Publish = function(_, d, act, data, opts) wire[#wire + 1] = { d = d, act = act, data = data, rev = opts and opts.rev } end,
   GetRevision = function(_, d, k) return revs[d .. k] or 0 end,
   NextRevision = function(_, d, k) revs[d .. k] = (revs[d .. k] or 0) + 1; return revs[d .. k] end,
@@ -1388,6 +1392,70 @@ do
   Bank:OnTaxSync({ rev = at + 10, data = { pct = 0 } })
   check(Bank:TaxRate() == 0 and not Bank:TaxOn() and next((Bank:TaxBalances())) == nil, "a newer 0 switches it off everywhere")
   BANK.leader = nil
+end
+
+-- ── Inbound work out of the receive frame (issue #499) ──────────────────
+do
+  fresh()
+  local refreshed = 0
+  Bank.uiRefresh = function() refreshed = refreshed + 1 end
+  local function L(t, ty, n, id, c) return { t = t, ty = ty, n = n, id = id, c = c } end
+  -- A ledger read is only queued in the frame it arrives in: nothing merged, nothing redrawn.
+  Bank:OnSync({ act = "log", data = { v = Bank.LEDGER_V, reads = {
+    { k = 1, list = { L(NOW - 600, "d", "Bea", 2589, 20) } },
+    { k = 2, list = { L(NOW - 500, "w", "Cid", 22854, 1) } },
+    { k = 3, list = { L(NOW - 400, "d", "Dan", 2771, 5) } } } } }, "Eva")
+  check(#Bank:Stream(1) == 0 and Bank:InboundPending() == 3 and refreshed == 0,
+    "a shared read waits in the queue: nothing merged in the frame it came")
+  -- Two pictures from one member before the queue runs: the newer takes the older one's place.
+  Bank:OnSync({ act = "snap", data = { tabs = { [1] = { ts = NOW - 100, n = "Old", s = "" } } } }, "Eva")
+  Bank:OnSync({ act = "snap", data = { tabs = { [1] = { ts = NOW - 50, n = "New", s = "" } } } }, "Eva")
+  Bank:OnSync({ act = "snap", data = { tabs = { [2] = { ts = NOW - 50, n = "Two", s = "" } } } }, "Fae")
+  check(Bank:InboundPending() == 5, "a second picture from the same member is coalesced, another member's queues")
+  -- Each step works off what fits in INBOUND_BUDGET ms (here each clock read moves 1.5 ms), at least one item.
+  local fake = 0
+  debugprofilestop = function() fake = fake + 1.5; return fake end
+  local steps = 0
+  local realStep = Bank._InboundStep
+  Bank._InboundStep = function(self) steps = steps + 1; return realStep(self) end
+  runTimers()
+  Bank._InboundStep = realStep
+  debugprofilestop = nil
+  check(Bank:InboundPending() == 0 and steps >= 2, "the queue drains over several steps (" .. steps .. ")")
+  check(#Bank:Stream(1) == 1 and #Bank:Stream(2) == 1 and #Bank:Stream(3) == 1, "every read was merged, as before")
+  local db = Bank:Store()
+  check(db.tabs[1] and db.tabs[1].name == "New" and db.tabs[2] and db.tabs[2].name == "Two",
+    "the newest picture of each member was taken")
+  check(refreshed >= 1, "and the bank panel was told")
+  -- In combat the queue waits, and works on once combat ends.
+  local inCombat = true
+  local realCombat = InCombatLockdown
+  InCombatLockdown = function() return inCombat end
+  Bank:OnSync({ act = "log", data = { v = Bank.LEDGER_V, reads = { { k = 4, list = { L(NOW - 300, "d", "Eva", 765, 2) } } } } }, "Eva")
+  runTimers(5)
+  check(#Bank:Stream(4) == 0 and Bank:InboundPending() == 1, "in combat a shared read waits")
+  inCombat = false
+  runTimers()
+  InCombatLockdown = realCombat
+  check(#Bank:Stream(4) == 1 and Bank:InboundPending() == 0, "and is merged once combat ends")
+  -- The same read again: nothing added (the lids built once, the bodies cached, still line up).
+  local before = #db.ledger
+  GuildOS.SyncService.handlers.gbank({ act = "log", data = { v = Bank.LEDGER_V, reads = {
+    { k = 1, list = { L(NOW - 600, "d", "Bea", 2589, 20) } } } } }, "Gus")
+  check(#db.ledger == before, "a read already held adds nothing")
+  -- The ledger's cap is still LOG_KEEP, the oldest going first, their lids freed.
+  fresh()
+  for round = 0, 7 do
+    local list = {}
+    for i = 1, 300 do list[i] = L(NOW - 300000 + round * 18000 + i * 60, "d", "R" .. round, 2000 + i, 1) end
+    Bank:MergeStream(round + 1, list)
+  end
+  local ledger = Bank:Store().ledger
+  local nl = 0
+  for _ in pairs(Bank:LidSet()) do nl = nl + 1 end
+  check(#ledger == 2000 and ledger[1].n == "R1" and ledger[#ledger].n == "R7" and nl == 2000,
+    "past LOG_KEEP the oldest lines go in one pass, lids with them")
+  Bank.uiRefresh = nil
 end
 
 print(string.format("guild-bank: %d checks passed", checks))

@@ -16,11 +16,33 @@ GuildOS.ns = ns
 -- that makes frames takes CreateFrame through this counter, by a local at its top
 --   local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end
 -- The global is never replaced: a hook on it would run for every addon and the game itself. Not counted: the
--- libraries, the shared ChehulNet files, and the children a template makes for a frame.
+-- libraries and the children a template makes for a frame.
 GuildOS.framesMade = 0
+
+-- Which file runs at stack `level` (1: the function that asks), as "Modules/GuildMap": /gos debug mem who names
+-- by it whose scripts and timers allocate (Core/MemWho.lua, issue #501). Nil without a stack reader.
+function GuildOS._CallerLabel(level)
+    local line
+    if debugstack then
+        line = debugstack((level or 1) + 1, 1, 0)
+    elseif type(debug) == "table" and debug.getinfo then
+        local info = debug.getinfo((level or 1) + 1, "S")
+        line = info and info.source
+    end
+    if type(line) ~= "string" then return nil end
+    local dir, file = line:match("([%w_%-]+)[/\\]([%w_%-]+)%.lua")
+    if not dir then return nil end
+    return dir .. "/" .. file
+end
+
+-- Each frame made here, with the file that made it (weak keys: the game never frees a frame, a test may).
+local framesBy = setmetatable({}, { __mode = "k" })
+GuildOS._FramesBy = framesBy
 function GuildOS.CountedCreateFrame(...)
     GuildOS.framesMade = GuildOS.framesMade + 1
-    return _G.CreateFrame(...)
+    local f = _G.CreateFrame(...)
+    if f then framesBy[f] = GuildOS._CallerLabel(2) or false end
+    return f
 end
 local CreateFrame = GuildOS.CountedCreateFrame
 
@@ -132,17 +154,31 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
     if event == "ADDON_LOADED" then
         local addon = ...
         if addon == ADDON_NAME then
+            -- The files' load (issue #484): from Config.lua's first line to the TOC's last file; then, to this event,
+            -- mostly the SavedVariables the client reads (whatever else the client did between counts too). Each stamp
+            -- is debugprofilestop's, when the client has it.
+            local t = GuildOS.Perf:Start()
+            local first, last = rawget(GuildOS, "_loadStart"), rawget(GuildOS, "_loadEnd")
+            if first and last then GuildOS.Perf:BootSpan("boot files", last - first) end
+            if last and t then GuildOS.Perf:BootSpan("boot SavedVariables", t - last) end
             GuildOS:Initialize()
+            GuildOS.Perf:Boot("boot ADDON_LOADED", t)
         end
     elseif event == "PLAYER_LOGIN" then
+        local t = GuildOS.Perf:Start()
         GuildOS:OnLogin()
+        GuildOS.Perf:Boot("boot PLAYER_LOGIN", t)
     elseif event == "PLAYER_ENTERING_WORLD" then
         local isInitialLogin, isReloadingUi = ...
         if isInitialLogin or isReloadingUi then refreshHairlines() end
+        local t = (isInitialLogin or isReloadingUi) and GuildOS.Perf:Start()
         GuildOS:OnEnterWorld(isInitialLogin, isReloadingUi)
+        if t then GuildOS.Perf:Boot("boot PLAYER_ENTERING_WORLD", t) end
     elseif event == "GUILD_ROSTER_UPDATE" then
         GuildOS:OnGuildRosterUpdate()
     elseif event == "PLAYER_GUILD_UPDATE" then
+        -- Joined, left or changed guild: asked again (StillOnGuildDB, #471).
+        GuildOS:ForgetOnGuildDB()
         GuildOS:OnGuildRosterUpdate()
     elseif event == "GUILD_RANKS_UPDATE" then
         if GuildOS.db then GuildOS:ScheduleOfficerDetection() end
@@ -178,16 +214,23 @@ end
 local function guildDBKey(guildName) return guildName .. "-" .. dbRealm() end
 
 function GuildOS:ResolveGuildDB()
+    local t = self.Perf:Start()
+    local ok = self:_ResolveGuildDB()
+    self.Perf:Boot("boot ResolveGuildDB", t)
+    return ok
+end
+
+function GuildOS:_ResolveGuildDB()
     local realmName = dbRealm()
-    local dbKey, guilded
+    local dbKey, guilded, guildName
     if IsInGuild() then
-        local guildName = GetGuildInfo("player")
+        guildName = GetGuildInfo("player")
         if not guildName then return false end  -- in a guild but name not ready; caller retries
         dbKey = guildDBKey(guildName)
         guilded = true
     else
-        -- Guildless: boot against a per-realm fallback DB so the mesh, recruitment
-        -- finder, minimap and commands still work. Guild-scoped data just stays
+        -- Guildless: boot against a per-realm fallback DB so the guild finder,
+        -- minimap and commands still work. Guild-scoped data just stays
         -- empty, and the player switches to the real guild DB once they join one.
         dbKey = "_noguild-" .. realmName
         guilded = false
@@ -196,6 +239,7 @@ function GuildOS:ResolveGuildDB()
     -- Already resolved to this key
     if self.guildKey == dbKey and self.db then
         self.isGuilded = guilded
+        self.dbGuildName = guildName
         return true
     end
 
@@ -253,13 +297,24 @@ function GuildOS:ResolveGuildDB()
 
     -- Before any module converts it to the compact format (release safety S2): what the conversion replaces is
     -- kept as the previous version had it, for a few days (Modules/Backup.lua).
-    if self.Backup and self.Backup.KeepBeforeUpgrade then self:SafeCall(self.Backup.KeepBeforeUpgrade, self.Backup, guildDB, dbKey) end
+    if self.Backup and self.Backup.KeepBeforeUpgrade then
+        local t = self.Perf:Start()
+        self:SafeCall(self.Backup.KeepBeforeUpgrade, self.Backup, guildDB, dbKey)
+        self.Perf:Boot("boot Backup", t)
+    end
 
     self.db = guildDB
     self.guildKey = dbKey
     self.isGuilded = guilded
+    -- The guild's name as the game gave it when the db was chosen: StillOnGuildDB compares the guild against it (#471).
+    self.dbGuildName = guildName
+    self._onDB, self._onDBName = nil, nil
     -- When each of the account's databases was last opened (Settings › Data and support, memoria.md).
-    if self.StampGuildDBs then self:SafeCall(self.StampGuildDBs, self) end
+    if self.StampGuildDBs then
+        local t = self.Perf:Start()
+        self:SafeCall(self.StampGuildDBs, self)
+        self.Perf:Boot("boot StampGuildDBs", t)
+    end
     return true
 end
 
@@ -272,9 +327,95 @@ function GuildOS:IsOnGuildDB()
     return name ~= nil and guildDBKey(name) == self.guildKey
 end
 
+-- Whether the character is still in the guild whose db is loaded, for the hidden channels (#471), asked on every
+-- channel line: its guild's name against the one the db was chosen with (SameGuildName, whatever the realm's spelling),
+-- answered again whenever the game's name changes and on every PLAYER_GUILD_UPDATE (ForgetOnGuildDB). The game
+-- answers no guild for a moment during a reload, a zone change or a login while IsInGuild() still says yes: the last
+-- answer stands then. Only IsInGuild() false that lasts GUILD_SETTLE seconds is no guild (a /gquit, a removal).
+-- True with no db resolved (a harness's db), as nothing then says it is another guild's.
+GuildOS.GUILD_SETTLE = 60
+function GuildOS:ForgetOnGuildDB()
+    self._onDB, self._onDBName = nil, nil
+end
+function GuildOS:StillOnGuildDB()
+    if self.guildKey == nil then return true end
+    local name = GetGuildInfo and GetGuildInfo("player")
+    if self.Compat and self.Compat.IsSecret and self.Compat.IsSecret(name) then return self._onDB ~= false end
+    if type(name) ~= "string" or name == "" then
+        if IsInGuild and IsInGuild() then
+            self._onDBGone = nil
+            return self._onDB ~= false
+        end
+        local t = (GetTime and GetTime()) or 0
+        self._onDBGone = self._onDBGone or t
+        if t - self._onDBGone < self.GUILD_SETTLE then return self._onDB ~= false end
+        name = false
+    else
+        self._onDBGone = nil
+    end
+    if self._onDB ~= nil and name == self._onDBName then return self._onDB end
+    local on
+    if not name then
+        on = false
+    elseif self.dbGuildName then
+        on = self.isGuilded ~= false and self.SameGuildName ~= nil and self.SameGuildName(name, self.dbGuildName)
+    else
+        on = self:IsOnGuildDB()
+    end
+    self._onDBName, self._onDB = name, on and true or false
+    return self._onDB
+end
+
+-- The hidden channels (the alliance's, the family's) each of the account's characters joined, at the account's root
+-- (#471): { [character] = { [lower-case name] = true } }. A guild's db holds its own record, and a character that
+-- changed guild logs in with another db and the game rejoining the old channel; this one it still holds.
+function GuildOS:HiddenChannels()
+    if type(GuildOSDB) ~= "table" then return nil end
+    GuildOSDB._hiddenChannels = type(GuildOSDB._hiddenChannels) == "table" and GuildOSDB._hiddenChannels or {}
+    local me = self:GetPlayerKey((self.Compat and self.Compat.PlayerName and self.Compat.PlayerName()) or "?", GetRealmName and GetRealmName())
+    local mine = GuildOSDB._hiddenChannels[me]
+    if type(mine) ~= "table" then
+        mine = {}
+        GuildOSDB._hiddenChannels[me] = mine
+    end
+    return mine
+end
+
+function GuildOS:NoteHiddenChannel(name, joined)
+    local mine = type(name) == "string" and self:HiddenChannels()
+    if mine then mine[name:lower()] = joined and true or nil end
+end
+
+-- Leaves every channel this character is in that starts with `prefix` ("GOSA", "GOSF"), is one of ours (recorded
+-- here, or of the exact shape `isShape` says) and is not `current`, the one in force. Of `prefix`'s names, the record
+-- keeps only what is still joined. How many it left.
+function GuildOS:LeaveForeignChannels(prefix, isShape, current)
+    current = type(current) == "string" and current:lower() or ""
+    prefix = prefix:lower()
+    local mine = self:HiddenChannels() or {}
+    local joined, left = {}, 0
+    for _, ch in ipairs(self.Compat.JoinedChannels and self.Compat.JoinedChannels() or {}) do
+        local name = ch.name
+        local low = type(name) == "string" and name:lower()
+        if low and low:sub(1, #prefix) == prefix then
+            if low ~= current and (mine[low] or isShape(name)) then
+                self.Compat.LeaveChannel(name)
+                mine[low] = nil
+                left = left + 1
+            else
+                joined[low] = true
+            end
+        end
+    end
+    for low in pairs(mine) do
+        if low:sub(1, #prefix) == prefix and not joined[low] and low ~= current then mine[low] = nil end
+    end
+    return left
+end
+
 function GuildOS:OnLogin()
     -- Boots whether or not we're in a guild: ResolveGuildDB falls back to a
-    -- guildless DB so the mesh + recruitment finder + minimap still work.
+    -- guildless DB so the guild finder + minimap still work.
     -- A false return only means "in a guild but the name isn't ready yet".
     if not self:ResolveGuildDB() then
         local attempts = 0
@@ -399,7 +540,6 @@ local MODULE_START = {
     { "PugInspector" },
     -- The Crafts switch stops every crafts module and its sync, not only the tab (audit B25).
     { "RecipeTracker", feature = "recipes", ui = "recipes", drop = true },
-    { "CraftNet", feature = "recipes", drop = true },
     -- Craft orders (issue #389): ask the guild's crafters to make an item, deliver by trade or mail.
     { "CraftOrders", feature = "recipes", ui = "recipes", drop = true },
     -- Winter Veil's Secret Santa (issue #437): shown while the site sends this year's event.
@@ -409,13 +549,8 @@ local MODULE_START = {
     { "ProfSync", feature = "recipes", drop = true },
     -- WoW: Forever only (issue #37): the look, read in the barber's chair.
     { "Look" },
-    { "RecruitBeacon" },
-    -- WoW: Forever and retail: the whisper gossip. After RecruitBeacon, whose handler feeds it.
-    { "ChehulGossip" },
-    -- WoW: Forever and retail: the request to join a guild, from both sides. After the gossip, whose prefix it rides.
+    -- WoW: Forever and retail: the request to join a guild, from both sides, through the companion and the site.
     { "JoinRequests" },
-    -- WoW: Forever and retail: lights the minimap button on the first guild a character with no guild hears.
-    { "GuildFinder" },
     -- Leaves the channel of a /gos probe channel that a /reload cut short, a moment after login.
     { "Probe" },
     { "RecruitScanner" },
@@ -456,6 +591,7 @@ local OFFICER_START = {
 }
 
 local OFFICER_START_DELAY = 5  -- seconds; the guild rank is not known at PLAYER_LOGIN
+GuildOS.COPY_NOTICE_DELAY = 20 -- seconds from login to the line about an older copy of this guild's data (issue #484)
 local RAID_PROMPT_DELAY = 4    -- seconds from the inbox read to the raid owner's prompt; the login digest comes at 9
 local OFFICER_START_TRIES = 12 -- asks, OFFICER_START_DELAY apart, before giving up on the rank
 
@@ -491,13 +627,39 @@ local function startOfficerModules(try)
 end
 
 function GuildOS:InitModules()
+    local t = self.Perf:Start()
+    self:_InitModules()
+    self.Perf:Boot("boot InitModules", t)
+end
+
+-- What ChehulNet (gone in 2.9.8) kept in the saved variables, dropped: the peers it had heard (names), its alerts,
+-- the gossip's counters, and the recruit beacon's ad, cache and relay in the guild's db. The campfire answers (camps)
+-- stay: a rollback to 2.9.7 would otherwise turn a player's opted-out campfire announces back on.
+local MESH_KEPT = { "meshPeers", "alertDismissed", "recruitAudit" }
+local MESH_KEPT_GUILD = { "recruitAds", "recruitBeacon", "recruitRelay" }
+function GuildOS:DropMeshData()
+    if type(GuildOSDB) == "table" then
+        for _, k in ipairs(MESH_KEPT) do GuildOSDB[k] = nil end
+    end
+    if type(self.db) == "table" then
+        for _, k in ipairs(MESH_KEPT_GUILD) do self.db[k] = nil end
+    end
+end
+
+function GuildOS:_InitModules()
     -- Core helper tests (Utils loads before SelfTest, so it cannot self-register).
     self:RunStartup("UtilTests", nil, self.RegisterUtilTests, self)
+    self:DropMeshData()
 
     -- What the companion left, as soon as the guild's db is known: the raid tracker stamps tonight's
-    -- raid from it when the session starts. Its calendar half waits for the rank, below (#146).
-    if GuildOS.CompanionImport and GuildOS.CompanionImport.ReadInbox then
-        GuildOS.CompanionImport:ReadInbox()
+    -- raid from it when the session starts (a second after login at the soonest: RaidTracker's
+    -- ResumeAtLogin and CheckZone). Its calendar half waits for the rank, below (#146).
+    -- From the next frame, a roster a frame (issue #484, CompanionImport:ReadInboxSliced): ten raids decoded and
+    -- parsed were some 100 ms of the stub's login, in the one frame of every module's start.
+    -- Started here, so that whatever reads the inbox from now on finishes the read first (FinishInbox).
+    local Import = GuildOS.CompanionImport
+    if Import and Import.ReadInbox then
+        GuildOS:SafeCall(Import.ReadInboxSliced or Import.ReadInbox, Import)
     end
     -- The owner of a raid about to start is asked, once the inbox is read (issue #400): a moment later, so the guild
     -- roster asked for below is in for the button, and before the digest, which gives way to it.
@@ -519,6 +681,10 @@ function GuildOS:InitModules()
     if GuildOS.MaybeShowFoundingLetter then
         GuildOS.Compat.After(12, function() GuildOS:MaybeShowFoundingLetter() end)
     end
+    -- An older copy of this guild on the account (#460), said once a copy (issue #484), once the login's work is done.
+    if GuildOS.TellUnmergedCopies then
+        GuildOS.Compat.After(GuildOS.COPY_NOTICE_DELAY, function() GuildOS:SafeCall(GuildOS.TellUnmergedCopies, GuildOS) end)
+    end
     -- Login digest: shown a bit later so guild/roster data is ready and it
     -- doesn't collide with the first-run onboarding wizard.
     if GuildOS.Digest then
@@ -534,7 +700,9 @@ function GuildOS:InitModules()
 
     -- Request guild roster
     if IsInGuild() then
+        local t = self.Perf:Start()
         GuildOS.Compat.GuildRoster()
+        self.Perf:Boot("boot GuildRoster", t)
     end
 
     -- Hook into default guild frame so Guild OS opens instead
@@ -557,6 +725,7 @@ end
 -- the features `entry` names (their windows then refuse to open); the
 -- caller carries on with the next step. Returns true when the step ran.
 function GuildOS:RunStartup(name, entry, fn, ...)
+    local t0 = self.Perf:Start()
     local ok, res
     if type(fn) == "function" then
         local args, n = { ... }, select("#", ...)
@@ -582,6 +751,13 @@ function GuildOS:RunStartup(name, entry, fn, ...)
         if self.Logger.debug and geterrorhandler then
             geterrorhandler()(name .. ": " .. res.msg .. (res.stack and ("\n" .. res.stack) or ""))
         end
+    end
+    -- Where the load's time goes (issue #484): a module's start is a "boot" row; a tab built on its first open
+    -- (UI/Window.lua, "Tab:<key>") is one of the session's rows.
+    if type(name) == "string" and name:sub(1, 4) == "Tab:" then
+        self.Perf:Stop("build " .. name, t0)
+    else
+        self.Perf:Boot("boot " .. tostring(name), t0)
     end
     return ok
 end
@@ -691,9 +867,25 @@ end
 local function dropDeparted() GuildOS:DropDeparted() end
 GuildOS.DEPARTED_GAP = 60   -- seconds between two passes that drop who left the guild
 
+GuildOS.FIRST_SEEN_GAP = 60   -- seconds between two first-seen passes over a roster of the same size
+
+-- Who is new is read off the whole roster (#473): on a pass where the member count moved, else at most once a
+-- minute (one who left and one who joined between two passes keep the count). A pass that recorded nothing
+-- (the roster not whole yet) leaves the count unread, so the next one tries again.
+local function recordFirstSeen()
+    if GuildOS:RecordFirstSeen() then GuildOS.State.firstSeenCount = GetNumGuildMembers and GetNumGuildMembers() or 0 end
+end
+
 local function rosterPass()
     local t = GuildOS.Perf:Start()
-    if GuildOS.RecordFirstSeen then GuildOS:RecordFirstSeen() end
+    if GuildOS.RecordFirstSeen then
+        if (GetNumGuildMembers and GetNumGuildMembers() or 0) ~= GuildOS.State.firstSeenCount then
+            GuildOS.State.coalesce.at.firstSeen = GetTime()
+            recordFirstSeen()
+        else
+            GuildOS:Coalesce("firstSeen", GuildOS.FIRST_SEEN_GAP, recordFirstSeen)
+        end
+    end
     -- At most once a minute (audit D2): the first pass at once, a burst's last at the minute's end.
     if GuildOS.DropDeparted then GuildOS:Coalesce("departed", GuildOS.DEPARTED_GAP, dropDeparted) end
     -- Who joined since this client last saw the whole roster: a trial each, with the guild's switch on (#249).
@@ -717,6 +909,7 @@ GuildOS.ROSTER_GAP = 5
 
 function GuildOS:OnGuildRosterUpdate()
     self.Perf:Count("roster event")
+    self:ForgetRosterRanks()
     self:Coalesce("roster", self.ROSTER_GAP, rosterPass)
 end
 
@@ -865,15 +1058,15 @@ end
 ----------------------------------------------------------------------
 -- Toggle the Guild OS window
 ----------------------------------------------------------------------
--- What a character with no guild looks at to find one: the guild finder on WoW: Forever and retail,
--- the old inbox on Anniversary, and the inbox again if the finder cannot be built (specs/071).
+-- What a character with no guild looks at to find one: the guild finder on WoW: Forever and retail, and
+-- the site's list of guilds as a link to copy on Anniversary or when the finder cannot be built (specs/071).
 function GuildOS:OpenGuildFinder()
     if self.GuildFinder and self.GuildFinder:Available() and self.ShowGuildFinder then
         local ok, err = pcall(self.ShowGuildFinder, self)
         if ok then return end
         self:RecordError("GuildFinder: " .. tostring(err))
     end
-    if self.ShowRecruitInbox then self:ShowRecruitInbox() end
+    if self.ShowGuildSiteLink then self:ShowGuildSiteLink() end
 end
 
 function GuildOS:ToggleRoster()
@@ -989,6 +1182,96 @@ function GuildOS:Coalesce(name, gap, fn)
 end
 
 ----------------------------------------------------------------------
+-- Inbound work out of the receive frame (issue #501, GuildBank's queue of #499 made general): a message's
+-- handling waits in a queue, and the queue works off what fits in BUDGET ms a step, at least one item, then gives
+-- the frame back for GAP seconds. While in combat it waits (COMBAT_WAIT seconds between looks): nothing it holds is
+-- urgent, and a pull is where a stutter is felt. An item pushed with a key replaces the one of that key still
+-- waiting (a member's newer broadcast holds all the older one did). Without a timer (off the game) it is worked at
+-- once. Each item is timed under "<label> work" in /gos debug perf.
+----------------------------------------------------------------------
+local WorkQueue = {}
+WorkQueue.__index = WorkQueue
+GuildOS.WorkQueue = WorkQueue
+WorkQueue.BUDGET = 4         -- ms of work a step, past the first item
+WorkQueue.GAP = 0.05         -- seconds between two steps
+WorkQueue.COMBAT_WAIT = 2    -- seconds between two looks while in combat
+
+-- `opts.onStep(changed)` runs after each step that worked something (a refresh, once for the step's items);
+-- `opts.combat == false` keeps working in combat.
+function GuildOS:NewWorkQueue(label, opts)
+    opts = opts or {}
+    local q = setmetatable({ label = label, workLabel = label .. " work", coalescedLabel = label .. " coalesced",
+        head = 1, tail = 0, keyed = {}, onStep = opts.onStep, holdInCombat = opts.combat ~= false }, WorkQueue)
+    q.stepFn = function() q:Step() end   -- made once: a step is not a closure a message
+    return q
+end
+
+function WorkQueue:Pending() return self.tail - self.head + 1 end
+
+-- Queue `fn(a, b, c)`; it returns whether it changed something (onStep's argument).
+function WorkQueue:Push(fn, a, b, c, key)
+    if key ~= nil then
+        local waiting = self.keyed[key]
+        if waiting then
+            waiting[1], waiting[2], waiting[3], waiting[4] = fn, a, b, c
+            GuildOS.Perf:Count(self.coalescedLabel)
+            return
+        end
+    end
+    local item = { fn, a, b, c, key }
+    if key ~= nil then self.keyed[key] = item end
+    self.tail = self.tail + 1
+    self[self.tail] = item
+    if not (C_Timer and C_Timer.After) then return self:Drain() end
+    if not self.running then
+        self.running = true
+        GuildOS.Compat.After(0, self.stepFn)
+    end
+end
+
+local function workOne(q, item)
+    local key = item[5]
+    if key ~= nil and q.keyed[key] == item then q.keyed[key] = nil end
+    local t = GuildOS.Perf:Start()
+    local ok, did = GuildOS:SafeCall(item[1], item[2], item[3], item[4])
+    GuildOS.Perf:Stop(q.workLabel, t)
+    return ok and did
+end
+
+local stepClock = debugprofilestop
+function WorkQueue:Step()
+    if self.holdInCombat and InCombatLockdown and InCombatLockdown() then
+        GuildOS.Compat.After(self.COMBAT_WAIT, self.stepFn)
+        return
+    end
+    local t0, changed = stepClock and stepClock(), false
+    while self.head <= self.tail do
+        local item = self[self.head]
+        self[self.head], self.head = nil, self.head + 1
+        if workOne(self, item) then changed = true end
+        if t0 and stepClock() - t0 >= self.BUDGET then break end
+    end
+    if changed and self.onStep then GuildOS:SafeCall(self.onStep, true) end
+    if self.head > self.tail then
+        self.head, self.tail, self.running = 1, 0, false
+        return
+    end
+    GuildOS.Compat.After(self.GAP, self.stepFn)
+end
+
+-- Everything waiting, now (no timer; tests; a reader that needs the result).
+function WorkQueue:Drain()
+    local changed = false
+    while self.head <= self.tail do
+        local item = self[self.head]
+        self[self.head], self.head = nil, self.head + 1
+        if workOne(self, item) then changed = true end
+    end
+    self.head, self.tail = 1, 0
+    if changed and self.onStep then GuildOS:SafeCall(self.onStep, true) end
+end
+
+----------------------------------------------------------------------
 -- Where the time goes (issue #324): calls, milliseconds and bytes per label since login or the last
 -- reset, for /gos perf and Audit > Sync. A report of high CPU came with no logs, and nothing kept
 -- how often the guild's traffic or the roster events arrive. Session only; two clock reads a call.
@@ -997,7 +1280,13 @@ local Perf = {}
 GuildOS.Perf = Perf
 local clock = debugprofilestop   -- the client's milliseconds; absent off the game, and only counts then
 
-function Perf:Start() return clock and clock() or nil end
+-- While /gos debug mem who measures (Core/MemWho.lua), each timed section also says what it allocated.
+function Perf:Start()
+    local t = clock and clock() or nil
+    local W = GuildOS.MemWho
+    if t and W and W.active then W:SectionStart(t) end
+    return t
+end
 
 local function perfRow(label)
     local st = GuildOS.State.perf
@@ -1016,6 +1305,8 @@ function Perf:Count(label)
 end
 
 function Perf:Stop(label, t0, bytes)
+    local W = GuildOS.MemWho
+    if t0 and W and W.active then W:SectionStop(label, t0) end
     local row = perfRow(label)
     row.n = row.n + 1
     if t0 and clock then
@@ -1026,45 +1317,111 @@ function Perf:Stop(label, t0, bytes)
     if bytes then row.bytes = row.bytes + bytes end
 end
 
-function Perf:Reset()
-    GuildOS.State.perf = { rows = {}, since = GetTime() }
+-- The load's own rows (issue #484): "boot <step>" for each step of ADDON_LOADED, PLAYER_LOGIN and each module's start,
+-- kept apart from the rows above and never zeroed, so /gos debug perf lists them under "Since load" whenever it is read.
+function Perf:Boot(label, t0)
+    local st = GuildOS.State.perf
+    st.boot = st.boot or {}
+    local row = st.boot[label]
+    if not row then
+        row = { n = 0, ms = 0, max = 0 }
+        st.boot[label] = row
+    end
+    row.n = row.n + 1
+    if t0 and clock then
+        local ms = clock() - t0
+        row.ms = row.ms + ms
+        if ms > row.max then row.max = ms end
+    end
 end
 
--- What /gos perf says: the game's own profiler when this client has one, then every label by time spent.
-function Perf:Lines()
+-- A row measured elsewhere (the files' load, from the stamps Config.lua and the TOC's last file take).
+function Perf:BootSpan(label, ms)
+    if type(ms) ~= "number" or ms < 0 then return end
     local st = GuildOS.State.perf
-    local mins = math.max(1, math.floor((GetTime() - (st.since or GetTime())) / 60 + 0.5))
-    local lines = { string.format(L["GuildOS performance, last %d min:"], mins) }
-    local cpu = GuildOS.Compat.AddOnCPU("GuildOS")
-    if cpu then
-        lines[#lines + 1] = string.format(L["Game profiler: GuildOS %.2f ms a frame now, %.2f this session, peak %.1f ms; every addon %.2f ms a frame."],
-            cpu.recent or 0, cpu.session or 0, cpu.peak or 0, cpu.all or 0)
-    else
-        lines[#lines + 1] = L["This client has no addon profiler; the times below are GuildOS's own."]
+    st.boot = st.boot or {}
+    st.boot[label] = { n = 1, ms = ms, max = ms }
+end
+
+function Perf:Reset()
+    local boot = GuildOS.State.perf and GuildOS.State.perf.boot
+    GuildOS.State.perf = { rows = {}, since = GetTime(), boot = boot }
+end
+
+-- The boot rows, slowest first, BOOT_SHOWN of them: the whole load first ("boot files", "boot PLAYER_LOGIN").
+Perf.BOOT_SHOWN = 15
+local function bootLines(st, line)
+    local list = {}
+    for label, row in pairs(st.boot or {}) do list[#list + 1] = { label = label, row = row } end
+    if #list == 0 then return end
+    pcall(table.sort, list, function(a, b)
+        if a.row.ms ~= b.row.ms then return a.row.ms > b.row.ms end
+        return a.label < b.label
+    end)
+    line(function() return L["Since load:"] end)
+    for i = 1, math.min(#list, Perf.BOOT_SHOWN) do
+        local r = list[i]
+        line(function()
+            local row = r.row
+            local text = string.format("%s: %.0f ms", tostring(r.label), row.ms)
+            if row.n > 1 then text = text .. string.format(" (%d, max %.1f)", row.n, row.max) end
+            return text
+        end)
     end
+end
+
+-- What /gos perf says: the game's own profiler when this client has one, then every label by time spent. Each line
+-- goes to `emit` as soon as it is made, and each is made apart (2.9.5): one that raises is skipped, the others are
+-- still said, and the header is said before anything else is read.
+function Perf:EachLine(emit)
+    local st = GuildOS.State.perf
+    local mins = 1
+    pcall(function() mins = math.max(1, math.floor((GetTime() - (st.since or GetTime())) / 60 + 0.5)) end)
+    local function line(build)
+        local ok, text = pcall(build)
+        if ok and type(text) == "string" then emit(text) end
+    end
+    line(function() return string.format(L["GuildOS performance, last %d min:"], mins) end)
+    line(function()
+        local cpu = GuildOS.Compat.AddOnCPU("GuildOS")
+        if cpu then
+            return string.format(L["Game profiler: GuildOS %.2f ms a frame now, %.2f this session, peak %.1f ms; every addon %.2f ms a frame."],
+                cpu.recent or 0, cpu.session or 0, cpu.peak or 0, cpu.all or 0)
+        end
+        return L["This client has no addon profiler; the times below are GuildOS's own."]
+    end)
     local rows = {}
-    for label, row in pairs(st.rows) do rows[#rows + 1] = { label = label, row = row } end
+    for label, row in pairs(st.rows or {}) do rows[#rows + 1] = { label = label, row = row } end
     if #rows == 0 then
-        lines[#lines + 1] = L["Nothing measured yet."]
-        return lines
+        line(function() return L["Nothing measured yet."] end)
+        bootLines(st, line)
+        return
     end
-    table.sort(rows, function(a, b)
+    pcall(table.sort, rows, function(a, b)
         if a.row.ms ~= b.row.ms then return a.row.ms > b.row.ms end
         if a.row.n ~= b.row.n then return a.row.n > b.row.n end
         return a.label < b.label
     end)
     for _, r in ipairs(rows) do
-        local row = r.row
-        local line = string.format("%s: %d (%.1f/min)", r.label, row.n, row.n / mins)
-        if row.ms > 0 then line = line .. string.format(", %.0f ms, max %.1f", row.ms, row.max) end
-        if row.bytes > 0 then line = line .. string.format(", %.1f KB", row.bytes / 1024) end
-        lines[#lines + 1] = line
+        line(function()
+            local row = r.row
+            local text = string.format("%s: %d (%.1f/min)", tostring(r.label), row.n, row.n / mins)
+            if row.ms > 0 then text = text .. string.format(", %.0f ms, max %.1f", row.ms, row.max) end
+            if row.bytes > 0 then text = text .. string.format(", %.1f KB", row.bytes / 1024) end
+            return text
+        end)
     end
+    bootLines(st, line)
+end
+
+function Perf:Lines()
+    local lines = {}
+    self:EachLine(function(text) lines[#lines + 1] = text end)
     return lines
 end
 
 function Perf:Print()
-    for _, line in ipairs(self:Lines()) do GuildOS:Print(line) end
+    self:EachLine(function(text) GuildOS:Print(text) end)
 end
 
 ----------------------------------------------------------------------
@@ -1410,32 +1767,92 @@ end
 -- threshold as a parameter (issue #283).
 function GuildOS:HasRankUpToByName(fullName, maxRank)
     if not IsInGuild() or not fullName then return false end
+    local rankIndex
     -- Retail: connected realms put namesakes in one guild, so only the whole key is trusted: an
     -- officer's name on another realm carries no rank (ADR-0026). No realm means this client's.
     if GuildOS.Client and GuildOS.Client.isRetail then
-        local key = self:KeyOfRosterName(fullName)
-        for i = 1, GetNumGuildMembers() or 0 do
-            local name, _, rankIndex = GetGuildRosterInfo(i)
-            if name and self:KeyOfRosterName(name) == key then
-                return rankIndex ~= nil and rankIndex <= maxRank
-            end
-        end
-        return false
+        local key = self:RankName("key", fullName)
+        rankIndex = key ~= nil and self:RosterRanks("key")[key]
+    else
+        -- Normalise: strip realm if present. On WoW: Forever a sender's "Chehul-Costa" is the roster's "Chehul Costa",
+        -- never every officer named Chehul (audit N1).
+        local shortName = self:RankName("short", fullName)
+        rankIndex = shortName ~= nil and self:RosterRanks("short")[shortName]
     end
-    -- Normalise: strip realm if present. On WoW: Forever a sender's "Chehul-Costa" is the roster's "Chehul Costa",
-    -- never every officer named Chehul (audit N1).
-    local shortName = self:ShortName(fullName)
-    local numMembers = GetNumGuildMembers() or 0
-    for i = 1, numMembers do
+    return type(rankIndex) == "number" and rankIndex <= maxRank
+end
+
+-- The roster's rank of each name, as the officer checks match it (issue #473): every officer write that
+-- arrives asks one, and each ask read the whole roster. Read once, and again after a roster event
+-- (OnGuildRosterUpdate: GUILD_ROSTER_UPDATE, a guild joined or left), or when the member count or this
+-- client's realm (which the names are matched with) is not the one it was read with. `kind`:
+--   "key"   (retail) the member key: the first line with it wins, false for a line with no rank;
+--   "short" ShortName (Forever's surname included): the lowest rank of the lines with it.
+-- A line whose name or rank the client keeps secret matches nobody.
+local rosterRanks = {}
+local RANK_MATCH = {
+    key = function(name) return GuildOS:KeyOfRosterName(name) end,
+    short = function(name) return GuildOS:ShortName(name) end,
+}
+-- A name as `kind` matches it (RANK_MATCH), worked out once per name and realm (issue #499): the roster read again
+-- after every roster event cut and joined every member's name, and every officer write that arrived its sender's,
+-- a string or three each, in the frame the message came. The answer depends only on the name and this client's
+-- realm (the client's flavour does not change in a session).
+local rankNames, rankNamesRealm, rankNamesN = { key = {}, short = {} }, nil, 0
+local RANK_NAMES_MAX = 8192
+function GuildOS:RankName(kind, name)
+    if type(name) ~= "string" or self.Compat.IsSecret(name) then return RANK_MATCH[kind](name) end
+    local realm = self:GetClientRealm()
+    if realm ~= rankNamesRealm or rankNamesN >= RANK_NAMES_MAX then
+        rankNames, rankNamesRealm, rankNamesN = { key = {}, short = {} }, realm, 0
+    end
+    local memo = rankNames[kind]
+    local k = memo[name]
+    if k == nil then
+        k = RANK_MATCH[kind](name)
+        memo[name], rankNamesN = (k == nil) and false or k, rankNamesN + 1
+        return k
+    end
+    if k == false then return nil end
+    return k
+end
+
+function GuildOS:RosterRanks(kind)
+    local n = GetNumGuildMembers() or 0
+    local realm = self:GetClientRealm()
+    local c = rosterRanks[kind]
+    if c and not c.stale and c.n == n and c.realm == realm then return c.map end
+    local lowest = kind == "short"
+    -- The same table read again in place: a roster event a few seconds apart made a new map of every member each time.
+    local map = c and c.map
+    if map then for k in pairs(map) do map[k] = nil end else map = {} end
+    for i = 1, n do
         local name, _, rankIndex = GetGuildRosterInfo(i)
-        if name then
-            local memberShort = self:ShortName(name)
-            if memberShort == shortName and rankIndex and rankIndex <= maxRank then
-                return true
+        if name and not self.Compat.IsSecret(name, rankIndex) then
+            local k = self:RankName(kind, name)
+            if k ~= nil then
+                local had = map[k]
+                if lowest then
+                    if rankIndex and (had == nil or rankIndex < had) then map[k] = rankIndex end
+                elseif had == nil then
+                    map[k] = rankIndex or false
+                end
             end
         end
     end
-    return false
+    if c then
+        c.map, c.n, c.realm, c.stale = map, n, realm, nil
+    else
+        rosterRanks[kind] = { map = map, n = n, realm = realm }
+    end
+    return map
+end
+
+-- The roster changed: every map above is read again on its next ask (into the same table).
+function GuildOS:ForgetRosterRanks()
+    for _, c in pairs(rosterRanks) do c.stale = true end
+    -- And the roster's name index (Compat.FindGuildRosterIndex, issue #501).
+    if self.Compat and self.Compat.ForgetRosterIndex then self.Compat.ForgetRosterIndex() end
 end
 
 ----------------------------------------------------------------------

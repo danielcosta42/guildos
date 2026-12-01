@@ -39,8 +39,7 @@ end
 
 -- The key a sync envelope's sender has, built the way CoreManager files a sign-up (#97).
 local function senderKey(sender)
-    local short = sender:match("^([^-]+)") or sender
-    return GuildOS:GetPlayerKey(short, sender:match("-(.+)$"))
+    return GuildOS:SenderKey(sender)   -- Forever's "Ana-Costa" is the roster's "Ana Costa", never "Ana" (#482)
 end
 
 local function isInt(v, lo, hi)

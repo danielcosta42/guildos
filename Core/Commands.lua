@@ -32,6 +32,9 @@ local function countOf(t)
     return n
 end
 function GuildOS:PrintMemoryReport()
+    -- Said before the collection (2.9.5): with a big saved file it can hold the game a moment, and a command that
+    -- froze and printed nothing read as a hang.
+    GuildOS:Print(L["Measuring GuildOS's memory: a full garbage collection, the game may stall for a moment..."])
     local before = GuildOS.Compat.AddonMemoryKB("GuildOS")
     collectgarbage("collect")
     local after = GuildOS.Compat.AddonMemoryKB("GuildOS")
@@ -64,14 +67,16 @@ end
 -- over RATE_SECONDS without forcing a collection. Read once a second; a reading lower than the last is the
 -- collector's work, so only the rises add up: the rate is a floor (what a collection freed inside a second is
 -- not seen). /gos debug mem forces a collection, which is not what the incremental collector does in play.
+-- The same window also says where it went, by file (Core/MemWho.lua, issue #501): the RATE_SHOWN largest here,
+-- every one up to MemWho.SHOWN with /gos debug mem who (`full`).
 local RATE_SECONDS = 10
-function GuildOS:PrintMemoryRate(seconds)
+local RATE_SHOWN = 8
+function GuildOS:PrintMemoryRate(seconds, full)
     seconds = seconds or RATE_SECONDS
     local Compat = GuildOS.Compat
     local first = Compat.AddonMemoryKB("GuildOS")
     if not first then
         GuildOS:Print(L["The game does not report addon memory on this client."])
-        return
     end
     if self._memRate then
         GuildOS:Print(L["Already measuring; the result comes in a few seconds."])
@@ -79,9 +84,11 @@ function GuildOS:PrintMemoryRate(seconds)
     end
     local st = { last = first, grown = 0, n = 0, t0 = GetTime() }
     self._memRate = st
+    local W = GuildOS.MemWho
+    if W then W:Start() end
     GuildOS:Print(string.format(L["Measuring GuildOS's allocation for %d seconds, without a garbage collection..."], seconds))
-    Compat.NewTicker(1, function()
-        local kb = Compat.AddonMemoryKB("GuildOS")
+    local ticker = Compat.NewTicker(1, function()
+        local kb = first and Compat.AddonMemoryKB("GuildOS")
         if kb then
             if kb > st.last then st.grown = st.grown + (kb - st.last) end
             st.last = kb
@@ -89,10 +96,19 @@ function GuildOS:PrintMemoryRate(seconds)
         st.n = st.n + 1
         if st.n < seconds then return end
         self._memRate = nil
-        local rate = st.grown / math.max(1, GetTime() - st.t0)
-        GuildOS:Print(string.format(L["GuildOS allocated about %.1f KB/s (%.1f MB a minute) over %d s; it holds %.1f MB now."],
-            rate, rate * 60 / 1024, seconds, st.last / 1024))
+        local open = W and W:Stop() or math.max(1, GetTime() - st.t0)
+        local rate = first and st.grown / math.max(1, GetTime() - st.t0) or nil
+        if rate then
+            GuildOS:Print(string.format(L["GuildOS allocated about %.1f KB/s (%.1f MB a minute) over %d s; it holds %.1f MB now."],
+                rate, rate * 60 / 1024, seconds, st.last / 1024))
+        end
+        if W then W:Report(open, rate, function(text) GuildOS:Print(text) end, not full and RATE_SHOWN or nil) end
     end, seconds)
+    -- No timer (off the game): nothing would ever close the window.
+    if not ticker then
+        self._memRate = nil
+        if W then W:Stop() end
+    end
 end
 
 -- /gos debug mem, the compact stores (memoria.md): what each holds, about how many bytes the saved variables
@@ -156,9 +172,6 @@ local function printHelp()
     helpLine("/gos tour [member | officer | gm]", L["Take a guided tour of the window"])
     helpLine("/gos whatsnew",    L["What's new in this version"])
     if GuildOS.GuildMap then helpLine("/gos map", L["Open the live guild map"]) end
-    if GuildOS:CampfireCommandHere() then
-        helpLine("/gos campfire [on | off | realm on | realm off | status]", L["Announce the campfires you light, or not"])
-    end
     helpLine("/gos craft <item>",  L["Who can craft an item"])
     helpLine("/gos order <item>",  L["Ask the guild's crafters to make an item"])
     if GuildOS.Companion then helpLine("/gos web [on|off]", L["Copy your guild into the web companion"]) end
@@ -306,43 +319,6 @@ function GuildOS:AskEraseGuildData()
     GuildOS:ShowDialog("GUILDOS_ERASE_GUILD", GuildOS:EraseGuildDataText())
 end
 
--- /gos campfire (WoW: Forever, ChehulNet v17's campfire beacon, Modules/ChehulNetWire.lua): what Settings › Profile ›
--- Privacy's "Announce my campfires" and "Also to the whole realm, without my name" change, from the chat.
-function GuildOS:CampfireCommandHere()
-    local CN = _G.ChehulNet
-    return CN ~= nil and CN.SetCampConsent ~= nil and CN.SetCampRealm ~= nil and CN.CampState ~= nil
-        and CN.CampRealmOn ~= nil and not GuildOS.Client.isAnniversary and not GuildOS.Client.isRetail
-end
-
-function GuildOS:CampfireStatus()
-    local CN = _G.ChehulNet
-    local st = CN:CampState()
-    GuildOS:Print((st == "on" or st == "default") and L["Campfire announce: on (guild and group)."]
-        or L["Campfire announce: off."])
-    GuildOS:Print(CN:CampRealmOn() and L["Whole realm, without your name: on."] or L["Whole realm, without your name: off."])
-    if GuildOS.Compat.IsAddOnLoaded("Warmth") then
-        GuildOS:Print(L["Warmth is loaded: it announces your campfires itself."])
-    end
-end
-
-function GuildOS:CampfireCommand(arg)
-    if not GuildOS:CampfireCommandHere() then
-        GuildOS:Print(L["Not available on this client."])
-        return
-    end
-    local CN = _G.ChehulNet
-    arg = strtrim((arg or ""):lower())
-    if arg == "on" or arg == "off" then
-        CN:SetCampConsent(arg == "on")
-    elseif arg == "realm on" or arg == "realm off" then
-        CN:SetCampRealm(arg == "realm on")
-    elseif arg ~= "" and arg ~= "status" then
-        GuildOS:Print(L["Usage: /gos campfire [on | off | realm on | realm off | status]"])
-        return
-    end
-    GuildOS:CampfireStatus()
-end
-
 -- The verbs of what retail does not have (ADR-0026): no Master Loot, and no soft reserves (softres.it
 -- runs Classic raids only). Each module is absent, so its verb says so rather than doing nothing or
 -- raising. The site's verbs (web, companion, roster) are retail's too since issue #182, equity since
@@ -421,6 +397,8 @@ local function handleCommand(msg)
         GuildOS:PrintMemoryReport()
     elseif msg == "debug mem rate" then
         GuildOS:PrintMemoryRate()
+    elseif msg == "debug mem who" then
+        GuildOS:PrintMemoryRate(nil, true)
     elseif msg == "debug perf reset" then
         GuildOS.Perf:Reset()
         GuildOS:Print(L["Performance counters zeroed."])
@@ -498,7 +476,7 @@ local function handleCommand(msg)
             GuildOS.UI:OpenWindow("recipes", "mine")
         end
     elseif msg == "craft" or msg:match("^craft%s") then
-        -- /guildos craft <item link or id> — who can craft this, guild + realm.
+        -- /guildos craft <item link or id> — who can craft this, the guild and the alliance.
         local arg = strtrim((msg:gsub("^craft%s*", "")))
         local itemId = tonumber(arg:match("item:(%d+)")) or tonumber(arg:match("^(%d+)$"))
         -- The Workshop's Search the realm (#449), on the item when one is given.
@@ -522,7 +500,7 @@ local function handleCommand(msg)
                 end
                 GuildOS:Print(string.format(L["Crafters for %s in guild: %s"], itemName, table.concat(names, ", ")))
             else
-                GuildOS:Print(string.format(L["No guild crafter for %s - asking the realm..."], itemName))
+                GuildOS:Print(itemName .. ": " .. L["Nobody in the guild crafts this."])
             end
             -- Alliance: from guildos.me's directory (Alliance:FindCrafters), offline crafters included.
             if GuildOS.Alliance and GuildOS.Alliance:Get() then
@@ -535,32 +513,13 @@ local function handleCommand(msg)
                     end
                 end
             end
-            -- Realm-wide: answers trickle in over the mesh (out-of-guild reach).
-            if GuildOS.CraftNet then
-                GuildOS.CraftNet:Query(itemId, function(short, label)
-                    if seen[short] then return end
-                    seen[short] = true
-                    GuildOS:Print("   " .. string.format(L["%s can craft %s (%s)"], short, itemName, L[label or "?"]))
-                end)
-            end
         end
     elseif msg == "scout" or msg == "recruitscan" then
         -- Officer: /who-scan unguilded candidates, mass-whisper a template.
         if GuildOS.RecruitScanner then GuildOS.RecruitScanner:Show() end
-    elseif msg == "beacon" or msg == "recruitbeacon" then
-        -- Officer: compose/toggle the guild recruitment beacon.
-        if GuildOS.ShowRecruitBeacon then GuildOS:ShowRecruitBeacon() end
-    elseif msg == "lfg" or msg == "recruiting" then
-        -- Anyone: browse guilds recruiting nearby. With no guild, on Forever and retail, that is the
-        -- guild finder; otherwise the inbox of what was heard over the mesh.
-        if IsInGuild() then
-            if GuildOS.ShowRecruitInbox then GuildOS:ShowRecruitInbox() end
-        else
-            GuildOS:OpenGuildFinder()
-        end
-    elseif msg == "campfire" or msg:match("^campfire%s") then
-        -- Anyone on WoW: Forever: the campfire beacon's switches (ChehulNet v17).
-        GuildOS:CampfireCommand(msg:match("^campfire%s+(.+)$"))
+    elseif msg == "lfg" then
+        -- Anyone: guilds that are recruiting. The guild finder on Forever and retail, the site's list elsewhere.
+        GuildOS:OpenGuildFinder()
     elseif msg == "map" or msg == "guildmap" then
         -- Anyone: the live guild map (world map pins and the list on it; issue #449).
         if GuildOS.ToggleGuildMap then GuildOS:ToggleGuildMap() end
@@ -1079,7 +1038,7 @@ local function handleCommand(msg)
     elseif msg == "avail" or msg:match("^avail%s") then
         -- /gos avail [off | notify [on|off] | [tank|healer|dps|any] <text>]
         -- Anchored on "^avail%s" so it can never swallow a sibling verb.
-        -- (/gos lfg is already the recruitment beacon inbox, hence "avail".)
+        -- (/gos lfg is already the guild finder, hence "avail".)
         if GuildOS.LFGBoard then
             -- gsub returns (string, count); the extra parens drop the count so it
             -- cannot reach strtrim's optional "characters to trim" argument. The
@@ -1119,6 +1078,40 @@ local function handleCommand(msg)
     end
 end
 
+-- A command that raises says so in the chat (2.9.5): the error and where it came from, a few lines of the stack,
+-- also kept in the session's errors (/gos debug errors). The client's own error frame may be off, and a command
+-- that printed nothing was all a report had to go on.
+local TRACE_LINES = 4
+function GuildOS:ReportCommandError(msg, err, trace)
+    local text = tostring(err)
+    GuildOS:RecordError("/gos " .. tostring(msg) .. ": " .. text)   -- which prints it itself in debug mode
+    if not GuildOS.Logger.debug then GuildOS:Print("|cffFF4444[error]|r /gos " .. tostring(msg) .. ": " .. text) end
+    local n = 0
+    for line in tostring(trace or ""):gmatch("[^\n]+") do
+        line = strtrim(line)
+        if line ~= "" and not line:find("^stack traceback") and not line:find("xpcall", 1, true) then
+            n = n + 1
+            GuildOS:Print("|cff888888  " .. line .. "|r")
+            if n >= TRACE_LINES then break end
+        end
+    end
+end
+
+local function guardedCommand(msg)
+    local trace
+    local ok, err = xpcall(function() return handleCommand(msg) end, function(e)
+        trace = debugstack and debugstack(2, TRACE_LINES + 2, 0)
+        if (trace == nil or trace == "") and debug and debug.traceback then trace = debug.traceback("", 2) end
+        return e
+    end)
+    if not ok then
+        GuildOS:ReportCommandError(msg, err, trace)
+        -- And to the client's error handler, so BugSack or Swatter users see it there too.
+        local handler = type(geterrorhandler) == "function" and geterrorhandler()
+        if type(handler) == "function" then pcall(handler, err) end
+    end
+end
+
 -- Dispatch: /guildos and /gos (primary)
-SlashCmdList["GUILDOS"] = handleCommand
+SlashCmdList["GUILDOS"] = guardedCommand
 

@@ -920,7 +920,15 @@ function GuildOS:CreateCraftsTab(container, win)
     local realm = CreateFrame("Frame", nil, container)
     realm:SetAllPoints()
     realm:Hide()
-    local finder = GuildOS.CreateRealmSearch and GuildOS:CreateRealmSearch(realm)
+    -- Built the first time the screen opens (issue #493): most visits never leave the catalog.
+    local finder
+    local function realmSearch()
+        if not finder and GuildOS.CreateRealmSearch then
+            finder = GuildOS:CreateRealmSearch(realm)
+            container.finder = finder
+        end
+        return finder
+    end
     local view = "catalog"
 
     local lastW
@@ -973,7 +981,7 @@ function GuildOS:CreateCraftsTab(container, win)
 
     -- The catalog, or Search the realm. The recipe open on the catalog is let go when the realm's screen opens.
     local function showView(v)
-        v = (v == "realm" and finder) and "realm" or "catalog"
+        v = (v == "realm" and realmSearch()) and "realm" or "catalog"
         if v == "realm" and card and card:IsShown() then card:Close() end
         view = v
         container.activeSub = v == "realm" and "realm" or nil
@@ -1025,7 +1033,7 @@ function GuildOS:CreateCraftsTab(container, win)
         queue:Select(sub)
     end
     container.panel, container.queue, container.dock, container.toggle, container.card = panel, queue, dock, toggle, card
-    container.finder, container.ShowView = finder, showView
+    container.ShowView = showView   -- container.finder: the realm's search, once built
     container.LayoutCrafts = layout
     GuildOS.craftsTab = container
     return panel

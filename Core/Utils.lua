@@ -368,6 +368,29 @@ function GuildOS:SenderKey(sender)
     return self:KeyOfRosterName(self:SenderName(sender))
 end
 
+-- The realm a sender names, as GetMemberRecord and the roster lookup take it: what follows the first hyphen, or nil.
+-- On WoW: Forever that hyphen is the surname's space (SenderName) and no realm sets players apart, so it is nil.
+function GuildOS:SenderRealm(sender)
+    if type(sender) ~= "string" or hasSurnames() then return nil end
+    return sender:match("^[^-]+%-(.+)$")
+end
+
+-- A realm's bytes as a sender and a key may each spell it: Anniversary's "Living Flame" and "Nek'Rosh" come in an addon
+-- sender as "LivingFlame" and "NekRosh", while GetRealmName() and the member key keep the space and the apostrophe.
+local function bareRealm(realm) return (realm:gsub("[%s%-']", "")):lower() end
+
+-- Whether an addon sender (or a member key) is this character: the name as PlayerName() gives it ("Ana Costa" on
+-- WoW: Forever, the sender's "Ana-Costa"), and a realm, when the sender names one, that is this client's however it
+-- is spelled. A key comparison read "Me-LivingFlame" as somebody else than "Me-Living Flame" (#482).
+function GuildOS:IsMySender(sender)
+    if type(sender) ~= "string" or sender == "" then return false end
+    if self:ShortName(sender) ~= self.Compat.PlayerName() then return false end
+    local realm = self:SenderRealm(sender)
+    if not realm or realm == "" then return true end
+    local mine = self:GetClientRealm() or GetRealmName()
+    return type(mine) == "string" and bareRealm(realm) == bareRealm(mine)
+end
+
 -- A number off the network, or nil. tonumber takes "nan" and "inf" as text and reads "1e999" as inf. NaN answers
 -- false to every comparison, so it passes any check written as a refusal, and inf passes any "> 0"; and neither may
 -- ever reach a saved table, where a NaN is an unknown risk to the whole GuildOSDB file.
@@ -384,6 +407,20 @@ function GuildOS:WhisperTarget(name)
     return name
 end
 
+-- Two versions as major.minor.patch, numbers compared: -1 if a < b, 0 if equal, 1 if a > b. A missing part is 0.
+local function versionParts(v)
+    local maj, min, pat = strsplit(".", v or "0")
+    return tonumber(maj) or 0, tonumber(min) or 0, tonumber(pat) or 0
+end
+function GuildOS.CompareVersions(a, b)
+    local a1, a2, a3 = versionParts(a)
+    local b1, b2, b3 = versionParts(b)
+    if a1 ~= b1 then return a1 < b1 and -1 or 1 end
+    if a2 ~= b2 then return a2 < b2 and -1 or 1 end
+    if a3 ~= b3 then return a3 < b3 and -1 or 1 end
+    return 0
+end
+
 ----------------------------------------------------------------------
 -- The "No player named" line of our own addon whispers (issue #326).
 -- An addon whisper to somebody who has just logged off makes the client print ERR_CHAT_PLAYER_NOT_FOUND_S in every
@@ -391,8 +428,6 @@ end
 -- first (GuildOS:NoteWhisper), and the line for a name noted within WHISPER_TRIED_SECONDS is hidden. Each line hidden
 -- renews the name's window: a long message leaves in many parts, and each part to somebody gone prints its own line
 -- for as long as the parts take to go. Anybody else's line passes.
--- The vendored mesh hides the lines of the whispers it picks itself, not ours: its WhisperTried is local, Mesh:Whisper
--- notes nothing, and its filter is only in once its directory started, which on Anniversary it never does.
 -- Session state, in GuildOS.State.whispers; made on first use, after Core.lua made GuildOS.State.
 ----------------------------------------------------------------------
 local WHISPER_TRIED_SECONDS = 30 -- seconds the line of a name we whispered stays hidden, renewed by each line hidden
@@ -1422,13 +1457,14 @@ end
 -- records when it first observed each member in the roster. This is a
 -- "known to GuildOS since" date, not the true join date.
 ----------------------------------------------------------------------
+-- True once it read the roster.
 function GuildOS:RecordFirstSeen()
-    if not self.db then return end
+    if not self.db then return false end
     if not self.db.firstSeen then self.db.firstSeen = {} end
     -- The first look at a guild sees everybody at once, and nobody there just joined: the digest
     -- counts from it (issue #170). It waits for the whole roster, or the rest would read as new.
     if not next(self.db.firstSeen) then
-        if not self:WholeRoster() then return end
+        if not self:WholeRoster() then return false end
         self.db.firstSeenSince = GetServerTime()
     end
     local now = GetServerTime()
@@ -1444,6 +1480,7 @@ function GuildOS:RecordFirstSeen()
             end
         end
     end
+    return true
 end
 
 function GuildOS:GetFirstSeen(playerKey)
@@ -1917,6 +1954,7 @@ function GuildOS:DeleteGuildDB(key)
     GuildOSDB[key] = nil
     sizeOf[key] = nil
     if type(GuildOSDB._staleDbTold) == "table" then GuildOSDB._staleDbTold[key] = nil end
+    if type(GuildOSDB._copyTold) == "table" then GuildOSDB._copyTold[key] = nil end
     return true
 end
 
@@ -2138,6 +2176,40 @@ function GuildOS:AskMergeGuildDB(key)
     local current = self:GuildDBLabel({ name = cname, realm = crealm, noGuild = cname == "_noguild" })
     GuildOS:ShowDialog("GUILDOS_MERGE_GUILD_DB", label, current, { key = key, label = label })
     return true
+end
+
+-- The older copies of this guild not merged yet (#460), sorted: listed in Settings › Data and support only, where nobody
+-- looked (issue #484: "Filhos da Horda (?)", there since the realm key changed).
+function GuildOS:UnmergedCopies()
+    local out = {}
+    if type(GuildOSDB) ~= "table" or not (self.guildKey and self.db) then return out end
+    for k, v in pairs(GuildOSDB) do
+        if GuildOS.IsGuildDBKey(k, v) and k ~= self.guildKey and v._mergedInto ~= self.guildKey and self:IsMergeableCopy(k) then
+            out[#out + 1] = k
+        end
+    end
+    table.sort(out)
+    return out
+end
+
+-- One chat line a copy, once on this account (GuildOSDB._copyTold[key]; a copy deleted is forgotten there): where to
+-- merge it. How many were told now.
+function GuildOS:TellUnmergedCopies()
+    if type(GuildOSDB) ~= "table" then return 0 end
+    local told = type(GuildOSDB._copyTold) == "table" and GuildOSDB._copyTold or nil
+    local n = 0
+    for _, k in ipairs(self:UnmergedCopies()) do
+        if not (told and told[k]) then
+            local name, realm = splitDBKey(k)
+            self:Print(string.format(L["An older copy of this guild's data is on this account: %s. Merge it in Settings › Data and support."],
+                self:GuildDBLabel({ key = k, name = name, realm = realm, noGuild = name == "_noguild" })))
+            told = told or {}
+            GuildOSDB._copyTold = told
+            told[k] = true
+            n = n + 1
+        end
+    end
+    return n
 end
 
 -- The digest's line, once per database (GuildOSDB._staleDbTold): how many of the account's other guild

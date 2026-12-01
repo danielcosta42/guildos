@@ -2,9 +2,8 @@
 -- Guild OS - Search the realm (the Workshop's screen, #449)
 -- Who crafts an item, the guild's crafters first. A screen of the Crafts tab, not a popup: on the left a
 -- parchment card with the item (shift-clicked, its id, or its name picked from the names the client knows),
--- the item chosen and who answered; on the right a dark card that says how the search works. Guild crafters
--- are known at once (RecipeTracker); the alliance's come from guildos.me's directory; the realm's trickle in
--- over the Chehul mesh (GuildOS.CraftNet) as each player running Guild OS answers for itself.
+-- the item chosen and who crafts it; on the right a dark card that says how the search works. Guild crafters
+-- are known at once (RecipeTracker); the alliance's come from guildos.me's directory.
 --
 -- GuildOS:ShowCraftFinder(itemId) and /gos craft open the Workshop on it, the item filled in. The data half
 -- (ResolveItemId, Suggest) is frame-free: tools/crafts-tab.lua tests it and drives the screen.
@@ -244,10 +243,8 @@ function GuildOS:CreateRealmSearch(parent)
         local msg
         if not q then
             msg = L["Choose an item above: who crafts it shows here, the guild first."]
-        elseif q.count == 0 and q.done then
-            msg = L["Nobody answered for this item. A crafter has to be online with GuildOS to answer."]
         elseif q.count == 0 then
-            msg = L["Nobody in the guild crafts this. Waiting for the realm's answers…"]
+            msg = L["Nobody in the guild crafts this."]
         end
         empty:SetWidth(math.max(120, cols.w - 8))
         empty:SetText(msg or "")
@@ -258,17 +255,12 @@ function GuildOS:CreateRealmSearch(parent)
     local function setStatus()
         local q = f.query
         if not q then status:SetText(""); return end
-        local txt
-        if q.done then
-            txt = string.format(L["%d crafter(s) found"], q.count)
-        else
-            txt = string.format(L["Searching the realm… %d answered"], q.answered)
-        end
+        local txt = string.format(L["%d crafter(s) found"], q.count)
         if q.overflow > 0 then txt = txt .. string.format(L[" (+%d more)"], q.overflow) end
         status:SetText(txt)
     end
 
-    -- One crafter. `where`: "guild", "ally" (with `guild`, their guild's name) or "realm". `key`: a guild member's
+    -- One crafter. `where`: "guild" or "ally" (with `guild`, their guild's name). `key`: a guild member's
     -- key (the order goes to them). `whisperTo`: who the whisper goes to when it is not `name`.
     local function addResult(c)
         local q = f.query
@@ -284,14 +276,13 @@ function GuildOS:CreateRealmSearch(parent)
         r.name:SetTextColor(cr, cg, cb)
         local okc = UI.STATUS_INK and UI.STATUS_INK.ok or C.ok
         r.dot:SetVertexColor(okc.r, okc.g, okc.b, 1)
-        -- A realm crafter answered: online by definition. A guild member's state is the roster's.
+        -- A guild member's state is the roster's; an ally's, the directory's.
         r.dot:SetShown(c.online ~= false)
         local prof = c.prof and L[c.prof] or ""
         if c.skill then prof = prof .. "  |cff" .. hex(C.paperInk) .. c.skill .. "|r" end
         r.prof:SetText(prof)
-        local where, wink = L["Realm"], C.paperSoft
-        if c.where == "guild" then where, wink = L["Guild"], C.paperInk
-        elseif c.where == "ally" then where = c.guild or L["Alliance"] end
+        local where, wink = L["Guild"], C.paperInk
+        if c.where == "ally" then where, wink = c.guild or L["Alliance"], C.paperSoft end
         r.where:SetText(where)
         r.where:SetTextColor(wink.r, wink.g, wink.b)
         local itemId = q.itemId
@@ -316,7 +307,7 @@ function GuildOS:CreateRealmSearch(parent)
     function f.RunQuery(itemId)
         itemId = tonumber(itemId)
         if not itemId then return end
-        f.query = { itemId = itemId, seen = {}, count = 0, overflow = 0, answered = 0, done = false }
+        f.query = { itemId = itemId, seen = {}, count = 0, overflow = 0 }
         for _, r in ipairs(f.rows) do r:Hide() end
         scroll:SetVerticalScroll(0)
         suggest:Hide()
@@ -356,25 +347,6 @@ function GuildOS:CreateRealmSearch(parent)
             end
         end
 
-        -- The realm: answers arrive over a few seconds.
-        local net = GuildOS.CraftNet
-        if net and net.Query and net:Query(itemId, function(short, label)
-            local q = f.query
-            if not q or q.itemId ~= itemId then return end   -- an older search
-            q.answered = q.answered + 1
-            addResult({ name = short, prof = label, where = "realm" })
-            setStatus()
-        end) then
-            GuildOS.Compat.After((net.TTL or 45) + 1, function()
-                if f.query and f.query.itemId == itemId then
-                    f.query.done = true
-                    setStatus()
-                    paintEmpty()
-                end
-            end)
-        else
-            f.query.done = true
-        end
         setStatus()
         paintEmpty()
     end
@@ -419,12 +391,10 @@ function GuildOS:CreateRealmSearch(parent)
         GuildOS.Compat.After(0.2, function() if not input:HasFocus() then suggest:Hide() end end)
     end)
 
-    -- How it works: four steps, each a numbered disc and a line.
+    -- How it works: two steps, each a numbered disc and a line.
     local STEPS = {
         L["Guild crafters show at once: the guild's data already knows who makes what."],
         L["In an alliance, its guilds' crafters come from guildos.me, online or not."],
-        L["Other players on the realm running GuildOS answer for themselves while online. Answers arrive over a few seconds, and only who answered shows."],
-        L["Nothing is posted in public chat: the question travels hidden, addon to addon."],
     }
     how.steps = {}
     for i, t in ipairs(STEPS) do

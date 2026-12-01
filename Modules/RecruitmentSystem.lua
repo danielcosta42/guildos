@@ -298,7 +298,7 @@ end
 -- a real guildmate for a relayed ad to be trusted. Realm suffix is tolerated.
 function Recruitment:_IsGuildmate(fullName)
     if not fullName or not IsInGuild() then return false end
-    local short = fullName:match("^([^-]+)") or fullName
+    local short = GuildOS:ShortName(fullName) or fullName   -- Forever's "Ana-Costa" is the roster's "Ana Costa" (#482)
     local n = GetNumGuildMembers() or 0
     for i = 1, n do
         local name = GetGuildRosterInfo(i)
@@ -550,7 +550,7 @@ end
 -- Whether a /who of the recruitment's would wait now: its own or the recruit scanner's is out (#467).
 function Recruitment:_WhoWaits()
     local RS = GuildOS.RecruitScanner
-    return (self._whoBusy or (RS and RS._scanBusy)) and true or false
+    return (self._whoBusy or (RS and RS._scanBusy) or GuildOS.Compat.WhoWait() > 0) and true or false
 end
 
 -- Where a /who needs no key press: the check, or, while the scanner's /who is out, again a little later (a few
@@ -559,8 +559,9 @@ Recruitment.WHO_RETRY_SEC, Recruitment.WHO_RETRIES = 7, 3
 function Recruitment:_QualifyLater(sender, tries)
     if self:_QualifyAndInvite(sender) ~= false then return end
     local RS = GuildOS.RecruitScanner
-    if not (RS and RS._scanBusy) or tries >= self.WHO_RETRIES then return end
-    GuildOS.Compat.After(self.WHO_RETRY_SEC, function()
+    local gapLeft = GuildOS.Compat.WhoWait()
+    if not ((RS and RS._scanBusy) or gapLeft > 0) or tries >= self.WHO_RETRIES then return end
+    GuildOS.Compat.After(math.max(gapLeft + 0.05, (RS and RS._scanBusy) and self.WHO_RETRY_SEC or 0), function()
         if not self:_OnInviteCooldown(sender, GetServerTime()) then self:_QualifyLater(sender, tries + 1) end
     end)
 end
@@ -1159,6 +1160,9 @@ function Recruitment:_QualifyAndInvite(sender)
     -- answer, and two at once is the server's "too fast". This one waits (the callers keep it).
     local RS = GuildOS.RecruitScanner
     if RS and RS._scanBusy then return false end
+    -- Any /who in the last 6 s, ours, the scanner's, the player's or another addon's (#476): the server would say
+    -- "too fast". This one waits too.
+    if GuildOS.Compat.WhoWait() > 0 then return false end
     if self._whoBusy then
         -- one lookup at a time; drop extra concurrent triggers (cooldown will let them retry)
         return false
@@ -1324,7 +1328,7 @@ function Recruitment:StartAutoRecruit()
 
     -- NOTE: SendChatMessage("CHANNEL") requires a hardware event (Blizzard restriction).
     -- We show a clickable popup instead of sending automatically.
-    self.ticker = C_Timer.NewTicker(interval, function() self:_OfficerTick() end)
+    self.ticker = GuildOS.Compat.NewTicker(interval, function() self:_OfficerTick() end)
 
     -- Show first popup after a short delay
     C_Timer.After(2, function() self:_OfficerTick() end)
@@ -1431,7 +1435,7 @@ function Recruitment:StartMemberRecruit(quiet)
     end
     if self.memberTicker then self.memberTicker:Cancel() end
     local interval = math.max(info.interval or 120, 60)
-    self.memberTicker = C_Timer.NewTicker(interval, function() Recruitment:_AutoTick() end)
+    self.memberTicker = GuildOS.Compat.NewTicker(interval, function() Recruitment:_AutoTick() end)
     C_Timer.After(2, function() Recruitment:_AutoTick() end)
     if not quiet then
         GuildOS:Print(string.format(L["Recruitment |cff4CFF4Cstarted|r - popup every %ds. Click to send!"], interval))
@@ -2366,7 +2370,7 @@ function Recruitment:HandleCommand(args)
                 -- period here, or it would come back on at the old one.
                 if self.ticker and not GuildOS:IsFeatureEnabled("recruitment") then
                     self.ticker:Cancel()
-                    self.ticker = C_Timer.NewTicker(secs, function() self:_OfficerTick() end)
+                    self.ticker = GuildOS.Compat.NewTicker(secs, function() self:_OfficerTick() end)
                 end
                 self:StartAutoRecruit()
             end

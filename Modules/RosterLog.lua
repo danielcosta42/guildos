@@ -21,6 +21,7 @@ local NEAR_DUP_SCAN = 20  -- how many of the latest events that check looks back
 local APPROX_TOL = 2 * 3600   -- an approximate event (the game's log: "N hours ago") is the same one within this
 local HIDDEN_CAP = 500        -- lines deleted on this client remembered, so a backfill does not bring them back
 RosterLog.CAP, RosterLog.LOCAL_CAP, RosterLog.BACKFILL_N = CAP, LOCAL_CAP, BACKFILL_N
+RosterLog.BACKFILL_GAP = 600   -- an unchanged audit backfill goes at most this often (seconds, issue #499)
 
 function RosterLog:Initialize()
     GuildOS.db.rosterLog = GuildOS.db.rosterLog or { events = {} }
@@ -83,14 +84,80 @@ function RosterLog:_ParseSystem(msg)
     return nil
 end
 
+-- What _Insert knows of a store without reading it whole (2.9.5): every id it holds (a count each, for an old store
+-- holding one twice), how many of each kind (`loc` or the guild's) and, for each kind, an index at or before its
+-- oldest line. A store is any list (the db's, or a test's); its index is built from it the first time, and again
+-- whenever something else changed it (a Prune, a Hide, a Clear's new list): the length or the last line differs.
+local INDEX = setmetatable({}, { __mode = "k" })
+
+local function kindOf(e) return (e.loc and true or false) end
+
+local function indexOf(store)
+    local ix = INDEX[store]
+    local n = #store
+    if ix and ix.n == n and ix.last == store[n] then return ix end
+    ix = { ids = {}, count = { [true] = 0, [false] = 0 }, first = { [true] = 1, [false] = 1 } }
+    for i = 1, n do
+        local e = store[i]
+        local id = e.id
+        if id ~= nil then ix.ids[id] = (ix.ids[id] or 0) + 1 end
+        local k = kindOf(e)
+        ix.count[k] = ix.count[k] + 1
+    end
+    ix.n, ix.last = n, store[n]
+    INDEX[store] = ix
+    return ix
+end
+
+local function forget(ix, e)
+    local id = e.id
+    if id == nil then return end
+    local c = ix.ids[id]
+    if c and c > 1 then ix.ids[id] = c - 1 else ix.ids[id] = nil end
+end
+
+-- Takes `excess` of the oldest lines of kind `k` out of `store`, keeping the order: one table.remove for one (the
+-- usual case, a line in at the cap), else a single pass that closes the gaps.
+local function trimKind(store, ix, k, excess)
+    local n = #store
+    local i = ix.first[k]
+    if excess == 1 then
+        while i <= n and kindOf(store[i]) ~= k do i = i + 1 end
+        if i > n then return end
+        forget(ix, store[i])
+        table.remove(store, i)
+        -- The other kind's oldest line moved down by one if it was past this one; this kind's is at i or after.
+        local o = not k
+        if ix.first[o] > i then ix.first[o] = ix.first[o] - 1 end
+        ix.first[k] = i
+        ix.count[k] = ix.count[k] - 1
+        return
+    end
+    local w, left = 1, excess
+    for r = 1, n do
+        local e = store[r]
+        if left > 0 and kindOf(e) == k then
+            forget(ix, e)
+            left = left - 1
+        else
+            store[w] = e
+            w = w + 1
+        end
+    end
+    for r = n, w, -1 do store[r] = nil end
+    ix.count[k] = ix.count[k] - (excess - left)
+    ix.first[true], ix.first[false] = 1, 1
+end
+
 function RosterLog:_Insert(evt, store)
     store = store or (GuildOS.db.rosterLog and GuildOS.db.rosterLog.events)
     if not store or not evt then return false end
     evt.timestamp = evt.timestamp or GetServerTime()
     evt.id = evt.id or self:_EventId(evt.action, evt.target, evt.author, evt.timestamp)
-    for i = 1, #store do
-        if store[i].id == evt.id then return false end   -- dedup
-    end
+    -- An id already held: one lookup, not a pass over the store (2.9.5: a roster diff of 700 lines at login read
+    -- the whole log 700 times in one frame).
+    local ix = indexOf(store)
+    if ix.ids[evt.id] then return false end   -- dedup
     local dbStore = GuildOS.db and GuildOS.db.rosterLog and GuildOS.db.rosterLog.events
     if store == dbStore and self:IsHidden(evt) then return false end
     -- The game's log read on two officers' clients, or at two logins: the same line with times an hour or so
@@ -110,30 +177,26 @@ function RosterLog:_Insert(evt, store)
     -- The same change seen twice a few seconds apart, across a 5s bucket: a bulk action's line (issue #420) and
     -- the game's guild message about it. Same action, member, officer and rank, within NEAR_DUP seconds. Only an
     -- officer's change has an author: a join or a leave is never folded into another.
-    for i = #store, math.max(1, #store - NEAR_DUP_SCAN), -1 do
-        local e = store[i]
-        if evt.author ~= nil and e.action == evt.action and e.target == evt.target and e.author == evt.author and e.detail == evt.detail
-            and math.abs((e.timestamp or 0) - evt.timestamp) <= NEAR_DUP then
-            return false
+    if evt.author ~= nil then
+        for i = #store, math.max(1, #store - NEAR_DUP_SCAN), -1 do
+            local e = store[i]
+            if e.action == evt.action and e.target == evt.target and e.author == evt.author and e.detail == evt.detail
+                and math.abs((e.timestamp or 0) - evt.timestamp) <= NEAR_DUP then
+                return false
+            end
         end
     end
-    store[#store + 1] = evt
+    local n = #store + 1
+    store[n] = evt
+    ix.ids[evt.id] = (ix.ids[evt.id] or 0) + 1
     -- Each kind makes room in its own quota: a round of note dates or an evening of level-ups (issue #425)
-    -- never pushes a join or a kick out of the log.
-    local isLoc = evt.loc and true or false
-    local n, cap = 0, isLoc and LOCAL_CAP or CAP
-    for i = 1, #store do
-        if (store[i].loc and true or false) == isLoc then n = n + 1 end
-    end
-    local i = 1
-    while n > cap and store[i] do
-        if (store[i].loc and true or false) == isLoc then
-            table.remove(store, i)
-            n = n - 1
-        else
-            i = i + 1
-        end
-    end
+    -- never pushes a join or a kick out of the log. The counts are kept, not counted again for every line.
+    local k = kindOf(evt)
+    ix.count[k] = ix.count[k] + 1
+    local cap = k and LOCAL_CAP or CAP
+    if ix.count[k] > cap then trimKind(store, ix, k, ix.count[k] - cap) end
+    ix.n = #store
+    ix.last = store[ix.n]
     return true
 end
 
@@ -358,15 +421,57 @@ end
 -- idempotent: _Insert drops an event a peer already holds and inserts one it
 -- missed. No revision is involved and none is bumped. Bounded by _Recent to
 -- avoid dumping unbounded history. Officers only. Called from HandleRequest.
-function RosterLog:Backfill()
+function RosterLog:Backfill(force)
     if not GuildOS.SyncService or not GuildOS:IsOfficer() then return end
     -- A line of this client's own roster diff (issue #425) stays here: every officer's client sees
     -- the same change, and a note's text is not for the guild channel. Left out before the last
     -- BACKFILL_N are picked, so a run of them never leaves the backfill with nothing to send.
+    -- One envelope every SyncService.PACE seconds, not the whole tail in one frame (2.9.5: with the history's and
+    -- the departures' after it, some 65 envelopes made a 25 ms frame). Who receives them is unchanged.
     local recent = self:_Recent(nil, nil, synced)
-    for i = 1, #recent do self:_Publish(recent[i]) end
+    -- Unchanged since this client's last audit backfill, and that one under BACKFILL_GAP ago: not sent again (issue
+    -- #499: every officer re-sent its ~65 audit envelopes on every request answer, at most every 2 minutes each, 140
+    -- a minute arriving at an officer, every one already held). What goes is the same; an officer who logs in meanwhile
+    -- gets it from another officer's answer, the next changed one, or this one's after the gap. The officer notes
+    -- (their own domain) are not held back.
+    local sig = self:_BackfillSig(recent)
+    local st = GuildOS.State
+    local t = GetTime()
+    if not force and sig == st.auditBackfillSig and st.auditBackfillAt and t - st.auditBackfillAt < self.BACKFILL_GAP then
+        if GuildOS.Perf and GuildOS.Perf.Count then GuildOS.Perf:Count("audit backfill unchanged") end
+        if GuildOS.MemberHistory and GuildOS.MemberHistory.BackfillNotes then GuildOS.MemberHistory:BackfillNotes() end
+        return
+    end
+    st.auditBackfillSig, st.auditBackfillAt = sig, t
+    local SS = GuildOS.SyncService
+    for i = 1, #recent do
+        if SS.PublishPaced then SS:PublishPaced("audit", "add", { evt = recent[i] }) else self:_Publish(recent[i]) end
+    end
     if GuildOS.MemberHistory then GuildOS.MemberHistory:Backfill() end
     if GuildOS.Departure then GuildOS.Departure:Backfill() end
+end
+
+-- What an audit backfill would send, as one string: the Roster Log's ids, the history outbox's ids and the
+-- departure claims' members and times (BACKFILL_GAP's "unchanged").
+function RosterLog:_BackfillSig(recent)
+    local parts = {}
+    for i = 1, #recent do parts[#parts + 1] = tostring(recent[i].id) end
+    parts[#parts + 1] = "/"
+    local out = GuildOS.db and GuildOS.db.memberHistoryOut
+    if type(out) == "table" then
+        for i = 1, #out do parts[#parts + 1] = tostring(type(out[i]) == "table" and out[i].id) end
+    end
+    parts[#parts + 1] = "/"
+    local dep = GuildOS.db and GuildOS.db.departure
+    if type(dep) == "table" and type(dep.handled) == "table" then
+        local claims = {}
+        for k, c in pairs(dep.handled) do
+            if type(c) == "table" then claims[#claims + 1] = tostring(k) .. "@" .. tostring(c.at) .. tostring(c.f) end
+        end
+        table.sort(claims)
+        for i = 1, #claims do parts[#parts + 1] = claims[i] end
+    end
+    return table.concat(parts, "\n")
 end
 
 ----------------------------------------------------------------------

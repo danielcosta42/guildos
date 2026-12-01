@@ -169,7 +169,6 @@ local function load(game, guild, rank)
   LibStub = setmetatable({ NewLibrary = function(_, n) registry[n] = registry[n] or {}; return registry[n] end,
     GetLibrary = function(_, n) return registry[n] end },
     { __call = function(_, n) registry[n] = registry[n] or {}; return registry[n] end })
-  ChehulMesh = { Register = function() end, Whisper = function() return true end, Guild = function() return true end }
   GuildOSDB = {}
   GuildOS = { L = setmetatable({}, { __index = function(_, k) return k end }), VERSION = "test",
               SelfTest = { Register = function() end } }
@@ -908,4 +907,78 @@ for _, kind in ipairs({ "inv", "took" }) do
 end
 C_ChatInfo.SendAddonMessage = realSend
 
+
+-- ════════════════════════════════════════════════════════════════════════
+-- 7. A member who changes guild mid-session (#471), WoW: Forever
+-- ════════════════════════════════════════════════════════════════════════
+load("forever", BRANCH, 4)
+F, Link = GuildOS.Family, GuildOS.AllianceLink
+env.officer = false
+env.block = { guild = BRANCH, at = 1791000000 - 60, family = contract() }
+GuildOS.guildKey, GuildOS.dbGuildName = BRANCH .. "-" .. GuildOS:GuildRealm(), BRANCH
+fire("PLAYER_ENTERING_WORLD")
+runTimers(env.clock + 30)
+local FCH = F.ChannelNameFor(KEY)
+check(F:Active() and env.joined[FCH] ~= nil, "(7) the family's channel is joined on WoW: Forever")
+check(F.IsChannelShape(FCH) and F.IsChannelShape(F.ChannelNameFor(KEY2)), "(7) the family's channels have the shape")
+check(not F.IsChannelShape("GOSFriendsofmine") and not F.IsChannelShape("GOSFabc123") and not F.IsChannelShape("GOSFABCDEF123456"),
+  "(7) a player's channel has not: length, charset, a digit")
+env.sent = {}
+pressEnter("GUILD", "oi filhos")
+local toFam = 0
+for _, m in ipairs(env.sent) do if m.chatType == "CHANNEL" then toFam = toFam + 1 end end
+check(toFam == 1, "(7) the /g goes on the family's channel with no background messages (no probe)")
+-- A family guild's line is drawn with no hello heard first (background messages are off on Forever).
+env.replayed, env.added = { {}, {} }, {}
+channelLine(FCH, Link.Encode("G", Link.Code(MAIN), "bem-vindos", MAIN), "Bia-Rocha", "Player-1-B")
+check(#env.replayed[1] + #env.added == 1, "(7) a family guild's /g is drawn with no hello heard")
+channelLine(FCH, Link.Encode("G", Link.Code("Unbroken"), "oi", "Unbroken"), "Aerius-Talonstrike")
+check(#env.replayed[1] + #env.added == 1, "(7) a guild not in the family's list is dropped")
+-- Into Unbroken, the same session.
+env.guild = "Unbroken"
+env.left = {}
+fire("PLAYER_GUILD_UPDATE")
+check(env.joined[FCH] == nil and env.left[1] == FCH, "(7) the family's channel is left at once")
+check(not F:Active() and GuildOS.db.familySite ~= nil, "(7) the old family is not in force, and is not wiped")
+env.sent = {}
+pressEnter("GUILD", "oi unbroken")
+toFam = 0
+for _, m in ipairs(env.sent) do if m.chatType == "CHANNEL" then toFam = toFam + 1 end end
+check(toFam == 0, "(7) the new guild's /g never goes on the old family's channel")
+F:EnsureJoined()
+check(env.joined[FCH] == nil, "(7) and it is not joined again")
+-- Unbroken's companion block or officers never write into the old guild's db, nor are answered from it.
+local held7 = GuildOS.db.familySite
+env.block = { guild = "Unbroken", at = 1791000000, family = contract({ key = KEY2, version = 9,
+  guilds = { { name = "Unbroken", main = true }, { name = "Outra", self = true } }, main = "Unbroken", ranks = {} }) }
+check(not F:SyncSite() and GuildOS.db.familySite == held7, "(7) the new guild's block is not taken into the old db")
+env.officers["Ofi"] = true
+env.sync.family({ act = "site", data = { f = contract({ key = KEY2, version = 9 }) } }, "Ofi")
+check(GuildOS.db.familySite == held7, "(7) nor an officer's relay")
+env.published = {}
+env.officer = true
+env.sync.family({ act = "ask", data = { version = 0, at = 0 } }, "Novo")
+runTimers(env.clock + 10)
+F._askedAt = nil
+F:Ask()
+check(#env.published == 0, "(7) no answer to the new guild's ask, and nothing asked of it")
+-- The relog: a family channel with no record here is left once at login.
+env.guild = BRANCH
+env.block = { guild = BRANCH, at = 1791000000 - 60, family = contract() }
+F._mineOf = nil
+F:EnsureJoined()
+local OLDF = F.ChannelNameFor(KEY2)
+env.joined[OLDF] = "x"
+env.joined["GOSAFDHabc123"] = "x"
+env.joined["GOSFriendsofmine"] = "x"
+function GetChannelList()
+  local out, n = {}, 0
+  for name in pairs(env.joined) do n = n + 1; out[#out + 1] = n; out[#out + 1] = name; out[#out + 1] = false end
+  return unpack(out)
+end
+check(F:LeaveForeign() == 1 and env.joined[OLDF] == nil, "(7) a family channel with no record is left at login")
+check(env.joined[FCH] ~= nil and env.joined["GOSAFDHabc123"] ~= nil and env.joined["GOSFriendsofmine"] ~= nil,
+  "(7) never the one in force, the alliance's, nor a player's own")
+GetChannelList = nil
+GuildOS.guildKey = nil
 print(("family: %d checks passed"):format(checks))

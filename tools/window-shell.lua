@@ -393,10 +393,15 @@ check(slash and #aliases == 1 and aliases[1] == "GUILDOS" and SLASH_GUILDOS1 == 
   "/guildos and /gos open the window, and no other command does (#120)")
 
 local finder = false
-function GuildOS:ShowRecruitInbox() finder = true end
+local realFinder, realLink = GuildOS.ShowGuildFinder, GuildOS.ShowGuildSiteLink
+function GuildOS:ShowGuildFinder() finder = "finder" end
+function GuildOS:ShowGuildSiteLink() finder = "link" end
 inGuild = false
 slash("")
-check(finder and GuildOS.RosterFrame == nil, "guildless: /gos opens the recruitment finder, not the window")
+-- The finder's rules are not loaded here (tools/guild-finder.lua has them): the site's link stands in.
+check(finder == (GuildOS.GuildFinder and "finder" or "link") and GuildOS.RosterFrame == nil,
+  "guildless: /gos opens the guild finder or the site's link, not the window")
+GuildOS.ShowGuildFinder, GuildOS.ShowGuildSiteLink = realFinder, realLink
 inGuild = true
 
 slash("")
@@ -1588,6 +1593,18 @@ do
   check(guild.activeSub == "achievements" and achievements.built and achievements.panel.shown
     and subTab("Achievements").isActive, "Guild opens on Achievements, its first sub-tab on WoW: Forever (#373)")
   check(not journal.built and not journal.panel.shown, "and the Journal is not built before it opens")
+  -- Issue #493: none of the hub's own sub-tabs is built before it opens either.
+  for _, key in ipairs({ "calendar", "activity", "bulletin", "rules", "cta", "chat" }) do
+    check(not guild.subPanels[key].built and guild.subPanels[key].refresh == nil,
+      "Guild › " .. key .. " is not built before it opens (#493)")
+  end
+  check(pcall(GuildOS.CallToArms.uiRefresh or function() end) and pcall(function()
+    if GuildOS.Calendar and GuildOS.Calendar.uiRefresh then GuildOS.Calendar.uiRefresh() end end),
+    "a module's repaint before its screen is built raises nothing")
+  guild.SelectSub("chat")
+  check(guild.subPanels.chat.built and guild.subPanels.chat.panel.shown and guild.activeSub == "chat",
+    "a sub-tab chosen builds it, and shows it")
+  guild.SelectSub("achievements")
 
   check(UI:OpenWindow("journal") and win.activeTab == "guild" and guild.activeSub == "journal",
     "/gos open journal lands on the Guild tab's Journal")

@@ -638,6 +638,16 @@ end
 -- stored. Pasting by hand stays the fallback for when the companion is not
 -- running. See specs/009-a-volta-para-o-jogo/spec.md in guildos-web.
 ----------------------------------------------------------------------
+-- A roster the login's slices already parsed (ReadInboxSliced), taken once; else parsed now.
+function Import:_ParseOnce(raw)
+    local held = self._parsed and self._parsed[raw]
+    if held then
+        self._parsed[raw] = nil
+        return held[1], held[2]
+    end
+    return self:Parse(raw)
+end
+
 function Import:ConsumeInbox()
     -- A table of strings from a current companion, a bare string from one that
     -- has not been updated. The two halves ship separately, so both shapes have
@@ -674,7 +684,7 @@ function Import:ConsumeInbox()
     for _, raw in ipairs(raws) do
         -- Only a string with a roster's prefix is one (Parse's own first test): the alliance's quarter-megabyte block
         -- is not trimmed and copied at login to be told so (#449).
-        local roster = raw:find(WIRE_PREFIX, 1, true) and self:Parse(raw) or nil
+        local roster = raw:find(WIRE_PREFIX, 1, true) and self:_ParseOnce(raw) or nil
         -- Another guild's raid (the owner's own list, read on a character of another guild) is not read at all: not
         -- kept, not matched to a night, not on the calendar, no button and no prompt (OfThisGuild, issue #400). An
         -- inbox of nothing else is, to this character, an inbox with no raid, and that is said (SayForeign).
@@ -961,19 +971,6 @@ function Import:RecruitDirectory()
     return nil
 end
 
--- The guild's own recruiting ad out of its GOSGILD1, for the officers' addon to spread: cleaned, and nil
--- once its own `x` has passed even though the block is good for a week.
-function Import:OwnRecruitAd()
-    local block = self:GuildBlock()
-    local GF = GuildOS.GuildFinder
-    local raw = block and block.recruitAd
-    if type(raw) ~= "table" or not GF then return nil end
-    local ad = GF:Normalize(raw)
-    if not ad or ad.x <= GetServerTime() then return nil end
-    ad.heard, ad.verified = nil, nil
-    return ad
-end
-
 -- The GOSGILD1's joinRequests (specs/071, guildos#245): who asked the guild to take them, on the site or
 -- in the game, and what was decided. The strings are cleaned here; the class, level and role are
 -- checked where they are used. Nil with no block, and an empty list when it holds none.
@@ -1187,8 +1184,9 @@ end
 -- A full GOSALLY1 is about a megabyte inflated: decoding, inflating, parsing and cleaning it took about 420 ms of
 -- one frame in the client's Lua (#449), in whatever asked first (the Hall opening, a whisper's chat filter in
 -- combat). So it is read ahead, ALLY_WARM_DELAY seconds after login (past the login's own work), in a coroutine that
--- works at most ALLY_PACE_MS a frame and waits out combat. Whatever asks before it is done finishes it there and
--- then: the same block, read the same way, as before.
+-- works at most ALLY_PACE_MS a frame and waits out combat. Whatever asks before it is done gets no block (or the one
+-- read before, while a new one is read): never the whole read in one frame during play (2.9.5). The Hall and the
+-- alliance's chat are told when it is in (AllianceChat's refresh).
 Import.ALLY_WARM_DELAY = 12
 Import.ALLY_PACE_MS = 4
 local warm             -- { raw, co, started } while the read ahead runs
@@ -1218,37 +1216,67 @@ local function warmStep(rush)
     if coroutine.status(job.co) ~= "dead" then return false end
     warm = nil
     Import._allyRaw, Import._allyData = job.raw, ok and data or false
+    Import._allyPrevData = nil
     return true
 end
 
 local function onUpdate(self)
     if InCombatLockdown and InCombatLockdown() then return end
-    if warmStep(false) then self:SetScript("OnUpdate", nil) end
+    if warmStep(false) then
+        self:SetScript("OnUpdate", nil)
+        -- Whatever drew the alliance without its block (the Hall, the room's guild names) draws it again.
+        local chat = GuildOS.AllianceChat
+        if Import._allyData and chat and chat._Notify then GuildOS:SafeCall(chat._Notify, chat) end
+    end
 end
 
 --- Starts reading the inbox's GOSALLY1 ahead, a few milliseconds a frame (see ALLY_WARM_DELAY). Nothing when there
 --- is none, the companion is off, or it is read already.
 function Import:WarmAlliance()
+    self._allyWarmDue = true
     local v = allyString()
     if not v or self._allyRaw == v or (warm and warm.raw == v) then return end
     warm = { raw = v, co = coroutine.create(function() return readAlly(v, pace) end) }
     warmer:SetScript("OnUpdate", onUpdate)
 end
 
+-- AllianceBlock once the block has been read this session (the read ahead, or anything that asked), else nil: never
+-- the read itself, for the hidden channel's checks of each line (#471), which must not pay its 420 ms.
+function Import:AllianceBlockIfRead()
+    if self._allyRaw == nil then return nil end
+    return self:AllianceBlock()
+end
+
+-- The whole read of the inbox's GOSALLY1 at once, the read ahead under way included. Off the game only (the tests):
+-- in play the block comes from the read ahead, a few milliseconds a frame (AllianceBlock never reads).
+function Import:_ReadAllianceNow()
+    local v = allyString()
+    if not v or self._allyRaw == v then return end
+    if warm and warm.raw == v then
+        while not warmStep(true) do end
+    end
+    if self._allyRaw ~= v then
+        self._allyRaw, self._allyData, self._allyPrevData = v, readAlly(v), nil
+    end
+end
+
 function Import:AllianceBlock()
     local v = allyString()
     if v then
-        -- Decoded and cleaned once per string: the file only changes on a reload. A read ahead of this string
-        -- still under way is finished now, in one go.
-        if self._allyRaw ~= v then
-            if warm and warm.raw == v then
-                while not warmStep(true) do end
+        -- Decoded and cleaned once per string, by the read ahead: the file only changes on a reload. Until it is
+        -- done, nil, or the block read before from another string (2.9.5: whatever asked first used to pay for the
+        -- whole read, up to 420 ms in one frame). Asked after the read ahead's time, it is started here.
+        local data
+        if self._allyRaw == v then
+            data = self._allyData
+        else
+            if self._allyRaw ~= nil then
+                self._allyPrevData = self._allyData or self._allyPrevData
+                self._allyRaw, self._allyData = nil, nil
             end
-            if self._allyRaw ~= v then
-                self._allyRaw, self._allyData = v, readAlly(v)
-            end
+            if not (warm and warm.raw == v) and self._allyWarmDue then self:WarmAlliance() end
+            data = self._allyPrevData
         end
-        local data = self._allyData
         local mine = GetGuildInfo("player")
         if not data or not mine or mine == "" or not GuildOS.SameGuildName(data.guild, mine)
            or not sameRealm(data.realm) then
@@ -1586,6 +1614,7 @@ local function goesTo(r, instanceKey)
 end
 function Import:RaidFor(instanceKey, when, difficulty, list)
     if type(instanceKey) ~= "string" or instanceKey == "" then return nil end
+    if not list then self:FinishInbox() end   -- db.companionRaids as this login's inbox says it (#484)
     when = tonumber(when) or 0
     difficulty = tonumber(difficulty)
 
@@ -2284,6 +2313,7 @@ end
 --- before its start to an hour after it, the nearest if two are, unless it was shown already; and, for each owned raid
 --- still more than a quarter of an hour away, a timer that asks then. Returns the roster prompted, or nil.
 function RaidStart:OnLogin(now)
+    if GuildOS.CompanionImport and GuildOS.CompanionImport.FinishInbox then GuildOS.CompanionImport:FinishInbox() end
     now = now or GetServerTime()
     self._loginPrompt = nil
     local set = self:PromptedSet(now)
@@ -2398,9 +2428,71 @@ function Import:ReadInbox()
     end
 end
 
+-- At login (Core's InitModules, issue #484): the inbox's rosters parsed one a frame, then ReadInbox, which takes them
+-- as they were parsed. Ten raids decoded and parsed at once were one frame of some 100 ms in the stub's big guild
+-- (tools/inbox-perf.lua); now each is a frame of its own, of about a tenth of that. A client with no timer reads it
+-- all at once, as before.
+function Import:ReadInboxSliced()
+    local Perf = GuildOS.Perf
+    if not (C_Timer and C_Timer.After) then
+        local t = Perf:Start()
+        self:ReadInbox()
+        Perf:Boot("boot CompanionImport:ReadInbox", t)
+        return
+    end
+    local raws, inbox = {}, _G.GuildOSInbox
+    if type(inbox) == "table" then
+        for _, v in ipairs(inbox) do
+            if type(v) == "string" and v:find(WIRE_PREFIX, 1, true) then raws[#raws + 1] = v end
+        end
+    end
+    -- The read in progress, from now (called in PLAYER_LOGIN's frame) until it is done: whatever reads the inbox
+    -- before then (FinishInbox: the owner's prompt, the calendar, a raid's session) finishes it first.
+    local job = { raws = raws, i = 0, parsed = {} }
+    self._inboxJob, self._parsed = job, job.parsed
+    local function step()
+        if Import._inboxJob ~= job then return end   -- finished meanwhile (FinishInbox)
+        job.i = job.i + 1
+        local raw = raws[job.i]
+        if raw then
+            local t = Perf:Start()
+            GuildOS:SafeCall(function() job.parsed[raw] = { Import:Parse(raw) } end)
+            Perf:Boot("boot inbox roster", t)
+            GuildOS.Compat.After(0, step)
+            return
+        end
+        Import:_EndInboxJob(job)
+    end
+    GuildOS.Compat.After(0, step)
+end
+
+function Import:_EndInboxJob(job)
+    if self._inboxJob ~= job then return end
+    self._inboxJob = nil
+    local t = GuildOS.Perf:Start()
+    self:ReadInbox()
+    if self._parsed == job.parsed then self._parsed = nil end
+    GuildOS.Perf:Boot("boot CompanionImport:ReadInbox", t)
+end
+
+-- The login's read of the inbox, done now if it is still going (ReadInboxSliced): the rosters left parsed at once,
+-- then ReadInbox. What reads the inbox on a timer of its own calls this first, since a long loading frame or a low
+-- frame rate can bring that timer before the read's last frame. Nothing when no read is going.
+function Import:FinishInbox()
+    local job = self._inboxJob
+    if not job then return end
+    for i = job.i + 1, #job.raws do
+        local raw = job.raws[i]
+        GuildOS:SafeCall(function() job.parsed[raw] = { Import:Parse(raw) } end)
+    end
+    job.i = #job.raws
+    self:_EndInboxJob(job)
+end
+
 local INBOX_TRUST = 86400   -- the companion rewrites the inbox every hour: a day older is one that stopped
 
 function Import:CalendarFromInbox()
+    self:FinishInbox()   -- the login's read, if a slow start brought this before its last frame (#484)
     local Cal = GuildOS.Calendar
     if not Cal then return end
     -- When the site gave these, so an old inbox takes back nobody's answer.

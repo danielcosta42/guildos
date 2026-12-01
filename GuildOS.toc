@@ -2,7 +2,7 @@
 ## Title: |cffFFD700GuildOS|r |cff888888Guild Manager|r
 ## Notes: Guild manager for WoW: Forever and Retail: roster, raid attendance, cores, recruitment and professions
 ## Author: Chehul (danielcosta42)
-## Version: 2.9.0
+## Version: 2.9.12
 ## SavedVariables: GuildOSDB
 ## DefaultState: enabled
 ## IconTexture: Interface\AddOns\GuildOS\Media\minimap-logo
@@ -20,7 +20,6 @@ Libs\LibSerialize.lua
 Libs\LibDeflate.lua
 Libs\ChatThrottleLib.lua
 Libs\AceComm-3.0.lua
-Libs\LibChehulMesh.lua
 
 # The companion's drop box. Loaded before anything reads it; the companion
 # overwrites this file in place and a /reload picks it up.
@@ -49,13 +48,8 @@ Core\Style.lua
 Core\Utils.lua
 Core\WhisperQueue.lua
 Core\Commands.lua
+Core\MemWho.lua
 Core\Probe.lua
-
-# Cross-addon presence mesh (shared singleton; identical file in each Chehul addon)
-Modules\ChehulNet.lua
-Modules\ChehulNetWire.lua
-# GuildOS-side mesh facade (NOT shared — GuildOS-specific logic)
-Modules\Mesh.lua
 
 # Data Modules
 Modules\SelfTest.lua
@@ -63,7 +57,7 @@ Modules\DataCollector.lua
 Modules\AttunementTracker.lua
 Modules\CommSystem.lua
 Modules\SyncService.lua
-# Cross-guild federation (rides the shared mesh; fans out via SyncService)
+# Cross-guild federation (the alliance's own channel and the site's directory)
 Modules\Alliance.lua
 Modules\AllianceChat.lua
 Modules\AllianceLink.lua
@@ -94,7 +88,6 @@ Modules\LootRule.lua
 Modules\LootMaster.lua
 Modules\LootCouncil.lua
 Modules\RecipeTracker.lua
-Modules\CraftNet.lua
 Modules\CraftOrders.lua
 Data\WinterVeilQuests.lua
 Modules\WinterVeil.lua
@@ -104,9 +97,7 @@ Modules\Professions.lua
 Modules\ProfSync.lua
 Modules\Look.lua
 Modules\ProfDirectory.lua
-Modules\ChehulGossip.lua
 Modules\GuildFinder.lua
-Modules\RecruitBeacon.lua
 Modules\JoinRequests.lua
 Modules\RecruitScanner.lua
 Modules\OfficerNotes.lua
@@ -205,7 +196,6 @@ UI\VeilChimney.lua
 UI\VeilShelf.lua
 UI\WinterVeilPanel.lua
 UI\Snow.lua
-UI\RecruitBeacon.lua
 UI\GuildFinder.lua
 UI\JoinRequests.lua
 UI\CalendarPanel.lua

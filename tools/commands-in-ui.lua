@@ -56,7 +56,6 @@ local IN_UI = {
   -- The Workshop's Search the realm, a screen of the Crafts tab (#449).
   craft       = { { "UI/Rooms.lua", 'feature = "recipes", sub = "realm"' }, { "UI/CraftFinder.lua", "function GuildOS:CreateRealmSearch" } },
   scout       = { { "UI/RosterFrame.lua", "GuildOS.RecruitScanner:BuildInto(" } },
-  beacon      = { { "UI/RosterFrame.lua", 'L["Edit Beacon"]' } },
   map         = { { "UI/Minimap.lua", "GuildOS:ToggleGuildMap()" } },
   pug         = { { "UI/Minimap.lua", "GuildOS:TogglePugInspector()" } },
   minimap     = { { "UI/SettingsPanel.lua", 'L["Show minimap button"]' } },
@@ -123,8 +122,6 @@ local IN_UI = {
   -- The alliance (specs/salao/alianca.md): its guilds in the Salão's Alliance, and the shared /g's switch there.
   family      = { { "UI/SettingsPanel.lua", "GuildOS.Family:SetBridge(checked)" }, { "UI/RosterFrame.lua", "Fam:BadgeLines()" } },
   ally        = { { "UI/AlliancePanel.lua", "ally:Guilds()" }, { "UI/AlliancePanel.lua", "p.guildBridge = not p.guildBridge" } },
-  -- The campfire beacon (WoW: Forever, ChehulNet v17): Settings > Profile > Privacy's two checks.
-  campfire    = { { "UI/SettingsPanel.lua", "CN:SetCampConsent(checked)" }, { "UI/SettingsPanel.lua", "CN:SetCampRealm(checked)" } },
   -- The tours and What's new (specs/salao/onboarding.md): Settings › Help's rows, behind the title bar's "?".
   tour        = { { "UI/HelpPanel.lua", "UI.Tour:Start(id)" }, { "UI/Window.lua", "f:OpenHelp(" } },
   whatsnew    = { { "UI/HelpPanel.lua", "GuildOS:ShowWhatsNew(true)" } },
@@ -132,7 +129,7 @@ local IN_UI = {
 local ALIAS = {
   points = { "dkp" }, equity = { "lootequity" }, bulletin = { "board" }, polls = { "poll" },
   calendar = { "cal", "events" }, analytics = { "stats" }, find = { "search" }, scout = { "recruitscan" },
-  beacon = { "recruitbeacon" }, map = { "guildmap" }, recruit = { "recruiting" }, autoinvite = { "ai" },
+  map = { "guildmap" }, autoinvite = { "ai" },
   cons = { "consumables" }, lm = { "lootmaster" }, web = { "companion" }, exportatt = { "exportattendance" },
   attune = { "attunements" }, signup = { "unsignup" }, ban = { "tempban", "unban", "banlist" },
   ally = { "alliance" }, birthday = { "aniversario" }, whatsnew = { "news" },
@@ -144,6 +141,7 @@ local CHAT_ONLY = {
   ["debug resscan"] = "debug: the resistance scan, printed",
   ["debug mem"] = "debug: the addon's memory, the frames it made and its largest saved tables, printed (memory audit)",
   ["debug mem rate"] = "debug: Guild OS's allocation over 10 s, printed (memory audit, third pass)",
+  ["debug mem who"] = "debug: the same window, every file that allocated in it, printed (issue #501)",
   altlimit = "an audit printed in chat, as GRM's /grm altlimit (issue #424)",
   ["myalts reset"] = "forgets the login prompt's answers; Detect my alts on one's sheet asks whatever was answered (#449)",
   ["debug attune"] = "debug: the attunement quests, one by one", ["debug dumpquests"] = "debug: a quest-id dump",

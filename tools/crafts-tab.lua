@@ -379,15 +379,18 @@ container.LayoutCrafts(1200)
 check(container.dock.shown, "wide again, the queue beside the catalog")
 
 -- ── Search the realm, a screen of the tab (#449) ────────────────────────
-local finder = container.finder
-check(finder ~= nil, "the tab builds the realm's search")
+-- Built the first time it opens (issue #493), not with the tab.
+check(container.finder == nil, "the tab does not build the realm's search until it opens")
 container.SelectSub("realm", 2840)
+local finder = container.finder
+check(finder ~= nil, "opening it builds the realm's search")
 check(container.activeSub == "realm" and not panel.parent.shown and not container.dock.shown,
       "the Workshop's Search the realm shows it in place of the catalog and the queue")
 check(finder.query and finder.query.itemId == 2840 and showing("Item 2840"), "on the item it was opened with")
 check(finder.query.count >= 1 and finder.rows[1].shown and finder.rows[1].where.text == "Guild",
       "the guild's crafters at once, marked as the guild's")
-check(showing("How it works") and showing("Nothing is posted in public chat"), "and it says how the search works")
+check(showing("How it works") and showing("Guild crafters show at once") and not showing("Other players on the realm"),
+      "and it says how the search works: the guild and the alliance, nothing asked of the realm")
 local ordered
 local realShowFor = GuildOS.ShowCraftFor
 GuildOS.ShowCraftFor = function(_, id, key) ordered = { id, key } end
@@ -408,8 +411,8 @@ finder.input.scripts.OnTextChanged(finder.input, true)
 check(finder.suggest.shown and finder.suggest.rows[1].label.text == "Spell 2660", "the suggestions show under the field")
 finder.input.scripts.OnEnterPressed(finder.input)
 check(finder.query.itemId == 2862 and not finder.suggest.shown, "Enter searches the first one")
-check(showing("Nobody in the guild crafts this. Waiting for the realm's answers…") or finder.query.done,
-      "an item nobody in the guild crafts waits for the realm")
+check(showing("Nobody in the guild crafts this.") and not showing("Waiting for the realm"),
+      "an item nobody in the guild crafts says so, and waits for nothing")
 container.SetSubBarShown(true)
 check(container.activeSub == nil and panel.parent.shown and container.dock.shown, "the Crafts entry gives the catalog back")
 

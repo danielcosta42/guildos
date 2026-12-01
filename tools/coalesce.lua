@@ -112,6 +112,37 @@ check(passes == 2, "and one when the window ends, not ten")
 check(GuildOS.State.perf.rows["roster event"].n == 10 and GuildOS.State.perf.rows["roster pass"].n == 2,
   "/gos perf counts every event and every pass")
 
+-- ── 2b. Who is new: read when the member count moved, else once a minute (#473) ──
+local members, firstSeen = 100, 0
+GetNumGuildMembers = function() return members end
+GuildOS.RecordFirstSeen = function() firstSeen = firstSeen + 1; return true end
+advance(120)
+GuildOS:OnGuildRosterUpdate()
+check(firstSeen == 1, "the first pass reads who is new")
+for _ = 1, 12 do
+  advance(GuildOS.ROSTER_GAP)
+  GuildOS:OnGuildRosterUpdate()
+end
+check(firstSeen == 2, "a minute of roster events on the same count reads it once more, not twelve times (" .. firstSeen .. ")")
+advance(GuildOS.ROSTER_GAP)
+members = 101
+GuildOS:OnGuildRosterUpdate()
+check(firstSeen == 3, "a member more: read on that pass")
+advance(GuildOS.ROSTER_GAP)
+GuildOS:OnGuildRosterUpdate()
+check(firstSeen == 3, "and the next pass on that count waits for the minute")
+GuildOS.RecordFirstSeen = function() firstSeen = firstSeen + 1; return false end   -- the roster not whole yet
+members = 102
+advance(GuildOS.ROSTER_GAP)
+GuildOS:OnGuildRosterUpdate()
+GuildOS.RecordFirstSeen = function() firstSeen = firstSeen + 1; return true end
+advance(GuildOS.ROSTER_GAP)
+GuildOS:OnGuildRosterUpdate()
+check(firstSeen == 5, "a pass that could not read it leaves the count unread: the next one tries again")
+advance(120)
+GetNumGuildMembers = nil
+GuildOS.RecordFirstSeen = function() passes = passes + 1 end
+
 -- ── 3. Requests: one answer a window, none lost ───────────────────────
 local answers = 0
 CS._Answer = function() answers = answers + 1 end
