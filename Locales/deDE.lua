@@ -5348,3 +5348,18 @@ L["This character changed guild: type /reload first."] = "Dieser Charakter hat d
 -- /gos debug perf's rows of the load, and an older copy of this guild's data said once (#484; Core/Core.lua, Core/Utils.lua)
 L["Since load:"] = "Seit dem Laden:"
 L["An older copy of this guild's data is on this account: %s. Merge it in Settings › Data and support."] = "Auf diesem Account gibt es eine ältere Kopie der Daten dieser Gilde: %s. Führe sie unter Einstellungen › Daten und Support zusammen."
+
+-- EPGP corrections: EP or GP taken back (#511; Modules/Points.lua, UI/PointsPanel.lua, Core/Commands.lua)
+L["Correction"] = "Korrektur"
+L["%s (EP taken back)"] = "%s (EP zurückgenommen)"
+L["%s (GP taken back)"] = "%s (GP zurückgenommen)"
+L["Usage: /gos points correct <ep|gp> <name> <amount> [reason]"] = "Verwendung: /gos points correct <ep|gp> <Name> <Menge> [Grund]"
+L["%s: -%d %s (%s)"] = "%s: -%d %s (%s)"
+L["Corrections are for EPGP: the points are not in EPGP."] = "Korrekturen gibt es nur bei EPGP: Die Punkte sind nicht in EPGP."
+L["Nothing to take back: that is already at its lowest."] = "Nichts zurückzunehmen: Der Wert ist bereits am niedrigsten."
+L["Take back EP or GP given by mistake (EPGP)"] = "Versehentlich vergebene EP oder GP zurücknehmen (EPGP)"
+L["Charge as"] = "Abziehen als"
+L["Add GP"] = "GP hinzufügen"
+L["Take back EP"] = "EP zurücknehmen"
+L["Take back GP"] = "GP zurücknehmen"
+L["No points found for %s."] = "Keine Punkte für %s gefunden."

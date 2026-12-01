@@ -552,22 +552,105 @@ end
 -- how many times or how many points, and whether it is an award or a charge. A named reason given is
 -- its points `times` over, held to its weekly cap; charged, it takes its points `times` over. A typed
 -- reason moves `amount` points. Returns the entry, or nil and why ("name", "amount", "reason").
+-- In EPGP a charge may instead take back (`spec.take`, "ep" or "gp") what was given or charged by
+-- mistake (#511, Points:Correct); in DKP `take` is ignored and a charge is a charge, as before.
 function Points:AwardRow(spec)
     spec = spec or {}
     local name = strtrim(tostring(spec.name or ""))
     if name == "" then return nil, "name" end
     local key = self:KeyOf(name)
     local times = math.max(1, math.floor(tonumber(spec.times) or 1))
+    local take = spec.charge and (spec.take == "ep" or spec.take == "gp") and self:GetMode() == "epgp" and spec.take
     if spec.reason then
         local r = self:GetReason(spec.reason)
         if not r then return nil, "reason" end
+        if take then return self:Correct(key, take, r.value * times, r.name) end
         if spec.charge then return self:Charge(key, r.value * times, r.name) end
         return self:AwardReason(key, r.key, times)
     end
     local amount = math.abs(math.floor(tonumber(spec.amount) or 0))
     if amount == 0 then return nil, "amount" end
     local note = strtrim(tostring(spec.note or ""))
+    if take then return self:Correct(key, take, amount, note) end
     return self:Adjust(key, spec.charge and -amount or amount, note, spec.charge and "spend" or "award")
+end
+
+-- An EPGP correction (#511): takes back `amount` of a player's EP ("ep") or GP ("gp"), what an officer
+-- gave or charged by mistake. Never below nothing: EP stops at 0 and GP at the base GP (what was spent
+-- stops at 0, as ApplyEntry holds it), and the entry says what was taken. Returns the entry, or nil and
+-- why ("officer", "mode", "acct", "amount", "floor").
+--
+-- Its own kind, "correct", with its side named (`acct`). Every client since EPGP's two sides (#319)
+-- applies an entry by its side and sign alone, keeps its kind only for the history, and already
+-- applies these very shapes: EP taken is a decay's EP line (acct "ep", delta < 0), GP taken an undo's
+-- (acct "gp", delta > 0). A client from before #319 reads the side from the sign, as it does a decay or
+-- an undo, so a snapshot follows, as it does after those.
+function Points:Correct(key, acct, amount, reason)
+    if not GuildOS:IsOfficer() then
+        GuildOS:Print(L["|cffFF4444Points are officer-managed.|r"])
+        return nil, "officer"
+    end
+    if self:GetMode() ~= "epgp" then return nil, "mode" end
+    if acct ~= "ep" and acct ~= "gp" then return nil, "acct" end
+    amount = math.abs(math.floor(tonumber(amount) or 0))
+    if not key or amount == 0 then return nil, "amount" end
+    local s = standings()[key]
+    local held = math.max(0, tonumber(s and (acct == "ep" and s.earned or s.spent)) or 0)
+    amount = math.min(amount, held)
+    if amount == 0 then return nil, "floor" end
+    reason = strtrim(tostring(reason or ""))
+    if reason == "" then reason = L["Correction"] end
+    local e = self:MakeEntry(key, acct == "ep" and -amount or amount,
+        string.format(acct == "ep" and L["%s (EP taken back)"] or L["%s (GP taken back)"], reason), "correct")
+    e.acct = acct
+    self:ApplyEntry(e)
+    self:MarkApplied(e.op)
+    publishDelta({ e })
+    self:BroadcastSnapshot()
+    self:Refresh()
+    return e
+end
+
+-- The key a name typed in a slash command means (#511): the roster's spelling first, then any player
+-- whose name matches whatever its case ("ana" is Ana), else the name as typed.
+function Points:TypedKey(name)
+    name = strtrim(tostring(name or ""))
+    local _, shown, full = GuildOS:RosterKey(name)
+    if shown then return self:KeyOf(GuildOS.Client.isRetail and full or shown) end
+    local low, hit, many = name:lower(), nil, false
+    local function try(key, n)
+        if type(key) ~= "string" then return end
+        local short = type(n) == "string" and n or (key:match("^([^-]+)") or key)
+        if short:lower() == low or key:lower() == low then
+            if hit and hit ~= key then many = true end
+            hit = hit or key
+        end
+    end
+    for key, s in pairs(standings()) do try(key, type(s) == "table" and s.name or nil) end
+    if not hit and not GuildOS.Client.isRetail then
+        for key, m in pairs(GuildOS.db.members or {}) do try(key, type(m) == "table" and m.name or nil) end
+    end
+    if hit and not many then return hit end
+    return self:KeyOf(name)
+end
+
+-- /gos points correct <ep|gp> <name> <amount> [reason] (#511). Returns what to say. The name runs up
+-- to the amount, so a two-word name (WoW: Forever) is one name.
+function Points:Command(rest)
+    rest = strtrim(tostring(rest or ""))
+    local verb, tail = rest:match("^(%S+)%s*(.-)$")
+    if not verb or verb:lower() ~= "correct" then return nil end
+    local usage = L["Usage: /gos points correct <ep|gp> <name> <amount> [reason]"]
+    local acct, name, amount, note = tail:match("^(%a+)%s+(.-)%s+(%d+)%s*(.-)$")
+    acct = acct and acct:lower()
+    if acct ~= "ep" and acct ~= "gp" or not name or name == "" then return usage end
+    local key = self:TypedKey(name)
+    if self:GetMode() == "epgp" and not standings()[key] then return string.format(L["No points found for %s."], name) end
+    local e, why = self:Correct(key, acct, amount, note)
+    if e then return string.format(L["%s: -%d %s (%s)"], e.name or "?", math.abs(e.delta or 0), acct:upper(), e.reason or "") end
+    if why == "mode" then return L["Corrections are for EPGP: the points are not in EPGP."] end
+    if why == "floor" then return L["Nothing to take back: that is already at its lowest."] end
+    return why ~= "officer" and usage or nil
 end
 
 -- One of the points' settings of a core's pool ("" the guild's), from the Accounts tab (issue #346):

@@ -142,7 +142,7 @@ function GuildOS:BuildLootAccounts(panel)
     local status
 
     -- ── The award row (officers) ────────────────────────────────────
-    local reasonDD, amountBox, nameBox, noteBox, settingsBtn
+    local reasonDD, amountBox, nameBox, noteBox, settingsBtn, takeDD
     local flow   -- the officer's rows, laid out again at every width
     if isOfficer then
         local row = CreateFrame("Frame", nil, giveCard)
@@ -170,6 +170,18 @@ function GuildOS:BuildLootAccounts(panel)
         local chargeBtn = UI:CreateButton(row, L["Charge"], 64, 22)
         chargeBtn:SetPoint("LEFT", awardBtn, "RIGHT", 6, 0)
         UI:SetButtonVariant(chargeBtn, "danger")
+        -- In EPGP, what Charge does (#511): add GP as always, or take back EP or GP given by mistake.
+        takeDD = UI:CreateDropdown(row, 150, 22)
+        takeDD:SetPoint("LEFT", chargeBtn, "RIGHT", 6, 0)
+        local takeHint = UI:CreateText(takeDD, L["Charge as"], 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
+        takeHint:SetPoint("BOTTOMLEFT", takeDD, "TOPLEFT", 0, 2)
+        takeDD:SetOptions({
+            { value = "charge", text = L["Add GP"] },
+            { value = "ep", text = L["Take back EP"] },
+            { value = "gp", text = L["Take back GP"] },
+        })
+        takeDD:Select("charge")
+        takeDD:Hide()
         reasonDD.onSelect = function(_, v)
             local other = v == OTHER
             noteBox:SetShown(other)
@@ -181,14 +193,21 @@ function GuildOS:BuildLootAccounts(panel)
             local e, why = inScope(P.AwardRow, P, {
                 name = nameBox:GetText(), reason = v ~= OTHER and v or nil, times = amountBox:GetText(),
                 amount = amountBox:GetText(), note = noteBox:GetText(), charge = charge,
+                take = takeDD:IsShown() and takeDD:GetValue() or nil,
             })
-            if e then
+            if e and e.kind == "correct" then
+                status:SetText(string.format(L["%s: -%d %s (%s)"], e.name or "?", math.abs(e.delta or 0),
+                    tostring(e.acct):upper(), e.reason or ""))
+                amountBox:SetText(""); noteBox:SetText(""); nameBox:ClearFocus()
+            elseif e then
                 status:SetText(string.format(L["%s: %+d points (%s)"], e.name or "?", e.delta or 0, e.reason or ""))
                 amountBox:SetText(""); noteBox:SetText(""); nameBox:ClearFocus()
             elseif why == "name" then
                 status:SetText("|cffFF4444" .. L["Type who first."] .. "|r")
             elseif why == "amount" then
                 status:SetText("|cffFF4444" .. L["Type how many points."] .. "|r")
+            elseif why == "floor" then
+                status:SetText("|cffFF4444" .. L["Nothing to take back: that is already at its lowest."] .. "|r")
             end
         end
         awardBtn:SetScript("OnClick", function() doRow(false) end)
@@ -232,7 +251,9 @@ function GuildOS:BuildLootAccounts(panel)
         flow = function(w)
             row:SetWidth(w)
             row2:SetWidth(w)
-            local h1 = UI:FlowBar(row, { nameBox, reasonDD, amountBox, noteBox, awardBtn, chargeBtn }, { gap = 6, rowGap = HINT_H + 4, rowH = 22 })
+            local items = { nameBox, reasonDD, amountBox, noteBox, awardBtn, chargeBtn }
+            if takeDD:IsShown() then items[#items + 1] = takeDD end
+            local h1 = UI:FlowBar(row, items, { gap = 6, rowGap = HINT_H + 4, rowH = 22 })
             local top2 = CARD_TOP + HINT_H + h1 + GAP
             row2:ClearAllPoints()
             row2:SetPoint("TOPLEFT", PAD, -top2)
@@ -363,6 +384,10 @@ function GuildOS:BuildLootAccounts(panel)
             local keep = false
             for _, o in ipairs(ropts) do keep = keep or o.value == reasonDD:GetValue() end
             if not keep then reasonDD:Select(ropts[1].value) end
+            -- The take-back choice only where the pool is in EPGP (#511); elsewhere Charge charges.
+            local epgpPool = inScope(P.GetMode, P) == "epgp"
+            if not epgpPool then takeDD:Select("charge") end
+            takeDD:SetShown(epgpPool)
         end
 
         -- The cards: two columns where the tab is wide, else the officers' over the balances.
