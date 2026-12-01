@@ -1175,6 +1175,7 @@ function GuildMap:Tick()
     local t = now()
     self:_Prune(t)
     self:_UpdateMinimapWatch()
+    if self.dotsSync then self.dotsSync() end   -- the minimap dots' driver, on only while they are (UI/GuildMap.lua)
     if self._pinged and t - (self._pingAt or 0) >= self.WATCH_PING then self:_Ping(t) end
     if next(self.watchers) then self:_MaybeSend(t) end
 end

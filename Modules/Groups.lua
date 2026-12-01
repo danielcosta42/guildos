@@ -952,12 +952,15 @@ end
 -- no spot left the listing comes down. On the other side, joining the group of a leader I asked
 -- means I am no longer looking. `members`, `count` are injectable for the self test.
 function Groups:OnGroupRoster(members, count)
-    if not members then members, count = GuildOS.Compat.GroupRoster() end
     local s = state()
+    local g = self:Mine()
+    -- Nothing to match the group against (no listing of mine, nobody I asked, not looking): the group is not read.
+    -- A raid's roster events come many times a minute, and each read made a table of its members.
+    if not members and not g and next(s.asked) == nil and not board():AmAvailable() then return end
+    if not members then members, count = GuildOS.Compat.GroupRoster() end
     local changed = false
     local function here(key) return GuildOS.Compat.InGroup(members, key) end
 
-    local g = self:Mine()
     -- A leader who passed the lead can invite nobody: the listing would promise what it cannot do.
     if g and not GuildOS.Compat.CanInvite() then
         self:Disband()

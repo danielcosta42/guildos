@@ -618,7 +618,22 @@ end
 function GuildOS:SetupGuildMapPresence()
     if GuildOS._guildMapPresence or not GM() then return end
     GuildOS._guildMapPresence = true
+    -- The dots' driver runs only while the dots may show (off by default, 2.1.1): no OnUpdate every frame for a
+    -- minimap with no dot. Turned off, one last pass hides what was drawn. Looked at again on every change
+    -- (uiRefresh) and on the module's tick, once a second.
+    local function syncDots()
+        if not dotsDriver then return end
+        local on = GM():IsMinimapDots() and GM():IsShowingOthers()
+        if on then
+            dotsDriver:Show()
+        elseif dotsDriver:IsShown() then
+            dotsDriver:Hide()
+            GuildOS:SafeCall(RefreshDots)
+        end
+    end
+    GM().dotsSync = syncDots
     GM().uiRefresh = function()
+        syncDots()
         dirty = true
         if list then
             local wmf = Compat.GetWorldMapFrame()
@@ -636,6 +651,7 @@ function GuildOS:SetupGuildMapPresence()
             acc = 0
             GuildOS:SafeCall(RefreshDots)
         end)
+        syncDots()
     end
     if not EnsureLayer() then
         -- Blizzard_WorldMap loads on demand on some clients: try again when it does.

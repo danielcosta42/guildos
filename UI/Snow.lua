@@ -69,6 +69,13 @@ local function place(fl, frame)
     fl.tex:SetSize(fl.size, fl.size)
 end
 
+-- A step's move: the flake's one point set again (it replaces the TOPLEFT `place` set), its size only when it
+-- changed (a respawn). Three calls into the client a flake twenty times a second were one.
+local function move(fl, frame, resized)
+    fl.tex:SetPoint("TOPLEFT", frame, "TOPLEFT", fl.x, -fl.y)
+    if resized then fl.tex:SetSize(fl.size, fl.size) end
+end
+
 -- A layer: a frame holding up to `count` flakes, moved in steps of STEP.
 local function newLayer(parent)
     local frame = CreateFrame("Frame", nil, parent)
@@ -104,11 +111,13 @@ function Snow:Step(layer, dt)
         local fl = layer.flakes[i]
         fl.y = fl.y + fl.speed * dt
         fl.x = fl.x + fl.drift * dt
+        local resized = false
         if fl.y > h or fl.x < -4 or fl.x > w then
             respawn(fl, w, h, false)
             fl.y = -fl.size
+            resized = true
         end
-        place(fl, layer)
+        move(fl, layer, resized)
     end
 end
 

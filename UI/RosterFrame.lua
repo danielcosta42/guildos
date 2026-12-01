@@ -1505,10 +1505,12 @@ function GuildOS:CreateRosterPanel(parent, host)
         end
     end
 
-    function host:UpdateRail()
+    -- The roster's counts, one pass for the stats and the rail (both read it whole on every refresh before), into
+    -- tables kept between refreshes.
+    local tally = { rankCount = {}, rankName = {}, classCount = {} }
+    function host:TallyRoster()
         local total, online = 0, 0
-        local rankCount, rankName = {}, {}
-        local classCount = {}
+        local rankCount, rankName, classCount = wipe(tally.rankCount), wipe(tally.rankName), wipe(tally.classCount)
         local n = GetNumGuildMembers()
         for i = 1, n do
             local name, rName, rIdx, _, _, _, _, _, isOnline, _, classFile = GetGuildRosterInfo(i)
@@ -1524,6 +1526,15 @@ function GuildOS:CreateRosterPanel(parent, host)
                 end
             end
         end
+        tally.total, tally.online = total, online
+        return tally
+    end
+
+    -- `t`: this refresh's TallyRoster, else read now.
+    function host:UpdateRail(t)
+        t = t or self:TallyRoster()
+        local total, online = t.total, t.online
+        local rankCount, rankName, classCount = t.rankCount, t.rankName, t.classCount
 
         self.segBtns.all.count:SetText(tostring(total))
         self.segBtns.online.count:SetText(tostring(online))
@@ -1855,12 +1866,8 @@ function GuildOS:CreateRosterPanel(parent, host)
 
     function host:UpdateStats()
         local numTotal = GetNumGuildMembers()
-        local numOnline = 0
-
-        for i = 1, numTotal do
-            local _, _, _, _, _, _, _, _, isOnline = GetGuildRosterInfo(i)
-            if isOnline then numOnline = numOnline + 1 end
-        end
+        local t = self:TallyRoster()
+        local numOnline = t.online
 
         -- Average item level (members with stored addon data)
         local ilvlSum, ilvlCount = 0, 0
@@ -1914,7 +1921,7 @@ function GuildOS:CreateRosterPanel(parent, host)
         end
 
         -- Rail counts + active highlight
-        if self.UpdateRail then self:UpdateRail() end
+        if self.UpdateRail then self:UpdateRail(t) end
     end
 
     ----------------------------------------------------------------

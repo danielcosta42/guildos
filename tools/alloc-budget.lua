@@ -117,6 +117,7 @@ local function run(kind, fn, ...)
     if not row then row = { n = 0, total = 0, max = 0 }; ALLOC_TIME[key] = row end
     row.n, row.total = row.n + 1, row.total + dt
     if dt > row.max then row.max = dt end
+    if ALLOC_TIME_HOOK then ALLOC_TIME_HOOK(key, dt) end   -- tools/session-perf.lua: every dispatch's ms
   end
   TRIG[key] = (TRIG[key] or 0) + d
   TRIGN[key] = (TRIGN[key] or 0) + 1
