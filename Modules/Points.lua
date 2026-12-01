@@ -413,6 +413,10 @@ local function digest(op)
 end
 Points.Digest = digest
 local function digestOnly(op) return op:find("-#", 1, true) ~= nil or op:byte(1) == 35 end
+-- Whether `op` can only be told apart one by one: known by its digest alone, or named with no second (a raid's
+-- end award, "S<night>-<tag>-<key>", kept so for the clients from before; any name from before), whose bucket
+-- no figure counts. Covered, Ahead and Behind check such an op against the sender's list, wherever it falls.
+local function oneByOne(op) return digestOnly(op) or opTime(op) == 0 end
 local function digestBytes(hex)
     local n = tonumber(hex, 16) or 0
     return string.char(math.floor(n / 16777216) % 256, math.floor(n / 65536) % 256, math.floor(n / 256) % 256, n % 256)
@@ -555,7 +559,21 @@ function Points:SnapshotOps(pool, full)
             digests[#digests + 1] = { b, table.concat(bins) }
         end
     end
+    -- The ops with no second, by day of their entry, whole for BUCKET_KEEP.
+    local byDay, timeless = {}, {}
+    local oldest = GetServerTime() - BUCKET_KEEP
+    for hx, ts in pairs(type(k.timeless) == "table" and k.timeless or {}) do
+        if (tonumber(ts) or 0) < oldest then
+            k.timeless[hx] = nil
+        else
+            local day = math.floor(ts / 86400)
+            byDay[day] = byDay[day] or {}
+            byDay[day][#byDay[day] + 1] = digestBytes(hx)
+        end
+    end
+    for day, bins in pairs(byDay) do timeless[#timeless + 1] = { day, table.concat(bins) } end
     return {
+        opsTimeless = timeless,
         ops = ops, opsSince = floor > 0 and floor + 1 or nil, opsByBucket = grouped,
         opsCut = floor > 0 and (math.floor(floor / BUCKET) + 1) * BUCKET or 0,
         opsBuckets = buckets, opsFrom = tonumber(k.bucketsFrom) or 0, opsDigests = digests,
@@ -564,7 +582,7 @@ end
 
 -- What a snapshot or a probe says its sender holds, read for `pool`: `held(op)` and its figures. nil
 -- without ops (a client from before). Its tables are reused by the next read: what must outlive it is copied.
-local scratch = { have = {}, theirs = {}, hashed = {}, buckets = {}, digests = {}, wholeBins = {} }
+local scratch = { have = {}, theirs = {}, hashed = {}, buckets = {}, digests = {}, wholeBins = {}, timeless = {} }
 local function clear(t) for key in pairs(t) do t[key] = nil end end
 local function readBins(list, into, cap)
     local n = 0
@@ -593,6 +611,8 @@ function Points:ReadHeld(d, pool)
     end
     -- Keyed by the four bytes as they came: no digest is formatted for an op this pool does not ask about.
     readBins(d.opsByBucket, function(b, bin) hashed[bin] = b end, KNOWN_MAX)
+    clear(scratch.timeless)
+    readBins(d.opsTimeless, function(day, bin) scratch.timeless[bin] = day end, 20000)
     readBins(d.opsDigests, function(b, bin)
         local set = digests[b]
         if not set then set = {}; digests[b] = set end
@@ -608,6 +628,7 @@ function Points:ReadHeld(d, pool)
     local h = scratch.h or {}
     scratch.h = h
     h.have, h.theirs, h.hashed, h.buckets, h.digests = have, theirs, hashed, buckets, digests
+    h.timeless, h.toldTimeless = scratch.timeless, type(d.opsTimeless) == "table"
     h.since, h.cut, h.from = tonumber(d.opsSince), tonumber(d.opsCut) or 0, tonumber(d.opsFrom) or 0
     h.bucketed = type(d.opsBuckets) == "table"
     h.want = type(d.want) == "table" and d.want or nil
@@ -616,7 +637,8 @@ function Points:ReadHeld(d, pool)
     h.wholeBins = scratch.wholeBins
     for _, op in ipairs(theirs) do h.wholeBins[binOf(c, op)] = true end
     h.held = h.held or function(op)
-        return h.have[op] or h.hashed[binOf(h.cache, op)] or h.wholeBins[binOf(h.cache, op)] or false
+        local bin = binOf(h.cache, op)
+        return h.have[op] or h.hashed[bin] or h.wholeBins[bin] or h.timeless[bin] or false
     end
     h.cache = c
     return h
@@ -670,7 +692,7 @@ function Points:Covered(pool, h)
     local k = knownOf(pool)
     local function check(op)
         if type(op) ~= "string" then return true end
-        if digestOnly(op) or opTime(op) >= h.cut then return h.held(op) end
+        if oneByOne(op) or opTime(op) >= h.cut then return h.held(op) end
         return true   -- before the sender's cut: the buckets say
     end
     for _, l in ipairs(pool.log or {}) do
@@ -678,6 +700,14 @@ function Points:Covered(pool, h)
     end
     for _, op in ipairs(k.list) do
         if not check(op) then return false end
+    end
+    -- Every op with no second this pool holds, past its list too, for as long as both keep them (a day's margin).
+    local recent = GetServerTime() - BUCKET_KEEP + 86400
+    for hx, ts in pairs(type(k.timeless) == "table" and k.timeless or {}) do
+        if (tonumber(ts) or 0) >= recent then
+            local bin = digestBytes(hx)
+            if not (h.timeless[bin] or h.hashed[bin] or h.wholeBins[bin]) then return false end
+        end
     end
     if h.cut <= 0 then return true end
     if not h.bucketed then return false end
@@ -699,7 +729,12 @@ end
 function Points:Ahead(pool, h)
     local k = knownOf(pool)
     for _, op in ipairs(k.list) do
-        if (digestOnly(op) or opTime(op) >= h.cut) and not h.held(op) then return true end
+        if (oneByOne(op) or opTime(op) >= h.cut) and not h.held(op) then return true end
+    end
+    local recent = GetServerTime() - BUCKET_KEEP + 86400
+    for hx, ts in pairs(type(k.timeless) == "table" and k.timeless or {}) do
+        local bin = digestBytes(hx)
+        if (tonumber(ts) or 0) >= recent and not (h.timeless[bin] or h.hashed[bin] or h.wholeBins[bin]) then return true end
     end
     local ahead = false
     eachDiffering(pool, h, function(_, mine) if mine[1] > 0 then ahead = true end end)
@@ -726,9 +761,18 @@ end
 function Points:ApplyEntry(e, pool)
     if not e or not e.key or not e.delta then return end
     pool = pool or self:Pool()
-    knownOf(pool)   -- before the standings move: a pool's first entry is no past (knownOf)
+    local k = knownOf(pool)   -- before the standings move: a pool's first entry is no past (knownOf)
     moveStanding(pool, e)
-    if e.op then know(pool, e.op) end
+    if e.op then
+        know(pool, e.op)
+        -- An op named with no second (a raid's end award): kept by its digest and its entry's second for
+        -- BUCKET_KEEP, past the list, and told whole in every snapshot (opsTimeless), so no snapshot that
+        -- lacks it is ever taken (Covered).
+        if type(e.op) == "string" and opTime(e.op) == 0 and not digestOnly(e.op) then
+            k.timeless = type(k.timeless) == "table" and k.timeless or {}
+            k.timeless[digest(e.op)] = tonumber(e.ts) or GetServerTime()
+        end
+    end
     -- What a reason has given this week, for its weekly cap (issue #309).
     if e.rk and e.delta > 0 then
         local week, now = self:Week(e.ts), self:Week()
@@ -1407,7 +1451,8 @@ function Points:OnRaidEnd(session)
         amount = tonumber(amount) or 0
         if amount <= 0 then return end
         local op = string.format("S%s-%s-%s", night, tag, key)
-        if pool.appliedOps[op] then return end
+        -- Taken already, by its entry or with a snapshot that held it (by its digest, Adopt).
+        if pool.appliedOps[op] or pool.appliedOps["#" .. digest(op)] then return end
         local e = self:EarnEntry(key, amount, label, "raid")
         e.op, e.ts = op, session.endTime or e.ts
         self:ApplyEntry(e); self:MarkApplied(e.op)
@@ -2461,6 +2506,16 @@ function Points:Adopt(pool, h)
             known.buckets[b] = { theirs[1], theirs[2], hexes }
         end
     end
+    -- The sender's ops with no second: kept, and marked applied by their digest (OnRaidEnd and the deltas
+    -- check it), so tonight's awards are never paid here a second time.
+    known.timeless = type(known.timeless) == "table" and known.timeless or {}
+    for bin, day in pairs(h.timeless) do
+        local hx = bytesDigest(bin)
+        if not known.timeless[hx] then
+            known.timeless[hx] = day * 86400
+            self:MarkApplied("#" .. hx, pool)
+        end
+    end
     if h.since then known.floor = math.max(tonumber(known.floor) or 0, h.since - 1) end
 end
 
@@ -2491,6 +2546,10 @@ function Points:Behind(pool, h)
     end
     for bin in pairs(h.hashed) do
         if not behind and not c.has[bin] and not pool.appliedOps["#" .. bytesDigest(bin)] then behind = true end
+    end
+    local mineTimeless = type(knownOf(pool).timeless) == "table" and knownOf(pool).timeless or {}
+    for bin in pairs(h.timeless) do
+        if not behind and not mineTimeless[bytesDigest(bin)] and not c.has[bin] then behind = true end
     end
     local wanted = {}
     eachDiffering(pool, h, function(b, _, theirs)
@@ -2613,6 +2672,10 @@ function Points:OnProbe(pool, d, domain, sender)
     end
     for bin, b in pairs(h.hashed) do
         if superset and not holds(bin, b) and not pool.appliedOps["#" .. bytesDigest(bin)] then superset = false end
+    end
+    local mineTimeless = type(knownOf(pool).timeless) == "table" and knownOf(pool).timeless or {}
+    for bin in pairs(h.timeless) do
+        if superset and not mineTimeless[bytesDigest(bin)] and not c.has[bin] then superset = false end
     end
     -- Beyond the prober's list, bucket by bucket: where the two differ, the prober's digests must all be here
     -- (when it sent them), else it must hold fewer there (the prober then checks this pool's digests).

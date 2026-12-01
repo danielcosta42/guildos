@@ -293,6 +293,42 @@ check(same(who6, "Xa", 50) and same(who6, "Yb", 30) and same(who6, "Zb", 20),
   "with Cid holding all three, everyone catches up through his digests: " .. all(who6, "Xa") .. " / " .. all(who6, "Yb"))
 check(get(a6, "R1") == 30 and get(b6, "R1") == 30, "the shared entries once each")
 
+-- ── Sixth review: a raid's end awards, named with no second (repro sop-all.lua) ──
+-- With the raid's end awards on, Ann (the raid's leader) pays tonight's; Bob misses them, 1200 entries came
+-- before, and Bob sends a Send to guild. Nobody's awards go, everyone ends with them, and nobody pays twice.
+boot("A7"); boot("B7"); boot("C7")
+local W7 = { "A7", "B7", "C7" }
+for _, n in ipairs(W7) do
+  as(n, function()
+    local c = GuildOS.db.points.config
+    c.raidEndAwards, c.onTimeAward, c.stayedAward, c.raidAward = true, 10, 10, 20
+  end)
+end
+NOW = NOW + 3600
+for _ = 1, 30 do
+  tick(); mark = #outbox
+  as("C7", function() for i = 1, 40 do P:Award(K("R" .. i), 1, "boss") end end); sendAll(mark, W7)
+end
+local function raid7(leader)
+  return { instanceID = 532, leader = K(leader .. " Er"), startTime = NOW - 7200, endTime = NOW, snapshots = {
+    { time = 1, members = { [K("Ana")] = true, [K("Bo")] = true } },
+    { time = 2, members = { [K("Ana")] = true, [K("Bo")] = true } } } }
+end
+local tonight = raid7("A7")
+tick(); mark = #outbox
+local paid = as("A7", function() return P:OnRaidEnd(tonight) end)
+sendAll(mark, { "C7" })   -- Bob misses them
+check(paid > 0 and get("A7", "Ana") == 40 and get("C7", "Ana") == 40 and get("B7", "Ana") == 0,
+  "Ann pays tonight's raid end awards (on time, stayed, the raid), Bob misses them: " .. get("A7", "Ana"))
+tick(); mark = #outbox
+as("B7", function() P:BroadcastSnapshot("", "send") end)
+settle(mark, W7)
+check(get("A7", "Ana") == 40 and get("C7", "Ana") == 40, "Bob's Send to guild wipes nobody's raid end awards")
+check(same(W7, "Ana", 40) and same(W7, "Bo", 40), "and everyone ends with them: " .. all(W7, "Ana"))
+tonight.leader = K("B7 Er")
+check(as("B7", function() return P:OnRaidEnd(tonight) end) == 0 and get("B7", "Ana") == 40,
+  "Bob, ending the same raid himself, pays none of them again")
+
 -- ── A probe after an absence, five officers, no storm ────────────────
 boot("O1"); boot("O2"); boot("O3"); boot("O4"); boot("Eve")
 local O = { "O1", "O2", "O3", "O4", "Eve" }
@@ -401,7 +437,7 @@ deliver({ act = "snapshot", rev = 999, data = { core = "", mode = "dkp", config 
   standings = { [K("Fay")] = { current = 33, earned = 33, spent = 0, name = "Fay" } } } }, "Fay", "2.9.15")
 check(get("Fay", "Fay") == 33, "a new install takes an old client's snapshot, as before")
 local known = { core = true, mode = true, config = true, standings = true, accounts = true, queues = true,
-  weekly = true, bankDone = true, ops = true, opsSince = true, opsByBucket = true, opsDigests = true, kind = true, coreTag = true,
+  weekly = true, bankDone = true, ops = true, opsSince = true, opsByBucket = true, opsDigests = true, opsTimeless = true,  kind = true, coreTag = true,
   configAt = true, opsCut = true, opsBuckets = true, opsFrom = true }
 for k in pairs(reply.data) do check(known[k], "a snapshot field nobody expects: " .. tostring(k)) end
 check(type(reply.data.standings) == "table" and type(reply.data.config) == "table" and reply.data.mode == "dkp",
