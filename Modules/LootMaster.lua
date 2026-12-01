@@ -327,6 +327,8 @@ function LootMaster:Initialize()
     -- Blizzard's window with meaningless /roll buttons. The raid MS/OS popup is
     -- driven by the ANNOUNCE addon message instead (see OnAddonMessage).
     frame:SetScript("OnEvent", function(_, event, ...)
+        -- Another addon's message (most of what CHAT_MSG_ADDON brings) ends here, before anything else (#519).
+        if event == "CHAT_MSG_ADDON" and (...) ~= LootMaster.PREFIX then return end
         -- Runtime kill-switch: when the module is toggled off in Settings,
         -- ignore all loot events immediately (no /reload needed).
         if not LootMaster:IsModuleEnabled() then return end

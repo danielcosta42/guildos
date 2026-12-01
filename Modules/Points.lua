@@ -445,15 +445,51 @@ local function bucketAdd(k, op)
     cell[1] = cell[1] + 1
     cell[2] = (cell[2] + tonumber(digest(op), 16)) % SUM_MOD
 end
+-- Each pool's list read as digests, kept beside it for the session (never saved): `hex` and `bin` (four
+-- bytes) of each op in the list's order, `has` the set of its four-byte digests and `binOf` each op's. Kept as
+-- the list grows (know) and rebuilt only when the list was changed some other way (a /reload, a load).
+local caches = setmetatable({}, { __mode = "k" })
+local function cacheOf(pool)
+    local k = knownOf(pool)
+    local c = caches[pool]
+    if c and c.list == k.list and c.n == #k.list and c.last == k.list[#k.list] then return c end
+    c = { list = k.list, hex = {}, bin = {}, has = {}, binOf = {}, n = #k.list, last = k.list[#k.list] }
+    for i, op in ipairs(k.list) do
+        local hx = digest(op)
+        local b = digestBytes(hx)
+        c.hex[i], c.bin[i], c.has[b], c.binOf[op] = hx, b, true, b
+    end
+    caches[pool] = c
+    return c
+end
+-- The four-byte digest of `op`, from `c` (cacheOf) when the pool lists it.
+local function binOf(c, op)
+    return (c and c.binOf[op]) or digestBytes(digest(op))
+end
+
 -- `adopted`: an op taken with a snapshot's standings, whose buckets come whole with it.
 local function know(pool, op, adopted)
     if type(op) ~= "string" then return end
     local k = knownOf(pool)
+    local c = caches[pool]
+    if c and not (c.list == k.list and c.n == #k.list and c.last == k.list[#k.list]) then c = nil end
     k.list[#k.list + 1] = op
     if not adopted then bucketAdd(k, op) end
+    if c then
+        local hx = digest(op)
+        local b = digestBytes(hx)
+        c.n = c.n + 1
+        c.hex[c.n], c.bin[c.n], c.has[b], c.binOf[op], c.last = hx, b, true, b, op
+    end
     while #k.list > KNOWN_MAX do
         local gone = table.remove(k.list, 1)
         k.floor = math.max(tonumber(k.floor) or 0, opTime(gone))
+        if c then
+            local b = table.remove(c.bin, 1)
+            table.remove(c.hex, 1)
+            c.has[b], c.binOf[gone] = nil, nil
+            c.n = c.n - 1
+        end
     end
 end
 
@@ -461,15 +497,18 @@ end
 -- them applied), every other op it lists as a digest, the second its list vouches from (`opsSince`: every op
 -- it holds from then is listed; nil, every op it ever held), the second from which whole buckets are listed
 -- (`opsCut`), and the buckets themselves.
+local scratchOlder = {}
 function Points:SnapshotOps(pool)
     local k = knownOf(pool)
+    local c = cacheOf(pool)
     local n = #k.list
     local first = math.max(1, n - KNOWN_SEND + 1)
-    local ops, older = {}, {}
+    local ops, older, m = {}, scratchOlder, 0
     for i = 1, n do
         local op = k.list[i]
-        if i >= first and op:sub(1, 1) ~= "#" then ops[#ops + 1] = op else older[#older + 1] = digestBytes(digest(op)) end
+        if i >= first and op:byte(1) ~= 35 then ops[#ops + 1] = op else m = m + 1; older[m] = c.bin[i] end
     end
+    for i = #older, m + 1, -1 do older[i] = nil end
     local floor = tonumber(k.floor) or 0
     local since = floor > 0 and floor + 1 or nil
     local horizon = math.floor((GetServerTime() - BUCKET_KEEP) / BUCKET)
@@ -484,34 +523,48 @@ function Points:SnapshotOps(pool)
     }
 end
 
--- What a snapshot or a probe says its sender holds, read: `held(op)` and its figures. nil without ops (a
--- client from before).
-function Points:ReadHeld(d)
+-- What a snapshot or a probe says its sender holds, read for `pool`: `held(op)` and its figures. nil
+-- without ops (a client from before). Its tables are reused by the next read: what must outlive it is copied.
+local scratch = { have = {}, theirs = {}, hashed = {}, buckets = {} }
+local function clear(t) for key in pairs(t) do t[key] = nil end end
+function Points:ReadHeld(d, pool)
     if type(d.ops) ~= "table" then return nil end
-    local have, theirs, hashed = {}, {}, {}
+    local have, theirs, hashed, buckets = scratch.have, scratch.theirs, scratch.hashed, scratch.buckets
+    clear(have); clear(hashed); clear(buckets)
+    for i = #theirs, 1, -1 do theirs[i] = nil end
     for i, op in ipairs(d.ops) do
         if i > KNOWN_SEND * 2 then break end
         if type(op) == "string" and #op <= 64 and not have[op] then
             have[op] = true
             theirs[#theirs + 1] = op
-            hashed[digest(op)] = true
         end
     end
+    -- Keyed by the four bytes as they came: no digest is formatted for an op this pool does not ask about.
     local blob = type(d.opsHash) == "string" and d.opsHash:sub(1, KNOWN_MAX * 4) or ""
-    for i = 1, #blob - 3, 4 do hashed[bytesDigest(blob:sub(i, i + 3))] = true end
-    local buckets = {}
+    for i = 1, #blob - 3, 4 do hashed[blob:sub(i, i + 3)] = true end
     for i, cell in ipairs(type(d.opsBuckets) == "table" and d.opsBuckets or {}) do
         if i > 20000 then break end
         if type(cell) == "table" and tonumber(cell[1]) and tonumber(cell[2]) and tonumber(cell[3]) then
-            buckets[tonumber(cell[1])] = { tonumber(cell[2]), tonumber(cell[3]) }
+            local mine = buckets[tonumber(cell[1])]
+            if mine then mine[1], mine[2] = tonumber(cell[2]), tonumber(cell[3])
+            else buckets[tonumber(cell[1])] = { tonumber(cell[2]), tonumber(cell[3]) } end
         end
     end
-    return {
-        held = function(op) return have[op] or hashed[digest(op)] or false end,
-        have = have, theirs = theirs, hashed = hashed, since = tonumber(d.opsSince),
-        cut = tonumber(d.opsCut) or 0, buckets = buckets, from = tonumber(d.opsFrom) or 0,
-        bucketed = type(d.opsBuckets) == "table",
-    }
+    local c = pool and cacheOf(pool)
+    local h = scratch.h or {}
+    scratch.h = h
+    h.have, h.theirs, h.hashed, h.buckets = have, theirs, hashed, buckets
+    h.since, h.cut, h.from = tonumber(d.opsSince), tonumber(d.opsCut) or 0, tonumber(d.opsFrom) or 0
+    h.bucketed = type(d.opsBuckets) == "table"
+    -- Each op of the full list counts by its digest too (an op this pool lists by digest only).
+    if not h.wholeBins then h.wholeBins = {} end
+    clear(h.wholeBins)
+    for _, op in ipairs(theirs) do h.wholeBins[binOf(c, op)] = true end
+    h.held = h.held or function(op)
+        return h.have[op] or h.hashed[binOf(h.cache, op)] or h.wholeBins[binOf(h.cache, op)] or false
+    end
+    h.cache = c
+    return h
 end
 
 -- The entries of `pool`'s history that a snapshot's sender did not hold (`held` says no), oldest first.
@@ -2176,7 +2229,7 @@ function Points:OnSync(env, sender)
                 self.told[e.op] = GetTime()
             end
         end
-        if applied then self:Refresh() end
+        if applied then self:RefreshSoon() end
     elseif env.act == "cdelta" and type(d) == "table" and type(d.entries) == "table" then
         -- The counters' own entries (issue #334), each applied once like the points'.
         local applied = false
@@ -2191,7 +2244,7 @@ function Points:OnSync(env, sender)
                 end
             end
         end
-        if applied then self:Refresh() end
+        if applied then self:RefreshSoon() end
     elseif env.act == "qset" and type(d) == "table" and type(d.entries) == "table" then
         -- The queues' own entries (issue #337), each applied once; the newest order wins.
         local applied = false
@@ -2217,7 +2270,7 @@ function Points:OnSync(env, sender)
                 end
             end
         end
-        if applied then self:Refresh() end
+        if applied then self:RefreshSoon() end
     elseif (env.act == "snapshot" or env.act == "probe") and d then
         -- By the tag first (web #928): the core holding it here, whatever the sender calls it.
         local held = type(d.core) == "string" and d.core ~= "" and heldBy(d.coreTag)
@@ -2252,7 +2305,7 @@ end
 --     snapshot (never an answer: no ping-pong; nor a "sides" one, for the clients from before EPGP's two
 --     sides), and, when the sender holds ops this pool lacks, asks for them with a probe.
 function Points:TakeSnapshot(pool, d, domain, rev)
-    local h = self:ReadHeld(d)
+    local h = self:ReadHeld(d, pool)
     local known = knownOf(pool)
     local take = d.standings ~= nil and (self:Fresh(pool)
         or ((d.kind == "send" or d.kind == "answer") and h ~= nil and self:Covered(pool, h)))
@@ -2270,17 +2323,17 @@ function Points:TakeSnapshot(pool, d, domain, rev)
         if h then
             -- What the sender holds, this client holds now: never applied again when its entry arrives. Ops it
             -- named by digest only are listed and marked by their digest ("#"); its buckets come whole.
-            local listed = {}
-            for _, op in ipairs(known.list) do listed[digest(op)] = true end
+            local listed = cacheOf(pool).has
             for _, op in ipairs(h.theirs) do
-                if not listed[digest(op)] then know(pool, op, true); listed[digest(op)] = true end
+                if not listed[binOf(caches[pool], op)] then know(pool, op, true) end
                 self:MarkApplied(op, pool)
             end
-            for dg in pairs(h.hashed) do
-                if not listed[dg] then
-                    know(pool, "#" .. dg, true)
-                    self:MarkApplied("#" .. dg, pool)
-                end
+            local adoptBins = {}
+            for b in pairs(h.hashed) do if not cacheOf(pool).has[b] then adoptBins[#adoptBins + 1] = b end end
+            for _, b in ipairs(adoptBins) do
+                local dg = bytesDigest(b)
+                know(pool, "#" .. dg, true)
+                self:MarkApplied("#" .. dg, pool)
             end
             if h.bucketed then
                 known.buckets = {}
@@ -2316,17 +2369,16 @@ function Points:TakeSnapshot(pool, d, domain, rev)
         -- The sender holds ops this pool lacks: asked for (OnProbe answers), once things settle.
         if h and d.kind ~= "sides" and self:Behind(pool, h) then self:ProbeSoon(d.core) end
     end
-    self:Refresh()
+    self:RefreshSoon()
 end
 
 -- Whether the sender `h` describes holds ops this pool lacks: one of its listed ops (whole, or a digest
 -- from its cut on) not here, or a bucket before its cut where it holds more.
 function Points:Behind(pool, h)
     local k = knownOf(pool)
-    local mine = {}
-    for _, op in ipairs(k.list) do mine[digest(op)] = true end
+    local mine = cacheOf(pool).has
     for _, op in ipairs(h.theirs) do
-        if not mine[digest(op)] and not pool.appliedOps[op] then return true end
+        if not mine[binOf(caches[pool], op)] and not pool.appliedOps[op] then return true end
     end
     for b, theirs in pairs(h.buckets) do
         if b * BUCKET < h.cut then
@@ -2408,22 +2460,19 @@ end
 -- cancels the others' (a newer revision), the first entries told again spare the others' (`told`). At most
 -- once per prober every PROBE_GAP seconds.
 function Points:OnProbe(pool, d, domain, sender)
-    local h = self:ReadHeld(d)
+    local h = self:ReadHeld(d, pool)
     if not h or not GuildOS:IsOfficer() or not self:Ahead(pool, h) then return end
     self.answered = self.answered or {}
     local who, now = tostring(sender or "?") .. "|" .. domain, GetTime()
     if self.answered[who] and now - self.answered[who] < self.PROBE_GAP then return end
     self.answered[who] = now
     local superset = true
-    local mine = {}
-    for _, op in ipairs(knownOf(pool).list) do mine[digest(op)] = true end
-    local whole = {}
+    local c = cacheOf(pool)
     for _, op in ipairs(h.theirs) do
-        whole[digest(op)] = true
-        if not mine[digest(op)] and not pool.appliedOps[op] then superset = false end
+        if not c.has[binOf(c, op)] and not pool.appliedOps[op] then superset = false end
     end
-    for dg in pairs(h.hashed) do
-        if not whole[dg] and not mine[dg] and not pool.appliedOps["#" .. dg] then superset = false end
+    for b in pairs(h.hashed) do
+        if superset and not c.has[b] and not pool.appliedOps["#" .. bytesDigest(b)] then superset = false end
     end
     -- And beyond the prober's list, bucket by bucket: it holds no more than this pool, nor others as many.
     local buckets = knownOf(pool).buckets
@@ -2434,7 +2483,8 @@ function Points:OnProbe(pool, d, domain, sender)
         end
     end
     if superset then return self:Reconcile(d.core, domain, GuildOS.SyncService:GetRevision(domain, "standings")) end
-    local function tell() self:Resend(self:Missing(pool, h.held), d.core) end
+    local lines = self:Missing(pool, h.held)   -- now: `h` is the next read's once this returns
+    local function tell() self:Resend(lines, d.core) end
     if self.RECONCILE_WAIT > 0 and GuildOS.Compat and GuildOS.Compat.After then
         GuildOS.Compat.After(self.RECONCILE_WAIT + math.random(0, 3), tell)
     else
@@ -2585,4 +2635,16 @@ end
 ----------------------------------------------------------------------
 function Points:Refresh()
     if self.uiRefresh then GuildOS:SafeCall(self.uiRefresh) end
+end
+
+-- What the officers' sync changed (OnSync, TakeSnapshot): at most one redraw every half second (#519), so a
+-- burst of envelopes (a batch of entries, a probe's answer and the entries told again with it) redraws the
+-- window once, with the last state. What this client's own officer does redraws at once (Refresh).
+function Points:RefreshSoon()
+    if not self.uiRefresh then return end
+    if GuildOS.Coalesce and GuildOS.State and GuildOS.State.coalesce then
+        GuildOS:Coalesce("points", 0.5, function() self:Refresh() end)
+    else
+        self:Refresh()
+    end
 end

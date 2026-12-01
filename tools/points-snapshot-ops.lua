@@ -391,4 +391,22 @@ as("Ann", function()
   GuildOS.db.points.mode = "dkp"
 end)
 
+-- ── #519: what the sync changes redraws the window at most twice a second ──
+local redraws = 0
+P.uiRefresh = function() if player == "Bob" then redraws = redraws + 1 end end
+timers = {}
+for i = 1, 5 do
+  tick(); local m = #outbox
+  as("Ann", function() P:Award(K("Burst"), 1, "burst " .. i) end)
+  local env = take(m)[1]
+  GetTime = function() return 5000 + i * 0.01 end
+  deliver(env, "Bob")
+end
+local held = redraws
+for _, t in ipairs(timers) do as(t.who, t.fn) end
+timers = {}
+check(held == 1 and redraws == 2 and get("Bob", "Burst") == 5, "five envelopes in a burst redraw once, then once with the last state: "
+  .. held .. ", " .. redraws)
+P.uiRefresh = nil
+
 print(("points-snapshot-ops: %d checks passed"):format(checks))
