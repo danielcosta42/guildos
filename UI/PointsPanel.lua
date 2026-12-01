@@ -96,11 +96,13 @@ function GuildOS:BuildLootAccounts(panel)
     local shownAcct = nil
     local settingsOpen = false
 
-    -- The core picked may be gone since (renamed or closed on Discord, by another officer, #339): the
-    -- guild's then, as SetScope does, and never a read of a pool that is no one's.
+    -- The core picked may be renamed since (on Discord, by another officer, #339): the same core under
+    -- its new name (GuildOS:ScopeNow, review of web #928). Closed or deleted, the guild's then, as SetScope
+    -- does, and never a read of a pool that is no one's.
     local function scopeHolds()
-        if scope ~= "" and not (GuildOS.db.cores and GuildOS.db.cores[scope]) then scope = ""; return false end
-        return true
+        local was = scope
+        scope = GuildOS:ScopeNow(scope)
+        return was == "" or scope ~= ""
     end
     local function inScope(fn, ...) return P:InCore(scope, fn, ...) end
     local function ruleOf() return GuildOS.LootRule and GuildOS.LootRule:For(scope) end
@@ -741,8 +743,7 @@ function GuildOS:BuildLootAccounts(panel)
     acctDD.onSelect = function(_, v) shownAcct = v or nil; refresh() end
 
     panel.SetScope = function(v)
-        if v ~= "" and not (GuildOS.db.cores and GuildOS.db.cores[v]) then v = "" end
-        scope = v
+        scope = GuildOS:ScopeNow(v)
         refresh()
     end
     panel.Refresh = refresh

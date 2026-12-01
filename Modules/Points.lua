@@ -73,6 +73,33 @@ local QUEUE_KEY_MAX = 64          -- bytes of a player's key in a queue
 ----------------------------------------------------------------------
 -- A group whose points go to its elenco's pool (issue #352, CoreManager:PoolOwner) reads and writes the
 -- elenco's: its own name never names a pool then, here or in what is told to the other officers.
+-- A core's Discord tag goes with its name on every entry and snapshot this client sends (`coreTag`,
+-- web #928): the name alone is the sender's, and after two cores swapped names on Discord the old "Alfa"
+-- is the other core here. A receiver goes by the tag first, the core holding it here whatever it is
+-- called; by the name only when there is no tag (a client from before, a core of the officers'). A
+-- client from before ignores the field.
+local function tagOf(name)
+    local CM = GuildOS.CoreManager
+    return CM and CM.TagOf and CM:TagOf(name) or nil
+end
+local function heldBy(tag)
+    local CM = GuildOS.CoreManager
+    return type(tag) == "string" and tag ~= "" and CM and CM.TagHolder and CM:TagHolder(tag) or nil
+end
+local function stamp(e)
+    if type(e) == "table" and type(e.core) == "string" and e.core ~= "" then e.coreTag = tagOf(e.core) end
+    return e
+end
+local function publish(act, data, opts)
+    if type(data) == "table" and type(data.entries) == "table" then
+        for _, e in ipairs(data.entries) do stamp(e) end
+    elseif type(data) == "table" then
+        stamp(data)
+    end
+    GuildOS.SyncService:Publish("points", act, data, opts)
+end
+Points.Publish = publish   -- tools/core-rename-follow.lua
+
 local function ownerOf(name)
     local CM = GuildOS.CoreManager
     if CM and CM.PoolOwner and type(name) == "string" and name ~= "" then return CM:PoolOwner(name) end
@@ -394,7 +421,7 @@ end
 
 local function publishDelta(entries)
     if canTell() then
-        GuildOS.SyncService:Publish("points", "delta", { entries = entries })
+        publish("delta", { entries = entries })
     end
 end
 
@@ -1204,7 +1231,7 @@ function Points:AddCounter(acct, key, delta, reset, per, op)
     if not self:ApplyCounterEntry(e) then return nil end
     self:MarkApplied(e.op)
     if GuildOS:IsOfficer() and canTell() then
-        GuildOS.SyncService:Publish("points", "cdelta", { entries = { e } })
+        publish("cdelta", { entries = { e } })
     end
     self:Refresh()
     return e
@@ -1241,7 +1268,7 @@ function Points:EarnCounters(auto, keys, tag)
         end
     end
     if #entries > 0 then
-        if canTell() then GuildOS.SyncService:Publish("points", "cdelta", { entries = entries }) end
+        if canTell() then publish("cdelta", { entries = entries }) end
         self:Refresh()
     end
     return #entries
@@ -1374,7 +1401,7 @@ function Points:EarnItemBonuses(session, keys, night)
         end
     end
     if #entries > 0 then
-        if canTell() then GuildOS.SyncService:Publish("points", "cdelta", { entries = entries }) end
+        if canTell() then publish("cdelta", { entries = entries }) end
         self:Refresh()
     end
     return #entries
@@ -1530,7 +1557,7 @@ function Points:SetQueue(acct, list)
     if not self:ApplyQueueEntry(e, pool) then return nil end
     self:MarkApplied(e.op, pool)
     if GuildOS:IsOfficer() and canTell() then
-        GuildOS.SyncService:Publish("points", "qset", { entries = { e } })
+        publish("qset", { entries = { e } })
     end
     self:Refresh()
     return e
@@ -1788,11 +1815,17 @@ function Points:CoreNamed(name)
     return (not many) and found or nil
 end
 
+-- The core an entry names: the one holding its tag here when it carries one (web #928), else by its
+-- name (CoreNamed).
+function Points:CoreOf(core, tag)
+    return heldBy(tag) or self:CoreNamed(core)
+end
+
 -- The pool an entry naming `core` goes to: the guild's for none, the core's this client has for it
--- (CoreNamed), nil while it has none.
-local function poolFor(core)
+-- (CoreOf: by its tag, else its name), nil while it has none.
+local function poolFor(core, tag)
     if core == nil or core == "" then return Points:GetDBForCore(core) end
-    local here = Points:CoreNamed(core)
+    local here = Points:CoreOf(core, tag)
     return here and Points:GetDBForCore(here) or nil
 end
 
@@ -1830,7 +1863,9 @@ function Points:ReplayWaiting(coreName)
     if not self:GetDBForCore(coreName) then return 0 end
     local names = {}
     for name, list in pairs(w) do
-        if type(list) == "table" and self:CoreNamed(name) == coreName then names[#names + 1] = name end
+        local first = type(list) == "table" and type(list[1]) == "table" and type(list[1].e) == "table" and list[1].e
+        local here = first and heldBy(first.coreTag) or (type(list) == "table" and self:CoreNamed(name))
+        if here == coreName then names[#names + 1] = name end
     end
     table.sort(names)
     local since, n = GetServerTime() - WAIT_AGE, 0
@@ -1861,7 +1896,9 @@ function Points:ReplayAllWaiting()
         if type(name) ~= "string" or last < since then w[name] = nil else names[#names + 1] = name end
     end
     for _, name in ipairs(names) do
-        local here = self:CoreNamed(name)
+        local list = w[name]
+        local first = type(list) == "table" and type(list[1]) == "table" and type(list[1].e) == "table" and list[1].e
+        local here = (first and heldBy(first.coreTag)) or self:CoreNamed(name)
         if here then self:ReplayWaiting(here) end
     end
     if GuildOS.db.pointsWaiting and next(GuildOS.db.pointsWaiting) == nil then GuildOS.db.pointsWaiting = nil end
@@ -1874,7 +1911,7 @@ function Points:OnSync(env)
         for _, e in ipairs(d.entries) do
             e.key = GuildOS:LocalMemberKey(e.key)   -- the sending officer's key, as this client's (#97)
             -- A core this client does not have (yet): kept, never marked, so it lands once it arrives.
-            local pool = poolFor(e.core)
+            local pool = poolFor(e.core, e.coreTag)
             if not pool then keepForLater("delta", e) end
             if pool and e.op and not pool.appliedOps[e.op] then
                 self:ApplyEntry(e, pool)
@@ -1889,7 +1926,7 @@ function Points:OnSync(env)
         for _, e in ipairs(d.entries) do
             if type(e) == "table" and type(e.key) == "string" and type(e.op) == "string" then
                 e.key = localCounterKey(e.key)
-                local pool = poolFor(e.core)
+                local pool = poolFor(e.core, e.coreTag)
                 if not pool then keepForLater("cdelta", e) end
                 if pool and not pool.appliedOps[e.op] then
                     applied = self:ApplyCounterEntry(e, pool) or applied
@@ -1903,11 +1940,11 @@ function Points:OnSync(env)
         local applied = false
         for _, e in ipairs(d.entries) do
             if type(e) == "table" and type(e.op) == "string" and type(e.list) == "table" then
-                local pool = poolFor(e.core)
+                local pool = poolFor(e.core, e.coreTag)
                 if not pool then keepForLater("qset", e) end
                 -- A group's own queue, from a client that does not know it uses its elenco's (#352): as
                 -- with its snapshot, the elenco's queue here is not the group's and is left alone.
-                local here = pool and type(e.core) == "string" and e.core ~= "" and self:CoreNamed(e.core)
+                local here = pool and type(e.core) == "string" and e.core ~= "" and self:CoreOf(e.core, e.coreTag)
                 if here and ownerOf(here) ~= here then
                     self:MarkApplied(e.op, pool)
                 elseif pool and not pool.appliedOps[e.op] then
@@ -1925,6 +1962,9 @@ function Points:OnSync(env)
         end
         if applied then self:Refresh() end
     elseif env.act == "snapshot" and d then
+        -- By the tag first (web #928): the core holding it here, whatever the sender calls it.
+        local held = type(d.core) == "string" and d.core ~= "" and heldBy(d.coreTag)
+        if held then d.core = held end
         -- A group's own pool, from a client that does not know it uses its elenco's (#352): the elenco's
         -- standings here are not the group's, and are left alone.
         if ownerOf(d.core) ~= d.core then return end
@@ -1982,7 +2022,7 @@ function Points:BroadcastSnapshot(coreName)
     if pool.nowhere then return end   -- a core this client does not have: nothing of its own to tell
     local domain = (coreName ~= "") and ("points:" .. coreName) or "points"
     local rev = GuildOS.SyncService:NextRevision(domain, "standings")
-    GuildOS.SyncService:Publish("points", "snapshot", {
+    publish("snapshot", {
         core     = coreName,
         mode     = pool.mode,
         config   = pool.config,

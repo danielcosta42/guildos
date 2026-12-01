@@ -518,21 +518,35 @@ local function lootTab(UI)
   click(acc, "Back to the standings")
 
   -- The core picked is renamed while the tab is open (another officer, or the Discord's rename by
-  -- moveCore, #339): the next refresh is on the guild's, it neither throws nor makes the old core again.
+  -- moveCore, #339): the next refresh is on the same core under its new name (review of web #928; it
+  -- fell back to the guild's), it neither throws nor makes the old core again. The Rule tab too.
   for _, linked in ipairs({ false, true }) do
+    GuildOS:RefreshLootRuleTab(rule.content, "Alpha")
     check(CM:Rename("Alpha", "Alpha2"), "the core renamed")
     GuildOS.db.coreLink = linked and { since = 1 } or nil
     local ok, err = pcall(acc.Refresh)
     check(ok, "the accounts refresh after the core's rename (linked " .. tostring(linked) .. "): " .. tostring(err))
-    check(acc.Scope() == "" and GuildOS.db.cores.Alpha == nil,
-      "on the guild's, the old name not made again (linked " .. tostring(linked) .. ")")
+    check(acc.Scope() == "Alpha2" and GuildOS.db.cores.Alpha == nil,
+      "on the renamed core, the old name not made again (linked " .. tostring(linked) .. "): " .. tostring(acc.Scope()))
     click(acc, "Account settings")
     click(acc, "Back to the standings")
     check(GuildOS.db.cores.Alpha == nil, "nor by the settings")
+    GuildOS:RefreshLootRuleTab(rule.content)
+    check(rule.content.__lootScope == "Alpha2", "the Rule tab follows the rename too: " .. tostring(rule.content.__lootScope))
     GuildOS.db.coreLink = nil
     check(CM:Rename("Alpha2", "Alpha"), "and back")
-    acc.SetScope("Alpha")
+    acc.Refresh()
+    check(acc.Scope() == "Alpha", "and follows it back")
   end
+  -- A core no one answers to any more (deleted): the guild's.
+  check(CM:Create("Omega") and CM:Rename("Omega", "Omega2"), "another core, renamed")
+  acc.SetScope("Omega2")
+  check(CM:Delete("Omega2"), "and deleted")
+  acc.Refresh()
+  check(acc.Scope() == "", "a deleted core's scope falls back to the guild's")
+  acc.SetScope("Omega")
+  check(acc.Scope() == "", "and so does its old name")
+  acc.SetScope("Alpha")
 
   -- Points for bank donations (Snuchyboochy): on the guild's own pool only, turned on with a rate and a reason.
   GuildOS.GuildBank = { Store = function() return { ledger = {} } end }

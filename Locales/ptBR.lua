@@ -2441,6 +2441,7 @@ L["Fit to plan"] = "Ajustar ao plano"
 L["Remove %d who are not in the plan?\n%s"] = "Tirar %d que não estão no plano?\n%s"
 -- The site's cores in the game (issue #293)
 L["This core is managed on guildos.me and its Discord: rename it there."] = "Este core é gerido no guildos.me e no Discord dele: renomeie lá."
+L["The core %s is called %s on Discord now, but another core here has that name: it keeps its own until that one is renamed or deleted."] = "O core %s agora se chama %s no Discord, mas outro core aqui tem esse nome: ele mantém o próprio até que aquele seja renomeado ou excluído."
 L["This core is managed on guildos.me and its Discord: close it there."] = "Este core é gerido no guildos.me e no Discord dele: feche lá."
 L["Managed on guildos.me and Discord: name, members and closing are changed there."] = "Gerido no guildos.me e no Discord: nome, membros e fechamento mudam lá."
 L["Only on this client."] = "Só neste cliente."
