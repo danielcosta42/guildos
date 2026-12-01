@@ -92,7 +92,7 @@ do
     GetSortedNames = function() return { "Ash", "Ember" } end,
     GetMembers = function(_, n) return members[n] end,
     GetRaidSize = function(_, n) return n == "Ember" and 20 or 10 end,
-    RaidTargets = function(_, s) return s == 20 and { tank = 2, healer = 5, mdps = 6, rdps = 7 } or { tank = 2, healer = 2, mdps = 3, rdps = 3 } end,
+    RaidTargets = function(_, n) return n == "Ember" and { tank = 2, healer = 5, mdps = 6, rdps = 7 } or { tank = 2, healer = 2, mdps = 3, rdps = 3 } end,
   }
   local rows = R:WithSeats(R:GetReport())
   local of = function(name)

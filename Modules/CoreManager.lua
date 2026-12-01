@@ -144,9 +144,23 @@ function CoreManager:NextRaidSize(size)
     end
 end
 
-function CoreManager:RaidTargets(size)
+-- The composition a core plans for. `of` is a size (a size this game lacks reads as the default) or a
+-- core's name: that core's size, with the targets the site set for it (web #911, `roleTargets`, see
+-- RoleTargetsOf) when they still add up to its size here, else the size's own. The site says dps as
+-- one number; it is split into melee and ranged as the size's own targets split theirs, rounded to
+-- the nearest, ranged taking the rest (25's 9:8 makes 15 dps 8 melee and 7 ranged).
+function CoreManager:RaidTargets(of)
+    local size = of
+    if type(of) == "string" then size = self:GetRaidSize(of) end
     local _, default = sizesOfThisGame()
-    return self.RAID_TARGETS[isSizeOfThisGame(size) and size or default]
+    local base = self.RAID_TARGETS[isSizeOfThisGame(size) and size or default]
+    if type(of) ~= "string" then return base end
+    local core = GuildOS.db and GuildOS.db.cores and GuildOS.db.cores[of]
+    local t = type(core) == "table" and core.discordTag and core.roleTargets
+    if type(t) ~= "table" or t.tank + t.healer + t.dps ~= size then return base end
+    local split = base.mdps + base.rdps
+    local mdps = split > 0 and math.floor(t.dps * base.mdps / split + 0.5) or 0
+    return { tank = t.tank, healer = t.healer, mdps = mdps, rdps = t.dps - mdps }
 end
 
 -- The role a member starts in on the core screen; `key` lets a retail spec decide (DefaultRole).
@@ -1530,7 +1544,7 @@ end
 -- playing it; the total is what the size still has room for, whatever the roles say.
 function CoreManager:OpenSlots(coreName)
     local size = self:GetRaidSize(coreName)
-    local T = self:RaidTargets(size)
+    local T = self:RaidTargets(coreName)
     local comp = self:GetComposition(coreName)
     local out = { total = math.max(0, size - comp.total) }
     for _, role in ipairs({ "tank", "healer", "mdps", "rdps" }) do
@@ -1751,6 +1765,22 @@ end
 ----------------------------------------------------------------------
 local TREE_DEPTH = 3
 
+-- The role targets a site's core entry says (web #911): `targets`, { tank, healer, dps } of whole
+-- numbers from 0 that add up to its `size`, dps being melee and ranged together. Taken whole or not
+-- at all: a key missing, a number that is not a whole one from 0 (a string "2" included), or a sum
+-- other than the size, and the core plans with its size's own (nil).
+local function isCount(n)
+    return type(n) == "number" and n >= 0 and n == math.floor(n) and n < 1000
+end
+function CoreManager.RoleTargetsOf(c)
+    local t = type(c) == "table" and c.targets
+    if type(t) ~= "table" then return nil end
+    local tank, healer, dps = t.tank, t.healer, t.dps
+    if not (isCount(tank) and isCount(healer) and isCount(dps)) then return nil end
+    if tank + healer + dps ~= tonumber(c.size) then return nil end
+    return { tank = tank, healer = healer, dps = dps }
+end
+
 -- The elenco and pool a site's core entry (or another officer's list) says, checked: a tag of a few
 -- dozen bytes that is not the core's own, and "parent" or nothing.
 local function treeOf(c)
@@ -1897,6 +1927,7 @@ local function release(name, moved)
     if type(core) ~= "table" then return end
     core.discordTag, core.discordWaiting, core.linkAt, core.importedAt = nil, nil, nil, nil
     core.discordParent, core.pointsPool = nil, nil   -- the elenco is the Discord's too (#352)
+    core.roleTargets = nil   -- and its role targets (web #911)
     -- Whoever MigrateGuests made a guest is a member of the officers' core again, as before the link; a
     -- guest an officer added as one stays a guest. An officer on an earlier build of this version sent
     -- the migrated without `migrated`: they are the guests marked to stay that nobody added (AddGuest
@@ -1951,6 +1982,7 @@ local function moveTag(self, coreName, tag, linkAt)
         end
         core.discordWaiting = old.discordWaiting
         core.discordParent, core.pointsPool = old.discordParent, old.pointsPool   -- the elenco rides with the tag (#352)
+        core.roleTargets = old.roleTargets   -- and the role targets (web #911)
         self:SetRaidSize(coreName, self:GetRaidSize(from))
         release(from, true)
     end
@@ -1978,7 +2010,10 @@ end
 -- `tree` is its elenco and pool (treeOf, #352): nil leaves them as they are (a list from an officer's
 -- client from before them, which says nothing of either).
 -- Returns how many joined, left and were taken over.
-function CoreManager:SyncDiscordCore(coreName, list, size, tag, waiting, tree)
+-- `targets` is the core's role targets as the site sent them (raw, checked by RoleTargetsOf): nil
+-- leaves them as they are (a list from an officer's client from before web #911), false or a table
+-- that fails the check clears them, so the core plans with its size's own.
+function CoreManager:SyncDiscordCore(coreName, list, size, tag, waiting, tree, targets)
     for name, other in pairs(GuildOS.db.cores) do
         if name ~= coreName and type(other) == "table" and other.discordTag == tag then release(name, true) end
     end
@@ -1989,6 +2024,7 @@ function CoreManager:SyncDiscordCore(coreName, list, size, tag, waiting, tree)
     if type(tree) == "table" then core.discordParent, core.pointsPool = tree.parent, tree.pool end
     core.importedAt = GetServerTime()   -- when this client last took the Discord's list for it (#347)
     if tonumber(size) then self:SetRaidSize(coreName, tonumber(size)) end
+    if targets ~= nil then core.roleTargets = CoreManager.RoleTargetsOf({ targets = targets, size = size }) end
     local members, incoming, added, removed, adopted = self:GetMembers(coreName), {}, 0, 0, 0
     for _, m in ipairs(list) do
         local key = type(m) == "table" and localKey(m.key)
@@ -2099,12 +2135,15 @@ function CoreManager:ImportFromSite(data, at, received)
             local linked = GuildOS.db.cores[name].discordTag == c.tag
             -- A package from before #352 says nothing of either: no elenco, its own pool.
             local tree = treeOf(c)
-            local added, removed, adopted = self:SyncDiscordCore(name, c.members, c.size, c.tag, c.waiting, tree)
+            -- Role targets (web #911): absent, or not whole, the size's own.
+            local targets = CoreManager.RoleTargetsOf(c)
+            local added, removed, adopted = self:SyncDiscordCore(name, c.members, c.size, c.tag, c.waiting, tree,
+                targets or false)
             cores[#cores + 1] = {
                 name = name, added = added, removed = removed, adopted = adopted,
                 list = c.members, size = self:GetRaidSize(name), tag = c.tag, waiting = namesOnly(c.waiting), at = at,
                 linkAt = GuildOS.db.cores[name].linkAt, discordName = c.name,
-                parent = tree.parent or "", pool = tree.pool or "own",
+                parent = tree.parent or "", pool = tree.pool or "own", targets = targets or false,
                 quiet = not (created or not linked or added > 0 or removed > 0 or adopted > 0),
             }
         end
@@ -2250,6 +2289,7 @@ function CoreManager:SendDiscordChanges()
                 coreName = c.name, list = c.list, size = c.size, tag = c.tag, waiting = c.waiting, at = c.at,
                 linkAt = c.linkAt, discordName = c.discordName, seenAt = self:LinkSeenAt(),
                 parent = c.parent, pool = c.pool,   -- the elenco (#352); a client from before ignores both
+                targets = c.targets,   -- the role targets (web #911), false for none; a client from before ignores it
             })
         end
     end
@@ -2288,6 +2328,7 @@ function CoreManager:BackfillDiscord()
                 coreName = name, list = discordPeople(self, name), size = self:GetRaidSize(name), tag = core.discordTag,
                 waiting = core.discordWaiting, at = at, linkAt = core.linkAt, discordName = core.discordName,
                 seenAt = self:LinkSeenAt(), parent = core.discordParent or "", pool = core.pointsPool or "own",
+                targets = core.roleTargets or false,
             })
         end
     end
@@ -2452,7 +2493,8 @@ function CoreManager:InitSync()
                     local name = followName(self, (coreFor(self, { tag = d.tag, name = d.coreName })), d.discordName)
                     -- The elenco only from a client that says it (#352): one from before sends no `pool`.
                     local tree = d.pool ~= nil and treeOf(d) or nil
-                    self:SyncDiscordCore(name, d.list, d.size, d.tag, d.waiting, tree)
+                    -- Role targets (web #911) only from a client that says them: one from before sends none.
+                    self:SyncDiscordCore(name, d.list, d.size, d.tag, d.waiting, tree, d.targets)
                     linkOn(sane(d.seenAt))
                     self:MigrateGuests(name)
                     replayWaiting(name)
