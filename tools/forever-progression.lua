@@ -71,6 +71,8 @@ local function load(game)
   dofile(ADDON .. "/Core/Utils.lua")
   dofile(ADDON .. "/Modules/CoreManager.lua")
   dofile(ADDON .. "/Modules/RaidTracker.lua")
+  -- Fixtures of a handful of raiders: the busiest-snapshot floor has its own harness (raid-small-visit.lua).
+  GuildOS.RaidTracker.PROGRESSION_MIN_PEOPLE = 1
   GuildOS.db = { settings = {}, members = {}, altLinks = {}, cores = {},
                 raidTracker = { sessions = {}, attendance = {}, deletedSessions = {}, currentGroupTag = "" } }
   GuildOS.CommSystem = { MSG_TYPES = { RAID_DATA = "RD" }, SendMessage = function(_, _, data) sentData = data end }

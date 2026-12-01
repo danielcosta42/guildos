@@ -289,7 +289,7 @@ function SpecChecker:ScanGroup()
     for i = 1, numMembers do
         local unit = isRaid and ("raid" .. i) or ("party" .. i)
         if UnitExists(unit) and UnitIsConnected(unit) then
-            local name, realm = GuildOS.Compat.UnitIdentity(unit)
+            local name, realm = GuildOS.Compat.UnitWholeName(unit)
             if name then
                 realm = (realm and realm ~= "") and realm or GetRealmName()
                 local key = GuildOS:GetPlayerKey(name, realm)

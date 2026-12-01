@@ -253,9 +253,11 @@ function PugInspector:_GroupMembers()
             local name, _, _, _, _, classFile = GetRaidRosterInfo(i)
             -- A name the client keeps secret cannot be matched; that member is skipped (issue #184).
             if name and not GuildOS.Compat.IsSecret(name, classFile) then
-                local short = name:match("^([^-]+)") or name
+                -- On WoW: Forever the hyphen is the surname's ("Ana-Lima" is "Ana Lima"), never a realm's.
+                local short = GuildOS:ShortName(name) or name
                 if not GuildOS.Compat.IsPlayer("raid" .. i) then
-                    out[#out + 1] = { name = short, full = name, class = classFile or "" }
+                    local full = (GuildOS.Client.has and GuildOS.Client.has.surnames) and short or name
+                    out[#out + 1] = { name = short, full = full, class = classFile or "" }
                 end
             end
         end
@@ -263,11 +265,11 @@ function PugInspector:_GroupMembers()
         for i = 1, (GetNumGroupMembers() or 1) - 1 do
             local unit = "party" .. i
             if UnitExists(unit) then
-                local nm, realm, cf = GuildOS.Compat.UnitIdentity(unit)
+                local nm, realm, cf = GuildOS.Compat.UnitWholeName(unit)
                 if nm then
                     -- Retail: a connected realm's member keeps their realm (issue #184).
                     local full = (GuildOS.Client.isRetail and realm and realm ~= "") and GuildOS:GetPlayerKey(nm, realm) or nm
-                    out[#out + 1] = { name = nm:match("^([^-]+)") or nm, full = full, class = cf or "" }
+                    out[#out + 1] = { name = GuildOS:ShortName(nm) or nm, full = full, class = cf or "" }
                 end
             end
         end

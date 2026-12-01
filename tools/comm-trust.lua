@@ -94,6 +94,16 @@ for _, t in ipairs({ "LP", "TR", "RD" }) do
   check(got[t] == 1, t .. " from an officer is handled")
 end
 
+-- A raid data broadcast this client cannot take is contained: the error is recorded, never raised
+-- out of the receive (the Raid tracker switched off, feature-off).
+local spyRT = GuildOS.RaidTracker
+GuildOS.RaidTracker = { HandleIncoming = function() error("raidTracker is nil") end,
+                        HandleDeleteIncoming = function() error("raidTracker is nil") end }
+local okRD = pcall(receive, "RD", "x", OFFICER)
+local okDel = pcall(receive, "RX", "x", OFFICER)
+check(okRD and okDel, "a raid data or raid delete handler that raises does not break the receive")
+GuildOS.RaidTracker = spyRT
+
 -- The officers' notes over the OFFICER addon channel only (#430): an officer's there; a member's never. Over
 -- GUILD, "ON" from an officer on a client before #430 is still read (transition); "OA" is not.
 for _, t in ipairs({ "ON", "OA" }) do

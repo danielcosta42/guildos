@@ -118,7 +118,8 @@ function RaidTools:GetSource()
             local name, _, _, _, _, classFile = GetRaidRosterInfo(i)
             -- A member the client keeps secret cannot be matched or counted (issue #184).
             if name and not GuildOS.Compat.IsSecret(name, classFile) then
-                list[#list + 1] = { name = name:match("^([^-]+)") or name, class = classFile or "" }
+                -- Without the realm; on WoW: Forever the hyphen is the surname's ("Ana-Lima" is "Ana Lima").
+                list[#list + 1] = { name = GuildOS:ShortName(name) or name, class = classFile or "" }
             end
         end
         return list, L["Current raid"]
@@ -128,7 +129,7 @@ function RaidTools:GetSource()
         for i = 1, (GetNumGroupMembers() or 1) - 1 do
             local unit = "party" .. i
             local nm, _, cf
-            if UnitExists(unit) then nm, _, cf = GuildOS.Compat.UnitIdentity(unit) end
+            if UnitExists(unit) then nm, _, cf = GuildOS.Compat.UnitWholeName(unit) end
             if nm then
                 list[#list + 1] = { name = nm, class = cf or "" }
             end
@@ -430,8 +431,8 @@ end
 
 local function shortName(name)
     if type(name) ~= "string" then return "?" end
-    if GuildOS.Client.has and GuildOS.Client.has.surnames then return name end
-    return name:match("^([^-]+)") or name
+    -- WoW: Forever: the whole "First Surname", a hyphen read as the surname's space (GuildOS:ShortName).
+    return GuildOS:ShortName(name) or name
 end
 RaidTools.ShortName = shortName
 
@@ -463,11 +464,7 @@ local function groupIndex()
         for i = 1, (GetNumGroupMembers() or 1) - 1 do
             local unit = "party" .. i
             if UnitExists(unit) then
-                local nm, realm, cf = Compat.UnitIdentity(unit)
-                if GuildOS.Client.has and GuildOS.Client.has.surnames then
-                    if type(realm) == "string" and realm ~= "" and nm and not nm:find(" ", 1, true) then nm = nm .. " " .. realm end
-                    realm = nil
-                end
+                local nm, realm, cf = Compat.UnitWholeName(unit)
                 put(nm, realm, 1, nil, cf)
             end
         end

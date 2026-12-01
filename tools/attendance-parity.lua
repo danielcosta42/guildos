@@ -65,6 +65,10 @@ function LibStub() return nil end
 
 dofile(ADDON .. "/Modules/RaidTracker.lua")
 local RT = GuildOS.RaidTracker
+-- The fixtures' nights hold a handful of raiders each: the busiest-snapshot floor of a progression
+-- night (RaidTracker:IsProgressionNight) is left out here, so these answers stay the lockout and
+-- penalty rules the site checks. The floor has its own harness (raid-small-visit.lua).
+RT.PROGRESSION_MIN_PEOPLE = 1
 
 -- Two cores with different weights, because the whole reason the rules travel is
 -- that an officer can change them and the website cannot assume 10/10/10.

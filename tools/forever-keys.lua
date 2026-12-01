@@ -123,6 +123,15 @@ local seen
 GuildOS.PugInspector:Classify("Cherry Arrow-ClassicBetaPvE", { realm = GuildOS:GetClientRealm() or "", guildShort = {},
   altLinks = {}, noteFor = function(_, _, key) seen = key end })
 check(seen == expected, "forever: the group inspector keys a guildmate like the roster does")
+-- A raid line's hyphen is the surname's there, never a realm's: "Bia-Souza" is "Bia Souza".
+local saved = { IsInRaid, GetNumGroupMembers, GetRaidRosterInfo, UnitIsUnit }
+IsInRaid, GetNumGroupMembers = function() return true end, function() return 2 end
+GetRaidRosterInfo = function(i) return ({ "Bia-Souza", "Caio Reis" })[i], 0, 1, 60, "Mage", "MAGE" end
+UnitIsUnit = function() return false end
+local gm = GuildOS.PugInspector:_GroupMembers()
+check(gm[1] and gm[1].name == "Bia Souza" and gm[1].full == "Bia Souza" and gm[2].name == "Caio Reis",
+  "forever: the group inspector reads a raid line's hyphen as the surname's space")
+IsInRaid, GetNumGroupMembers, GetRaidRosterInfo, UnitIsUnit = saved[1], saved[2], saved[3], saved[4]
 
 -- The in-game self-tests that key members still pass on Forever.
 local selfTests = {}
