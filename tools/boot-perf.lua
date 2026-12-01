@@ -14,10 +14,12 @@
 --   * the player is told of that copy once, COPY_NOTICE_DELAY after login, where to merge it, and never again for it;
 --   * the main windows, opened, closed, opened again and refreshed, make no new frame after their first drawing
 --     (GuildOS.framesMade);
+--   * each tab's first opening makes at most its budget of frames, its sub-tabs built only when they first show, a
+--     refresh before then raising nothing and a deep link building the one it names (issue #493);
 --   * the member history stays at its ceiling while the other officers' records arrive (MemberHistory.CapOnInsert).
 --
 --   luajit -e 'ADDON="."' tools/boot-perf.lua
---   BOOT_REPORT=1 ...   the slowest dispatches and the boot rows
+--   BOOT_REPORT=1 ...   the slowest dispatches, the boot rows and each tab's first opening (frames, KB)
 --
 -- Exits 1 on the first failed check.
 ADDON = ADDON or "."
@@ -201,6 +203,66 @@ function ALLOC_HARNESS(H)
   local UI = GuildOS.UI
   local tabs = { { "home" }, { "roster" }, { "guild", "calendar" }, { "guild", "chat" }, { "raids" }, { "recipes" },
     { "management" }, { "settings" }, { "loot", "history" }, { "groups" } }
+  -- Each tab's first opening, alone (issue #493): the frames it makes, within a budget each, and the Lua memory it
+  -- holds after a full collection (reported only: the timers that run meanwhile make it move a few hundred KB).
+  -- The sub-tabs are built the first time they show, so a tab makes the frames of the screen it opens on, not of
+  -- every screen it has.
+  local FIRST_BUILD = {   -- frames: what the tab measured here, with room to grow
+    -- Measured before issue #493: guild 171 frames, raids 116, management 421, recipes 70 (after: 26, 26, 87, 58).
+    home = 260, roster = 100, guild = 50, raids = 50, recipes = 80, management = 120, settings = 80, loot = 100,
+    groups = 140,
+  }
+  local firstBuild = {}
+  for _, t in ipairs({ { "home" }, { "roster" }, { "guild" }, { "raids" }, { "recipes" }, { "management" },
+    { "settings" }, { "loot" }, { "groups" } }) do
+    collectgarbage("collect")
+    local f0, k0 = GuildOS.framesMade, collectgarbage("count")
+    local ok, e = pcall(UI.OpenWindow, UI, t[1], t[2])
+    check(ok, "the window opens on " .. t[1] .. ": " .. tostring(e))
+    collectgarbage("collect")
+    local made, kb = GuildOS.framesMade - f0, collectgarbage("count") - k0
+    firstBuild[#firstBuild + 1] = string.format("  %-11s %4d frames %7.0f KB", t[1], made, kb)
+    local budget = FIRST_BUILD[t[1]]
+    check(made <= budget, t[1] .. " opens with at most " .. budget .. " new frames: " .. made)
+    for _ = 1, 2 do H.simSecond(H.SC.idle) end
+  end
+  if REPORT then print("first opening of each tab:\n" .. table.concat(firstBuild, "\n")) end
+
+  -- ── The sub-tabs, built when first shown (issue #493) ──
+  local win = GuildOS.RosterFrame
+  local raids, mgmt, guild = win.tabPanels.raids, win.tabPanels.management, win.tabPanels.guild
+  local function raidSub(key)
+    for _, st in ipairs(raids.subTabs) do if st.key == key then return st end end
+  end
+  for _, key in ipairs({ "raiders", "cores", "audit", "raidtools" }) do
+    check(not raidSub(key).built, "Raids › " .. key .. " is not built before it opens")
+  end
+  for key, info in pairs(mgmt.subPanels) do
+    check((key == "ranks") == (info.built == true), "Officers' Room › " .. key .. (key == "ranks" and " is built with the room" or " waits until it opens"))
+  end
+  check(not guild.subPanels.chat.built and not guild.subPanels.cta.built, "Guild opens on its calendar alone")
+  -- What the modules call meanwhile raises nothing.
+  local okRefresh = pcall(function()
+    GuildOS:RefreshRosterUI()
+    if GuildOS.coresPanelRefresh then GuildOS.coresPanelRefresh() end
+    if GuildOS.RosterLog and GuildOS.RosterLog.uiRefresh then GuildOS.RosterLog.uiRefresh() end
+    if GuildOS.BanList and GuildOS.BanList.uiRefresh then GuildOS.BanList.uiRefresh() end
+  end)
+  check(okRefresh and #H.errors() == 0, "a refresh before a sub-tab is built raises nothing: " .. tostring(H.errors()[1]))
+  -- An officer-only sub-tab stays shut, and unbuilt, for a member's deep link.
+  local isOfficer = GuildOS.IsOfficer
+  GuildOS.IsOfficer = function() return false end
+  raids.SelectSub("cores")
+  GuildOS.IsOfficer = isOfficer
+  check(not raidSub("cores").built and not raidSub("cores").panel:IsShown(), "a member's link to Cores builds nothing")
+  -- A deep link builds the screen it names.
+  local f0 = GuildOS.framesMade
+  check(UI:OpenWindow("raids", "raidtools") and raidSub("raidtools").built and raidSub("raidtools").panel:IsShown()
+    and GuildOS.framesMade > f0, "/gos open raids raidtools builds Raid Tools and shows it")
+  check(UI:OpenWindow("management", "ban") and mgmt.subPanels.ban.built and mgmt.activeSub == "ban"
+    and mgmt.subPanels.ban.panel:IsShown(), "/gos banlist builds the ban list and shows it")
+  check(UI:OpenWindow("guild", "chat") and guild.subPanels.chat.built and guild.activeSub == "chat", "Guild › Chat by its link")
+  for _ = 1, 2 do H.simSecond(H.SC.idle) end
   local function openAll()
     for _, t in ipairs(tabs) do
       local ok, e = pcall(UI.OpenWindow, UI, t[1], t[2])
