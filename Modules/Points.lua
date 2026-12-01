@@ -45,6 +45,9 @@ local L = GuildOS.L
 local LOG_MAX = 500
 local OPS_MAX = 2000               -- applied op ids a pool remembers, to apply a resent op once
 local OPS_KEEP = 1500              -- how many of the newest stay when OPS_MAX is passed (audit R15)
+local KNOWN_MAX = 600              -- standings op ids a pool lists, newest last, for its snapshots
+local KNOWN_SEND = 200             -- of those, the newest a snapshot carries
+local SIDES_SINCE = "1.23.0"       -- the first version that reads an EPGP entry's side (issue #319)
 local WEEK = 604800               -- seconds: a reason's weekly cap counts within one of these
 local MAX_REASONS = 12            -- named reasons a pool keeps
 local EARN_KINDS = { award = true, raid = true, reason = true }   -- what the caps hold back
@@ -340,10 +343,9 @@ function Points:MakeEntry(key, delta, reason, kind)
     }
 end
 
--- Apply an entry to a specific pool (nil → active pool).
-function Points:ApplyEntry(e, pool)
-    if not e or not e.key or not e.delta then return end
-    pool = pool or self:Pool()
+-- What an entry moves on its player's standing, and nothing else: no history line, no weekly figure.
+-- ApplyEntry's first step, and what a snapshot's receiver plays again of its own entries (OnSync).
+local function moveStanding(pool, e)
     local stnd = pool.standings
     local s = stnd[e.key]
     if not s then
@@ -366,6 +368,93 @@ function Points:ApplyEntry(e, pool)
         s.earned = (s.earned or 0) + e.delta
     else
         s.spent = (s.spent or 0) + (-e.delta)
+    end
+end
+
+-- The standings op ids a pool lists (launch blocker 1): every entry it applied, in the order applied,
+-- newest last, and `floor`, the latest second of an op it no longer lists or never could (an op from
+-- before this list, from before the pool had one). Every op above the floor that its standings hold is
+-- listed: what its snapshot says it holds, so a receiver can tell which of its own entries it lacks.
+-- `fresh` counts the entries applied since the pool last sent or took a snapshot.
+local function opTime(op)
+    local hex = type(op) == "string" and op:match("^(%x+)%-")
+    return hex and tonumber(hex, 16) or 0
+end
+Points.OpTime = opTime
+local function knownOf(pool)
+    local k = pool.knownOps
+    if type(k) ~= "table" or type(k.list) ~= "table" then
+        -- A pool with a past has ops this list never saw: none of them is vouched for.
+        local past = next(pool.standings or {}) ~= nil or #(pool.log or {}) > 0
+        k = { list = {}, floor = past and GetServerTime() or 0, fresh = 0 }
+        pool.knownOps = k
+    end
+    return k
+end
+local function know(pool, op)
+    if type(op) ~= "string" then return end
+    local k = knownOf(pool)
+    k.list[#k.list + 1] = op
+    while #k.list > KNOWN_MAX do
+        local gone = table.remove(k.list, 1)
+        k.floor = math.max(tonumber(k.floor) or 0, opTime(gone))
+    end
+end
+
+-- What a snapshot says its pool holds: the newest KNOWN_SEND ops listed, and the second from which every
+-- op the pool holds is among them (nil: every op it ever held is).
+function Points:SnapshotOps(pool)
+    local k = knownOf(pool)
+    local n = #k.list
+    local first = math.max(1, n - KNOWN_SEND + 1)
+    local ops = {}
+    for i = first, n do ops[#ops + 1] = k.list[i] end
+    local floor = tonumber(k.floor) or 0
+    for i = 1, first - 1 do floor = math.max(floor, opTime(k.list[i])) end
+    return ops, floor > 0 and floor + 1 or nil
+end
+
+-- Plays again on `pool`'s standings, just replaced by a snapshot's, the entries of its history that the
+-- snapshot's sender did not hold: an op it does not list, from the second it vouches for on (`since`).
+-- Oldest first. Returns the history lines played.
+function Points:PlayMissing(pool, have, since)
+    local missing, log = {}, pool.log or {}
+    for i = #log, 1, -1 do
+        local l = log[i]
+        if type(l) == "table" and type(l.op) == "string" and not have[l.op] and type(l.key) == "string"
+            and tonumber(l.delta) and (not since or opTime(l.op) >= since) then
+            missing[#missing + 1] = l
+        end
+    end
+    for _, l in ipairs(missing) do moveStanding(pool, l) end
+    return missing
+end
+
+-- Clients from before EPGP's two sides (SIDES_SINCE) read an EP taken back, a decay's GP or an undo's
+-- refund by its sign alone: a snapshot after those sets them right, but only while one is around (heard
+-- within LEGACY_WINDOW, by its addon version in the guild's broadcasts or on a points message). Every
+-- snapshot can carry another officer's stale view, so none goes out for nothing.
+function Points:NoteVersion(ver)
+    local a, b, c = (type(ver) == "string" and ver or ""):match("^(%d+)%.(%d+)%.(%d+)$")
+    if not a then return end
+    local x, y, z = SIDES_SINCE:match("^(%d+)%.(%d+)%.(%d+)$")
+    a, b, c, x, y, z = tonumber(a), tonumber(b), tonumber(c), tonumber(x), tonumber(y), tonumber(z)
+    if a < x or (a == x and (b < y or (b == y and c < z))) then self.oldSidesAt = GetTime() end
+end
+function Points:OldSidesHeard()
+    local window = GuildOS.CommSystem and GuildOS.CommSystem.LEGACY_WINDOW or 1800
+    return self.oldSidesAt ~= nil and GetTime() - self.oldSidesAt < window
+end
+
+-- Apply an entry to a specific pool (nil → active pool).
+function Points:ApplyEntry(e, pool)
+    if not e or not e.key or not e.delta then return end
+    pool = pool or self:Pool()
+    moveStanding(pool, e)
+    if e.op then
+        know(pool, e.op)
+        local k = knownOf(pool)
+        k.fresh = (tonumber(k.fresh) or 0) + 1
     end
     -- What a reason has given this week, for its weekly cap (issue #309).
     if e.rk and e.delta > 0 then
@@ -390,6 +479,8 @@ function Points:ApplyEntry(e, pool)
     table.insert(log, 1, {
         ts = e.ts, key = e.key, name = e.name, delta = e.delta,
         reason = e.reason, author = e.author, kind = e.kind, rk = e.rk, lid = e.lid,
+        -- Its name and side: a snapshot from an officer who lacks it is played again on top (OnSync).
+        op = e.op, acct = e.acct,
     })
     while #log > LOG_MAX do table.remove(log) end
 end
@@ -611,7 +702,7 @@ end
 -- applies an entry by its side and sign alone, keeps its kind only for the history, and already
 -- applies these very shapes: EP taken is a decay's EP line (acct "ep", delta < 0), GP taken an undo's
 -- (acct "gp", delta > 0). A client from before #319 reads the side from the sign, as it does a decay or
--- an undo, so a snapshot follows, as it does after those.
+-- an undo, so a snapshot follows while one is around (OldSidesHeard), as it does after those.
 function Points:Correct(key, acct, amount, reason)
     if not GuildOS:IsOfficer() then
         GuildOS:Print(L["|cffFF4444Points are officer-managed.|r"])
@@ -633,7 +724,7 @@ function Points:Correct(key, acct, amount, reason)
     self:ApplyEntry(e)
     self:MarkApplied(e.op)
     publishDelta({ e })
-    self:BroadcastSnapshot()
+    if self:OldSidesHeard() then self:BroadcastSnapshot() end
     self:Refresh()
     return e
 end
@@ -933,8 +1024,9 @@ function Points:ApplyDecay(pct)
     end
     for _, e in ipairs(entries) do self:ApplyEntry(e); self:MarkApplied(e.op) end
     if #entries > 0 then publishDelta(entries) end
-    -- A client from before EPGP's two sides reads a decay as plain points: the snapshot sets it right.
-    if epgp and #entries > 0 then self:BroadcastSnapshot() end
+    -- A client from before EPGP's two sides reads a decay as plain points: the snapshot sets it right,
+    -- sent only while one is around (OldSidesHeard).
+    if epgp and #entries > 0 and self:OldSidesHeard() then self:BroadcastSnapshot() end
     self:Refresh()
     return #entries
 end
@@ -1905,6 +1997,7 @@ function Points:ReplayAllWaiting()
 end
 
 function Points:OnSync(env)
+    self:NoteVersion(env.av)
     local d = env.data
     if env.act == "delta" and d and d.entries then
         local applied = false
@@ -1976,9 +2069,28 @@ function Points:OnSync(env)
         -- overwrite each other's revision counter.
         local domain = d.core and ("points:" .. d.core) or "points"
         if GuildOS.SyncService:ShouldApply(domain, "standings", env.rev) then
+            -- The ops the sender's standings hold (launch blocker 1). A sender that missed some of this
+            -- client's entries would wipe them: they are played again on top of its standings, and told
+            -- to the guild again so the sender gets them. A snapshot from a client from before says
+            -- nothing of its ops: its standings are taken only when this client applied no entry since
+            -- it last sent or took a snapshot, else kept, and this officer sends its own (Reconcile).
+            local have, since, theirs = nil, tonumber(d.opsSince), {}
+            if type(d.ops) == "table" then
+                have = {}
+                for i, op in ipairs(d.ops) do
+                    if i > KNOWN_SEND * 2 then break end
+                    if type(op) == "string" and #op <= 64 and not have[op] then
+                        have[op] = true
+                        theirs[#theirs + 1] = op
+                    end
+                end
+            end
+            local known = knownOf(pool)
+            local keepOurs = have == nil and (tonumber(known.fresh) or 0) > 0
+            local missing = {}
             if d.mode     then pool.mode     = modeOf(d.mode) end
             if d.config   then pool.config   = d.config   end
-            if d.standings then
+            if d.standings and not keepOurs then
                 -- Keyed this client's way; one member under two of the sender's keys adds up (#97).
                 pool.standings = GuildOS:LocalizeMemberTable(d.standings, function(a, b)
                     -- Each record began at the starting points: counted once (#97).
@@ -1987,7 +2099,19 @@ function Points:OnSync(env)
                     a.spent   = (a.spent or 0) + (b.spent or 0)
                     return a
                 end)
+                if have then missing = self:PlayMissing(pool, have, since) end
             end
+            if have then
+                -- What the sender holds, this client holds now: never applied again when its entry arrives.
+                local listed = {}
+                for _, op in ipairs(known.list) do listed[op] = true end
+                for _, op in ipairs(theirs) do
+                    if not listed[op] then know(pool, op) end
+                    self:MarkApplied(op, pool)
+                end
+                if since then known.floor = math.max(tonumber(known.floor) or 0, since - 1) end
+            end
+            if not keepOurs then known.fresh = 0 end
             -- The counters, when the officer's client keeps them (issue #334); one from before says
             -- nothing of them, and they stay as they are here.
             -- Merged, never replaced: a snapshot older than tonight leaves tonight's figures alone.
@@ -2005,8 +2129,41 @@ function Points:OnSync(env)
                 for _, e in pairs(localQueues(d.queues)) do self:ApplyQueueEntry(e, pool) end
             end
             GuildOS.SyncService:SetRevision(domain, "standings", env.rev)
+            if #missing > 0 then self:Resend(missing, d.core) end
+            if keepOurs and d.standings then self:Reconcile(d.core, domain, env.rev) end
             self:Refresh()
         end
+    end
+end
+
+-- The entries a snapshot's sender lacked, told to the guild again from this client's history: whoever
+-- holds them already applies none twice (by its op), the sender applies them at last. An officer's only.
+function Points:Resend(lines, core)
+    if not (GuildOS:IsOfficer() and GuildOS.SyncService) then return end
+    local entries = {}
+    for _, l in ipairs(lines) do
+        entries[#entries + 1] = {
+            op = l.op, key = l.key, name = l.name, delta = l.delta, reason = l.reason, kind = l.kind,
+            author = l.author, ts = l.ts, rk = l.rk, acct = l.acct, lid = l.lid,
+            core = (type(core) == "string" and core ~= "") and core or nil,
+        }
+    end
+    publish("delta", { entries = entries })
+end
+Points.RECONCILE_WAIT = 3   -- seconds (and up to three more) before answering a kept-back snapshot: the first
+                            -- officer to answer spares the others theirs
+
+-- A snapshot from a client from before was kept back (OnSync): this officer's own goes out a moment later,
+-- unless a newer one came meanwhile (another officer answered first).
+function Points:Reconcile(core, domain, rev)
+    if not GuildOS:IsOfficer() then return end
+    local function answer()
+        if GuildOS.SyncService:GetRevision(domain, "standings") == rev then self:BroadcastSnapshot(core or "") end
+    end
+    if self.RECONCILE_WAIT > 0 and GuildOS.Compat and GuildOS.Compat.After then
+        GuildOS.Compat.After(self.RECONCILE_WAIT + math.random() * 3, answer)
+    else
+        answer()
     end
 end
 
@@ -2020,8 +2177,20 @@ function Points:BroadcastSnapshot(coreName)
     if coreName == nil then coreName = self:ActiveCore() else coreName = ownerOf(coreName) end
     local pool  = poolOf(coreName)
     if pool.nowhere then return end   -- a core this client does not have: nothing of its own to tell
+    local SS = GuildOS.SyncService
     local domain = (coreName ~= "") and ("points:" .. coreName) or "points"
-    local rev = GuildOS.SyncService:NextRevision(domain, "standings")
+    local rev = SS:NextRevision(domain, "standings")
+    -- The guild's own pool counts what it sends under "points", and what it takes under "points:" (OnSync):
+    -- a snapshot goes out above the newest one taken, or every receiver that took it drops this one.
+    if coreName == "" and SS.GetRevision then
+        local taken = SS:GetRevision("points:", "standings")
+        if rev <= taken then
+            rev = taken + 1
+            SS:SetRevision(domain, "standings", rev)
+        end
+    end
+    local ops, since = self:SnapshotOps(pool)
+    knownOf(pool).fresh = 0
     publish("snapshot", {
         core     = coreName,
         mode     = pool.mode,
@@ -2033,6 +2202,9 @@ function Points:BroadcastSnapshot(coreName)
         weekly   = { w = self:Week(), v = (pool.weekly and pool.weekly[self:Week()]) or {} },
         -- The bank lines whose EP was granted (Snuchyboochy), the guild's pool only.
         bankDone = coreName == "" and pool.bankDone or nil,
+        -- The ops these standings hold (launch blocker 1); a client from before reads none of it.
+        ops      = ops,
+        opsSince = since,
     }, { rev = rev })
 end
 

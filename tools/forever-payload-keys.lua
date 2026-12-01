@@ -125,7 +125,8 @@ P:OnSync({ act = "delta", data = { entries = { { op = "o1", key = theirs("Cherry
 local pool = P:GetDBForCore(nil)
 check(pool.standings[mine("Cherry Arrow")] and pool.standings[mine("Cherry Arrow")].current == 10
   and pool.standings[theirs("Cherry Arrow")] == nil, "forever: a DKP delta lands on the member's own key")
-P:OnSync({ act = "snapshot", rev = 2, data = { standings = { [theirs("Cherry Arrow")] = { current = 40, earned = 40, spent = 0 } } } })
+P:OnSync({ act = "snapshot", rev = 2, data = { standings = { [theirs("Cherry Arrow")] = { current = 40, earned = 40, spent = 0 } },
+  ops = { "o1" } } })   -- holds the delta above (launch blocker 1)
 pool = P:GetDBForCore(nil)
 check(pool.standings[mine("Cherry Arrow")] and pool.standings[mine("Cherry Arrow")].current == 40
   and pool.standings[theirs("Cherry Arrow")] == nil, "forever: a DKP snapshot keys its standings this client's way")

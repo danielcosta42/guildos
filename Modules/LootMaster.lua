@@ -2784,8 +2784,10 @@ function LootMaster:UndoLastAward()
             GuildOS.Points:QueueUndo(award.queue[i])
         end
         -- A client from before EPGP's two sides reads what an undo gives back as EP earned, where it
-        -- comes off the GP: the snapshot sets it right there, as it does after a decay.
-        if GuildOS.Points and GuildOS.Points:GetMode() == "epgp" and (award.charged or award.paid or award.split) then
+        -- comes off the GP: the snapshot sets it right there, as it does after a decay, and only while
+        -- one is around (Points:OldSidesHeard).
+        if GuildOS.Points and GuildOS.Points:GetMode() == "epgp" and (award.charged or award.paid or award.split)
+            and GuildOS.Points:OldSidesHeard() then
             GuildOS.Points:BroadcastSnapshot()
         end
     end
