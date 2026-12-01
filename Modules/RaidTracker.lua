@@ -377,7 +377,13 @@ local PICK_HOLD = 1800
 function RaidTracker:StartSession(instanceID)
     -- The name and size the game gives: a Forever raid is in no list here (issue #90).
     local zoneName, _, difficultyID, difficultyName, maxPlayers = GetInstanceInfo()
-    local raidName = self.RAID_INSTANCES[instanceID] or zoneName or L["Unknown"]
+    -- On WoW: Forever the game's own name first: its map ids are Classic's, and the TBC/vanilla table
+    -- here could name a Forever raid wrongly.
+    local raidName
+    if GuildOS.Client and GuildOS.Client.game == "FOREVER" and type(zoneName) == "string" and zoneName ~= "" then
+        raidName = zoneName
+    end
+    raidName = raidName or self.RAID_INSTANCES[instanceID] or zoneName or L["Unknown"]
     local now = GetServerTime()
 
     -- Which planned raid this is, if the site planned one.
