@@ -320,7 +320,7 @@ check(coreA.points.appliedOps["sw-1"] and coreA.points.standings.Guildguy and co
   and not coreB.points.appliedOps["sw-1"] and coreB.points.standings.Guildguy == nil,
   "a points entry tagged with a's tag under the old name Alfa goes to core a")
 ph({ act = "snapshot", data = { core = "Alfa", coreTag = "a", mode = "dkp", config = {}, standings = { Snap = { current = 3 } },
-  ops = { "sw-1" } } },   -- holds the entry above (launch blocker 1)
+  ops = { "sw-1" }, kind = "send" } },   -- an officer's Send to guild holding the entry above (launch blocker 1)
   "Officer-Firemaw")
 check(coreA.points.standings.Snap and coreB.points.standings.Snap == nil, "and so does a snapshot")
 GuildOS.RaidTracker:HandleIncoming({

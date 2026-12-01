@@ -277,7 +277,7 @@ function Points:SetMode(mode, coreName)
     if not GuildOS:IsOfficer() then return end
     if mode ~= "dkp" and mode ~= "epgp" then return end
     poolOf(coreName).mode = mode
-    self:BroadcastSnapshot(coreName)
+    self:BroadcastSettings(coreName)
     self:Refresh()
 end
 
@@ -375,7 +375,6 @@ end
 -- newest last, and `floor`, the latest second of an op it no longer lists or never could (an op from
 -- before this list, from before the pool had one). Every op above the floor that its standings hold is
 -- listed: what its snapshot says it holds, so a receiver can tell which of its own entries it lacks.
--- `fresh` counts the entries applied since the pool last sent or took a snapshot.
 local function opTime(op)
     local hex = type(op) == "string" and op:match("^(%x+)%-")
     return hex and tonumber(hex, 16) or 0
@@ -386,7 +385,7 @@ local function knownOf(pool)
     if type(k) ~= "table" or type(k.list) ~= "table" then
         -- A pool with a past has ops this list never saw: none of them is vouched for.
         local past = next(pool.standings or {}) ~= nil or #(pool.log or {}) > 0
-        k = { list = {}, floor = past and GetServerTime() or 0, fresh = 0 }
+        k = { list = {}, floor = past and GetServerTime() or 0 }
         pool.knownOps = k
     end
     return k
@@ -438,9 +437,8 @@ function Points:SnapshotOps(pool)
     return ops, floor > 0 and floor + 1 or nil, table.concat(older)
 end
 
--- Plays again on `pool`'s standings, just replaced by a snapshot's, the entries of its history that the
--- snapshot's sender did not hold (`held` says no). Oldest first. Returns the history lines played.
-function Points:PlayMissing(pool, held)
+-- The entries of `pool`'s history that a snapshot's sender did not hold (`held` says no), oldest first.
+function Points:Missing(pool, held)
     local missing, log = {}, pool.log or {}
     for i = #log, 1, -1 do
         local l = log[i]
@@ -449,22 +447,38 @@ function Points:PlayMissing(pool, held)
             missing[#missing + 1] = l
         end
     end
+    return missing
+end
+
+-- Plays them again on `pool`'s standings, just replaced by a snapshot's. Returns the history lines played.
+function Points:PlayMissing(pool, held)
+    local missing = self:Missing(pool, held)
     for _, l in ipairs(missing) do moveStanding(pool, l) end
     return missing
 end
 
--- Whether a snapshot whose sender holds what `held` says may be taken, with this pool's missing entries
--- played on top: no op this pool holds and the sender lacks may be one it cannot play again (not in its
--- history, past LOG_MAX or known only from another snapshot) or one older than the second the sender
--- vouches from (`since`), which the sender may have held once and let go. Either way taking the sender's
--- standings could lose it: this client keeps its own and answers with its snapshot (Reconcile).
+-- Whether `pool` is a fresh one, a new install's: no op applied, no history, no standings. The only pool a
+-- snapshot's standings fill without more ado.
+function Points:Fresh(pool)
+    return next(pool.standings or {}) == nil and #(pool.log or {}) == 0 and (tonumber(pool.appliedCount) or 0) == 0
+        and #knownOf(pool).list == 0
+end
+
+-- Whether an officer's "Send to guild" snapshot, whose sender holds what `held` says from the second
+-- `since` on, may replace `pool`'s standings: the sender holds every op this pool can check (its history, its
+-- list and every op it marked applied), and vouches from no later than this pool does (its floor). Anything
+-- less and taking it could lose an op this pool holds: never.
 function Points:Coverable(pool, held, since)
-    local inLog = {}
+    local known = knownOf(pool)
+    if since and since - 1 > (tonumber(known.floor) or 0) then return false end
     for _, l in ipairs(pool.log or {}) do
-        if type(l) == "table" and type(l.op) == "string" then inLog[l.op] = true end
+        if type(l) == "table" and type(l.op) == "string" and not held(l.op) then return false end
     end
-    for _, op in ipairs(knownOf(pool).list) do
-        if not held(op) and (not inLog[op] or (since and opTime(op) < since)) then return false end
+    for _, op in ipairs(known.list) do
+        if not held(op) then return false end
+    end
+    for op in pairs(pool.appliedOps or {}) do
+        if type(op) == "string" and op:sub(1, 1) ~= "#" and opTime(op) > 0 and not held(op) then return false end
     end
     return true
 end
@@ -490,11 +504,7 @@ function Points:ApplyEntry(e, pool)
     if not e or not e.key or not e.delta then return end
     pool = pool or self:Pool()
     moveStanding(pool, e)
-    if e.op then
-        know(pool, e.op)
-        local k = knownOf(pool)
-        k.fresh = (tonumber(k.fresh) or 0) + 1
-    end
+    if e.op then know(pool, e.op) end
     -- What a reason has given this week, for its weekly cap (issue #309).
     if e.rk and e.delta > 0 then
         local week, now = self:Week(e.ts), self:Week()
@@ -593,7 +603,7 @@ function Points:SetReason(rk, name, value, weekly)
         }
     end
     c.reasons = list
-    self:BroadcastSnapshot()
+    self:BroadcastSettings()
     self:Refresh()
     return true
 end
@@ -767,7 +777,7 @@ function Points:Correct(key, acct, amount, reason)
     self:ApplyEntry(e)
     self:MarkApplied(e.op)
     publishDelta({ e })
-    if self:OldSidesHeard() then self:BroadcastSnapshot() end
+    if self:OldSidesHeard() then self:BroadcastSnapshot(nil, "sides") end
     self:Refresh()
     return e
 end
@@ -841,7 +851,7 @@ function Points:SetConfigKey(key, value, coreName)
     local pool = poolOf(coreName)
     pool.config = pool.config or {}
     pool.config[key] = value
-    self:BroadcastSnapshot(coreName)
+    self:BroadcastSettings(coreName)
     self:Refresh()
     return value
 end
@@ -904,7 +914,7 @@ function Points:SetBankEp(on, rate, reasonKey)
     else
         c.bankEp, c.bankEpSince = false, nil
     end
-    self:InPool("", self.BroadcastSnapshot, self)
+    self:InPool("", self.BroadcastSettings, self)
     self:Refresh()
     if on then self:ApplyBankDonations() end
     return true
@@ -1069,7 +1079,7 @@ function Points:ApplyDecay(pct)
     if #entries > 0 then publishDelta(entries) end
     -- A client from before EPGP's two sides reads a decay as plain points: the snapshot sets it right,
     -- sent only while one is around (OldSidesHeard).
-    if epgp and #entries > 0 and self:OldSidesHeard() then self:BroadcastSnapshot() end
+    if epgp and #entries > 0 and self:OldSidesHeard() then self:BroadcastSnapshot(nil, "sides") end
     self:Refresh()
     return #entries
 end
@@ -1238,7 +1248,7 @@ function Points:SetItemPrice(itemId, price)
     c.itemPrices = type(c.itemPrices) == "table" and c.itemPrices or {}
     price = tonumber(price)
     c.itemPrices[tonumber(itemId)] = (price and price > 0) and math.floor(price) or nil
-    self:BroadcastSnapshot()
+    self:BroadcastSettings()
     return true
 end
 
@@ -2113,13 +2123,13 @@ function Points:OnSync(env)
         -- overwrite each other's revision counter.
         local domain = d.core and ("points:" .. d.core) or "points"
         if GuildOS.SyncService:ShouldApply(domain, "standings", env.rev) then
-            -- The ops the sender's standings hold (launch blocker 1). A sender that missed some of this
-            -- client's entries would wipe them: they are played again on top of its standings, and told
-            -- to the guild again so the sender gets them. A snapshot from a client from before says
-            -- nothing of its ops: its standings are taken only when this client applied no entry since
-            -- it last sent or took a snapshot, else kept, and this officer sends its own (Reconcile).
-            -- An op the sender lacks that this client cannot play again, or older than the second the sender
-            -- vouches from, keeps its standings too (Coverable), and this officer answers the same way.
+            -- A snapshot never destroys points held here (launch blocker 1). Its standings are taken only by a
+            -- fresh pool (a new install), or from an officer's explicit "Send to guild" (`kind` "send") whose
+            -- sender holds every op this pool can check (Coverable). Otherwise this client keeps its standings,
+            -- tells the guild again the entries the sender lacks (a delta: whoever has them applies none
+            -- twice), and an officer answers a "Send to guild" or a client from before with its own snapshot
+            -- (Reconcile), never an answer (no ping-pong) or a snapshot sent for the clients from before
+            -- EPGP's two sides ("sides"). A settings change carries no standings at all (BroadcastSettings).
             local have, since, theirs, hashed = nil, tonumber(d.opsSince), {}, {}
             if type(d.ops) == "table" then
                 have = {}
@@ -2136,12 +2146,9 @@ function Points:OnSync(env)
             for _, op in ipairs(theirs) do hashed[digest(op)] = true end
             local function sent(op) return (have and have[op]) or hashed[digest(op)] or false end
             local known = knownOf(pool)
-            local keepOurs
-            if have then
-                keepOurs = not self:Coverable(pool, sent, since)
-            else
-                keepOurs = (tonumber(known.fresh) or 0) > 0
-            end
+            local take = d.standings ~= nil and (self:Fresh(pool)
+                or (d.kind == "send" and have ~= nil and self:Coverable(pool, sent, since)))
+            local keepOurs = d.standings ~= nil and not take
             local missing = {}
             if d.mode     then pool.mode     = modeOf(d.mode) end
             if d.config   then pool.config   = d.config   end
@@ -2177,7 +2184,6 @@ function Points:OnSync(env)
                 end
                 if since then known.floor = math.max(tonumber(known.floor) or 0, since - 1) end
             end
-            if not keepOurs then known.fresh = 0 end
             -- The counters, when the officer's client keeps them (issue #334); one from before says
             -- nothing of them, and they stay as they are here.
             -- Merged, never replaced: a snapshot older than tonight leaves tonight's figures alone.
@@ -2195,8 +2201,9 @@ function Points:OnSync(env)
                 for _, e in pairs(localQueues(d.queues)) do self:ApplyQueueEntry(e, pool) end
             end
             GuildOS.SyncService:SetRevision(domain, "standings", env.rev)
+            if keepOurs and have then missing = self:Missing(pool, sent) end
             if #missing > 0 then self:Resend(missing, d.core) end
-            if keepOurs and d.standings then self:Reconcile(d.core, domain, env.rev) end
+            if keepOurs and (have == nil or d.kind == "send") then self:Reconcile(d.core, domain, env.rev) end
             self:Refresh()
         end
     end
@@ -2224,10 +2231,10 @@ Points.RECONCILE_WAIT = 3   -- seconds (and up to three more) before answering a
 function Points:Reconcile(core, domain, rev)
     if not GuildOS:IsOfficer() then return end
     local function answer()
-        if GuildOS.SyncService:GetRevision(domain, "standings") == rev then self:BroadcastSnapshot(core or "") end
+        if GuildOS.SyncService:GetRevision(domain, "standings") == rev then self:BroadcastSnapshot(core or "", "answer") end
     end
     if self.RECONCILE_WAIT > 0 and GuildOS.Compat and GuildOS.Compat.After then
-        GuildOS.Compat.After(self.RECONCILE_WAIT + math.random() * 3, answer)
+        GuildOS.Compat.After(self.RECONCILE_WAIT + math.random(0, 3), answer)
     else
         answer()
     end
@@ -2235,7 +2242,10 @@ end
 
 -- Officer authoritative snapshot (mode + config + full standings).
 -- Broadcasts for the currently active core, or for the one `coreName` names (issue #338).
-function Points:BroadcastSnapshot(coreName)
+-- `kind`: "send" (an officer's explicit Send to guild, the only one another client's standings may take),
+-- "answer" (Reconcile) or "sides" (for the clients from before EPGP's two sides); a client from before reads
+-- none of it.
+function Points:BroadcastSnapshot(coreName, kind)
     if not GuildOS:IsOfficer() then return end
     if not GuildOS.SyncService then return end
     -- A group with the elenco's pool tells the elenco's (#352); ActiveCore says it already, or the pool
@@ -2256,7 +2266,6 @@ function Points:BroadcastSnapshot(coreName)
         end
     end
     local ops, since, hashes = self:SnapshotOps(pool)
-    knownOf(pool).fresh = 0
     publish("snapshot", {
         core     = coreName,
         mode     = pool.mode,
@@ -2272,7 +2281,29 @@ function Points:BroadcastSnapshot(coreName)
         ops      = ops,
         opsSince = since,
         opsHash  = hashes,   -- every other op it holds, four bytes each (Digest)
+        kind     = kind,
     }, { rev = rev })
+end
+
+-- A settings change (launch blocker 1): the pool's mode and settings, with no standings, so no receiver's
+-- points can be touched by it. A client from before reads it as a snapshot and takes the settings only (it
+-- replaces standings only when a snapshot carries them).
+function Points:BroadcastSettings(coreName)
+    if not GuildOS:IsOfficer() or not GuildOS.SyncService then return end
+    if coreName == nil then coreName = self:ActiveCore() else coreName = ownerOf(coreName) end
+    local pool = poolOf(coreName)
+    if pool.nowhere then return end
+    local SS = GuildOS.SyncService
+    local domain = (coreName ~= "") and ("points:" .. coreName) or "points"
+    local rev = SS:NextRevision(domain, "standings")
+    if coreName == "" and SS.GetRevision then
+        local taken = SS:GetRevision("points:", "standings")
+        if rev <= taken then
+            rev = taken + 1
+            SS:SetRevision(domain, "standings", rev)
+        end
+    end
+    publish("snapshot", { core = coreName, mode = pool.mode, config = pool.config }, { rev = rev })
 end
 
 ----------------------------------------------------------------------
