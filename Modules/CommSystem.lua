@@ -115,7 +115,7 @@ function CommSystem:Initialize()
                 end
                 if GuildOS.RaidTracker then
                     C_Timer.After(10, function()
-                        GuildOS.RaidTracker:BroadcastRaidData()
+                        GuildOS.RaidTracker:BroadcastRaidData(true)   -- only when it changed
                     end)
                 end
                 -- Keep members' copy of the recruitment ad fresh while enabled.
@@ -485,12 +485,13 @@ function CommSystem:OnMessageReceived(msg, channel, sender)
         if GuildOS.Groups then GuildOS.Groups:HandleJoin(sender, data, channel) end
     elseif msgType == CommSystem.MSG_TYPES.RAID_DATA then
         if GuildOS:IsOfficer() and channel == "GUILD" and GuildOS:IsOfficerByName(sender) and GuildOS.RaidTracker then
-            GuildOS.RaidTracker:HandleIncoming(data)
+            -- Contained: a broadcast this client cannot take (the Raid tracker off) never raises.
+            GuildOS:SafeCall(GuildOS.RaidTracker.HandleIncoming, GuildOS.RaidTracker, data)
         end
     elseif msgType == CommSystem.MSG_TYPES.RAID_DELETE then
         -- Only apply if the sender is a verified officer in the guild roster, over GUILD (issue #81)
         if channel == "GUILD" and GuildOS:IsOfficerByName(sender) and GuildOS.RaidTracker then
-            GuildOS.RaidTracker:HandleDeleteIncoming(data)
+            GuildOS:SafeCall(GuildOS.RaidTracker.HandleDeleteIncoming, GuildOS.RaidTracker, data)
         end
     elseif msgType == CommSystem.MSG_TYPES.NOTES_ALL then
         -- Over OFFICER only (#430).

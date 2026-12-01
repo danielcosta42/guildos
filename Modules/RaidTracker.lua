@@ -9,6 +9,14 @@ local L = GuildOS.L
 
 local _mergeDebounceTimer = nil  -- debounce handle for post-broadcast dedup
 
+-- The saved sessions, or an empty set while the Raid tracker is switched off and its db was never
+-- made: a getter asked then (the roster, the export, a peer's broadcast) answers nothing (feature-off).
+local NO_SESSIONS = setmetatable({}, { __newindex = function() end })
+local function savedSessions()
+    local rt = GuildOS.db and GuildOS.db.raidTracker
+    return rt and rt.sessions or NO_SESSIONS
+end
+
 -- TBC Raid instance IDs
 --
 -- On Anniversary this table is also the gate (RaidTracker:IsTracked): a session only opens
@@ -125,6 +133,39 @@ function RaidTracker:Is25Man(instanceID, size, difficulty)
         return (tonumber(size) or 0) >= self.FOREVER_PROGRESSION_SIZE
     end
     return self.RAID_25MAN[instanceID] == true
+end
+
+-- How many people the busiest snapshot of a night must hold for it to count as a progression night:
+-- 10, or half the raid's size where that is fewer. Three guildmates looking around Onyxia's Lair for
+-- a quarter of an hour are not a night the whole core missed. A size nobody gave asks for 10.
+RaidTracker.PROGRESSION_MIN_PEOPLE = 10
+function RaidTracker:MinProgressionPeople(size)
+    local n = tonumber(size) or 0
+    if n > 0 then return math.min(self.PROGRESSION_MIN_PEOPLE, math.ceil(n / 2)) end
+    return self.PROGRESSION_MIN_PEOPLE
+end
+
+-- The most people one snapshot of a session saw. A session kept before the peak was recorded, or
+-- relayed by an officer's older addon, answers with everyone who passed through (`players`), never
+-- fewer than it had: a night that counted before still counts.
+function RaidTracker:PeakOf(session)
+    if type(session) ~= "table" then return 0 end
+    local roll = session.roll
+    local hasSnaps = type(session.snapshots) == "table" and #session.snapshots > 0
+    local legacyRoll = type(roll) == "table" and roll.peak == nil and (tonumber(roll.n) or 0) > 0
+    local peak = tonumber(self:RollUp(session).peak) or 0
+    if (hasSnaps or type(roll) == "table") and not legacyRoll then return peak end
+    local told = tonumber(session.peak)   -- what the relaying officer's client counted
+    if not told then told = self:CountTable(type(session.players) == "table" and session.players or {}) end
+    return math.max(peak, told)
+end
+
+-- Whether a session is a progression night: a raid that counts (Is25Man) whose busiest snapshot was
+-- full enough (MinProgressionPeople).
+function RaidTracker:IsProgressionNight(session)
+    if type(session) ~= "table" then return false end
+    if not self:Is25Man(session.instanceID, session.size, session.difficulty) then return false end
+    return self:PeakOf(session) >= self:MinProgressionPeople(session.size)
 end
 
 -- Whether a raid instance is tracked at all: on Anniversary the ones RAID_INSTANCES knows, on
@@ -867,7 +908,7 @@ end
 -- Count unique guild-raid lockouts for a group (or all groups if nil).
 function RaidTracker:GetTotalSessions(groupTag)
     local seen = {}
-    for _, session in pairs(GuildOS.db.raidTracker.sessions) do
+    for _, session in pairs(savedSessions()) do
         -- isGuildRaid ~= false: include old sessions without the flag (legacy data)
         if session.isGuildRaid ~= false then
             local sg = session.groupTag or ""
@@ -884,9 +925,9 @@ end
 -- Count unique 25-man guild-raid lockouts for a group (or all groups if nil).
 function RaidTracker:GetTotal25ManSessions(groupTag)
     local seen = {}
-    for _, session in pairs(GuildOS.db.raidTracker.sessions) do
+    for _, session in pairs(savedSessions()) do
         -- isGuildRaid ~= false: include old sessions without the flag (legacy data)
-        if session.isGuildRaid ~= false and self:Is25Man(session.instanceID, session.size, session.difficulty) then
+        if session.isGuildRaid ~= false and self:IsProgressionNight(session) then
             local sg = session.groupTag or ""
             if not groupTag or sg == groupTag then
                 seen[self:LockoutKey(session)] = true
@@ -951,11 +992,11 @@ end
 function RaidTracker:GetRecentSessions(limit, only25, guildOnly)
     limit = limit or 20
     local sessions = {}
-    for id, session in pairs(GuildOS.db.raidTracker.sessions) do
+    for id, session in pairs(savedSessions()) do
         -- guildOnly: exclude sessions explicitly marked as non-guild raids.
         -- Sessions without the flag (legacy data) are treated as guild raids.
         local skipNonGuild = guildOnly and session.isGuildRaid == false
-        if not skipNonGuild and (not only25 or self:Is25Man(session.instanceID, session.size, session.difficulty)) then
+        if not skipNonGuild and (not only25 or self:IsProgressionNight(session)) then
             table.insert(sessions, { id = id, data = session })
         end
     end
@@ -977,7 +1018,7 @@ end
 -- Karazhan run between two Magtheridon wipe sessions).
 ----------------------------------------------------------------------
 function RaidTracker:MergeDuplicateSessions()
-    local sessions = GuildOS.db.raidTracker.sessions
+    local sessions = GuildOS.db.raidTracker and GuildOS.db.raidTracker.sessions
     if not sessions then return 0 end
     -- What this client folded away. A peer whose copy of the kept session is older does not fold
     -- the same pair, and re-sends the other half every five minutes: taken back, it was merged and
@@ -1143,11 +1184,12 @@ end
 -- independently.
 ----------------------------------------------------------------------
 function RaidTracker:RebuildAttendanceFromSessions()
+    if not GuildOS.db.raidTracker then return end
     GuildOS.db.raidTracker.attendance = {}
 
     local lockouts = {}
     local lockoutOrder = {}
-    for _, session in pairs(GuildOS.db.raidTracker.sessions) do
+    for _, session in pairs(savedSessions()) do
         -- isGuildRaid ~= false: include old sessions without the flag (legacy data)
         if session.isGuildRaid ~= false then
             local groupTag   = session.groupTag or ""
@@ -1187,6 +1229,9 @@ local function rollUpSnapshots(snaps)
     for _, snap in ipairs(type(snaps) == "table" and snaps or {}) do
         if type(snap) == "table" then
             roll.n = roll.n + 1
+            local count = 0
+            for _ in pairs(type(snap.members) == "table" and snap.members or {}) do count = count + 1 end
+            if count > (roll.peak or 0) then roll.peak = count end
             local at = tonumber(snap.time) or 0
             if not firstSnap or at < (tonumber(firstSnap.time) or 0) then firstSnap = snap end
             if not lastSnap or at >= (tonumber(lastSnap.time) or 0) then lastSnap = snap end
@@ -1226,6 +1271,7 @@ function RaidTracker:MergeRolls(rolls)
     for _, r in ipairs(rolls) do
         if type(r) == "table" and (tonumber(r.n) or 0) > 0 then
             out.n = out.n + r.n
+            if tonumber(r.peak) and r.peak > (out.peak or 0) then out.peak = r.peak end
             if r.firstAt and (not out.firstAt or r.firstAt < out.firstAt) then out.firstAt, out.first = r.firstAt, r.first end
             if r.lastAt and (not out.lastAt or r.lastAt >= out.lastAt) then out.lastAt, out.last = r.lastAt, r.last end
             for key, p in pairs(type(r.people) == "table" and r.people or {}) do
@@ -1333,9 +1379,11 @@ function RaidTracker:UpdateAttendanceForLockout(lockout)
     local rolls        = {}
     local lastRaid     = 0
     local size         = 0   -- the lockout's raid size, from its sessions (issue #90)
+    local peak         = 0   -- the most people one snapshot of the lockout saw
 
     for _, session in ipairs(lockout.sessions) do
         size = math.max(size, tonumber(session.size) or 0)
+        peak = math.max(peak, self:PeakOf(session))
         for playerKey in pairs(session.players or {}) do
             allPlayers[playerKey] = true
         end
@@ -1348,6 +1396,9 @@ function RaidTracker:UpdateAttendanceForLockout(lockout)
     local roll = self:MergeRolls(rolls)
 
     local penalties = self:GetPenalties(groupTag)
+    -- A visit too small to be a night counts as a raid, never as a progression night (IsProgressionNight).
+    local progression = self:Is25Man(instanceID, size, lockout.difficulty)
+        and peak >= self:MinProgressionPeople(size)
 
     for playerKey in pairs(allPlayers) do
         if not groupAtt[playerKey] then
@@ -1363,7 +1414,7 @@ function RaidTracker:UpdateAttendanceForLockout(lockout)
         local score = self:NightScore(playerKey, roll, penalties)
         groupAtt[playerKey].totalScore = groupAtt[playerKey].totalScore + score
 
-        if self:Is25Man(instanceID, size, lockout.difficulty) then
+        if progression then
             groupAtt[playerKey].raids25      = (groupAtt[playerKey].raids25 or 0) + 1
             groupAtt[playerKey].totalScore25 = (groupAtt[playerKey].totalScore25 or 0) + score
         end
@@ -1376,7 +1427,7 @@ function RaidTracker:DeleteSession(sessionID)
         return
     end
 
-    local session = GuildOS.db.raidTracker.sessions[sessionID]
+    local session = savedSessions()[sessionID]
     if not session then return end
 
     GuildOS.db.raidTracker.sessions[sessionID] = nil
@@ -1446,7 +1497,9 @@ end
 ----------------------------------------------------------------------
 -- Sync raid data with other officer clients
 ----------------------------------------------------------------------
-function RaidTracker:BroadcastRaidData()
+-- `ifChanged` (the five-minute tick): nothing goes out when the payload is the one sent last, by its
+-- hash. A login, a manual sync or a raid's end sends it whatever.
+function RaidTracker:BroadcastRaidData(ifChanged)
     if not GuildOS:IsOfficer() then return end
     if not GuildOS.CommSystem then return end
     if not IsInGuild() then return end
@@ -1484,6 +1537,7 @@ function RaidTracker:BroadcastRaidData()
             startTime  = session.startTime,
             endTime    = session.endTime,
             players    = session.players,
+            peak       = self:PeakOf(session),   -- the busiest snapshot (IsProgressionNight)
             encounters = session.encounters,
         } end
     end
@@ -1492,8 +1546,21 @@ function RaidTracker:BroadcastRaidData()
     -- missed the point-in-time RAID_DELETE message.
     payload.deletedSessions = raidDB.deletedSessions or {}
 
+    -- Stable: the same data serializes to the same string whatever order its tables were filled in,
+    -- so its hash tells "unchanged" from "changed".
     local LibSerialize = LibStub("GuildOS-LibSerialize")
-    local serialized = LibSerialize:Serialize(payload)
+    local serialized = LibSerialize.SerializeEx and LibSerialize:SerializeEx({ stable = true }, payload)
+        or LibSerialize:Serialize(payload)
+    local hash
+    if type(serialized) == "string" then
+        local LD = LibStub("LibDeflate", true)
+        hash = #serialized .. ":" .. tostring((LD and LD.Adler32) and LD:Adler32(serialized) or serialized)
+    end
+    if ifChanged and hash and hash == self._lastSentHash then
+        if GuildOS.Perf and GuildOS.Perf.Count then GuildOS.Perf:Count("raid data broadcast unchanged") end
+        return
+    end
+    self._lastSentHash = hash
     GuildOS.CommSystem:SendMessage(GuildOS.CommSystem.MSG_TYPES.RAID_DATA, serialized)
 end
 
@@ -1506,9 +1573,14 @@ function RaidTracker:HandleIncoming(data)
     local ok, payload = LibSerialize:Deserialize(data)
     if not ok or type(payload) ~= "table" then return end
 
-    local raidDB = GuildOS.db.raidTracker
+    -- The Raid tracker switched off: its db was never made, and a peer's data has nowhere to go.
+    local raidDB = GuildOS.db and GuildOS.db.raidTracker
+    if type(raidDB) ~= "table" then return end
     if not raidDB.attendance then raidDB.attendance = {} end
     if not raidDB.sessions   then raidDB.sessions   = {} end
+    -- Whether this broadcast changed the sessions: only then is there a merge pass and a rebuild of
+    -- attendance to run (the five-minute rebroadcast, most of the time, changes nothing).
+    local changed = false
 
     -- Merge attendance.
     -- New format: attendance[groupTag][playerKey] = { raids, ... }
@@ -1574,7 +1646,10 @@ function RaidTracker:HandleIncoming(data)
     if deleted == nil then deleted = {}; raidDB.deletedSessions = deleted end
     for sessionID, _ in pairs(payload.deletedSessions or {}) do
         deleted[sessionID] = true
-        raidDB.sessions[sessionID] = nil  -- purge if we still had it
+        if raidDB.sessions[sessionID] ~= nil then
+            raidDB.sessions[sessionID] = nil  -- purge if we still had it
+            changed = true
+        end
     end
 
     -- Merge sessions: add any session we don't already have,
@@ -1594,9 +1669,13 @@ function RaidTracker:HandleIncoming(data)
         local mine = raidDB.sessions[sessionID]
         if type(mine) == "table" and type(session) == "table" then
             local sz = tonumber(session.size)
-            if mine.size == nil and sz and sz > 0 then mine.size = sz end
-            if mine.difficulty == nil then mine.difficulty = tonumber(session.difficulty) end
-            if mine.isGuildRaid == nil and session.isGuildRaid ~= nil then mine.isGuildRaid = session.isGuildRaid == true end
+            if mine.size == nil and sz and sz > 0 then mine.size, changed = sz, true end
+            if mine.difficulty == nil and tonumber(session.difficulty) then
+                mine.difficulty, changed = tonumber(session.difficulty), true
+            end
+            if mine.isGuildRaid == nil and session.isGuildRaid ~= nil then
+                mine.isGuildRaid, changed = session.isGuildRaid == true, true
+            end
         end
         -- Past TOMBSTONE_AGE a deletion here may have been forgotten: a session that old is not taken
         -- (audit R5), or an officer on an older addon, who sends everything, would bring it back.
@@ -1611,8 +1690,11 @@ function RaidTracker:HandleIncoming(data)
                 session.coreTag = nil
             end
             raidDB.sessions[sessionID] = session
+            changed = true
         end
     end
+
+    if not changed then return end
 
     -- Deduplicate: multiple officers may have broadcast the same raid with
     -- slightly different startTimes. Run a debounced merge so all incoming
@@ -1646,7 +1728,7 @@ function RaidTracker:ExportForTMB(groupTag)
         return nil, self:ProgLabel(L["No 25-man raids recorded for group: "]) .. label
     end
 
-    local att = GuildOS.db.raidTracker.attendance or {}
+    local att = GuildOS.db.raidTracker and GuildOS.db.raidTracker.attendance or {}
     local groupAtt = att[groupTag] or {}
     local lines = {}
     table.insert(lines, "{")
