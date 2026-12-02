@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.9.18] - 2026-12-02
+
+### Other
+- Fixed: a calendar event now reaches guild members who were offline when it was created, the next time they log in.
+
+
 ## [2.9.17] - 2026-12-02
 
 ### Other

@@ -3,8 +3,8 @@
 -- What's new opens with them at the first login with this version (Modules/Onboarding.lua).
 ----------------------------------------------------------------------
 GuildOS.RELEASE_NOTES = {
-    version = "2.9.17",
+    version = "2.9.18",
     lines = {
-        "Winter Veil: guild members without the companion app now see the Secret Santa tab with its dates and status, shared by an officer's Guild OS, and can join from the game; wrapping and opening point to guildos.me."
+        "Fixed: a calendar event now reaches guild members who were offline when it was created, the next time they log in."
     },
 }
