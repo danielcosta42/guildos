@@ -155,12 +155,14 @@ end
 -- A login: the session forgotten, the modules started, every timer run (the settle, the diff, the question).
 local function login()
   GuildOS.State.memberHistory, GuildOS.State.guildEventLog, GuildOS.State.coalesce = nil, nil, nil
+  GuildOS:RosterChanged()   -- a new session's roster, as its GUILD_ROSTER_UPDATE says (no snapshot of the last one kept)
   afters = {}
   RL:Initialize()
   RL._ready = true
   MH:Initialize()
   GEL:Initialize()
   for _ = 1, 4 do runAfters() end
+  GuildOS:FlushRosterStage()   -- the diff runs as a stage of the roster pass, a frame or two after the settle (RosterStage)
 end
 
 local db = { settings = { officerMaxRank = 1, modules = {} }, members = {}, rosterLog = { events = {} }, firstSeen = {} }
