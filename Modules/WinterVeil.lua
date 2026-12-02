@@ -15,6 +15,8 @@
 -- breaks them. A member without the companion joins and leaves on the guild channel (an officer's export carries
 -- it); wrapping and opening are the player's own export's, or the site's. There is no relay of pairs: a player without
 -- the companion wraps on the site.
+-- A member without the companion still sees the event: an officer's client shares its public part (the dates, the
+-- minimum rank, whether it is drawn) on the guild channel, and the screen falls back to it when the inbox has none.
 ----------------------------------------------------------------------
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local WV = {}
@@ -69,9 +71,16 @@ local function store()
 end
 WV._store = store
 
-function WV:Event()
+-- The event from this client's own inbox (the guild's block, else the person's): what the companion wrote.
+function WV:InboxEvent()
     local I = Import()
     return I and I.WinterVeil and I:WinterVeil() or nil
+end
+
+-- The inbox's event first; else the one an officer's client shared on the guild channel (SyncedEvent, below), so a
+-- member without the companion sees the tab too. The inbox always wins.
+function WV:Event()
+    return self:InboxEvent() or self:SyncedEvent()
 end
 
 function WV:Personal()
@@ -222,9 +231,21 @@ end
 ----------------------------------------------------------------------
 -- Joining and leaving: said on the guild channel, so an officer's export carries a member who has no companion.
 ----------------------------------------------------------------------
+-- Pure: may a member of guild rank `rankIndex` (0 = Guild Master) join event `e`. The site's rule (join.rank): with
+-- no minimum everybody may; with one, an unknown rank may not.
+function WV.RankAllows(e, rankIndex)
+    if not (e and type(e.minRankIndex) == "number") then return true end
+    return type(rankIndex) == "number" and rankIndex <= e.minRankIndex
+end
+
+function WV:MyRankAllows(e)
+    local _, _, rankIndex = GetGuildInfo("player")
+    return WV.RankAllows(e or self:Event(), rankIndex)
+end
+
 function WV:Join(volunteer)
     local e, s, me = self:Event(), store(), self:MyKey()
-    if not (e and s and me) or WV.PhaseOf(e) ~= "joining" then return false end
+    if not (e and s and me) or WV.PhaseOf(e) ~= "joining" or not self:MyRankAllows(e) then return false end
     s.people[me] = s.people[me] or {}
     s.people[me].join, s.people[me].left = { volunteer = volunteer == true, at = now() }, nil
     if GuildOS.SyncService then GuildOS.SyncService:Publish(DOMAIN, "join", { k = me, v = volunteer == true, at = s.people[me].join.at }) end
@@ -476,11 +497,207 @@ function WV:ForExport()
 end
 
 ----------------------------------------------------------------------
+-- The event for members without the companion. An officer whose inbox holds the event tells the guild its public
+-- part on the guild channel (SyncService "veilev", an officer domain: the sync takes "event" only from an officer
+-- over GUILD); every client keeps the newest one, per guild (the db is the guild's), with the `at` of the block it
+-- came from. Only the dates, the term before a reassignment, the minimum rank and whether the draw happened: never an
+-- entrant, a pair, a note or a count. The inbox always wins over it. It is dropped once its block is older than the
+-- inbox's own week (BLOCK_MAX_AGE), once the event ended (SYNC_END past the opening), or in another guild.
+-- A member with no event asks once after login ("ask", any member's); an officer holding one answers after a random
+-- moment unless somebody answered first, so a guild of 40 hears one answer, not 40. A client before this ignores the
+-- domain whole; join and leave are unchanged.
+----------------------------------------------------------------------
+local SYNC_DOMAIN = "veilev"
+WV.SYNC_DOMAIN = SYNC_DOMAIN
+WV.SYNC_MAX_AGE = 7 * 86400      -- the inbox's BLOCK_MAX_AGE: a block older than a week is a companion that stopped
+WV.SYNC_END = 14 * 86400         -- after the opening, the event is over for the game in two weeks
+WV.SYNC_FUTURE = 300             -- seconds an `at` may run ahead of this client's clock
+WV.SYNC_SPAN = 120 * 86400       -- joining to opening at most: a longer event is no event the site makes
+WV.SYNC_SHARE_DELAY = 20         -- seconds after login before an officer tells the guild (the roster is read by then)
+WV.SYNC_ASK_DELAY = 30           -- and before a member with no event asks
+WV.SYNC_JITTER = 15              -- random seconds on top of either
+WV.SYNC_ANSWER_MAX = 6           -- an officer answers an ask after 0 to this many seconds, unless somebody did first
+WV.SYNC_HEARD = 60               -- a member who heard somebody ask this recently waits for that answer instead
+WV.SYNC_ASKER_GAP = 60           -- one sender's asks are answered at most once in this many seconds
+WV.SYNC_CHECK = 300              -- how often an officer looks whether its event changed
+
+local function clock() return (GetTime and GetTime()) or 0 end
+
+local function syncInt(v, lo, hi)
+    if type(v) ~= "number" or v ~= v or v ~= math.floor(v) or v < lo or v > hi then return nil end
+    return v
+end
+
+-- Pure: the public part of event `e`, with the `at` of its block, as it goes on the channel; nil when it is not one.
+function WV.SyncPayload(e, at)
+    if type(e) ~= "table" then return nil end
+    return { y = e.year, j = e.joinUntil, w = e.wrapUntil, o = e.openAt, r = e.reassignDays,
+             m = e.minRankIndex, d = e.drawn == true, at = at }
+end
+
+-- Pure: a payload off the channel held to its shape at time `t`, as the event the screen reads; nil when anything in
+-- it is not what the site sends (a type, a date outside the event's year, the dates out of order), or it is too old,
+-- from the future or past the event's end.
+--   { year, joinUntil, wrapUntil, openAt, reassignDays, minRankIndex?, drawn, counts (all 0), synced = true, at }
+function WV.ReadSynced(d, t)
+    if type(d) ~= "table" or type(t) ~= "number" then return nil end
+    local year = syncInt(d.y, 2020, 2100)
+    if not year then return nil end
+    local lo, hi = daysFromCivil(year, 1, 1) * 86400, daysFromCivil(year + 1, 3, 1) * 86400
+    local j, w, o = syncInt(d.j, lo, hi), syncInt(d.w, lo, hi), syncInt(d.o, lo, hi)
+    local r, at = syncInt(d.r, 1, 7), syncInt(d.at, 1, t + WV.SYNC_FUTURE)
+    if not (j and w and o and r and at) or not (j < w and w < o) or o - j > WV.SYNC_SPAN then return nil end
+    if type(d.d) ~= "boolean" or (d.m ~= nil and not syncInt(d.m, 0, 9)) then return nil end
+    if t - at > WV.SYNC_MAX_AGE or t > o + WV.SYNC_END then return nil end
+    return { year = year, joinUntil = j, wrapUntil = w, openAt = o, reassignDays = r, minRankIndex = d.m, drawn = d.d,
+             counts = { entrants = 0, wrapped = 0, pairs = 0, opened = 0 }, synced = true, at = at }
+end
+
+local function myGuild()
+    local name = GetGuildInfo and GetGuildInfo("player")
+    if GuildOS.Compat.IsSecret and GuildOS.Compat.IsSecret(name) then return nil end
+    return type(name) == "string" and name ~= "" and name or nil
+end
+
+-- The event an officer shared, while it holds: nil when there is none, it is another guild's, too old or over (then
+-- it is dropped). While the game answers no guild (a reload, a zone change) it is kept but not shown.
+function WV:SyncedEvent()
+    local db = GuildOS.db
+    local held = db and db.veilSync
+    if type(held) ~= "table" then return nil end
+    local guild = myGuild()
+    if not guild then return nil end
+    local t = now()
+    local e = held.event
+    if type(e) ~= "table" or type(held.guild) ~= "string" or not GuildOS.SameGuildName(held.guild, guild)
+        or type(held.at) ~= "number" or t - held.at > WV.SYNC_MAX_AGE or held.at > t + WV.SYNC_FUTURE
+        or type(e.openAt) ~= "number" or t > e.openAt + WV.SYNC_END then
+        db.veilSync = nil
+        return nil
+    end
+    return e
+end
+
+-- What this client may tell the guild, and its block's `at`: an officer's, from its own inbox; with `relay`, an
+-- officer without one passes on the one it was told (its `at` unchanged, so it ages as the block does).
+function WV:Shareable(relay)
+    if not (GuildOS:IsOfficer() and GuildOS:StillOnGuildDB()) then return nil end
+    local e = self:InboxEvent()
+    local I = Import()
+    local at = e and I and I.WinterVeilAt and I:WinterVeilAt()
+    if e and at then return e, at end
+    if not relay or e then return nil end
+    local s = self:SyncedEvent()
+    if s then return s, s.at end
+    return nil
+end
+
+local function signature(p)
+    return string.format("%s:%s:%s:%s:%s:%s:%s:%s", tostring(p.y), tostring(p.j), tostring(p.w), tostring(p.o),
+        tostring(p.r), tostring(p.m), tostring(p.d), tostring(p.at))
+end
+
+-- Sends the event; never one a member would refuse (the same checks, on this client's clock).
+function WV:PublishEvent(e, at)
+    local SS = GuildOS.SyncService
+    local p = WV.SyncPayload(e, at)
+    if not (SS and p and WV.ReadSynced(p, now())) then return false end
+    self._sentSig = signature(p)
+    return SS:Publish(SYNC_DOMAIN, "event", p) ~= nil
+end
+
+-- At login, after a /reload and on the regular check: an officer whose inbox holds the event tells the guild, once
+-- per change. When the guild already heard this block (or a newer one) from somebody else, it stays quiet.
+function WV:ShareIfChanged()
+    local e, at = self:Shareable(false)
+    if not e then return false end
+    local sig = signature(WV.SyncPayload(e, at))
+    if sig == self._sentSig then return false end
+    local heard = self._heard
+    if heard and heard.at >= at then
+        self._sentSig = sig
+        return false
+    end
+    return self:PublishEvent(e, at)
+end
+
+-- A member with no event asks the guild, once a session. Not when somebody else just asked: the answer goes to the
+-- whole guild.
+function WV:Ask()
+    if self._asked then return false end
+    local SS = GuildOS.SyncService
+    if not (SS and IsInGuild and IsInGuild() and GuildOS:StillOnGuildDB()) then return false end
+    if self:Event() then return false end
+    self._asked = true
+    if self._askHeard and clock() - self._askHeard < WV.SYNC_HEARD then return false end
+    return SS:Publish(SYNC_DOMAIN, "ask", {}) ~= nil
+end
+
+-- Somebody asked: an officer holding the event answers after a random moment, unless an answer as new as its own
+-- went first. One answer pending at a time; one sender's asks answered once a SYNC_ASKER_GAP.
+function WV:OnAsk(sender)
+    local t = clock()
+    self._askHeard = t
+    if type(sender) ~= "string" or sender == "" then return false end
+    self._askers = self._askers or {}
+    local last = self._askers[sender]
+    if last and t - last < WV.SYNC_ASKER_GAP then return false end
+    if not self:Shareable(true) or self._answerPending then return false end
+    self._askers[sender] = t
+    self._answerPending = true
+    local function answer()
+        self._answerPending = nil
+        local e, at = self:Shareable(true)
+        if not e then return end
+        local heard = self._heard
+        if heard and heard.t >= t and heard.at >= at then return end
+        self:PublishEvent(e, at)
+    end
+    if GuildOS.Compat.HasTimer and GuildOS.Compat.HasTimer() then
+        GuildOS.Compat.After(math.random() * WV.SYNC_ANSWER_MAX, function() GuildOS:SafeCall(answer) end)
+    else
+        answer()
+    end
+    return true
+end
+
+-- An event off the channel: only from an officer by the guild's ranks (the sync checks it too), held to its shape, kept
+-- when its block is newer than the one held. True when kept.
+function WV:TakeSynced(d, sender)
+    local db = GuildOS.db
+    if not (db and GuildOS:StillOnGuildDB()) then return false end
+    if type(sender) ~= "string" or sender == "" or not GuildOS:IsOfficerByName(sender) then return false end
+    local e = WV.ReadSynced(d, now())
+    local guild = myGuild()
+    if not (e and guild) then return false end
+    self._heard = { t = clock(), at = e.at }
+    local had = self:SyncedEvent()
+    if had and had.at >= e.at then return false end
+    local shown = self:Event() ~= nil
+    db.veilSync = { guild = guild, at = e.at, event = e }
+    -- A tab that was not there appears at once.
+    if not shown and GuildOS.RosterFrame and GuildOS.RosterFrame.UpdateTabVisibility then
+        GuildOS:SafeCall(GuildOS.RosterFrame.UpdateTabVisibility, GuildOS.RosterFrame)
+    end
+    return true
+end
+
+function WV:OnSyncEnvelope(env, sender)
+    if type(env) ~= "table" then return end
+    if env.act == "event" then
+        self:TakeSynced(env.data, sender)
+    elseif env.act == "ask" then
+        self:OnAsk(sender)
+    end
+end
+
+----------------------------------------------------------------------
 -- Life
 ----------------------------------------------------------------------
 function WV:Initialize()
     if GuildOS.SyncService then
         GuildOS.SyncService:On(DOMAIN, function(env, sender) WV:OnEnvelope(env, sender) end)
+        GuildOS.SyncService:On(SYNC_DOMAIN, function(env, sender) WV:OnSyncEnvelope(env, sender) end)
     end
     local f = CreateFrame("Frame")
     GuildOS.Compat.RegisterEvent(f, "QUEST_TURNED_IN", true)
@@ -489,4 +706,13 @@ function WV:Initialize()
             GuildOS:SafeCall(function() WV:OnQuestTurnedIn(questID) end)
         end
     end)
+    -- The event's sync: an officer tells the guild a moment after login (and after a /reload), and again whenever
+    -- what it holds changes; a member with no event asks once, a little later. Both jittered, so a guild that logs
+    -- in together does not speak at once.
+    local C = GuildOS.Compat
+    if C.After then
+        C.After(WV.SYNC_SHARE_DELAY + math.random() * WV.SYNC_JITTER, function() GuildOS:SafeCall(WV.ShareIfChanged, WV) end)
+        C.After(WV.SYNC_ASK_DELAY + math.random() * WV.SYNC_JITTER, function() GuildOS:SafeCall(WV.Ask, WV) end)
+    end
+    if C.NewTicker then C.NewTicker(WV.SYNC_CHECK, function() GuildOS:SafeCall(WV.ShareIfChanged, WV) end) end
 end

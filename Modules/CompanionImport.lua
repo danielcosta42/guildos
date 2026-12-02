@@ -1438,6 +1438,8 @@ local function veilEvent(v)
             year = siteInt(v.year, 2020, 2100),
             joinUntil = siteInt(v.joinUntil, 1, VEIL_TIME), wrapUntil = siteInt(v.wrapUntil, 1, VEIL_TIME), openAt = siteInt(v.openAt, 1, VEIL_TIME),
             reassignDays = siteInt(v.reassignDays, 1, 7), drawn = v.drawn == true,
+            -- the lowest rank that may join (0 = Guild Master), when the site says; absent = everybody
+            minRankIndex = v.minRankIndex ~= nil and siteInt(v.minRankIndex, 0, 9) or nil,
             -- the guild's key on the site, for the link to its page: one line, nothing that could open a colour or a link
             guildKey = type(v.guildKey) == "string" and #v.guildKey >= 1 and #v.guildKey <= 96 and not v.guildKey:find("[|%c]") and v.guildKey or nil,
             chimney = v.chimney ~= nil and siteInt(v.chimney, 0, 100) or nil,
@@ -1484,6 +1486,19 @@ function Import:WinterVeil()
     if self._veilEvent then return self._veilEvent end
     local mine = self:VeilBlock()
     return mine and mine.event or nil
+end
+
+-- The `at` of the block Import:WinterVeil's event came from (the guild's, else the person's), or nil with none: what
+-- an officer's client tells the guild with the event (WinterVeil's sync), so a member holds it no longer than the block.
+function Import:WinterVeilAt()
+    local e = self:WinterVeil()
+    if not e then return nil end
+    if e == self._veilEvent then
+        local block = self:GuildBlock()
+        return block and GuildOS.Finite(block.at) or nil
+    end
+    local mine = self:VeilBlock()
+    return mine and mine.at or nil
 end
 
 -- The `at` of the newest site block that speaks of the event (the guild's, a person's), or 0: what is older the site
