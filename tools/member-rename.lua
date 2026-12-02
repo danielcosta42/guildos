@@ -215,6 +215,7 @@ end
 afters = {}
 MH:Initialize()
 runAfters()
+GuildOS:FlushRosterStage()   -- the diff runs as a stage of the roster pass, a frame or two after the settle (RosterStage)
 check(db.memberHistoryBase and db.memberHistoryBase.m[K("Abc")].g == "G-abc", "the roster last seen keeps each GUID")
 check(db.memberHistoryBase.m[K("Def")].c == "MAGE" and db.memberHistoryBase.m[K("Def")].g == nil, "and the class")
 
