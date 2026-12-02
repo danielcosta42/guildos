@@ -274,6 +274,7 @@ check(#afters == 1, "the first diff waits for the login to settle")
 MH:Scan()
 check(db.memberHistoryBase == nil, "nothing is compared before it settles")
 afters[1]()
+GuildOS:FlushRosterStage()   -- the diff runs as a stage of the roster pass, a frame or two after the settle (RosterStage)
 check(db.memberHistoryMigrated, "the old data is migrated once")
 check(#MH:Stints(K("Eva")) == 1 and MH:LastLeft(K("Eva")).how == "kick" and MH:LastLeft(K("Eva")).by == "Off", "Eva's passage from the old log")
 check(MH:JoinedAt(K("Mem")) == now - 500 * DAY and select(2, MH:JoinedAt(K("Mem"))) == true,
@@ -292,9 +293,11 @@ roster({
   { "New", "Initiate", 4, 10, "", "", true },
 })
 GuildOS.State.memberHistory = nil
+GuildOS:RosterChanged()   -- a new session's roster, as its GUILD_ROSTER_UPDATE says (no snapshot of the last one kept)
 afters, sent, printed = {}, {}, {}
 MH:Initialize()
 afters[1]()
+GuildOS:FlushRosterStage()   -- the diff runs as a stage of the roster pass, a frame or two after the settle (RosterStage)
 local line = table.concat(printed, "\n")
 check(line:find("Since your last login:", 1, true) and line:find("Old", 1, true) and line:find("New", 1, true),
   "at login: who left and who joined since the last one")

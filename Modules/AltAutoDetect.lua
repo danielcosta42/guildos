@@ -794,7 +794,14 @@ function AltAutoDetect:_SchedulePrompt()
     -- An officer: a group whose main is not in the guild any more, asked about once (AltDeparture, #449).
     local AD = GuildOS.AltDeparture
     if AD and AD.CheckOrphans then
-        GuildOS.Compat.After(AD.ORPHAN_DELAY, function() GuildOS:SafeCall(AD.CheckOrphans, AD) end)
+        -- A stage of the roster pass (RosterStage): the roster read in a frame of its own, the check in the next.
+        GuildOS.Compat.After(AD.ORPHAN_DELAY, function()
+            if GuildOS.RosterStage then
+                GuildOS:RosterStage(function() AD:CheckOrphans() end)
+            else
+                GuildOS:SafeCall(AD.CheckOrphans, AD)
+            end
+        end)
     end
 end
 
