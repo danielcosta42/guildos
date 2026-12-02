@@ -360,6 +360,7 @@ GuildOS.Compat.SendAddonMessage = function(_, msg, channel)
 end
 local body = ("r"):rep(40 * CS.CHUNK_SIZE - 10)
 CS:SendMessage("RC", body, "Bruno Melo")
+CS:FlushOutbound()   -- a payload this big is compressed over frames first (CommSystem's outbound queue): done now
 check(#wireMsgs == Q.BURST and #got == 0, "a burst of the chunks goes, the rest waits in the queue")
 onError({}, "UI_ERROR_MESSAGE", 51, THROTTLE)   -- and the server throttles meanwhile
 run(1800)

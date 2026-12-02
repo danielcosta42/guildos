@@ -77,7 +77,9 @@ function MemberHistory:Initialize()
     st.settled, st.diffed = nil, nil
     GuildOS.Compat.After(self.SETTLE_SECONDS, function()
         st.settled = true
-        GuildOS:SafeCall(self.Scan, self)
+        -- A stage of the roster pass (GuildOS:RosterStage): the roster read in a frame of its own, the diff in the
+        -- next, the member keys from the pass's memo (at 1000 members the two together were about 30 ms).
+        if GuildOS.RosterStage then GuildOS:RosterStage(function() self:Scan() end) else GuildOS:SafeCall(self.Scan, self) end
     end)
 end
 
@@ -109,11 +111,18 @@ end
 -- Calendar days from `a` to `b` (timestamps) on the dates the client's clock shows: joined on the
 -- 31st at 23:30 and gone at 00:10 is one day, whatever the time zone, summer time or year. `dateFn`
 -- is date (tests pass their own zone).
+-- The day number of the last `b` asked, kept (a pass over the roster asks every member's days to the same now: one
+-- date table a member, not two).
+local lastB, lastFn, lastDayB
 function MemberHistory.DaysBetween(a, b, dateFn)
     if not (a and b) then return nil end
     dateFn = dateFn or date
-    local ta, tb = dateFn("*t", a), dateFn("*t", b)
-    return MemberHistory.DayNumber(tb.year, tb.month, tb.day) - MemberHistory.DayNumber(ta.year, ta.month, ta.day)
+    if b ~= lastB or dateFn ~= lastFn then
+        local tb = dateFn("*t", b)
+        lastB, lastFn, lastDayB = b, dateFn, MemberHistory.DayNumber(tb.year, tb.month, tb.day)
+    end
+    local ta = dateFn("*t", a)
+    return lastDayB - MemberHistory.DayNumber(ta.year, ta.month, ta.day)
 end
 
 ----------------------------------------------------------------------

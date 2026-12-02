@@ -1248,6 +1248,11 @@ local function GetBlockLZ77Result(level, string_table, hash_tables, block_start,
 
   local config_max_insert_length = (not config_use_lazy) and
                                      config_max_lazy_match or 2147483646
+  -- Guild OS (2.9.16 login spike): LibDeflate._pace, when set, is called after every 1 KiB of input matched, so a
+  -- caller compressing in a coroutine yields there and a big payload is compressed over several frames instead of in
+  -- one. Not part of upstream LibDeflate; the output is the same byte for byte.
+  local pace = LibDeflate._pace
+  local pace_next = block_start + 1024
   local config_good_hash_chain =
     (config_max_hash_chain - config_max_hash_chain % 4 / 4)
 
@@ -1316,6 +1321,7 @@ local function GetBlockLZ77Result(level, string_table, hash_tables, block_start,
   -- I put them together, so it is a bit harder to understand.
   -- because I think this is easier for me to maintain it.
   while (index <= index_end) do
+    if pace and index >= pace_next then pace_next = index + 1024; pace() end   -- Guild OS
     local string_table_index = index - offset
     local offset_minus_three = offset - 3
     prev_len = cur_len
@@ -1542,7 +1548,9 @@ local function GetDynamicHuffmanBlockSize(lcodes, dcodes, HCLEN,
   end
 
   local length_code_count = 0
+  local pace = LibDeflate._pace   -- Guild OS: see GetBlockLZ77Result
   for i = 1, #lcodes do
+    if pace and i % 2048 == 0 then pace() end
     local code = lcodes[i]
     local huffman_bitlen = lcodes_huffman_bitlens[code]
     block_bitlen = block_bitlen + huffman_bitlen
@@ -1607,7 +1615,9 @@ local function CompressDynamicHuffmanBlock(WriteBits, is_last_block, lcodes,
   local length_code_with_extra_count = 0
   local dist_code_with_extra_count = 0
 
+  local pace = LibDeflate._pace   -- Guild OS: see GetBlockLZ77Result
   for i = 1, #lcodes do
+    if pace and i % 2048 == 0 then pace() end
     local deflate_codee = lcodes[i]
     local huffman_code = lcodes_huffman_codes[deflate_codee]
     local huffman_bitlen = lcodes_huffman_bitlens[deflate_codee]
@@ -1646,7 +1656,9 @@ end
 local function GetFixedHuffmanBlockSize(lcodes, dcodes)
   local block_bitlen = 3
   local length_code_count = 0
+  local pace = LibDeflate._pace   -- Guild OS: see GetBlockLZ77Result
   for i = 1, #lcodes do
+    if pace and i % 2048 == 0 then pace() end
     local code = lcodes[i]
     local huffman_bitlen = _fix_block_literal_huffman_bitlen[code]
     block_bitlen = block_bitlen + huffman_bitlen
@@ -1679,7 +1691,9 @@ local function CompressFixedHuffmanBlock(WriteBits, is_last_block, lcodes,
   local length_code_count = 0
   local length_code_with_extra_count = 0
   local dist_code_with_extra_count = 0
+  local pace = LibDeflate._pace   -- Guild OS: see GetBlockLZ77Result
   for i = 1, #lcodes do
+    if pace and i % 2048 == 0 then pace() end
     local deflate_code = lcodes[i]
     local huffman_code = _fix_block_literal_huffman_code[deflate_code]
     local huffman_bitlen = _fix_block_literal_huffman_bitlen[deflate_code]
