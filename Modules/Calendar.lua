@@ -198,6 +198,17 @@ function Calendar:Initialize()
     end
     -- Repeating events (#267): an officer's client fills the next weeks in from OFFICER_START
     -- (Core/Core.lua), which waits for the rank as long as it takes.
+    -- Catch-up: once the guild's roster is read, this client asks for the upcoming events (AskUpcoming).
+    if CreateFrame and GuildOS.Compat.HasTimer() then
+        local f = CreateFrame("Frame")
+        GuildOS.Compat.RegisterEvent(f, "GUILD_ROSTER_UPDATE")
+        f:SetScript("OnEvent", function()
+            if Calendar._askArmed then return end
+            Calendar._askArmed = true
+            GuildOS.Compat.After(Calendar.ASK_DELAY + math.random() * Calendar.ASK_JITTER,
+                function() GuildOS:SafeCall(Calendar.AskUpcoming, Calendar) end)
+        end)
+    end
 end
 
 function Calendar:GetEvents() return GuildOS.db.calendar.events end
@@ -241,6 +252,8 @@ end
 local function newId()
     return string.format("%X%04X", GetServerTime(), math.random(0, 0xFFFF))
 end
+
+local function uptime() return (GetTime and GetTime()) or 0 end
 
 local function keyOf(name)
     name = GuildOS:SenderName(name)   -- Forever's sender "Ana-Costa" is "Ana Costa" (#482); elsewhere as given
@@ -1033,6 +1046,13 @@ function Calendar:OnSync(env, sender)
             and normalizeKind(existing.kind) == normalizeKind(incoming.kind)
         if type(incoming) == "table" and not keeps and not self:KindOpenToMembers(incoming.kind) then return end
     end
+    if env.act == "ask" then return self:OnAsk(sender) end
+    -- An officer's catch-up (SendUpcoming), heard whether or not it brought anything new: the guild has it. Not an
+    -- asker's own (an officer asks too): it holds what that officer missed.
+    if env.act == "update" and type(d) == "table" and d.catchup and GuildOS:IsOfficerByName(sender) then
+        local asked = self._askedBy and self._askedBy[sender]
+        if not (asked and uptime() - asked < Calendar.ASK_HEARD) then self._catchupHeard = uptime() end
+    end
     if (env.act == "create" or env.act == "update") and d and d.event then
         local e = d.event
         local existing = self:GetEvents()[e.id]
@@ -1046,7 +1066,7 @@ function Calendar:OnSync(env, sender)
         local ended = series and not existing and self:IsSeriesEnded(series.id)
         if not ended and not self:IsDeleted(e.id) and GuildOS.SyncService:ShouldApply("event", e.id, env.rev) then
             local wireCanceled = e.canceled == true
-            e.rsvps    = (existing and existing.rsvps) or {}
+            e.rsvps    = (existing and existing.rsvps) or self:_TakeHeldRsvps(e.id)
             e.canceled = (existing and existing.canceled) or false
             e.shareAlliance = e.shareAlliance and true or false
             if self:IsWebEvent(e) then
@@ -1103,15 +1123,145 @@ function Calendar:OnSync(env, sender)
         end
     elseif env.act == "rsvp" and d and d.id and d.status then
         local e = self:GetEvents()[d.id]
+        local answer = {
+            status = d.status, role = d.role, class = d.class,
+            name = GuildOS:ShortName(sender), ts = GetServerTime(),
+        }
         if e and not e.canceled then
             e.rsvps = e.rsvps or {}
-            e.rsvps[keyOf(sender)] = {
-                status = d.status, role = d.role, class = d.class,
-                name = GuildOS:ShortName(sender), ts = GetServerTime(),
-            }
+            e.rsvps[keyOf(sender)] = answer
             self:Refresh()
+        elseif not e then
+            -- An event this client has not heard of yet (its catch-up is on the way): the answer waits for it.
+            self:_HoldRsvp(d.id, keyOf(sender), answer)
         end
     end
+end
+
+----------------------------------------------------------------------
+-- Catch-up: a member who was offline when an event was made gets it at their next login.
+--
+-- A member asks once a session, a moment after the guild's roster is read ("ask", a member action), unless they
+-- heard somebody else ask in the last minute: the answer goes to the whole guild. An officer answers after a random
+-- 0 to ANSWER_MAX seconds, unless another officer's answer was heard since the latest ask; a creator who is not an
+-- officer answers with their own events only. One answer waits at a time, and one sender's asks are answered once an
+-- ASKER_GAP. An officer also sends them once at start-up (ResendUpcoming).
+--
+-- The answer is each upcoming event that is not cancelled, as an "update" at the revision this client holds, never a
+-- new one: a client that has the event already (or a newer edit, a cancel, a delete) drops it in ShouldApply, one that
+-- missed it takes it, its answers kept. Paced (PublishPaced). A client before this drops the ask and applies the
+-- update as any other; `catchup` in it is only the "somebody answered" mark.
+----------------------------------------------------------------------
+Calendar.ASK_DELAY = 20        -- seconds after the roster is read before asking
+Calendar.ASK_JITTER = 20       -- random seconds on top
+Calendar.ASK_HEARD = 60        -- somebody asked this recently: wait for that answer instead
+Calendar.ANSWER_MAX = 6        -- an answer goes after 0 to this many seconds
+Calendar.ASKER_GAP = 120       -- one sender's asks answered at most once in this many seconds
+Calendar.RESEND_DELAY = 15     -- seconds after the officer start before the start-up re-send
+Calendar.RESEND_JITTER = 30
+Calendar.CATCHUP_MAX = 40      -- the soonest events an answer carries
+Calendar.HELD_RSVPS_MAX = 200  -- answers waiting for their event, at most
+
+-- What this client re-sends: an officer every upcoming event, a creator who is not one only their own.
+function Calendar:Resendable()
+    local officer = GuildOS:IsOfficer()
+    local me = GuildOS.Compat.PlayerName()
+    local out = {}
+    if not (officer or GuildOS:MayCreateEvents()) then return out end
+    for _, e in ipairs(self:GetUpcoming(false)) do
+        if #out >= Calendar.CATCHUP_MAX then break end
+        if officer or (not self:IsWebEvent(e) and sameName(e.author, me)) then out[#out + 1] = e end
+    end
+    return out
+end
+
+-- Each one at the revision held. One never stamped (0) is not sent: an envelope without a revision always applies.
+-- Returns how many.
+function Calendar:SendUpcoming()
+    local SS = GuildOS.SyncService
+    if not (SS and IsInGuild and IsInGuild()) then return 0 end
+    local n = 0
+    for _, e in ipairs(self:Resendable()) do
+        local rev = SS:GetRevision("event", e.id)
+        if rev > 0 and not self:IsDeleted(e.id) then
+            SS:PublishPaced("event", "update", { event = wireOf(e), catchup = true }, { rev = rev })
+            n = n + 1
+        end
+    end
+    return n
+end
+
+function Calendar:AskUpcoming()
+    if self._asked then return false end
+    local SS = GuildOS.SyncService
+    if not (SS and IsInGuild and IsInGuild() and GuildOS:StillOnGuildDB()) then return false end
+    self._asked = true
+    if self._askHeard and uptime() - self._askHeard < Calendar.ASK_HEARD then return false end
+    return SS:Publish("event", "ask", {}) ~= nil
+end
+
+function Calendar:OnAsk(sender)
+    local t = uptime()
+    self._askHeard = t
+    if type(sender) ~= "string" or sender == "" then return false end
+    self._askedBy = self._askedBy or {}
+    self._askedBy[sender] = t
+    self._askers = self._askers or {}
+    local last = self._askers[sender]
+    if last and t - last < Calendar.ASKER_GAP then return false end
+    if self._answerPending or #self:Resendable() == 0 then return false end
+    self._askers[sender] = t
+    self._answerPending = true
+    local officer = GuildOS:IsOfficer()
+    local function answer()
+        self._answerPending = nil
+        -- An officer's answer heard since this ask (or a later one) reached every asker: an officer stays quiet.
+        if officer and (self._catchupHeard or -1) >= (self._askHeard or t) then return end
+        self:SendUpcoming()
+    end
+    if GuildOS.Compat.HasTimer() then
+        GuildOS.Compat.After(math.random() * Calendar.ANSWER_MAX, function() GuildOS:SafeCall(answer) end)
+    else
+        answer()
+    end
+    return true
+end
+
+-- Once, from OFFICER_START, a random moment later; not when another officer's catch-up was just heard.
+function Calendar:ResendUpcoming()
+    if self._resent then return end
+    self._resent = true
+    local function send()
+        if self._catchupHeard and uptime() - self._catchupHeard < Calendar.ASK_HEARD then return end
+        self:SendUpcoming()
+    end
+    if GuildOS.Compat.HasTimer() then
+        GuildOS.Compat.After(Calendar.RESEND_DELAY + math.random() * Calendar.RESEND_JITTER,
+            function() GuildOS:SafeCall(send) end)
+    else
+        send()
+    end
+end
+
+-- Answers that came before their event, this session only.
+function Calendar:_HoldRsvp(id, key, answer)
+    if type(id) ~= "string" or self:IsDeleted(id) then return end
+    local held = self._heldRsvps or {}
+    self._heldRsvps = held
+    if not held[id] then
+        if (self._heldCount or 0) >= Calendar.HELD_RSVPS_MAX then return end
+        held[id] = {}
+    end
+    if not held[id][key] then self._heldCount = (self._heldCount or 0) + 1 end
+    held[id][key] = answer
+end
+
+function Calendar:_TakeHeldRsvps(id)
+    local held = self._heldRsvps and self._heldRsvps[id]
+    if not held then return {} end
+    self._heldRsvps[id] = nil
+    for _ in pairs(held) do self._heldCount = self._heldCount - 1 end
+    return held
 end
 
 function Calendar:Refresh()
