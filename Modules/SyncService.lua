@@ -54,6 +54,7 @@ SyncService.OFFICER_DOMAINS = {
     marks     = true,  -- the officers' safe list and nicknames (issue #429)
     trial     = true,  -- one trial and its evaluation notes, or a pruned trial's tombstone (audit N5)
     trialg    = true,  -- the same without its notes, over GUILD, where the client has no OFFICER channel (Forever)
+    veilev    = true,  -- Winter Veil's event, its public part, from an officer's inbox to members without the companion
 }
 
 -- Domains outside OFFICER_DOMAINS whose handlers trust IsOfficerByName(sender) themselves.
@@ -85,6 +86,7 @@ SyncService.MEMBER_ACTIONS = {
     event = { rsvp = true },    -- event signup
     allylink = { ask = true, have = true },   -- asking for the alliance code, and relaying an officer's
     family = { ask = true },                  -- asking for the family an officer's block names
+    veilev = { ask = true },                  -- a member with no Winter Veil event asking for it
     poll  = { vote = true },    -- poll vote
     cta   = { going = true },   -- "On my way" to an officer's call to arms (issue #108)
     points = { probe = true },  -- a member's client asking what points entries it missed (no standings, launch blocker 1)

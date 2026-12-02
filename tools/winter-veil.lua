@@ -514,6 +514,23 @@ do
   check(say("guildos.me/winter-veil"), "and, with no key, to the public page")
   GuildOS.WinterVeil.HasCompanion = hadCompanion
 
+  -- A member without the companion, with the event an officer shared (tools/veil-sync.lua): the tab draws its dates
+  -- and status, offers to join, and sends to the site whatever needs it.
+  inbox(nil)
+  local keptVeil = GuildOS.db.winterVeil
+  GuildOS.db.winterVeil = nil
+  local function shared(drawn)
+    GuildOS.db.veilSync = { guild = GUILD, at = NOW - 60, event = WV.ReadSynced({ y = 2025, j = drawn and NOW - 86400 or NOW + 86400,
+      w = NOW + 5 * 86400, o = NOW + 6 * 86400, r = 3, d = drawn, at = NOW - 60 }, NOW) }
+  end
+  shared(false); draw()
+  check(GuildOS.WinterVeil:Event().synced and say("Join the Secret Santa") and say("do it on guildos.me"), "a shared event: join from the game, the rest on guildos.me")
+  shared(true)
+  GuildOS.db.winterVeil = { year = 2025, people = { [ME_KEY] = { join = { volunteer = false, at = NOW - 2 * 86400 } } } }
+  draw()
+  check(say("YOU DREW") and say("Without the companion your pair does not reach the game: do it on guildos.me."), "after the draw: the pair is on guildos.me")
+  GuildOS.db.veilSync, GuildOS.db.winterVeil = nil, keptVeil
+
   -- A wrap kept here with an empty note (allowed: the note is optional): a panel just opened fills its note box from
   -- it, and must not re-enter itself through the box's OnTextChanged (the game fires it on SetText, same text or not).
   GuildOS.db.winterVeil.wraps["Thalindra-Nightslayer"] = { scene = "fire", note = "", at = NOW }
