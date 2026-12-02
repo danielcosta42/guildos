@@ -215,7 +215,7 @@ end
 -- when the API is unavailable.
 function GuildManager:GetDaysOffline(rosterIndex)
     if not GetGuildRosterLastOnline then return nil end
-    local years, months, days, hours = GetGuildRosterLastOnline(rosterIndex)
+    local years, months, days, hours = GuildOS.RosterLastOnline(rosterIndex)
     if not years and not months and not days and not hours then
         return nil
     end
@@ -240,9 +240,9 @@ function GuildManager:GetInactiveMembers(days, countAlts, skipSafe)
     -- result and the groups' "seen" leave this function.
     local lines, rows = scratchLines, scratchRows
     local count = 0
-    local n = GetNumGuildMembers() or 0
+    local n = GuildOS.RosterCount() or 0
     for i = 1, n do
-        local name, rankName, rankIndex, level, _, _, note, onote, isOnline, _, classFile = GetGuildRosterInfo(i)
+        local name, rankName, rankIndex, level, _, _, note, onote, isOnline, _, classFile = GuildOS.RosterInfo(i)
         if name then
             local off = (not isOnline) and self:GetDaysOffline(i) or nil
             count = count + 1
@@ -323,9 +323,9 @@ function GuildManager:GetSuggestions()
     -- Non-officer, non-trial members with strong attendance → promote candidates.
     if GuildOS.RaidTracker then
         local officerMaxRank = GuildOS:GetSetting("officerMaxRank") or 1
-        local n = GetNumGuildMembers() or 0
+        local n = GuildOS.RosterCount() or 0
         for i = 1, n do
-            local name, rankName, rankIndex, _, _, _, _, _, _, _, classFile = GetGuildRosterInfo(i)
+            local name, rankName, rankIndex, _, _, _, _, _, _, _, classFile = GuildOS.RosterInfo(i)
             if name then
                 local short = name:match("^([^-]+)") or name
                 local realm = name:match("-(.+)$") or GetRealmName()

@@ -40,6 +40,8 @@ dofile(ADDON .. "/Core/Core.lua")
 dofile(ADDON .. "/Core/Compat.lua")
 dofile(ADDON .. "/Modules/CoreManager.lua")
 dofile(ADDON .. "/Modules/RaidTracker.lua")
+-- Fixtures of a handful of raiders: the busiest-snapshot floor has its own harness (raid-small-visit.lua).
+GuildOS.RaidTracker.PROGRESSION_MIN_PEOPLE = 1
 local CM, RT = GuildOS.CoreManager, GuildOS.RaidTracker
 GuildOS.db = { cores = {}, raidTracker = { sessions = {}, attendance = {} } }
 

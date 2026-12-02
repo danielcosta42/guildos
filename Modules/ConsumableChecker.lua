@@ -288,7 +288,7 @@ function ConsumableChecker:CheckRaid(quiet)
         local unit = "raid" .. i
         -- A member whose identity is secret, or who reports no name, is skipped.
         local name, realm, class
-        if UnitExists(unit) and UnitIsConnected(unit) then name, realm, class = GuildOS.Compat.UnitIdentity(unit) end
+        if UnitExists(unit) and UnitIsConnected(unit) then name, realm, class = GuildOS.Compat.UnitWholeName(unit) end
         if name then
             local playerKey = GuildOS:GetPlayerKey(name, realm)
 

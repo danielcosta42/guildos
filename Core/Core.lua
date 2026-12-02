@@ -1061,6 +1061,201 @@ end
 local function dropDeparted() GuildOS:DropDeparted() end
 GuildOS.DEPARTED_GAP = 60   -- seconds between two passes that drop who left the guild
 
+----------------------------------------------------------------------
+-- The roster, read once a pass (the 2.9.15 launch pass). A roster update ran up to five whole-roster passes in one
+-- frame (first-seen, departed, trials, the member history, the window's roster), each calling GetGuildRosterInfo
+-- for every member, and the Members tab four more. Inside a pass (GuildOS:InRosterPass) the first reader reads the
+-- roster into one snapshot and every reader after it gets the same lines from it: GuildOS.RosterCount() and
+-- GuildOS.RosterInfo(i) answer as GetNumGuildMembers() and GetGuildRosterInfo(i) do. Outside a pass they ARE those
+-- calls, so a reader works the same anywhere. A snapshot serves its pass, and the roster pass's staged parts in the
+-- frames right after it (RosterStage: until a roster update, STAGE_KEEP seconds at most), which read names, ranks and
+-- notes from it, never act on its indexes; any other pass reads afresh, as a roster line's index can change from one
+-- frame to the next (a sort). The online count outlives it until the next roster update (RosterOnline).
+----------------------------------------------------------------------
+local rsnap = { depth = 0, read = false, n = 0, online = 0, mobile = 0, rows = {}, gen = 0, onlineGen = -1, onlineN = 0 }
+local wipeRows = function(rows, n) for i = #rows, n + 1, -1 do rows[i] = nil end end
+
+local function readSnapshot()
+    local n, online, mobile
+    if GetNumGuildMembers then n, online, mobile = GetNumGuildMembers() end
+    n = (GetGuildRosterInfo and tonumber(n)) or 0
+    local rows = rsnap.rows
+    local count = 0
+    for i = 1, n do
+        local r = rows[i]
+        if not r then r = {}; rows[i] = r end
+        r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11], r[12], r[13], r[14], r[15], r[16], r[17]
+            = GetGuildRosterInfo(i)
+        r.lo = nil   -- GetGuildRosterLastOnline, read on demand
+        if r[1] and r[9] then count = count + 1 end
+    end
+    wipeRows(rows, n)
+    rsnap.n, rsnap.online, rsnap.mobile, rsnap.read, rsnap.fresh = n, online, mobile, true, true
+    rsnap.onlineGen, rsnap.onlineN = rsnap.gen, count
+end
+
+-- Runs fn(...) with the roster read once for everything it reads through RosterCount / RosterInfo. Nested passes
+-- share the outer one's snapshot. Returns what fn returns; an error in fn closes the pass and is raised again.
+-- An error inside a pass keeps where it happened (/guildos errors): xpcall with a traceback, raised again with it.
+local function withTrace(e)
+    e = tostring(e)
+    if e:find("stack traceback:", 1, true) or not (debug and debug.traceback) then return e end   -- a nested pass's
+    return debug.traceback(e, 2)
+end
+local XPCALL_ARGS = select(2, xpcall(function(a) return a end, withTrace, true)) == true   -- the game's passes them on
+local function trapped(fn, ...)
+    if XPCALL_ARGS then return xpcall(fn, withTrace, ...) end
+    local n, args = select("#", ...), { ... }
+    return xpcall(function() return fn(unpack(args, 1, n)) end, withTrace)
+end
+local function closePass(ok, ...)
+    rsnap.depth = rsnap.depth - 1
+    if rsnap.depth == 0 then
+        -- Kept for the roster pass's later parts (GuildOS:RosterStage), a frame each, until the roster changes.
+        -- Only a pass that read the roster restarts the keep: a reuse does not stretch STAGE_KEEP.
+        if rsnap.fresh then rsnap.keptGen, rsnap.keptAt = rsnap.gen, GetTime and GetTime() or 0 end
+        rsnap.read, rsnap.reuse, rsnap.fresh = false, false, false
+    end
+    if not ok then error((...), 0) end
+    return ...
+end
+-- GetPlayerKey's answers inside a pass (Core/Utils.lua): the same name and realm give the same key while the
+-- client's realm stays what it was, so a pass's readers key each member once, not once each. Kept between passes;
+-- dropped when what the key reads changes (the client's realm answers, the client, the account's characters).
+local keyMemo, keyMemoSig, keyMemoN = {}, nil, 0
+local function realmSig()
+    local bound = GuildOS.RealmBound and GuildOS:RealmBound()
+    local c = GuildOS.Client
+    return tostring(GetRealmName and GetRealmName()) .. "\1" .. tostring(GetNormalizedRealmName and GetNormalizedRealmName())
+        .. "\1" .. tostring(bound) .. tostring(c and c.isRetail) .. "\1" .. tostring(type(GuildOSDB) == "table" and GuildOSDB.accountChars)
+end
+function GuildOS:InRosterPass(fn, ...)
+    rsnap.depth = rsnap.depth + 1
+    if rsnap.depth == 1 then
+        local sig = realmSig()
+        if sig ~= keyMemoSig or keyMemoN > 20000 then keyMemo, keyMemoSig, keyMemoN = {}, sig, 0 end
+        -- A staged part (RosterStage) reads the snapshot its pass read, while no roster update came since and for
+        -- at most STAGE_KEEP seconds; its rows are what the client said then, all of a piece.
+        if rsnap.reuse and rsnap.keptGen == rsnap.gen and rsnap.keptAt and GetTime and GetTime() - rsnap.keptAt <= GuildOS.STAGE_KEEP
+            and #rsnap.rows == rsnap.n then
+            rsnap.read = true
+        end
+    end
+    return closePass(trapped(fn, ...))
+end
+
+----------------------------------------------------------------------
+-- The roster pass in stages (the 2.9.15 launch pass): its parts (first-seen, departed, trials, the member history)
+-- ran in the frame of the roster update, together up to ~10 ms at 1000 members, and the coalesced ones whose windows
+-- ended together ran together again. Each part now runs in a frame of its own, in the order queued, reading the
+-- pass's snapshot. Without a timer (a harness) a part runs at once; GuildOS:FlushRosterStage runs what waits now.
+----------------------------------------------------------------------
+GuildOS.STAGE_KEEP = 2
+local stage = { q = {}, head = 1, tail = 0, armed = false }
+local stageStep
+local function runStaged(fn)
+    rsnap.reuse = true
+    stage.running = (stage.running or 0) + 1
+    GuildOS:InRosterPass(GuildOS.SafeCall, GuildOS, fn)
+    stage.running = stage.running - 1
+end
+-- Whether a staged part is running (a part may queue the rest of its work for the next frame).
+function GuildOS:InRosterStage() return (stage.running or 0) > 0 end
+-- Whether a staged part opened now would read the pass's kept snapshot (InRosterPass's reuse test).
+local function snapshotKept()
+    return rsnap.keptGen == rsnap.gen and rsnap.keptAt ~= nil and GetTime ~= nil
+        and GetTime() - rsnap.keptAt <= GuildOS.STAGE_KEEP and #rsnap.rows == rsnap.n
+end
+stageStep = function()
+    stage.armed = false
+    if stage.head > stage.tail then return end
+    -- The roster is read in a frame of its own when no part of this pass has read it yet (at 1000 members the read
+    -- and a part together passed a frame); the part runs in the next one, on that read.
+    local fn = stage.q[stage.head]
+    if stage.readFor ~= fn and not snapshotKept() then
+        stage.readFor = fn   -- once a part: a roster update every frame would otherwise hold it for good
+        GuildOS:InRosterPass(GuildOS.SafeCall, GuildOS, GuildOS.RosterCount)
+        stage.armed = true
+        GuildOS.Compat.After(0, stageStep)
+        return
+    end
+    stage.readFor = nil
+    stage.q[stage.head], stage.head = nil, stage.head + 1
+    if stage.head > stage.tail then stage.head, stage.tail = 1, 0 end
+    runStaged(fn)
+    if stage.head <= stage.tail and not stage.armed then
+        stage.armed = true
+        GuildOS.Compat.After(0, stageStep)
+    end
+end
+function GuildOS:RosterStage(fn)
+    local after = GuildOS.Compat and GuildOS.Compat.After
+    if not after or not C_Timer then return runStaged(fn) end
+    stage.tail = stage.tail + 1
+    stage.q[stage.tail] = fn
+    if not stage.armed then
+        stage.armed = true
+        after(0, stageStep)
+    end
+end
+-- Every part still waiting, now (the tests; /reload has nothing to flush).
+function GuildOS:FlushRosterStage()
+    while stage.head <= stage.tail do
+        local fn = stage.q[stage.head]
+        stage.q[stage.head], stage.head = nil, stage.head + 1
+        runStaged(fn)
+    end
+    stage.head, stage.tail, stage.armed = 1, 0, false
+end
+
+-- The memo of GetPlayerKey for (name, realm), or nil outside a pass: memo[realm or false][name].
+function GuildOS._PassKeyMemo()
+    if rsnap.depth == 0 then return nil end
+    return keyMemo
+end
+function GuildOS._PassKeyStored() keyMemoN = keyMemoN + 1 end
+
+function GuildOS.RosterCount()
+    if rsnap.depth == 0 then return GetNumGuildMembers() end
+    if not rsnap.read then readSnapshot() end
+    return rsnap.n, rsnap.online, rsnap.mobile
+end
+
+function GuildOS.RosterInfo(i)
+    if rsnap.depth == 0 then return GetGuildRosterInfo(i) end
+    if not rsnap.read then readSnapshot() end
+    local r = rsnap.rows[i]
+    if not r then return nil end
+    return r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11], r[12], r[13], r[14], r[15], r[16], r[17]
+end
+
+-- GetGuildRosterLastOnline(i), once a line a pass.
+function GuildOS.RosterLastOnline(i)
+    if not GetGuildRosterLastOnline then return nil end
+    if rsnap.depth == 0 then return GetGuildRosterLastOnline(i) end
+    if not rsnap.read then readSnapshot() end
+    local r = rsnap.rows[i]
+    if not r then return nil end
+    if not r.lo then
+        r.lo, r.lo1, r.lo2, r.lo3, r.lo4 = true, GetGuildRosterLastOnline(i)
+    end
+    return r.lo1, r.lo2, r.lo3, r.lo4
+end
+
+-- How many members are online (a roster line with a name and its online flag): the last snapshot's count until a
+-- roster update, else counted now (one pass, which then serves until the next update).
+function GuildOS:RosterOnline()
+    if rsnap.onlineGen ~= rsnap.gen then
+        GuildOS:InRosterPass(GuildOS.RosterCount)
+    end
+    return rsnap.onlineN
+end
+
+-- A roster update (or a guild change): the online count is read again at its next ask.
+function GuildOS:RosterChanged()
+    rsnap.gen = rsnap.gen + 1
+end
+
 GuildOS.FIRST_SEEN_GAP = 60   -- seconds between two first-seen passes over a roster of the same size
 
 -- Who is new is read off the whole roster (#473): on a pass where the member count moved, else at most once a
@@ -1070,39 +1265,57 @@ local function recordFirstSeen()
     if GuildOS:RecordFirstSeen() then GuildOS.State.firstSeenCount = GetNumGuildMembers and GetNumGuildMembers() or 0 end
 end
 
-local function rosterPass()
+-- A coalesced part run later (out of the pass that asked) reads the roster once for itself.
+local function recordFirstSeenPass() GuildOS:RosterStage(recordFirstSeen) end
+local function dropDepartedPass() GuildOS:RosterStage(dropDeparted) end
+
+local function refreshRosterWindow()
+    local t = GuildOS.Perf:Start()
+    GuildOS:RefreshRosterUI()
+    GuildOS.Perf:Stop("roster window", t)
+end
+
+local function rosterPassBody()
     local t = GuildOS.Perf:Start()
     if GuildOS.RecordFirstSeen then
         if (GetNumGuildMembers and GetNumGuildMembers() or 0) ~= GuildOS.State.firstSeenCount then
             GuildOS.State.coalesce.at.firstSeen = GetTime()
-            recordFirstSeen()
+            recordFirstSeenPass()
         else
-            GuildOS:Coalesce("firstSeen", GuildOS.FIRST_SEEN_GAP, recordFirstSeen)
+            GuildOS:Coalesce("firstSeen", GuildOS.FIRST_SEEN_GAP, recordFirstSeenPass)
         end
     end
     -- At most once a minute (audit D2): the first pass at once, a burst's last at the minute's end.
-    if GuildOS.DropDeparted then GuildOS:Coalesce("departed", GuildOS.DEPARTED_GAP, dropDeparted) end
+    if GuildOS.DropDeparted then GuildOS:Coalesce("departed", GuildOS.DEPARTED_GAP, dropDepartedPass) end
     -- Who joined since this client last saw the whole roster: a trial each, with the guild's switch on (#249).
     -- At most a pass a minute too (memory audit: a table a member every 5 s): the first at once, a burst's last later.
     local TT = GuildOS.TrialTracker
     if TT then
-        GuildOS:Coalesce("trials", TT.SCAN_GAP or 60, function() GuildOS:SafeCall(TT.ScanRoster, TT) end)
+        GuildOS:Coalesce("trials", TT.SCAN_GAP or 60, function() GuildOS:RosterStage(function() TT:ScanRoster() end) end)
     end
     -- What changed since the roster last seen (#425): at most a pass a minute, whatever the bursts.
     if GuildOS.MemberHistory then GuildOS.MemberHistory:Schedule() end
     -- Which ranks the game lets read officer chat (#464): its own coalesce, every 30 s at most.
     GuildOS:ScheduleOfficerDetection()
     GuildOS.Perf:Stop("roster pass", t)
-    t = GuildOS.Perf:Start()
-    GuildOS:RefreshRosterUI()
-    GuildOS.Perf:Stop("roster window", t)
+    -- The window's roster after the parts queued above (first-seen, trials: a new joiner's trial shows on this
+    -- drawing), in a frame of its own. Not on screen, the window only notes it is due (RefreshRoster), now.
+    local win = GuildOS.RosterFrame
+    if win and win:IsShown() and win.RosterOnScreen and win:RosterOnScreen() then
+        GuildOS:RosterStage(refreshRosterWindow)
+    else
+        refreshRosterWindow()
+    end
 end
+-- Everything a pass runs now reads the roster once (InRosterPass).
+local function rosterPass() GuildOS:InRosterPass(rosterPassBody) end
 
 -- At most one pass every ROSTER_GAP seconds: the first of a burst at once, the rest as one at its end.
 GuildOS.ROSTER_GAP = 5
 
 function GuildOS:OnGuildRosterUpdate()
     self.Perf:Count("roster event")
+    self:RosterChanged()
     self:ForgetRosterRanks()
     self:Coalesce("roster", self.ROSTER_GAP, rosterPass)
 end

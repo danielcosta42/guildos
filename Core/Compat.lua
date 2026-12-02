@@ -85,6 +85,22 @@ function Compat.UnitIdentity(unit)
     return name, realm, classFile
 end
 
+-- A group unit's whole name, realm and class file, as the guild roster keys the name. WoW: Forever's
+-- names carry a surname, and nobody has seen whether UnitName("raidN") gives it joined ("Ana Lima") or
+-- apart in the realm's slot ("Ana", "Lima") as UnitName("player") does (issue #26, docs/forever).
+-- Either way the answer here is "Ana Lima" and no realm, the way Compat.GroupUnits and CompanionImport's
+-- unitKey join it. Every other client: UnitIdentity unchanged. Nothing when the identity is secret.
+function Compat.UnitWholeName(unit)
+    local name, second, classFile = Compat.UnitIdentity(unit)
+    if type(name) ~= "string" or name == "" then return nil end
+    if type(second) ~= "string" or second == "" then second = nil end
+    if GuildOS.Client.has.surnames then
+        if second and not name:find(" ", 1, true) then name = name .. " " .. second end
+        return name, nil, classFile
+    end
+    return name, second, classFile
+end
+
 -- Whether a boss fight is going on. The global is a deprecation fallback on all three clients, kept by a
 -- CVar and bound for removal; the addon asks the namespace first and takes no for an answer without either.
 function Compat.IsEncounterInProgress()
@@ -857,25 +873,17 @@ function Compat.GroupUnits(into)
         return out
     end
     local raid = IsInRaid and IsInRaid()
-    local surnames = GuildOS.Client.has.surnames
     local me = Compat.PlayerName()
     for i = 1, raid and n or (n - 1) do
         local unit = (raid and "raid" or "party") .. i
-        local name, second, classFile = Compat.UnitIdentity(unit)
-        if type(name) == "string" and name ~= "" then
-            if type(second) ~= "string" or second == "" then second = nil end
-            local whole, realm = name, second
-            if surnames then
-                whole, realm = (second and not name:find(" ", 1, true)) and (name .. " " .. second) or name, nil
-            end
-            if whole ~= me then
-                local key = GuildOS:GetPlayerKey(whole, realm or GetRealmName())
-                if key then
-                    count = count + 1
-                    local e = out[count]
-                    if not e then e = {}; out[count] = e end
-                    e.unit, e.key, e.class, e.name = unit, key, classFile, whole
-                end
+        local whole, realm, classFile = Compat.UnitWholeName(unit)
+        if whole and whole ~= me then
+            local key = GuildOS:GetPlayerKey(whole, realm or GetRealmName())
+            if key then
+                count = count + 1
+                local e = out[count]
+                if not e then e = {}; out[count] = e end
+                e.unit, e.key, e.class, e.name = unit, key, classFile, whole
             end
         end
     end
@@ -1508,7 +1516,7 @@ end
 -- or keeps it secret. Outlives a rename; a realm transfer changes it.
 function Compat.GuildRosterGUID(index)
     if not GetGuildRosterInfo then return nil end
-    local guid = select(17, GetGuildRosterInfo(index))
+    local guid = select(17, (GuildOS.RosterInfo or GetGuildRosterInfo)(index))   -- in a roster pass, its snapshot
     if type(guid) ~= "string" or guid == "" or Compat.IsSecret(guid) then return nil end
     return guid
 end
@@ -2454,18 +2462,11 @@ function Compat.GroupRoster()
     local me = Compat.PlayerName()
     count = n
     for i = 1, raid and n or (n - 1) do
-        local name, second = Compat.UnitIdentity((raid and "raid" or "party") .. i)
-        if type(name) == "string" and name ~= "" then
-            if type(second) ~= "string" or second == "" then second = nil end
-            local whole, realm = name, second
-            if surnames then
-                whole, realm = (second and not name:find(" ", 1, true)) and (name .. " " .. second) or name, nil
-            end
-            if whole ~= me then
-                local key = GuildOS:GetPlayerKey(whole, realm or GetRealmName())
-                if key then members[key] = true end
-                if surnames then members["~" .. (whole:match("^%S+") or whole)] = true end
-            end
+        local whole, realm = Compat.UnitWholeName((raid and "raid" or "party") .. i)
+        if whole and whole ~= me then
+            local key = GuildOS:GetPlayerKey(whole, realm or GetRealmName())
+            if key then members[key] = true end
+            if surnames then members["~" .. (whole:match("^%S+") or whole)] = true end
         end
     end
     return members, count

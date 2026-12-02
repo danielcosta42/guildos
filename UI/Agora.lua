@@ -34,13 +34,10 @@ function Agora:RosterLoading()
     return IsInGuild() and (GetNumGuildMembers() or 0) == 0
 end
 
+-- The roster snapshot's count (GuildOS:RosterOnline): read again only after a roster update, not on the window's
+-- 10 s tick.
 function Agora:OnlineCount()
-    local n = 0
-    for i = 1, GetNumGuildMembers() or 0 do
-        local _, _, _, _, _, _, _, _, isOnline = GetGuildRosterInfo(i)
-        if isOnline then n = n + 1 end
-    end
-    return n
+    return GuildOS:RosterOnline()
 end
 
 -- The newest time any member's data arrived over sync, or nil.

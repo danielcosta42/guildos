@@ -4,7 +4,7 @@
 --     /gos points correct; EP stops at 0 and GP at the base GP;
 --   * outside EPGP nothing changes: a charge is a charge and a correction is refused;
 --   * the correction travels as an entry, applies once on another officer's client, and a snapshot
---     follows it;
+--     follows it only while a client from before EPGP's two sides is around;
 --   * an addon from before (2.9.13, and one from before EPGP's two sides) applies the same entry the
 --     same way: its accounting reads the side and the sign, never the kind;
 --   * /gos points correct finds the player whatever the case the name is typed in.
@@ -91,7 +91,13 @@ check(e and e.kind == "correct" and e.acct == "ep" and e.delta == -30, "a charge
 check(P:EP(K("Ana")) == 70 and P:GP(K("Ana")) == 50, "EP 100 becomes 70, and GP stays")
 check(e.reason == "typo (EP taken back)", "and the history says what was taken back: " .. tostring(e.reason))
 check(lastDelta() == e, "the correction is told to the other officers as an entry")
-check(snaps == before + 1, "and a snapshot follows it, for the clients from before EPGP's two sides")
+check(snaps == before, "and no snapshot follows it while no client from before EPGP's two sides is around (launch blocker 1)")
+P:NoteVersion("1.22.4")
+before = snaps
+local e2 = P:AwardRow({ name = "Ana", amount = 10, note = "typo", charge = true, take = "ep" })
+check(e2 and snaps == before + 1, "with one heard, a snapshot follows it, for the clients from before EPGP's two sides")
+P.oldSidesAt = nil
+P:AwardRow({ name = "Ana", amount = 10, note = "fix" })
 
 -- ── GP taken back ───────────────────────────────────────────────────
 P:AwardRow({ name = "Ana", amount = 80, note = "wrong item", charge = true })

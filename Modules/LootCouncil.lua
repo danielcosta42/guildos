@@ -77,7 +77,7 @@ local function raidersNamed(first)
     local n = 0
     first = strlower(first)
     for i = 1, GetNumGroupMembers() or 0 do
-        local name = GuildOS.Compat.UnitIdentity("raid" .. i)
+        local name = GuildOS.Compat.UnitWholeName("raid" .. i)
         local theirs = name and name:match("^%S+")
         if theirs and strlower(theirs) == first then n = n + 1 end
     end

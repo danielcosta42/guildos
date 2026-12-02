@@ -86,6 +86,10 @@ local id, key = stamp(RT, 249, "Onyxia's Lair", 40)
 check(key == "forever-onyxia" and id == "raid-forever-onyxia", "an Onyxia night asks for and keeps the planned raid")
 id, key = stamp(RT, 534, "Hyjal Summit", 20)
 check(key == nil and id == nil, "a Forever night in an unknown map goes up with no raidId, for the site to match by name")
+stamp(RT, 409, "Núcleo Derretido", 40)
+check(RT.currentRaid.name == "Núcleo Derretido", "a Forever night is named as the game names it, not from the TBC/vanilla table")
+stamp(RT, 409, "", 40)
+check(RT.currentRaid.name == "Molten Core", "with no name from the game, the table's")
 
 -- ── Anniversary: as it was ──────────────────────────────────────────
 INSTANCE = { "", "none", 0, "", 0, 0, false, 0 }
@@ -96,6 +100,8 @@ check(RT:RaidKeyOf(532) == "kara", "and Karazhan still kara")
 check(RT:RaidKeyOf(249) == nil, "Forever's key never reaches Anniversary")
 id, key = stamp(RT, 534, "Hyjal Summit", 25)
 check(key == "hyjal" and id == "raid-hyjal", "a TBC Hyjal night is stamped as before")
+stamp(RT, 534, "Monte Hyjal", 25)
+check(RT.currentRaid.name == "Hyjal Summit", "an Anniversary night keeps the table's name")
 
 -- ── Retail: as it was ───────────────────────────────────────────────
 INSTANCE = { "", "none", 0, "", 0, 0, false, 0 }

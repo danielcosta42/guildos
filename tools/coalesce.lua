@@ -117,27 +117,27 @@ local members, firstSeen = 100, 0
 GetNumGuildMembers = function() return members end
 GuildOS.RecordFirstSeen = function() firstSeen = firstSeen + 1; return true end
 advance(120)
-GuildOS:OnGuildRosterUpdate()
+GuildOS:OnGuildRosterUpdate(); GuildOS:FlushRosterStage()   -- its parts: a frame each after (RosterStage)
 check(firstSeen == 1, "the first pass reads who is new")
 for _ = 1, 12 do
   advance(GuildOS.ROSTER_GAP)
-  GuildOS:OnGuildRosterUpdate()
+  GuildOS:OnGuildRosterUpdate(); GuildOS:FlushRosterStage()   -- its parts: a frame each after (RosterStage)
 end
 check(firstSeen == 2, "a minute of roster events on the same count reads it once more, not twelve times (" .. firstSeen .. ")")
 advance(GuildOS.ROSTER_GAP)
 members = 101
-GuildOS:OnGuildRosterUpdate()
+GuildOS:OnGuildRosterUpdate(); GuildOS:FlushRosterStage()   -- its parts: a frame each after (RosterStage)
 check(firstSeen == 3, "a member more: read on that pass")
 advance(GuildOS.ROSTER_GAP)
-GuildOS:OnGuildRosterUpdate()
+GuildOS:OnGuildRosterUpdate(); GuildOS:FlushRosterStage()   -- its parts: a frame each after (RosterStage)
 check(firstSeen == 3, "and the next pass on that count waits for the minute")
 GuildOS.RecordFirstSeen = function() firstSeen = firstSeen + 1; return false end   -- the roster not whole yet
 members = 102
 advance(GuildOS.ROSTER_GAP)
-GuildOS:OnGuildRosterUpdate()
+GuildOS:OnGuildRosterUpdate(); GuildOS:FlushRosterStage()   -- its parts: a frame each after (RosterStage)
 GuildOS.RecordFirstSeen = function() firstSeen = firstSeen + 1; return true end
 advance(GuildOS.ROSTER_GAP)
-GuildOS:OnGuildRosterUpdate()
+GuildOS:OnGuildRosterUpdate(); GuildOS:FlushRosterStage()   -- its parts: a frame each after (RosterStage)
 check(firstSeen == 5, "a pass that could not read it leaves the count unread: the next one tries again")
 advance(120)
 GetNumGuildMembers = nil

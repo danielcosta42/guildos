@@ -230,8 +230,8 @@ end
 function RosterMaint:RosterRows()
     local GM = GuildOS.GuildManager
     local out = {}
-    for i = 1, GetNumGuildMembers() or 0 do
-        local full, _, _, _, _, _, _, _, online = GetGuildRosterInfo(i)
+    for i = 1, GuildOS.RosterCount() or 0 do
+        local full, _, _, _, _, _, _, _, online = GuildOS.RosterInfo(i)
         if full then
             local off = online and 0 or (GM and GM:GetDaysOffline(i)) or nil
             out[#out + 1] = { key = GuildOS:KeyOfRosterName(full), name = short(full), fullName = full, index = i,
@@ -286,7 +286,7 @@ end
 function RosterMaint:Audit(force)
     if not GuildOS:IsOfficer() then return { rows = {}, counts = self.Count({}) } end
     local now = GetServerTime()
-    local n = GetNumGuildMembers() or 0
+    local n = GuildOS.RosterCount() or 0
     if not force and cache.data and cache.n == n and cache.at and now - cache.at < self.CACHE_SECONDS then
         return cache.data
     end
@@ -299,7 +299,7 @@ function RosterMaint:Audit(force)
     local maxYear = tonumber(date("%Y", now))
     local rows = {}
     for i = 1, n do
-        local full, rankName, rankIndex, level, _, _, note, onote, online, _, classFile = GetGuildRosterInfo(i)
+        local full, rankName, rankIndex, level, _, _, note, onote, online, _, classFile = GuildOS.RosterInfo(i)
         if full then
             local key = GuildOS:KeyOfRosterName(full)
             local joinAt, joinEst
@@ -378,8 +378,8 @@ function RosterMaint:StuckInRank(now, all)
     local officerMaxRank = GuildOS:GetSetting("officerMaxRank") or 1
     local TT = GuildOS.TrialTracker
     local out = {}
-    for i = 1, GetNumGuildMembers() or 0 do
-        local full, rankName, rankIndex, _, _, _, _, _, _, _, classFile = GetGuildRosterInfo(i)
+    for i = 1, GuildOS.RosterCount() or 0 do
+        local full, rankName, rankIndex, _, _, _, _, _, _, _, classFile = GuildOS.RosterInfo(i)
         if full and rankIndex and rankIndex > officerMaxRank + 1 then
             local key = GuildOS:KeyOfRosterName(full)
             if not (TT and TT:IsTrial(key)) then

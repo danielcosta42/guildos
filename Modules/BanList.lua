@@ -660,7 +660,7 @@ function BanList:_SetupDetection()
         -- which UnitClass refuses outright (#116). UnitIdentity answers nothing
         -- for either. Reachable only since the hook started landing on that client.
         local name, realm
-        if unit then name, realm = GuildOS.Compat.UnitIdentity(unit) end
+        if unit then name, realm = GuildOS.Compat.UnitWholeName(unit) end
         name = name and GuildOS:GetPlayerKey(name, realm)   -- with its realm on retail (#184)
         if name and BanList:IsBanned(name) then
             local e = BanList:Get(name)

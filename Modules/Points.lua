@@ -42,9 +42,12 @@ local Points = {}
 GuildOS.Points = Points
 local L = GuildOS.L
 
-local LOG_MAX = 500
+local LOG_MAX = 1000                -- history lines a pool keeps: as many as its op list, to tell again
 local OPS_MAX = 2000               -- applied op ids a pool remembers, to apply a resent op once
 local OPS_KEEP = 1500              -- how many of the newest stay when OPS_MAX is passed (audit R15)
+local KNOWN_MAX = 1000             -- standings op ids a pool lists, newest last, for its snapshots
+local KNOWN_SEND = 200             -- of those, the newest a snapshot carries whole; the rest as digests
+local SIDES_SINCE = "1.23.0"       -- the first version that reads an EPGP entry's side (issue #319)
 local WEEK = 604800               -- seconds: a reason's weekly cap counts within one of these
 local MAX_REASONS = 12            -- named reasons a pool keeps
 local EARN_KINDS = { award = true, raid = true, reason = true }   -- what the caps hold back
@@ -221,6 +224,16 @@ function Points:Initialize()
     end
     -- What was kept for a core that this client has by now (CoreManager initializes first).
     self:ReplayAllWaiting()
+    -- Back from an absence: what this client missed, asked for once the login settles (launch blocker 1).
+    if GuildOS.Compat and GuildOS.Compat.After then
+        GuildOS.Compat.After(15 + math.random(0, 15), function()
+            if IsInGuild() then
+                self:Probe("")
+                local core = self:ActiveCore()
+                if core ~= "" then self:Probe(core) end
+            end
+        end)
+    end
 end
 
 -- Internal helpers — always use the active pool via GetDB()
@@ -274,7 +287,8 @@ function Points:SetMode(mode, coreName)
     if not GuildOS:IsOfficer() then return end
     if mode ~= "dkp" and mode ~= "epgp" then return end
     poolOf(coreName).mode = mode
-    self:BroadcastSnapshot(coreName)
+    self:StampKey(poolOf(coreName), "mode")
+    self:BroadcastSettings(coreName)
     self:Refresh()
 end
 
@@ -340,10 +354,9 @@ function Points:MakeEntry(key, delta, reason, kind)
     }
 end
 
--- Apply an entry to a specific pool (nil → active pool).
-function Points:ApplyEntry(e, pool)
-    if not e or not e.key or not e.delta then return end
-    pool = pool or self:Pool()
+-- What an entry moves on its player's standing, and nothing else: no history line, no weekly figure.
+-- ApplyEntry's first step, and what a snapshot's receiver plays again of its own entries (OnSync).
+local function moveStanding(pool, e)
     local stnd = pool.standings
     local s = stnd[e.key]
     if not s then
@@ -366,6 +379,408 @@ function Points:ApplyEntry(e, pool)
         s.earned = (s.earned or 0) + e.delta
     else
         s.spent = (s.spent or 0) + (-e.delta)
+    end
+end
+
+-- The standings op ids a pool lists (launch blocker 1): every entry it applied, in the order applied,
+-- newest last, and `floor`, the latest second of an op it no longer lists or never could (an op from
+-- before this list, from before the pool had one). Every op above the floor that its standings hold is
+-- listed: what its snapshot says it holds, so a receiver can tell which of its own entries it lacks.
+-- Beside it, `buckets`: for every ten minutes of op time (an op's name starts with its second), how many
+-- ops the pool holds from then and the sum of their digests, never let go before BUCKET_KEEP. Two pools
+-- hold the same ops of a bucket when both figures match; the list tells ops apart inside the newest ones,
+-- the buckets beyond them. `bucketsFrom`: the second from which the buckets count every op (0: always).
+local BUCKET = 600                 -- seconds of op time one bucket counts
+local BUCKET_KEEP = 30 * 86400     -- seconds of op time the buckets go back
+local DIGEST_MOD = 4294967291      -- the largest prime below 2^32
+local SUM_MOD = 4294967296
+local function opTime(op)
+    local hex = type(op) == "string" and op:match("^(%x+)%-")
+    return hex and tonumber(hex, 16) or 0
+end
+Points.OpTime = opTime
+
+-- An op's digest: 32 bits, as eight hex digits here and four bytes on the wire. An op this pool holds only by
+-- a snapshot's digest is listed as its bucket's second and the digest ("6AC07D00-#1a2b3c4d"), so its bucket is
+-- known like any op's. Two ops meet one digest about once in four billion pairs.
+local function digest(op)
+    if type(op) ~= "string" then return nil end
+    local only = op:match("^%x+%-#(%x+)$") or (op:byte(1) == 35 and op:sub(2))
+    if only then return only end
+    local h = #op
+    for i = 1, #op do h = (h * 31 + op:byte(i)) % DIGEST_MOD end
+    return string.format("%08x", h)
+end
+Points.Digest = digest
+local function digestOnly(op) return op:find("-#", 1, true) ~= nil or op:byte(1) == 35 end
+-- Whether `op` can only be told apart one by one: known by its digest alone, or named with no second (a raid's
+-- end award, "S<night>-<tag>-<key>", kept so for the clients from before; any name from before), whose bucket
+-- no figure counts. Covered, Ahead and Behind check such an op against the sender's list, wherever it falls.
+local function oneByOne(op) return digestOnly(op) or opTime(op) == 0 end
+-- Whether `pool` holds the op with no second `op` (its time-less list, kept 30 days): applied already, though
+-- its mark in appliedOps may be trimmed by then (OPS_KEEP). Set up by knownOf.
+local heldTimeless
+local function digestBytes(hex)
+    local n = tonumber(hex, 16) or 0
+    return string.char(math.floor(n / 16777216) % 256, math.floor(n / 65536) % 256, math.floor(n / 256) % 256, n % 256)
+end
+local function bytesDigest(b)
+    local b1, b2, b3, b4 = b:byte(1, 4)
+    return string.format("%08x", ((b1 * 256 + b2) * 256 + b3) * 256 + b4)
+end
+local function bucketOf(op) return math.floor(opTime(op) / BUCKET) end
+
+local function knownOf(pool)
+    local k = pool.knownOps
+    if type(k) ~= "table" or type(k.list) ~= "table" then
+        -- A pool with a past has ops this list never saw: none of them is vouched for.
+        local past = next(pool.standings or {}) ~= nil or #(pool.log or {}) > 0
+        k = { list = {}, floor = past and GetServerTime() or 0 }
+        pool.knownOps = k
+    end
+    if type(k.buckets) ~= "table" then
+        -- Buckets from now on; a pool with ops before them counts none of those.
+        k.buckets = {}
+        k.bucketsFrom = (#k.list > 0 or (tonumber(k.floor) or 0) > 0) and GetServerTime() or 0
+    end
+    return k
+end
+heldTimeless = function(pool, op)
+    if type(op) ~= "string" or opTime(op) ~= 0 then return false end
+    local t = knownOf(pool).timeless
+    return type(t) == "table" and t[digest(op)] ~= nil
+end
+
+-- A bucket: { count, sum of digests, the digests (hex) }. The digests are what a snapshot's receiver checks
+-- its own against when the two buckets differ (Covered); a bucket whose digests are not all known has none.
+local function bucketAdd(k, op)
+    local t = opTime(op)
+    if t < GetServerTime() - BUCKET_KEEP then return end
+    local b = math.floor(t / BUCKET)
+    local cell = k.buckets[b]
+    if type(cell) ~= "table" then cell = { 0, 0, {} }; k.buckets[b] = cell end
+    local hx = digest(op)
+    cell[1] = cell[1] + 1
+    cell[2] = (cell[2] + tonumber(hx, 16)) % SUM_MOD
+    if type(cell[3]) == "table" then cell[3][#cell[3] + 1] = hx end
+end
+-- The four-byte digests of bucket `b` of `pool`, as a set, or nil when they are not all known.
+local function bucketSet(pool, b)
+    local cell = knownOf(pool).buckets[b]
+    if type(cell) ~= "table" then return {} end
+    if type(cell[3]) ~= "table" or #cell[3] ~= cell[1] then return nil end
+    local set = {}
+    for _, hx in ipairs(cell[3]) do set[digestBytes(hx)] = true end
+    return set
+end
+
+-- Each pool's list read as digests, kept beside it for the session (never saved): `hex` and `bin` (four
+-- bytes) of each op in the list's order, `has` the set of its four-byte digests and `binOf` each op's. Kept as
+-- the list grows (know) and rebuilt only when the list was changed some other way (a /reload, a load).
+local caches = setmetatable({}, { __mode = "k" })
+local function cacheOf(pool)
+    local k = knownOf(pool)
+    local c = caches[pool]
+    if c and c.list == k.list and c.n == #k.list and c.last == k.list[#k.list] then return c end
+    c = { list = k.list, hex = {}, bin = {}, bk = {}, has = {}, binOf = {}, n = #k.list, last = k.list[#k.list] }
+    for i, op in ipairs(k.list) do
+        local hx = digest(op)
+        local b = digestBytes(hx)
+        c.hex[i], c.bin[i], c.bk[i], c.has[b], c.binOf[op] = hx, b, bucketOf(op), true, b
+    end
+    caches[pool] = c
+    return c
+end
+-- The four-byte digest of `op`, from `c` (cacheOf) when the pool lists it.
+local function binOf(c, op)
+    return (c and c.binOf[op]) or digestBytes(digest(op))
+end
+
+-- `inBucket`: false for an op whose bucket comes from a snapshot's (TakeSnapshot) and is counted there.
+local function know(pool, op, inBucket)
+    if type(op) ~= "string" then return end
+    local k = knownOf(pool)
+    local c = caches[pool]
+    if c and not (c.list == k.list and c.n == #k.list and c.last == k.list[#k.list]) then c = nil end
+    k.list[#k.list + 1] = op
+    if inBucket ~= false then bucketAdd(k, op) end
+    if c then
+        local hx = digest(op)
+        local b = digestBytes(hx)
+        c.n = c.n + 1
+        c.hex[c.n], c.bin[c.n], c.bk[c.n], c.has[b], c.binOf[op], c.last = hx, b, bucketOf(op), true, b, op
+    end
+    while #k.list > KNOWN_MAX do
+        local gone = table.remove(k.list, 1)
+        k.floor = math.max(tonumber(k.floor) or 0, opTime(gone))
+        if c then
+            local b = table.remove(c.bin, 1)
+            table.remove(c.hex, 1)
+            table.remove(c.bk, 1)
+            c.has[b], c.binOf[gone] = nil, nil
+            c.n = c.n - 1
+        end
+    end
+end
+
+-- What a pool holds, as a snapshot or a probe says it: the newest KNOWN_SEND ops whole (a receiver marks them
+-- applied), every other op it lists as a digest, grouped by bucket (`opsByBucket`), the second its list vouches
+-- from (`opsSince`: every op it holds from then is listed; nil, every op it ever held), the second from which
+-- the list stands for whole buckets (`opsCut`), the buckets' figures, and, for the buckets `full` names, every
+-- digest of theirs (`opsDigests`).
+local scratchBuckets = {}   -- [bucket] = its digests for one send, reused (#519)
+function Points:SnapshotOps(pool, full)
+    local k = knownOf(pool)
+    local c = cacheOf(pool)
+    local n = #k.list
+    local first = math.max(1, n - KNOWN_SEND + 1)
+    local ops, byBucket = {}, scratchBuckets
+    for _, cell in pairs(byBucket) do cell.n = 0 end
+    for i = 1, n do
+        local op = k.list[i]
+        if i >= first and not digestOnly(op) then
+            ops[#ops + 1] = op
+        else
+            local b = c.bk[i]
+            local cell = byBucket[b]
+            if not cell then cell = { n = 0 }; byBucket[b] = cell end
+            cell.n = cell.n + 1
+            cell[cell.n] = c.bin[i]
+        end
+    end
+    local grouped = {}
+    for b, bins in pairs(byBucket) do
+        if bins.n > 0 then grouped[#grouped + 1] = { b, table.concat(bins, "", 1, bins.n) } else byBucket[b] = nil end
+    end
+    local floor = tonumber(k.floor) or 0
+    local horizon = math.floor((GetServerTime() - BUCKET_KEEP) / BUCKET)
+    local buckets = {}
+    for b, cell in pairs(k.buckets) do
+        if b < horizon then k.buckets[b] = nil else buckets[#buckets + 1] = { b, cell[1], cell[2] } end
+    end
+    local digests
+    for _, b in ipairs(full or {}) do
+        local cell = k.buckets[b]
+        if type(cell) == "table" and type(cell[3]) == "table" and #cell[3] == cell[1] then
+            local bins = {}
+            for i, hx in ipairs(cell[3]) do bins[i] = digestBytes(hx) end
+            digests = digests or {}
+            digests[#digests + 1] = { b, table.concat(bins) }
+        end
+    end
+    -- The ops with no second, by day of their entry, whole for BUCKET_KEEP.
+    local byDay, timeless = {}, {}
+    local oldest = GetServerTime() - BUCKET_KEEP
+    for hx, ts in pairs(type(k.timeless) == "table" and k.timeless or {}) do
+        if (tonumber(ts) or 0) < oldest then
+            k.timeless[hx] = nil
+        else
+            local day = math.floor(ts / 86400)
+            byDay[day] = byDay[day] or {}
+            byDay[day][#byDay[day] + 1] = digestBytes(hx)
+        end
+    end
+    for day, bins in pairs(byDay) do timeless[#timeless + 1] = { day, table.concat(bins) } end
+    return {
+        opsTimeless = timeless,
+        ops = ops, opsSince = floor > 0 and floor + 1 or nil, opsByBucket = grouped,
+        opsCut = floor > 0 and (math.floor(floor / BUCKET) + 1) * BUCKET or 0,
+        opsBuckets = buckets, opsFrom = tonumber(k.bucketsFrom) or 0, opsDigests = digests,
+    }
+end
+
+-- What a snapshot or a probe says its sender holds, read for `pool`: `held(op)` and its figures. nil
+-- without ops (a client from before). Its tables are reused by the next read: what must outlive it is copied.
+local scratch = { have = {}, theirs = {}, hashed = {}, buckets = {}, digests = {}, wholeBins = {}, timeless = {} }
+local function clear(t) for key in pairs(t) do t[key] = nil end end
+local function readBins(list, into, cap)
+    local n = 0
+    for _, cell in ipairs(type(list) == "table" and list or {}) do
+        local b, blob = type(cell) == "table" and tonumber(cell[1]), type(cell) == "table" and cell[2]
+        if b and type(blob) == "string" then
+            for i = 1, #blob - 3, 4 do
+                n = n + 1
+                if n > cap then return end
+                into(b, blob:sub(i, i + 3))
+            end
+        end
+    end
+end
+function Points:ReadHeld(d, pool)
+    if type(d.ops) ~= "table" then return nil end
+    local have, theirs, hashed, buckets, digests = scratch.have, scratch.theirs, scratch.hashed, scratch.buckets, scratch.digests
+    clear(have); clear(hashed); clear(buckets); clear(digests)
+    for i = #theirs, 1, -1 do theirs[i] = nil end
+    for i, op in ipairs(d.ops) do
+        if i > KNOWN_SEND * 2 then break end
+        if type(op) == "string" and #op <= 64 and not have[op] then
+            have[op] = true
+            theirs[#theirs + 1] = op
+        end
+    end
+    -- Keyed by the four bytes as they came: no digest is formatted for an op this pool does not ask about.
+    readBins(d.opsByBucket, function(b, bin) hashed[bin] = b end, KNOWN_MAX)
+    clear(scratch.timeless)
+    readBins(d.opsTimeless, function(day, bin) scratch.timeless[bin] = day end, 20000)
+    readBins(d.opsDigests, function(b, bin)
+        local set = digests[b]
+        if not set then set = {}; digests[b] = set end
+        set[bin] = true
+    end, KNOWN_MAX * 4)
+    for i, cell in ipairs(type(d.opsBuckets) == "table" and d.opsBuckets or {}) do
+        if i > 20000 then break end
+        if type(cell) == "table" and tonumber(cell[1]) and tonumber(cell[2]) and tonumber(cell[3]) then
+            buckets[tonumber(cell[1])] = { tonumber(cell[2]), tonumber(cell[3]) }
+        end
+    end
+    local c = pool and cacheOf(pool)
+    local h = scratch.h or {}
+    scratch.h = h
+    h.have, h.theirs, h.hashed, h.buckets, h.digests = have, theirs, hashed, buckets, digests
+    h.timeless, h.toldTimeless = scratch.timeless, type(d.opsTimeless) == "table"
+    h.since, h.cut, h.from = tonumber(d.opsSince), tonumber(d.opsCut) or 0, tonumber(d.opsFrom) or 0
+    h.bucketed = type(d.opsBuckets) == "table"
+    h.want = type(d.want) == "table" and d.want or nil
+    -- Each op of the full list counts by its digest too (an op this pool lists by digest only).
+    clear(scratch.wholeBins)
+    h.wholeBins = scratch.wholeBins
+    for _, op in ipairs(theirs) do h.wholeBins[binOf(c, op)] = true end
+    h.held = h.held or function(op)
+        local bin = binOf(h.cache, op)
+        return h.have[op] or h.hashed[bin] or h.wholeBins[bin] or h.timeless[bin] or false
+    end
+    h.cache = c
+    return h
+end
+
+-- The entries of `pool`'s history that a snapshot's sender did not hold (`held` says no), oldest first.
+function Points:Missing(pool, held)
+    local missing, log = {}, pool.log or {}
+    for i = #log, 1, -1 do
+        local l = log[i]
+        if type(l) == "table" and type(l.op) == "string" and not held(l.op) and type(l.key) == "string"
+            and tonumber(l.delta) then
+            missing[#missing + 1] = l
+        end
+    end
+    return missing
+end
+
+-- Whether `pool` is a fresh one, a new install's: no op applied, no history, no standings. It takes the
+-- first standings it hears.
+function Points:Fresh(pool)
+    return next(pool.standings or {}) == nil and #(pool.log or {}) == 0 and (tonumber(pool.appliedCount) or 0) == 0
+        and #knownOf(pool).list == 0
+end
+
+-- The buckets before the sender's cut (`h`) that this pool and the sender both count whole, and that
+-- differ: `fn(b, mine, theirs)` for each.
+local function eachDiffering(pool, h, fn)
+    local k = knownOf(pool)
+    local from = math.ceil(math.max(h.from, tonumber(k.bucketsFrom) or 0) / BUCKET)
+    local horizon = math.floor((GetServerTime() - BUCKET_KEEP) / BUCKET)
+    local cutB = math.floor(h.cut / BUCKET)
+    local seen = {}
+    local function one(b)
+        if seen[b] or b >= cutB or b < from or b < horizon then return end
+        seen[b] = true
+        local mine, theirs = k.buckets[b] or { 0, 0 }, h.buckets[b] or { 0, 0 }
+        if mine[1] ~= theirs[1] or mine[2] ~= theirs[2] then return fn(b, mine, theirs) end
+    end
+    for b in pairs(k.buckets) do if one(b) == false then return false end end
+    for b in pairs(h.buckets) do if one(b) == false then return false end end
+    return true
+end
+
+-- Whether every op `pool` holds is held by the sender `h` describes (ReadHeld): the only snapshot whose
+-- standings may replace this pool's (adoption). Where the sender lists its ops (from its cut on, and every op
+-- this pool lists by digest only), op by op. Before it, bucket by bucket: a bucket that differs is covered
+-- only when this pool holds nothing there, or when the sender sent that bucket's digests and holds every one
+-- of this pool's. Returns false and the differing buckets whose digests it lacked, to ask for (Probe).
+function Points:Covered(pool, h)
+    local k = knownOf(pool)
+    local function check(op)
+        if type(op) ~= "string" then return true end
+        if oneByOne(op) or opTime(op) >= h.cut then return h.held(op) end
+        return true   -- before the sender's cut: the buckets say
+    end
+    for _, l in ipairs(pool.log or {}) do
+        if type(l) == "table" and not check(l.op) then return false end
+    end
+    for _, op in ipairs(k.list) do
+        if not check(op) then return false end
+    end
+    -- Every op with no second this pool holds, past its list too, for as long as both keep them (a day's margin).
+    local recent = GetServerTime() - BUCKET_KEEP + 86400
+    for hx, ts in pairs(type(k.timeless) == "table" and k.timeless or {}) do
+        if (tonumber(ts) or 0) >= recent then
+            local bin = digestBytes(hx)
+            if not (h.timeless[bin] or h.hashed[bin] or h.wholeBins[bin]) then return false end
+        end
+    end
+    if h.cut <= 0 then return true end
+    if not h.bucketed then return false end
+    local want, ok = {}, true
+    eachDiffering(pool, h, function(b, mine)
+        if mine[1] == 0 then return end
+        local theirs = h.digests[b]
+        local set = theirs and bucketSet(pool, b)
+        if not set then ok = false; want[#want + 1] = b; return end
+        for bin in pairs(set) do
+            if not theirs[bin] then ok = false; return end
+        end
+    end)
+    return ok, want
+end
+
+-- Whether the sender `h` describes lacks something this pool holds: an op it can tell apart, or a bucket
+-- where it does not hold the same (a probe's answerer re-sends and answers then).
+function Points:Ahead(pool, h)
+    local k = knownOf(pool)
+    for _, op in ipairs(k.list) do
+        if (oneByOne(op) or opTime(op) >= h.cut) and not h.held(op) then return true end
+    end
+    local recent = GetServerTime() - BUCKET_KEEP + 86400
+    for hx, ts in pairs(type(k.timeless) == "table" and k.timeless or {}) do
+        local bin = digestBytes(hx)
+        if (tonumber(ts) or 0) >= recent and not (h.timeless[bin] or h.hashed[bin] or h.wholeBins[bin]) then return true end
+    end
+    local ahead = false
+    eachDiffering(pool, h, function(_, mine) if mine[1] > 0 then ahead = true end end)
+    return ahead
+end
+
+-- Clients from before EPGP's two sides (SIDES_SINCE) read an EP taken back, a decay's GP or an undo's
+-- refund by its sign alone: a snapshot after those sets them right, but only while one is around (heard
+-- within LEGACY_WINDOW, by its addon version in the guild's broadcasts or on a points message). Every
+-- snapshot can carry another officer's stale view, so none goes out for nothing.
+function Points:NoteVersion(ver)
+    local a, b, c = (type(ver) == "string" and ver or ""):match("^(%d+)%.(%d+)%.(%d+)$")
+    if not a then return end
+    local x, y, z = SIDES_SINCE:match("^(%d+)%.(%d+)%.(%d+)$")
+    a, b, c, x, y, z = tonumber(a), tonumber(b), tonumber(c), tonumber(x), tonumber(y), tonumber(z)
+    if a < x or (a == x and (b < y or (b == y and c < z))) then self.oldSidesAt = GetTime() end
+end
+function Points:OldSidesHeard()
+    local window = GuildOS.CommSystem and GuildOS.CommSystem.LEGACY_WINDOW or 1800
+    return self.oldSidesAt ~= nil and GetTime() - self.oldSidesAt < window
+end
+
+-- Apply an entry to a specific pool (nil → active pool).
+function Points:ApplyEntry(e, pool)
+    if not e or not e.key or not e.delta then return end
+    pool = pool or self:Pool()
+    local k = knownOf(pool)   -- before the standings move: a pool's first entry is no past (knownOf)
+    moveStanding(pool, e)
+    if e.op then
+        know(pool, e.op)
+        -- An op named with no second (a raid's end award): kept by its digest and its entry's second for
+        -- BUCKET_KEEP, past the list, and told whole in every snapshot (opsTimeless), so no snapshot that
+        -- lacks it is ever taken (Covered).
+        if type(e.op) == "string" and opTime(e.op) == 0 and not digestOnly(e.op) then
+            k.timeless = type(k.timeless) == "table" and k.timeless or {}
+            k.timeless[digest(e.op)] = tonumber(e.ts) or GetServerTime()
+        end
     end
     -- What a reason has given this week, for its weekly cap (issue #309).
     if e.rk and e.delta > 0 then
@@ -390,6 +805,8 @@ function Points:ApplyEntry(e, pool)
     table.insert(log, 1, {
         ts = e.ts, key = e.key, name = e.name, delta = e.delta,
         reason = e.reason, author = e.author, kind = e.kind, rk = e.rk, lid = e.lid,
+        -- Its name and side: a snapshot from an officer who lacks it is played again on top (OnSync).
+        op = e.op, acct = e.acct,
     })
     while #log > LOG_MAX do table.remove(log) end
 end
@@ -463,7 +880,8 @@ function Points:SetReason(rk, name, value, weekly)
         }
     end
     c.reasons = list
-    self:BroadcastSnapshot()
+    self:StampKey(self:Pool(), "reasons:" .. rk)
+    self:BroadcastSettings()
     self:Refresh()
     return true
 end
@@ -542,12 +960,15 @@ end
 
 -- Award (positive) or charge (negative) a single player. reason is free text. An award is held to the
 -- caps; a refund or an undo (any other kind) is not.
-function Points:Adjust(key, amount, reason, kind, rk)
+-- `op`: the entry's name when several officers make the same one (a master looter's WONPAY, launch
+-- blocker 5): whoever makes it second makes nothing.
+function Points:Adjust(key, amount, reason, kind, rk, op)
     if not GuildOS:IsOfficer() then
         GuildOS:Print(L["|cffFF4444Points are officer-managed.|r"])
         return nil
     end
     if not key or not amount or amount == 0 then return nil end
+    if op and self:Pool().appliedOps[op] then return nil end
     local e
     if amount > 0 and EARN_KINDS[kind or ""] then
         e = self:EarnEntry(key, amount, reason, kind, rk)
@@ -555,6 +976,7 @@ function Points:Adjust(key, amount, reason, kind, rk)
         e = self:MakeEntry(key, amount, reason, kind)
         if self:GetMode() == "epgp" then e.acct = amount < 0 and "gp" or (kind == "undo" and "gp" or "ep") end
     end
+    if op then e.op = op end
     self:ApplyEntry(e)
     self:MarkApplied(e.op)
     publishDelta({ e })
@@ -563,9 +985,9 @@ function Points:Adjust(key, amount, reason, kind, rk)
 end
 
 function Points:Award(key, amount, reason) return self:Adjust(key, math.abs(amount), reason, "award") end
-function Points:Charge(key, amount, reason) return self:Adjust(key, -math.abs(amount), reason, "spend") end
+function Points:Charge(key, amount, reason, op) return self:Adjust(key, -math.abs(amount), reason, "spend", nil, op) end
 -- Give back what a charge took: never held to a cap, and in EPGP it comes off the GP.
-function Points:Refund(key, amount, reason) return self:Adjust(key, math.abs(amount), reason, "undo") end
+function Points:Refund(key, amount, reason, op) return self:Adjust(key, math.abs(amount), reason, "undo", nil, op) end
 
 -- One of the guild's named reasons, `times` over (a stack donated, a dungeon run), up to its weekly cap.
 function Points:AwardReason(key, rk, times)
@@ -611,7 +1033,7 @@ end
 -- applies an entry by its side and sign alone, keeps its kind only for the history, and already
 -- applies these very shapes: EP taken is a decay's EP line (acct "ep", delta < 0), GP taken an undo's
 -- (acct "gp", delta > 0). A client from before #319 reads the side from the sign, as it does a decay or
--- an undo, so a snapshot follows, as it does after those.
+-- an undo, so a snapshot follows while one is around (OldSidesHeard), as it does after those.
 function Points:Correct(key, acct, amount, reason)
     if not GuildOS:IsOfficer() then
         GuildOS:Print(L["|cffFF4444Points are officer-managed.|r"])
@@ -633,7 +1055,7 @@ function Points:Correct(key, acct, amount, reason)
     self:ApplyEntry(e)
     self:MarkApplied(e.op)
     publishDelta({ e })
-    self:BroadcastSnapshot()
+    if self:OldSidesHeard() then self:BroadcastSnapshot(nil, "sides") end
     self:Refresh()
     return e
 end
@@ -707,7 +1129,8 @@ function Points:SetConfigKey(key, value, coreName)
     local pool = poolOf(coreName)
     pool.config = pool.config or {}
     pool.config[key] = value
-    self:BroadcastSnapshot(coreName)
+    self:StampKey(pool, key)
+    self:BroadcastSettings(coreName)
     self:Refresh()
     return value
 end
@@ -770,7 +1193,8 @@ function Points:SetBankEp(on, rate, reasonKey)
     else
         c.bankEp, c.bankEpSince = false, nil
     end
-    self:InPool("", self.BroadcastSnapshot, self)
+    for _, k in ipairs({ "bankEp", "bankEpSince", "bankEpRate", "bankEpReason" }) do self:StampKey(p, k) end
+    self:InPool("", self.BroadcastSettings, self)
     self:Refresh()
     if on then self:ApplyBankDonations() end
     return true
@@ -884,7 +1308,7 @@ function Points:AwardRaidGroup(amount, reason)
     for i = 1, n do
         local unit = "raid" .. i
         local nm, realm, cls
-        if UnitExists(unit) then nm, realm, cls = GuildOS.Compat.UnitIdentity(unit) end
+        if UnitExists(unit) then nm, realm, cls = GuildOS.Compat.UnitWholeName(unit) end
         if nm then
             realm = (realm and realm ~= "") and realm or GetRealmName()
             local key = GuildOS:GetPlayerKey(nm, realm)
@@ -933,8 +1357,9 @@ function Points:ApplyDecay(pct)
     end
     for _, e in ipairs(entries) do self:ApplyEntry(e); self:MarkApplied(e.op) end
     if #entries > 0 then publishDelta(entries) end
-    -- A client from before EPGP's two sides reads a decay as plain points: the snapshot sets it right.
-    if epgp and #entries > 0 then self:BroadcastSnapshot() end
+    -- A client from before EPGP's two sides reads a decay as plain points: the snapshot sets it right,
+    -- sent only while one is around (OldSidesHeard).
+    if epgp and #entries > 0 and self:OldSidesHeard() then self:BroadcastSnapshot(nil, "sides") end
     self:Refresh()
     return #entries
 end
@@ -948,7 +1373,7 @@ function Points:OnBossKill(encounterName)
         for i = 1, GetNumGroupMembers() do
             local unit = "raid" .. i
             local nm, realm
-            if UnitExists(unit) then nm, realm = GuildOS.Compat.UnitIdentity(unit) end
+            if UnitExists(unit) then nm, realm = GuildOS.Compat.UnitWholeName(unit) end
             if nm then keys[#keys + 1] = GuildOS:GetPlayerKey(nm, (realm and realm ~= "") and realm or GetRealmName()) end
         end
         self:EarnCounters("boss", keys)
@@ -1035,7 +1460,8 @@ function Points:OnRaidEnd(session)
         amount = tonumber(amount) or 0
         if amount <= 0 then return end
         local op = string.format("S%s-%s-%s", night, tag, key)
-        if pool.appliedOps[op] then return end
+        -- Taken already, by its entry or with a snapshot that held it (by its digest, Adopt).
+        if pool.appliedOps[op] or pool.appliedOps["#" .. digest(op)] or heldTimeless(pool, op) then return end
         local e = self:EarnEntry(key, amount, label, "raid")
         e.op, e.ts = op, session.endTime or e.ts
         self:ApplyEntry(e); self:MarkApplied(e.op)
@@ -1103,7 +1529,8 @@ function Points:SetItemPrice(itemId, price)
     c.itemPrices = type(c.itemPrices) == "table" and c.itemPrices or {}
     price = tonumber(price)
     c.itemPrices[tonumber(itemId)] = (price and price > 0) and math.floor(price) or nil
-    self:BroadcastSnapshot()
+    self:StampKey(self:Pool(), "itemPrices:" .. tonumber(itemId))
+    self:BroadcastSettings()
     return true
 end
 
@@ -1441,7 +1868,7 @@ function Points:RaidKeys()
     for i = 1, GetNumGroupMembers() do
         local unit = "raid" .. i
         local nm, realm
-        if UnitExists(unit) then nm, realm = GuildOS.Compat.UnitIdentity(unit) end
+        if UnitExists(unit) then nm, realm = GuildOS.Compat.UnitWholeName(unit) end
         local key = nm and GuildOS:GetPlayerKey(nm, (realm and realm ~= "") and realm or GetRealmName())
         if key and not seen[key] then
             seen[key] = true
@@ -1904,7 +2331,8 @@ function Points:ReplayAllWaiting()
     if GuildOS.db.pointsWaiting and next(GuildOS.db.pointsWaiting) == nil then GuildOS.db.pointsWaiting = nil end
 end
 
-function Points:OnSync(env)
+function Points:OnSync(env, sender)
+    self:NoteVersion(env.av)
     local d = env.data
     if env.act == "delta" and d and d.entries then
         local applied = false
@@ -1913,13 +2341,19 @@ function Points:OnSync(env)
             -- A core this client does not have (yet): kept, never marked, so it lands once it arrives.
             local pool = poolFor(e.core, e.coreTag)
             if not pool then keepForLater("delta", e) end
-            if pool and e.op and not pool.appliedOps[e.op] then
+            -- An op held by a snapshot's digest only (OnSync) is applied already too.
+            if pool and e.op and not pool.appliedOps[e.op] and not pool.appliedOps["#" .. digest(e.op)]
+                and not heldTimeless(pool, e.op) then
                 self:ApplyEntry(e, pool)
                 self:MarkApplied(e.op, pool)
                 applied = true
+            elseif pool and type(e.op) == "string" then
+                -- Held already: told again by another officer a moment ago, so this one need not (Resend).
+                self.told = self.told or {}
+                self.told[e.op] = GetTime()
             end
         end
-        if applied then self:Refresh() end
+        if applied then self:RefreshSoon() end
     elseif env.act == "cdelta" and type(d) == "table" and type(d.entries) == "table" then
         -- The counters' own entries (issue #334), each applied once like the points'.
         local applied = false
@@ -1934,7 +2368,7 @@ function Points:OnSync(env)
                 end
             end
         end
-        if applied then self:Refresh() end
+        if applied then self:RefreshSoon() end
     elseif env.act == "qset" and type(d) == "table" and type(d.entries) == "table" then
         -- The queues' own entries (issue #337), each applied once; the newest order wins.
         local applied = false
@@ -1960,8 +2394,8 @@ function Points:OnSync(env)
                 end
             end
         end
-        if applied then self:Refresh() end
-    elseif env.act == "snapshot" and d then
+        if applied then self:RefreshSoon() end
+    elseif (env.act == "snapshot" or env.act == "probe") and d then
         -- By the tag first (web #928): the core holding it here, whatever the sender calls it.
         local held = type(d.core) == "string" and d.core ~= "" and heldBy(d.coreTag)
         if held then d.core = held end
@@ -1975,44 +2409,391 @@ function Points:OnSync(env)
         -- Use a composite revision key so per-core snapshots don't
         -- overwrite each other's revision counter.
         local domain = d.core and ("points:" .. d.core) or "points"
-        if GuildOS.SyncService:ShouldApply(domain, "standings", env.rev) then
-            if d.mode     then pool.mode     = modeOf(d.mode) end
-            if d.config   then pool.config   = d.config   end
-            if d.standings then
-                -- Keyed this client's way; one member under two of the sender's keys adds up (#97).
-                pool.standings = GuildOS:LocalizeMemberTable(d.standings, function(a, b)
-                    -- Each record began at the starting points: counted once (#97).
-                    a.current = (a.current or 0) + (b.current or 0) - ((pool.config and pool.config.startingPoints) or 0)
-                    a.earned  = (a.earned or 0) + (b.earned or 0)
-                    a.spent   = (a.spent or 0) + (b.spent or 0)
-                    return a
-                end)
-            end
-            -- The counters, when the officer's client keeps them (issue #334); one from before says
-            -- nothing of them, and they stay as they are here.
-            -- Merged, never replaced: a snapshot older than tonight leaves tonight's figures alone.
-            if type(d.accounts) == "table" then self:MergeAccounts(pool, d.accounts) end
-            -- What each named reason has given this week, for its cap: the higher figure of each.
-            self:MergeWeekly(pool, d.weekly)
-            -- The bank lines granted already: merged, so no officer grants one again.
-            if type(d.bankDone) == "table" then
-                for lid, v in pairs(d.bankDone) do
-                    if type(lid) == "string" and #lid <= 80 and type(v) == "table" then self:NoteBankDone(pool, lid, v.t, v.s) end
-                end
-            end
-            -- The queues (issue #337): each one's newest order wins, as with its entries.
-            if type(d.queues) == "table" then
-                for _, e in pairs(localQueues(d.queues)) do self:ApplyQueueEntry(e, pool) end
-            end
-            GuildOS.SyncService:SetRevision(domain, "standings", env.rev)
-            self:Refresh()
+        if env.act == "probe" then return self:OnProbe(pool, d, domain, sender) end
+        -- A snapshot of this version is safe in any order (settings by their stamps, standings only when it
+        -- holds all this pool holds): its revision orders nothing. One from before keeps its revision check.
+        local modern = type(d.configAt) == "table" or type(d.ops) == "table"
+        if modern or GuildOS.SyncService:ShouldApply(domain, "standings", env.rev) then
+            self:TakeSnapshot(pool, d, domain, env.rev)
         end
     end
 end
 
+-- A snapshot that passed its revision (launch blocker 1). It never destroys points held here:
+--   * its settings merge key by key, the newest edit of each winning (MergeConfig);
+--   * its standings are taken (adoption) by a fresh pool, or from an officer's "Send to guild" or an answer
+--     (`kind` "send" or "answer") whose sender holds every op this pool holds (Covered): what it holds
+--     beyond, this pool lacked, and gets;
+--   * otherwise this pool keeps its standings, tells the guild again the entries the sender lacks (a delta:
+--     whoever has them applies none twice), answers a "Send to guild" or a client from before with its own
+--     snapshot (never an answer: no ping-pong; nor a "sides" one, for the clients from before EPGP's two
+--     sides), and, when the sender holds ops this pool lacks, asks for them with a probe.
+function Points:TakeSnapshot(pool, d, domain, rev)
+    local h = self:ReadHeld(d, pool)
+    local covered, want = false, nil
+    if d.standings ~= nil and h ~= nil and (d.kind == "send" or d.kind == "answer") then covered, want = self:Covered(pool, h) end
+    local take = d.standings ~= nil and (self:Fresh(pool) or covered)
+    local keepOurs = d.standings ~= nil and not take
+    if type(d.config) == "table" or d.mode then self:MergeConfig(pool, d.config or {}, d.configAt, d.mode) end
+    if take then
+        -- Keyed this client's way; one member under two of the sender's keys adds up (#97).
+        pool.standings = GuildOS:LocalizeMemberTable(d.standings, function(a, b)
+            -- Each record began at the starting points: counted once (#97).
+            a.current = (a.current or 0) + (b.current or 0) - ((pool.config and pool.config.startingPoints) or 0)
+            a.earned  = (a.earned or 0) + (b.earned or 0)
+            a.spent   = (a.spent or 0) + (b.spent or 0)
+            return a
+        end)
+        if h then self:Adopt(pool, h) end
+    end
+    -- The counters, when the officer's client keeps them (issue #334); one from before says
+    -- nothing of them, and they stay as they are here.
+    -- Merged, never replaced: a snapshot older than tonight leaves tonight's figures alone.
+    if type(d.accounts) == "table" then self:MergeAccounts(pool, d.accounts) end
+    -- What each named reason has given this week, for its cap: the higher figure of each.
+    self:MergeWeekly(pool, d.weekly)
+    -- The bank lines granted already: merged, so no officer grants one again.
+    if type(d.bankDone) == "table" then
+        for lid, v in pairs(d.bankDone) do
+            if type(lid) == "string" and #lid <= 80 and type(v) == "table" then self:NoteBankDone(pool, lid, v.t, v.s) end
+        end
+    end
+    -- The queues (issue #337): each one's newest order wins, as with its entries.
+    if type(d.queues) == "table" then
+        for _, e in pairs(localQueues(d.queues)) do self:ApplyQueueEntry(e, pool) end
+    end
+    GuildOS.SyncService:SetRevision(domain, "standings", rev)
+    if keepOurs and h then
+        local lines = self:Missing(pool, h.held)
+        local behind, wanted = self:Behind(pool, h)
+        for _, b in ipairs(want or {}) do wanted[#wanted + 1] = b end
+        local differing = self:Differing(pool, h)
+        if d.kind == "send" then
+            local SS = GuildOS.SyncService
+            self:Reconcile(d.core, domain, SS.GetRevision and SS:GetRevision(domain, "standings") or rev, differing)
+        end
+        self:Resend(lines, d.core)
+        -- The sender holds ops this pool lacks: asked for, with the buckets to check digest by digest.
+        if d.kind ~= "sides" and (behind or #wanted > 0) then self:ProbeSoon(d.core, wanted) end
+    elseif keepOurs then
+        local SS = GuildOS.SyncService
+        self:Reconcile(d.core, domain, SS.GetRevision and SS:GetRevision(domain, "standings") or rev)
+    end
+    self:RefreshSoon()
+end
+
+-- A snapshot's standings taken (TakeSnapshot): what its sender holds, this pool holds now. Its ops are listed
+-- and marked applied (an entry arriving later applies nothing), those it named by digest only listed by
+-- their bucket and digest, and the buckets that differed take the sender's figures and digests. A bucket the
+-- sender holds and this pool held nothing of, with no digests sent, is taken without them (it is then never
+-- one this pool can vouch for digest by digest).
+function Points:Adopt(pool, h)
+    local known = knownOf(pool)
+    local differed = {}
+    eachDiffering(pool, h, function(b) differed[#differed + 1] = b end)
+    local c = cacheOf(pool)
+    for _, op in ipairs(h.theirs) do
+        if not c.has[binOf(c, op)] then know(pool, op, opTime(op) >= h.cut) end
+        self:MarkApplied(op, pool)
+    end
+    local adopt = {}
+    for bin, b in pairs(h.hashed) do if not cacheOf(pool).has[bin] then adopt[#adopt + 1] = { bin, b } end end
+    for _, a in ipairs(adopt) do
+        local dg = bytesDigest(a[1])
+        know(pool, string.format("%X-#%s", a[2] * BUCKET, dg), a[2] * BUCKET >= h.cut)
+        self:MarkApplied("#" .. dg, pool)
+    end
+    for _, b in ipairs(differed) do
+        local theirs, set = h.buckets[b], h.digests[b]
+        if not theirs then
+            known.buckets[b] = nil
+        else
+            local hexes
+            if set then
+                hexes = {}
+                for bin in pairs(set) do hexes[#hexes + 1] = bytesDigest(bin) end
+            end
+            known.buckets[b] = { theirs[1], theirs[2], hexes }
+        end
+    end
+    -- The sender's ops with no second: kept, and marked applied by their digest (OnRaidEnd and the deltas
+    -- check it), so tonight's awards are never paid here a second time.
+    known.timeless = type(known.timeless) == "table" and known.timeless or {}
+    for bin, day in pairs(h.timeless) do
+        local hx = bytesDigest(bin)
+        if not known.timeless[hx] then
+            known.timeless[hx] = day * 86400
+            self:MarkApplied("#" .. hx, pool)
+        end
+    end
+    if h.since then known.floor = math.max(tonumber(known.floor) or 0, h.since - 1) end
+end
+
+-- The buckets an answer to the sender `h` describes carries the digests of: those this pool holds ops in and
+-- counts differently from it, before this pool's own cut (where the receiver checks buckets, Covered).
+function Points:Differing(pool, h)
+    local k = knownOf(pool)
+    local floor = tonumber(k.floor) or 0
+    local cutB = floor > 0 and math.floor(floor / BUCKET) + 1 or 0
+    local list = {}
+    for b, mine in pairs(k.buckets) do
+        local theirs = h.buckets[b] or { 0, 0 }
+        if b < cutB and mine[1] > 0 and (mine[1] ~= theirs[1] or mine[2] ~= theirs[2]) and #list < 40 then
+            list[#list + 1] = b
+        end
+    end
+    table.sort(list)
+    return list
+end
+
+-- Whether the sender `h` describes holds ops this pool lacks: one of its listed ops not here, or a bucket
+-- before its cut that differs where it holds some. Returns that, and those buckets.
+function Points:Behind(pool, h)
+    local c = cacheOf(pool)
+    local behind = false
+    for _, op in ipairs(h.theirs) do
+        if not c.has[binOf(c, op)] and not pool.appliedOps[op] then behind = true end
+    end
+    for bin in pairs(h.hashed) do
+        if not behind and not c.has[bin] and not pool.appliedOps["#" .. bytesDigest(bin)] then behind = true end
+    end
+    local mineTimeless = type(knownOf(pool).timeless) == "table" and knownOf(pool).timeless or {}
+    for bin in pairs(h.timeless) do
+        if not behind and not mineTimeless[bytesDigest(bin)] and not c.has[bin] then behind = true end
+    end
+    local wanted = {}
+    eachDiffering(pool, h, function(b, _, theirs)
+        if theirs[1] > 0 then behind = true; if #wanted < 40 then wanted[#wanted + 1] = b end end
+    end)
+    return behind, wanted
+end
+
+-- The entries a snapshot's sender or a prober lacked, told to the guild again from this client's history:
+-- whoever holds them already applies none twice (by its op), the sender applies them at last. An officer's
+-- only. Each entry is told by its own author first; any other officer tells it only RESEND_LATE seconds later,
+-- if nobody did meanwhile (`told`, from the deltas heard that changed nothing): a re-send of a thousand entries
+-- takes long enough to arrive that every officer starting at once would each send it whole.
+Points.RESEND_LATE = 45
+function Points:Resend(lines, core)
+    if not (GuildOS:IsOfficer() and GuildOS.SyncService) or #lines == 0 then return end
+    local me = GuildOS.Compat.PlayerName()
+    local mine, others = {}, {}
+    for _, l in ipairs(lines) do
+        if l.author == me then mine[#mine + 1] = l else others[#others + 1] = l end
+    end
+    local function tell(list)
+        local entries, told, now = {}, self.told or {}, GetTime()
+        for _, l in ipairs(list) do
+            if not (told[l.op] and now - told[l.op] < self.RESEND_LATE * 2) then
+                told[l.op] = now
+                entries[#entries + 1] = {
+                    op = l.op, key = l.key, name = l.name, delta = l.delta, reason = l.reason, kind = l.kind,
+                    author = l.author, ts = l.ts, rk = l.rk, acct = l.acct, lid = l.lid,
+                    core = (type(core) == "string" and core ~= "") and core or nil,
+                }
+            end
+        end
+        self.told = told
+        if #entries > 0 then publish("delta", { entries = entries }) end
+    end
+    if #mine > 0 then tell(mine) end
+    if #others > 0 then
+        if GuildOS.Compat and GuildOS.Compat.After and self.RESEND_LATE > 0 then
+            GuildOS.Compat.After(self.RESEND_LATE + math.random(0, 15), function() tell(others) end)
+        else
+            tell(others)
+        end
+    end
+end
+Points.RECONCILE_WAIT = 3   -- seconds (and up to three more) before an answer goes: the first officer to answer
+                            -- spares the others theirs
+Points.PROBE_WAIT = 8       -- seconds (and up to four more) before a probe goes, once re-sent entries landed
+Points.PROBE_GAP = 120      -- seconds between two probes of one pool
+
+-- A snapshot kept back (TakeSnapshot) or a probe that asks (OnProbe): this officer's own goes out a moment
+-- later, as an answer, with the digests of the buckets `digests` names, unless a newer one came meanwhile
+-- (another officer answered first).
+function Points:Reconcile(core, domain, rev, digests)
+    if not GuildOS:IsOfficer() then return end
+    local function answer()
+        local SS = GuildOS.SyncService
+        if not SS.GetRevision or SS:GetRevision(domain, "standings") == rev then
+            self:BroadcastSnapshot(core or "", "answer", digests)
+        end
+    end
+    if self.RECONCILE_WAIT > 0 and GuildOS.Compat and GuildOS.Compat.After then
+        GuildOS.Compat.After(self.RECONCILE_WAIT + math.random(0, 3), answer)
+    else
+        answer()
+    end
+end
+
+-- A probe (catching up, launch blocker 1): no standings, only what the pool holds (SnapshotOps), and the buckets
+-- it wants checked digest by digest (`want`), with its own digests of them. Sent at login and when a snapshot
+-- showed this pool behind. Whoever holds more tells it again what it can, and an officer holding all of it and
+-- more answers with its snapshot and those buckets' digests, which this pool then takes (Covered).
+function Points:Probe(coreName, want)
+    if not GuildOS.SyncService then return end
+    if coreName == nil then coreName = self:ActiveCore() else coreName = ownerOf(coreName) end
+    local pool = poolOf(coreName)
+    if pool.nowhere then return end
+    -- A probe that wants buckets checked is held apart from one that does not: it follows an answer that
+    -- lacked their digests, often seconds after the login's probe.
+    self.probedAt = self.probedAt or {}
+    local now, slot = GetTime(), coreName .. ((want and #want > 0) and "|want" or "")
+    if self.probedAt[slot] and now - self.probedAt[slot] < self.PROBE_GAP then return end
+    self.probedAt[slot] = now
+    local data = self:SnapshotOps(pool, want)
+    data.core, data.want = coreName, (want and #want > 0) and want or nil
+    publish("probe", data)
+end
+function Points:ProbeSoon(core, want)
+    local function go() self:Probe(core or "", want) end
+    if self.PROBE_WAIT > 0 and GuildOS.Compat and GuildOS.Compat.After then
+        GuildOS.Compat.After(self.PROBE_WAIT + math.random(0, 4), go)
+    else
+        go()
+    end
+end
+
+-- A probe heard, by an officer (the role first: a member's client reads nothing of it) holding something the
+-- prober lacks (Ahead). Holding all it holds too, it answers with its snapshot and the digests of every bucket
+-- the two count differently (Reconcile), which the prober takes whole only once it has checked its own digests
+-- against them (Covered); else it tells again the entries the prober lacks that its history keeps (Resend).
+-- At most once per prober every PROBE_GAP seconds; the first answer heard cancels the others'.
+function Points:OnProbe(pool, d, domain, sender)
+    if not GuildOS:IsOfficer() then return end
+    local h = self:ReadHeld(d, pool)
+    if not h or not self:Ahead(pool, h) then return end
+    self.answered = self.answered or {}
+    local who, now = tostring(sender or "?") .. "|" .. domain .. (h.want and "|want" or ""), GetTime()
+    if self.answered[who] and now - self.answered[who] < self.PROBE_GAP then return end
+    self.answered[who] = now
+    local superset = true
+    local c = cacheOf(pool)
+    local sets = {}
+    local function holds(bin, b)
+        if c.has[bin] then return true end
+        if sets[b] == nil then sets[b] = bucketSet(pool, b) or false end
+        return sets[b] and sets[b][bin] or false
+    end
+    for _, op in ipairs(h.theirs) do
+        if not c.has[binOf(c, op)] and not pool.appliedOps[op] then superset = false end
+    end
+    for bin, b in pairs(h.hashed) do
+        if superset and not holds(bin, b) and not pool.appliedOps["#" .. bytesDigest(bin)] then superset = false end
+    end
+    local mineTimeless = type(knownOf(pool).timeless) == "table" and knownOf(pool).timeless or {}
+    for bin in pairs(h.timeless) do
+        if superset and not mineTimeless[bytesDigest(bin)] and not c.has[bin] then superset = false end
+    end
+    -- Beyond the prober's list, bucket by bucket: where the two differ, the prober's digests must all be here
+    -- (when it sent them), else it must hold fewer there (the prober then checks this pool's digests).
+    eachDiffering(pool, h, function(b, mine, theirs)
+        if theirs[1] == 0 then return end
+        local given = h.digests[b]
+        if given then
+            for bin in pairs(given) do if not holds(bin, b) then superset = false end end
+        elseif theirs[1] >= mine[1] or not bucketSet(pool, b) then
+            superset = false
+        end
+    end)
+    if superset then
+        return self:Reconcile(d.core, domain, GuildOS.SyncService:GetRevision(domain, "standings"), self:Differing(pool, h))
+    end
+    self:Resend(self:Missing(pool, h.held), d.core)   -- now: `h` is the next read's once this returns
+end
+
+-- The settings of a snapshot merged key by key (launch blocker 1): the newest edit of each key wins, by
+-- the stamp its officer gave it (`configAt`, StampKey): each top-level setting, each item's price
+-- ("itemPrices:<id>"), each named reason ("reasons:<key>"), and the mode. A stale officer's settings never
+-- revert another's edit. A client from before stamps nothing: its value of a key is taken only where no
+-- edit of that key was ever stamped here.
+function Points:MergeConfig(pool, given, at, mode)
+    pool.config = pool.config or {}
+    pool.configAt = type(pool.configAt) == "table" and pool.configAt or {}
+    local mine, mineAt = pool.config, pool.configAt
+    local legacy = type(at) ~= "table"
+    at = legacy and {} or at
+    local function newer(k)
+        local ours = tonumber(mineAt[k])
+        if legacy then return ours == nil end
+        local theirs = tonumber(at[k])
+        return theirs ~= nil and (ours == nil or theirs > ours)
+    end
+    local function take(k) if not legacy then mineAt[k] = tonumber(at[k]) end end
+    for k, v in pairs(given) do
+        if type(k) == "string" and k ~= "reasons" and k ~= "itemPrices" and newer(k) then mine[k] = v; take(k) end
+    end
+    local prices = type(given.itemPrices) == "table" and given.itemPrices or {}
+    local reasons = {}
+    for _, r in ipairs(type(given.reasons) == "table" and given.reasons or {}) do
+        if type(r) == "table" and type(r.key) == "string" then reasons[r.key] = r end
+    end
+    local ids, rks = {}, {}
+    for id in pairs(prices) do ids[tonumber(id) or id] = true end
+    for rk in pairs(reasons) do rks[rk] = true end
+    for k in pairs(at) do
+        if type(k) == "string" then
+            local id = k:match("^itemPrices:(%d+)$")
+            local rk = k:match("^reasons:(.+)$")
+            if id then ids[tonumber(id)] = true
+            elseif rk then rks[rk] = true
+            elseif not k:find(":", 1, true) and k ~= "mode" and given[k] == nil and newer(k) then
+                mine[k] = nil; take(k)   -- a setting taken off by a newer edit
+            end
+        end
+    end
+    for id in pairs(ids) do
+        local k = "itemPrices:" .. tostring(id)
+        if newer(k) then
+            mine.itemPrices = type(mine.itemPrices) == "table" and mine.itemPrices or {}
+            mine.itemPrices[id] = tonumber(prices[id] or prices[tostring(id)])
+            take(k)
+        end
+    end
+    local list, at2 = {}, {}
+    for _, r in ipairs(type(mine.reasons) == "table" and mine.reasons or {}) do
+        if type(r) == "table" and type(r.key) == "string" then list[#list + 1] = r; at2[r.key] = #list end
+    end
+    local changed = false
+    for rk in pairs(rks) do
+        local k = "reasons:" .. rk
+        if newer(k) then
+            changed = true
+            local theirs = reasons[rk]
+            if at2[rk] then list[at2[rk]] = theirs or false
+            elseif theirs then list[#list + 1] = theirs; at2[rk] = #list end
+            take(k)
+        end
+    end
+    if changed then
+        local out = {}
+        for _, r in ipairs(list) do if r and #out < MAX_REASONS then out[#out + 1] = r end end
+        mine.reasons = out
+    end
+    if mode and newer("mode") then pool.mode = modeOf(mode); take("mode") end
+end
+
+-- The stamp of an officer's edit of one settings key (MergeConfig): the server's second, and a count that
+-- tells apart two edits of one second.
+-- Two officers' edits in one second never tie: the editor's name breaks it (a short hash of it, in the last
+-- digits), the same way on every client.
+local editSeq = 0
+function Points:StampKey(pool, key)
+    editSeq = (editSeq + 1) % 100
+    local name, h = GuildOS.Compat.PlayerName() or "", 0
+    for i = 1, #name do h = (h * 31 + name:byte(i)) % 997 end
+    pool.configAt = type(pool.configAt) == "table" and pool.configAt or {}
+    pool.configAt[key] = GetServerTime() + editSeq / 100 + h / 1e5
+end
+
 -- Officer authoritative snapshot (mode + config + full standings).
 -- Broadcasts for the currently active core, or for the one `coreName` names (issue #338).
-function Points:BroadcastSnapshot(coreName)
+-- `kind`: "send" (an officer's explicit Send to guild, the only one another client's standings may take),
+-- "answer" (Reconcile) or "sides" (for the clients from before EPGP's two sides); a client from before reads
+-- none of it.
+function Points:BroadcastSnapshot(coreName, kind, digests)
     if not GuildOS:IsOfficer() then return end
     if not GuildOS.SyncService then return end
     -- A group with the elenco's pool tells the elenco's (#352); ActiveCore says it already, or the pool
@@ -2020,20 +2801,49 @@ function Points:BroadcastSnapshot(coreName)
     if coreName == nil then coreName = self:ActiveCore() else coreName = ownerOf(coreName) end
     local pool  = poolOf(coreName)
     if pool.nowhere then return end   -- a core this client does not have: nothing of its own to tell
+    local SS = GuildOS.SyncService
     local domain = (coreName ~= "") and ("points:" .. coreName) or "points"
-    local rev = GuildOS.SyncService:NextRevision(domain, "standings")
-    publish("snapshot", {
-        core     = coreName,
-        mode     = pool.mode,
-        config   = pool.config,
-        standings = pool.standings,
-        accounts = pool.accounts,
-        queues   = pool.queues,
-        -- This week's figures of the named reasons' caps; a client from before reads none of it.
-        weekly   = { w = self:Week(), v = (pool.weekly and pool.weekly[self:Week()]) or {} },
-        -- The bank lines whose EP was granted (Snuchyboochy), the guild's pool only.
-        bankDone = coreName == "" and pool.bankDone or nil,
-    }, { rev = rev })
+    local rev = SS:NextRevision(domain, "standings")
+    -- The guild's own pool counts what it sends under "points", and what it takes under "points:" (OnSync):
+    -- a snapshot goes out above the newest one taken, or every receiver that took it drops this one.
+    if coreName == "" and SS.GetRevision then
+        local taken = SS:GetRevision("points:", "standings")
+        if rev <= taken then
+            rev = taken + 1
+            SS:SetRevision(domain, "standings", rev)
+        end
+    end
+    -- What these standings hold (launch blocker 1): ops, digests and buckets (SnapshotOps), and the stamp of
+    -- each settings key (MergeConfig). A client from before reads none of it.
+    local data = self:SnapshotOps(pool, digests)
+    data.core, data.mode, data.config, data.configAt = coreName, pool.mode, pool.config, pool.configAt
+    data.standings, data.accounts, data.queues, data.kind = pool.standings, pool.accounts, pool.queues, kind
+    -- This week's figures of the named reasons' caps; a client from before reads none of it.
+    data.weekly = { w = self:Week(), v = (pool.weekly and pool.weekly[self:Week()]) or {} }
+    -- The bank lines whose EP was granted (Snuchyboochy), the guild's pool only.
+    data.bankDone = coreName == "" and pool.bankDone or nil
+    publish("snapshot", data, { rev = rev })
+end
+
+-- A settings change (launch blocker 1): the pool's mode and settings, with no standings, so no receiver's
+-- points can be touched by it. A client from before reads it as a snapshot and takes the settings only (it
+-- replaces standings only when a snapshot carries them).
+function Points:BroadcastSettings(coreName)
+    if not GuildOS:IsOfficer() or not GuildOS.SyncService then return end
+    if coreName == nil then coreName = self:ActiveCore() else coreName = ownerOf(coreName) end
+    local pool = poolOf(coreName)
+    if pool.nowhere then return end
+    local SS = GuildOS.SyncService
+    local domain = (coreName ~= "") and ("points:" .. coreName) or "points"
+    local rev = SS:NextRevision(domain, "standings")
+    if coreName == "" and SS.GetRevision then
+        local taken = SS:GetRevision("points:", "standings")
+        if rev <= taken then
+            rev = taken + 1
+            SS:SetRevision(domain, "standings", rev)
+        end
+    end
+    publish("snapshot", { core = coreName, mode = pool.mode, config = pool.config, configAt = pool.configAt }, { rev = rev })
 end
 
 ----------------------------------------------------------------------
@@ -2041,4 +2851,16 @@ end
 ----------------------------------------------------------------------
 function Points:Refresh()
     if self.uiRefresh then GuildOS:SafeCall(self.uiRefresh) end
+end
+
+-- What the officers' sync changed (OnSync, TakeSnapshot): at most one redraw every half second (#519), so a
+-- burst of envelopes (a batch of entries, a probe's answer and the entries told again with it) redraws the
+-- window once, with the last state. What this client's own officer does redraws at once (Refresh).
+function Points:RefreshSoon()
+    if not self.uiRefresh then return end
+    if GuildOS.Coalesce and GuildOS.State and GuildOS.State.coalesce then
+        GuildOS:Coalesce("points", 0.5, function() self:Refresh() end)
+    else
+        self:Refresh()
+    end
 end

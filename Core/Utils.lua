@@ -306,6 +306,24 @@ function GuildOS:GuildRealm()
     return self:RealmName()
 end
 
+-- The roster pass's readers (Core/Core.lua: GuildOS:InRosterPass and the snapshot). A harness that loads this file
+-- without Core.lua reads the client directly, as everywhere outside a pass.
+if not GuildOS.InRosterPass then
+    function GuildOS:InRosterPass(fn, ...) return fn(...) end
+    function GuildOS.RosterCount() return GetNumGuildMembers() end
+    function GuildOS.RosterInfo(i) return GetGuildRosterInfo(i) end
+    function GuildOS.RosterLastOnline(i) if GetGuildRosterLastOnline then return GetGuildRosterLastOnline(i) end end
+    function GuildOS:RosterChanged() end
+    function GuildOS:RosterOnline()
+        local n = 0
+        for i = 1, GetNumGuildMembers() or 0 do
+            local name, _, _, _, _, _, _, _, online = GetGuildRosterInfo(i)
+            if name and online then n = n + 1 end
+        end
+        return n
+    end
+end
+
 -- A member's key is "Name-Realm", byte for byte as it has always been. WoW: Forever has
 -- no realms: when neither the caller nor the client gives one, the key is the name alone.
 -- "First Last" and "Anne-Marie" then split on the first hyphen and rejoin to themselves,
@@ -318,6 +336,23 @@ end
 -- broadcast or a sender keyed a guildmate apart from their own roster line.
 function GuildOS:GetPlayerKey(name, realm)
     if not name or name == "" then return nil end
+    -- Inside a roster pass the same name and realm were keyed already (GuildOS._PassKeyMemo, Core/Core.lua).
+    local memo = GuildOS._PassKeyMemo and GuildOS._PassKeyMemo()
+    if memo then
+        local byRealm = memo[realm or false]
+        if not byRealm then byRealm = {}; memo[realm or false] = byRealm end
+        local key = byRealm[name]
+        if key == nil then
+            key = GuildOS:_PlayerKey(name, realm) or false
+            byRealm[name] = key
+            GuildOS._PassKeyStored()
+        end
+        return key or nil
+    end
+    return GuildOS:_PlayerKey(name, realm)
+end
+
+function GuildOS:_PlayerKey(name, realm)
     if not self:RealmBound() then realm = nil end
     if not realm or realm == "" then realm = GuildOS:GetClientRealm() end
     if not realm then return name end
@@ -352,6 +387,44 @@ function GuildOS:SenderName(sender)
     local realm = self:GetClientRealm()
     if realm and surname:gsub("%s", ""):lower() == realm:gsub("%s", ""):lower() then return first end
     return first .. " " .. surname
+end
+
+-- Whether a guildmate of the roster other than `whole` has the first name `first` (both lower-case): on WoW:
+-- Forever "Ana" alone may then be either of them, and is neither's.
+function GuildOS:FirstNameTaken(first, whole)
+    for key, m in pairs(self.db and self.db.members or {}) do
+        local name = type(m) == "table" and type(m.name) == "string" and m.name or (type(key) == "string" and key:match("^([^-]+)"))
+        if name then
+            local low = name:lower()
+            if low ~= whole and low:match("^%S+") == first and low:find(" ", 1, true) then return true end
+        end
+    end
+    return false
+end
+
+-- Who is in the group, by lower-case name: { [name] = classFile }, and { [name] = whole name } beside it, for
+-- the units `prefix`1 to `prefix``n`. On WoW: Forever each one under the whole "First Surname"
+-- (Compat.UnitWholeName), and under the first name alone too when no other member has it and no other
+-- guildmate of the roster either (FirstNameTaken), so a list kept by first name (an old wishlist line, a
+-- sheet typed in game) still finds them. What is recorded is the whole name the second table gives, never the
+-- first name the list held.
+function GuildOS:GroupNameMap(prefix, n)
+    local map, wholes, firsts = {}, {}, {}
+    for i = 1, n or 0 do
+        local name, _, classFile = GuildOS.Compat.UnitWholeName(prefix .. i)
+        if name then
+            local low = name:lower()
+            map[low], wholes[low] = classFile or "UNKNOWN", name
+            local first = hasSurnames() and low:find(" ", 1, true) and low:match("^%S+")
+            if first then firsts[first] = (firsts[first] == nil) and { classFile or "UNKNOWN", name } or false end
+        end
+    end
+    for first, one in pairs(firsts) do
+        if one and map[first] == nil and not self:FirstNameTaken(first, one[2]:lower()) then
+            map[first], wholes[first] = one[1], one[2]
+        end
+    end
+    return map, wholes
 end
 
 -- A name without its realm, the short form a ban, a roster event and the officer check compare: the roster's
@@ -1468,9 +1541,9 @@ function GuildOS:RecordFirstSeen()
         self.db.firstSeenSince = GetServerTime()
     end
     local now = GetServerTime()
-    local n = GetNumGuildMembers() or 0
+    local n = GuildOS.RosterCount() or 0
     for i = 1, n do
-        local name = GetGuildRosterInfo(i)
+        local name = GuildOS.RosterInfo(i)
         if name then
             local short = name:match("^([^-]+)") or name
             local realm = name:match("-(.+)$") or GetRealmName()
@@ -1496,11 +1569,11 @@ end
 ----------------------------------------------------------------------
 -- `into`, optional: a list to fill instead of a new one (a pass that keeps nothing of it, DropDeparted).
 function GuildOS:WholeRoster(into)
-    local n = GetNumGuildMembers() or 0
+    local n = GuildOS.RosterCount() or 0
     if n == 0 then return nil end
     local names = into or {}
     for i = 1, n do
-        local full = GetGuildRosterInfo(i)
+        local full = GuildOS.RosterInfo(i)
         if not full then return nil end
         names[i] = full
     end

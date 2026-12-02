@@ -200,6 +200,8 @@ local function rosterUpdate()
   -- A while after the last one: the roster pass and its trials' scan (a minute apart at most) run again.
   GuildOS.State.coalesce.at.roster, GuildOS.State.coalesce.at.trials = nil, nil
   fire("GUILD_ROSTER_UPDATE")
+  -- The roster pass's parts run a frame each after it (GuildOS:RosterStage): run now, as the frames after would.
+  GuildOS:FlushRosterStage()
 end
 local function trials(db)
   local c = 0

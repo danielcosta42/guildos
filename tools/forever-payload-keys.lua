@@ -125,13 +125,14 @@ P:OnSync({ act = "delta", data = { entries = { { op = "o1", key = theirs("Cherry
 local pool = P:GetDBForCore(nil)
 check(pool.standings[mine("Cherry Arrow")] and pool.standings[mine("Cherry Arrow")].current == 10
   and pool.standings[theirs("Cherry Arrow")] == nil, "forever: a DKP delta lands on the member's own key")
-P:OnSync({ act = "snapshot", rev = 2, data = { standings = { [theirs("Cherry Arrow")] = { current = 40, earned = 40, spent = 0 } } } })
+P:OnSync({ act = "snapshot", rev = 2, data = { standings = { [theirs("Cherry Arrow")] = { current = 40, earned = 40, spent = 0 } },
+  ops = { "o1" }, kind = "send" } })   -- an officer's Send to guild holding the delta above (launch blocker 1)
 pool = P:GetDBForCore(nil)
 check(pool.standings[mine("Cherry Arrow")] and pool.standings[mine("Cherry Arrow")].current == 40
   and pool.standings[theirs("Cherry Arrow")] == nil, "forever: a DKP snapshot keys its standings this client's way")
 P:OnSync({ act = "snapshot", rev = 3, data = { config = { startingPoints = 100 }, standings = {
   [theirs("Split Man")] = { current = 110, earned = 10, spent = 0 },
-  ["Split Man-Third Realm"] = { current = 95, earned = 0, spent = 5 } } } })
+  ["Split Man-Third Realm"] = { current = 95, earned = 0, spent = 5 } }, ops = { "o1" }, kind = "send" } })
 pool = P:GetDBForCore(nil)
 local sm = pool.standings[mine("Split Man")]
 check(sm and sm.current == 105 and sm.earned == 10 and sm.spent == 5,
