@@ -83,7 +83,7 @@ SyncService.OFFICER_CHANNEL_DOMAINS = {
 -- an action word that opened every domain let a member send the guild's officer threshold
 -- dressed as an RSVP, and so become an officer everywhere (issue #108).
 SyncService.MEMBER_ACTIONS = {
-    event = { rsvp = true },    -- event signup
+    event = { rsvp = true, ask = true },   -- event signup, and a member asking for the upcoming events at login
     allylink = { ask = true, have = true },   -- asking for the alliance code, and relaying an officer's
     family = { ask = true },                  -- asking for the family an officer's block names
     veilev = { ask = true },                  -- a member with no Winter Veil event asking for it

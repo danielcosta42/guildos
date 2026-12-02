@@ -782,6 +782,8 @@ local OFFICER_START = {
     { "JoinRequests", method = "Refresh" },
     -- Repeating events: the next weeks of every series, filled in by an officer's client (#267).
     { "Calendar", method = "TopUpSeries" },
+    -- And the upcoming events once, at their own revisions: a member who was offline when one was made gets it.
+    { "Calendar", method = "ResendUpcoming" },
 }
 
 local OFFICER_START_DELAY = 5  -- seconds; the guild rank is not known at PLAYER_LOGIN
