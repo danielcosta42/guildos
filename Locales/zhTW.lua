@@ -5229,6 +5229,10 @@ L["+%d more (channels)"] = "+%d 個"
 L["Background messages on the hidden channels (the allies' map, the family's hello and invite requests) are off on WoW: Forever. To turn them on, type /gos debug probe channel: they go on if its timer message comes back."] = "隱藏頻道的背景訊息（盟友地圖、家族的問候和邀請請求）在 WoW: Forever 上已關閉。要開啟，請輸入 /gos debug probe channel：如果其計時器訊息返回，就會開啟。"
 L["Background messages on the hidden channels are off: /gos debug probe channel measured them refused."] = "隱藏頻道的背景訊息已關閉：/gos debug probe channel 測得它們被拒絕。"
 
+L["Copy name"] = "複製名字"
+L["Ctrl+C copies the name"] = "按 Ctrl+C 複製名字"
+L["Promote one rank"] = "提升一級公會階級"
+L["Demote one rank"] = "降低一級公會階級"
 -- A character that changed guild mid-session holds the old guild's db until a reload (#471; Modules/AllianceLink.lua)
 L["This character changed guild: type /reload first."] = "此角色已更換公會：請先輸入 /reload。"
 

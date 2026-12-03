@@ -5229,6 +5229,10 @@ L["+%d more (channels)"] = "외 %d개"
 L["Background messages on the hidden channels (the allies' map, the family's hello and invite requests) are off on WoW: Forever. To turn them on, type /gos debug probe channel: they go on if its timer message comes back."] = "숨겨진 채널의 백그라운드 메시지(동맹 지도, 패밀리의 인사와 초대 요청)는 WoW: Forever에서 꺼져 있습니다. 켜려면 /gos debug probe channel 을 입력하세요: 타이머 메시지가 돌아오면 켜집니다."
 L["Background messages on the hidden channels are off: /gos debug probe channel measured them refused."] = "숨겨진 채널의 백그라운드 메시지가 꺼져 있습니다: /gos debug probe channel 이 거부된 것으로 측정했습니다."
 
+L["Copy name"] = "이름 복사"
+L["Ctrl+C copies the name"] = "Ctrl+C로 이름을 복사합니다"
+L["Promote one rank"] = "한 계급 승급"
+L["Demote one rank"] = "한 계급 강등"
 -- A character that changed guild mid-session holds the old guild's db until a reload (#471; Modules/AllianceLink.lua)
 L["This character changed guild: type /reload first."] = "이 캐릭터는 길드를 옮겼습니다: 먼저 /reload를 입력하세요."
 

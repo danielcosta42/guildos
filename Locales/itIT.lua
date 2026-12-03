@@ -5373,6 +5373,10 @@ L["+%d more (channels)"] = "+%d altri"
 L["Background messages on the hidden channels (the allies' map, the family's hello and invite requests) are off on WoW: Forever. To turn them on, type /gos debug probe channel: they go on if its timer message comes back."] = "I messaggi in background sui canali nascosti (la mappa degli alleati, il saluto e le richieste di invito della famiglia) sono disattivati su WoW: Forever. Per attivarli, digita /gos debug probe channel: si attivano se il suo messaggio a tempo torna indietro."
 L["Background messages on the hidden channels are off: /gos debug probe channel measured them refused."] = "I messaggi in background sui canali nascosti sono disattivati: /gos debug probe channel li ha misurati rifiutati."
 
+L["Copy name"] = "Copia nome"
+L["Ctrl+C copies the name"] = "Ctrl+C copia il nome"
+L["Promote one rank"] = "Promuovi di un grado"
+L["Demote one rank"] = "Retrocedi di un grado"
 -- A character that changed guild mid-session holds the old guild's db until a reload (#471; Modules/AllianceLink.lua)
 L["This character changed guild: type /reload first."] = "Questo personaggio ha cambiato gilda: digita prima /reload."
 
