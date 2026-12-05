@@ -228,6 +228,135 @@ CommSystem.DROP_REASON_TEXT = {
 ----------------------------------------------------------------------
 -- `kind`, optional, names it in /gos perf (SyncService passes its domain); else the type does.
 -- `channel`, optional: "OFFICER" for what only officers may receive (SendToOfficers); GUILD otherwise.
+----------------------------------------------------------------------
+-- Big payloads compressed over frames (the 2.9.16 login spike). A points probe or snapshot at login (40 to 90 KB),
+-- the calendar's publish, an answer to a sync request: each was compressed in the frame that sent it, in Lua, and
+-- the compression is most of a send's cost. A payload past ASYNC_BYTES, and every message sent while one waits (the
+-- order they go out in is kept), joins the outbound queue: it is compressed UNITS KiB a frame (LibDeflate._pace,
+-- called after every KiB matched) and sent as before once done. Counted in work units, the same on every machine:
+-- `outStats` (the most KiB compressed in one frame, the largest payload compressed at once). Without a timer (off the
+-- game) a message is compressed and sent at once. CommSystem:FlushOutbound sends what waits, now.
+----------------------------------------------------------------------
+CommSystem.ASYNC_BYTES = 4096
+CommSystem.UNITS = 4
+local outQ = { head = 1, tail = 0, armed = false }
+CommSystem.outStats = { maxUnits = 0, maxSync = 0, maxStep = 0, frameAt = nil, frameUnits = 0, queued = 0 }
+
+-- Units of compression work in the current frame (GetTime is the frame's), for outStats.
+local function countUnits(n)
+    local st, now = CommSystem.outStats, GetTime and GetTime() or 0
+    if st.frameAt ~= now then st.frameAt, st.frameUnits = now, 0 end
+    st.frameUnits = st.frameUnits + n
+    if st.frameUnits > st.maxUnits then st.maxUnits = st.frameUnits end
+end
+
+-- Serializing a big envelope over frames too (SyncService:Publish): SER_ITEMS values serialized are one unit.
+-- LibSerialize's own asynchronous mode, the same string as its Serialize; errors on what it cannot serialize as the
+-- synchronous one does.
+CommSystem.SER_ITEMS = 512
+local serBudget = 0
+local function serYield(t)
+    t._gosN = (t._gosN or 0) + 1
+    if t._gosN < CommSystem.SER_ITEMS then return false end
+    t._gosN = 0
+    countUnits(1)
+    serBudget = serBudget - 1
+    return serBudget <= 0
+end
+-- `value` serialized: true and the string when it fit in UNITS units (most envelopes do), else false and
+-- a handler (LibSerialize's) that SendSerializing carries on over the next frames. Off the game, always done.
+function CommSystem:SerializeFor(value)
+    local LS = LibSerialize
+    if not LS.SerializeAsyncEx then return true, LS:Serialize(value) end   -- a LibSerialize from before its async mode
+    local handler = LS:SerializeAsyncEx({ errorOnUnserializableType = true, yieldCheck = serYield }, value)
+    local timers = GuildOS.Compat and GuildOS.Compat.After and C_Timer
+    serBudget = timers and self.UNITS or math.huge
+    local done, result = handler()
+    while not done and not timers do done, result = handler() end
+    if done then return true, result end
+    return false, handler
+end
+
+-- One frame of the queue: compress what fits in UNITS, send what is done, come back next frame for the rest.
+local pumpStep
+local paceLeft = 0
+local function pace()
+    countUnits(1)
+    paceLeft = paceLeft - 1
+    if paceLeft <= 0 then coroutine.yield() end
+end
+-- One item's work in this frame, within paceLeft: its serialization, then its compression, then its sending. True
+-- when the item is finished (sent, or dropped on an error).
+local function workOn(item)
+    if item.ser then
+        serBudget = paceLeft
+        local ok, done, result = pcall(item.ser)
+        paceLeft = serBudget
+        if not ok then GuildOS:RecordError(done); return true end
+        if not done then return false end
+        item.ser, item.payload = nil, item.msgType .. ":" .. result
+        if item.onReady then GuildOS:SafeCall(item.onReady, result) end
+        if paceLeft <= 0 then return false end
+    end
+    if not item.co then
+        item.co = coroutine.create(function() return LibDeflate:CompressDeflate(item.payload) end)
+    end
+    LibDeflate._pace = pace
+    local ok, compressed = coroutine.resume(item.co)
+    LibDeflate._pace = nil
+    if ok and coroutine.status(item.co) ~= "dead" then return false end
+    if ok and compressed then
+        GuildOS:SafeCall(CommSystem._Deliver, CommSystem, compressed, item.target, item.priority, item.kind,
+            item.channel, item.msgType)
+    elseif not ok then
+        GuildOS:RecordError(compressed)
+    end
+    return true
+end
+
+pumpStep = function()
+    outQ.armed = false
+    paceLeft = CommSystem.UNITS
+    while outQ.head <= outQ.tail and paceLeft > 0 do
+        if workOn(outQ[outQ.head]) then outQ[outQ.head], outQ.head = nil, outQ.head + 1 end
+    end
+    local used = CommSystem.UNITS - paceLeft
+    if used > CommSystem.outStats.maxStep then CommSystem.outStats.maxStep = used end
+    if outQ.head > outQ.tail then
+        outQ.head, outQ.tail = 1, 0
+    elseif not outQ.armed then
+        outQ.armed = true
+        GuildOS.Compat.After(0, pumpStep)
+    end
+end
+
+-- Everything still waiting, compressed and sent now (the tests; nothing in the game needs it).
+function CommSystem:FlushOutbound()
+    while outQ.head <= outQ.tail do
+        local item = outQ[outQ.head]
+        outQ[outQ.head], outQ.head = nil, outQ.head + 1
+        paceLeft = math.huge
+        while not workOn(item) do paceLeft = math.huge end
+    end
+    outQ.head, outQ.tail, outQ.armed = 1, 0, false
+end
+function CommSystem:OutboundWaiting() return outQ.tail - outQ.head + 1 end
+
+-- An envelope still being serialized (SerializeFor gave a handler): queued as SendMessage would queue it, sent once
+-- serialized and compressed. `onReady(serialized)` once its string is known (SyncService keeps it for a retry).
+function CommSystem:SendSerializing(msgType, handler, target, priority, kind, channel, onReady)
+    if not self:IsOn() then return end
+    if self.OFFICER_TYPES[msgType] and (target or channel ~= "OFFICER") then return end
+    outQ.tail = outQ.tail + 1
+    outQ[outQ.tail] = { ser = handler, target = target, priority = priority, kind = kind, channel = channel,
+        msgType = msgType, onReady = onReady }
+    self.outStats.queued = self.outStats.queued + 1
+    if not outQ.armed then
+        outQ.armed = true
+        GuildOS.Compat.After(0, pumpStep)
+    end
+end
+
 function CommSystem:SendMessage(msgType, data, target, priority, kind, channel)
     -- Comm System off: nothing goes out either, as nothing comes in (audit D5).
     if not self:IsOn() then return end
@@ -235,11 +364,32 @@ function CommSystem:SendMessage(msgType, data, target, priority, kind, channel)
     if self.OFFICER_TYPES[msgType] and (target or channel ~= "OFFICER") then return end
     local payload = msgType .. ":" .. (data or "")
 
+    -- Big, or behind one that is: compressed over frames, in the order sent.
+    local after = GuildOS.Compat and GuildOS.Compat.After
+    if after and C_Timer and (#payload > self.ASYNC_BYTES or outQ.head <= outQ.tail) then
+        outQ.tail = outQ.tail + 1
+        outQ[outQ.tail] = { payload = payload, target = target, priority = priority, kind = kind, channel = channel,
+            msgType = msgType }
+        self.outStats.queued = self.outStats.queued + 1
+        if not outQ.armed then
+            outQ.armed = true
+            after(0, pumpStep)
+        end
+        return
+    end
+
     -- Compress
     local t = GuildOS.Perf:Start()
+    countUnits(math.ceil(#payload / 1024))
+    if #payload > self.outStats.maxSync then self.outStats.maxSync = #payload end
     local compressed = LibDeflate:CompressDeflate(payload)
+    GuildOS.Perf:Stop(outLabel(kind or msgType), t, #compressed)
+    self:_Deliver(compressed, target, priority, kind, channel, msgType)
+end
+
+-- A compressed payload out: encoded, then in one message or in chunks.
+function CommSystem:_Deliver(compressed, target, priority, kind, channel, msgType)   -- luacheck: ignore kind msgType
     local encoded = LibDeflate:EncodeForWoWAddonChannel(compressed)
-    GuildOS.Perf:Stop(outLabel(kind or msgType), t, #encoded)
 
     local len = #encoded
     if len <= 250 then
