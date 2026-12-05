@@ -447,8 +447,9 @@ end
 -- realm and all) whispered one of its officers. Only where this officer turned the auto-invite on, through its
 -- level and class filters (a /who first), never on its own: the toast's key press or click accepts it, and on WoW:
 -- Forever the officer copies the line. `asker` is who asked (shown: their word, not an order). `onDone` tells the
--- family it was taken. Whether it was offered.
-function Recruitment:FamilyInvite(full, main, asker, onDone)
+-- family it was taken. `forward`: an officer of the family sent them by hand (Family:Forward), whether or not the
+-- main is full, and `main` is then the sender's guild; only what the officer reads changes. Whether it was offered.
+function Recruitment:FamilyInvite(full, main, asker, onDone, forward)
     local cfg = GuildOS.db.recruitment and GuildOS.db.recruitment.autoInvite
     if not (cfg and cfg.enabled) then return false end
     local name = full:match("^([^-]+)") or full
@@ -457,13 +458,19 @@ function Recruitment:FamilyInvite(full, main, asker, onDone)
     if self:_OnInviteCooldown(name, GetServerTime()) then return false end
     local branch = GetGuildInfo("player") or "?"
     local typed = self:_InviteIsTyped()
-    GuildOS:Print(string.format(L["%s asks you to invite %s to %s (%s is full)."],
-        asker, full, branch, main))
+    if forward then
+        GuildOS:Print(string.format(L["%s, an officer of the family, sends you %s to invite to %s."], asker, full, branch))
+    else
+        GuildOS:Print(string.format(L["%s asks you to invite %s to %s (%s is full)."],
+            asker, full, branch, main))
+    end
     local opts = {
         full = full, force = true, onDone = onDone,
         label = string.format(L["%s, asked by %s"], name, asker),
         verb = string.format(L["invite to %s"], branch),
-        note = string.format(L["%s asks you to invite %s: %s is full and they come to %s. The game lets no addon invite here: copy the line and send it (Ctrl+C, Enter, Ctrl+V, Enter)."], asker, full, main, branch),
+        note = forward
+            and string.format(L["%s, an officer of the family, sends you %s to invite to %s. The game lets no addon invite here: copy the line and send it (Ctrl+C, Enter, Ctrl+V, Enter)."], asker, full, branch)
+            or string.format(L["%s asks you to invite %s: %s is full and they come to %s. The game lets no addon invite here: copy the line and send it (Ctrl+C, Enter, Ctrl+V, Enter)."], asker, full, main, branch),
     }
     local filtered = (cfg.minLevel or 0) > 0 or (cfg.classes and next(cfg.classes) ~= nil)
     local AQ = GuildOS.ActionQueue

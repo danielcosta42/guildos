@@ -2276,6 +2276,60 @@ function Compat.RemoveChatFilter(event, fn)
     return true
 end
 
+-- The game's right-click menu on a player's name: their unit frame (target, party, raid), a name clicked in chat
+-- (the FRIEND menu, whispers included) and the guild/community roster. An addon's entry goes in only through
+-- Menu.ModifyMenu (retail 11.0 and the Classic clients rebuilt on its menu system), which runs the addon's code
+-- when the menu opens and keeps it out of the menu's own secure buttons. The older menus (UnitPopup on
+-- UIDropDownMenu) take an entry only by hooking them, and that hook is what tainted the game's own invite and
+-- whisper buttons before (Recruitment:HookChatInvite's note): on a client without Menu.ModifyMenu nothing is added,
+-- and the same action stays on the addon's own buttons and its slash command.
+--
+-- `entryFor(name)` is asked each time one of these menus opens, with the player's whole name (WoW: Forever's
+-- "First Surname", "Name-Realm" for another realm elsewhere; never this character); it returns nil to add nothing,
+-- or { title = text, items = { { text = text, func = fn }, ... } }: one entry `title` with a submenu of `items`.
+-- True when the menus took it.
+Compat.PLAYER_MENUS = { "MENU_UNIT_PLAYER", "MENU_UNIT_FRIEND", "MENU_UNIT_PARTY", "MENU_UNIT_RAID_PLAYER",
+                        "MENU_UNIT_COMMUNITIES_WOW_MEMBER", "MENU_UNIT_COMMUNITIES_GUILD_MEMBER" }
+
+-- The whole name a menu's context names: its unit's (Compat.UnitWholeName) when it has one, else its name and
+-- server; nil when it is secret, missing, or this character.
+function Compat.MenuPlayerName(ctx)
+    if type(ctx) ~= "table" then return nil end
+    local name, realm
+    if type(ctx.unit) == "string" and not Compat.IsSecret(ctx.unit) then name, realm = Compat.UnitWholeName(ctx.unit) end
+    if not name then name, realm = ctx.name, ctx.server end
+    if type(name) ~= "string" or name == "" or Compat.IsSecret(name, realm) then return nil end
+    if GuildOS.Client.has.surnames then
+        name = GuildOS:SenderName(name) or name
+    elseif type(realm) == "string" and realm ~= "" and not name:find("-", 1, true)
+           and realm:gsub("[%s%-']", ""):lower() ~= tostring(GuildOS:GetClientRealm()):gsub("[%s%-']", ""):lower() then
+        -- Another realm's player: "Name-Realm", as the member key spells it (retail's realm without its spaces).
+        name = GuildOS:GetPlayerKey(name, realm) or name
+    end
+    if GuildOS:IsMySender(name) then return nil end
+    return name
+end
+
+function Compat.ModifyPlayerMenus(entryFor)
+    local M = rawget(_G, "Menu")
+    if type(entryFor) ~= "function" or type(M) ~= "table" or type(M.ModifyMenu) ~= "function" then return false end
+    local function modify(_, root, ctx)
+        local ok, spec = pcall(entryFor, Compat.MenuPlayerName(ctx))
+        if not ok or type(spec) ~= "table" or type(spec.items) ~= "table" or #spec.items == 0 then return end
+        root:CreateDivider()
+        local sub = root:CreateButton(spec.title)
+        for _, item in ipairs(spec.items) do
+            local func = item.func
+            sub:CreateButton(item.text, function() GuildOS:SafeCall(func) end)
+        end
+    end
+    local took = false
+    for _, tag in ipairs(Compat.PLAYER_MENUS) do
+        if pcall(M.ModifyMenu, tag, modify) then took = true end
+    end
+    return took
+end
+
 -- Does a chat frame show a message group ("GUILD")? Retail moved the check to ChatFrameUtil; a client with
 -- neither is read from the frame's own list (issue #344).
 function Compat.ChatFrameShows(frame, group)

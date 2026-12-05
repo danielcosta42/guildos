@@ -3158,7 +3158,7 @@ L["The /g of the family's other guilds, in yours, with their guild's name in fro
 L["The family channel could not be joined: this character is in too many channels. Leave one and type /gos family join."] = "The family channel could not be joined: this character is in too many channels. Leave one and type /gos family join."
 L["The family channel refused this character. Type /gos family join to try again; if it stays, send /gos family status to the maintainer."] = "The family channel refused this character. Type /gos family join to try again; if it stays, send /gos family status to the maintainer."
 L["This guild is in no family."] = "This guild is in no family."
-L["Usage: /gos family [status | join | gchat on|off]"] = "Usage: /gos family [status | join | gchat on|off]"
+L["Usage: /gos family [status | join | gchat on|off | send <name> [guild]]"] = "Usage: /gos family [status | join | gchat on|off | send <name> [guild]]"
 L["invite to %s"] = "invite to %s"
 L["takes newcomers"] = "takes newcomers"
 L["us"] = "us"
@@ -3235,3 +3235,18 @@ L["No points found for %s."] = "No points found for %s."
 
 -- Modules/CoreManager.lua: a Discord rename into a name another core here has (web #928)
 L["The core %s is called %s on Discord now, but another core here has that name: it keeps its own until that one is renamed or deleted."] = "The core %s is called %s on Discord now, but another core here has that name: it keeps its own until that one is renamed or deleted."
+
+-- Modules/Family.lua, sending a player to another guild of the family by hand (Family:Forward)
+L["Only an officer of the family can send a player to another guild of it."] = "Only an officer of the family can send a player to another guild of it."
+L["%s is not a character's name."] = "%s is not a character's name."
+L["No other guild of the family is called %s. The family: %s."] = "No other guild of the family is called %s. The family: %s."
+L["%s could not be sent: the family channel is not open on this character. Ask an officer of %s to invite them."] = "%s could not be sent: the family channel is not open on this character. Ask an officer of %s to invite them."
+L["Sent %s to %s's officers (%s)."] = "Sent %s to %s's officers (%s)."
+L["Sent %s to %s, but no officer of %s is online right now: try again later or ask them."] = "Sent %s to %s, but no officer of %s is online right now: try again later or ask them."
+L["You will be invited to %s, a guild of the same family as %s: one of its officers will invite you soon."] = "You will be invited to %s, a guild of the same family as %s: one of its officers will invite you soon."
+L["Send to family guild"] = "Send to family guild"
+L["Usage: /gos family send <name> [guild]"] = "Usage: /gos family send <name> [guild]"
+L["%s, an officer of the family, sends you %s to invite to %s."] = "%s, an officer of the family, sends you %s to invite to %s."
+L["%s, an officer of the family, sends you %s to invite to %s. The game lets no addon invite here: copy the line and send it (Ctrl+C, Enter, Ctrl+V, Enter)."] = "%s, an officer of the family, sends you %s to invite to %s. The game lets no addon invite here: copy the line and send it (Ctrl+C, Enter, Ctrl+V, Enter)."
+L["Whisper the player when I send them to a family guild"] = "Whisper the player when I send them to a family guild"
+L["They read which guild of the family invites them, and that it will be soon."] = "They read which guild of the family invites them, and that it will be soon."
