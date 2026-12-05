@@ -1492,13 +1492,23 @@ function Points:GP(key)
     return (s and s.spent or 0) + (tonumber(cfg().baseGP) or 0)
 end
 
+-- How far PR() moves whoever is under the minimum EP: an offset to sort by, never a figure to show.
+Points.NO_PRIORITY = 1e6
+
 -- Priority: EP / GP, with GP never under 1 so a new raider divides by something. Below the EP the
 -- guild asks for there is no priority: after everyone who has it.
 function Points:PR(key)
     local ep = self:EP(key)
     local pr = ep / math.max(1, self:GP(key))
-    if ep < (tonumber(cfg().minEP) or 0) then return pr - 1e6 end
+    if ep < (tonumber(cfg().minEP) or 0) then return pr - Points.NO_PRIORITY end
     return pr
+end
+
+-- A priority as a person reads it: two decimals, never under 0 as the standings show it; and an
+-- em dash for no priority at all (under the minimum EP), where PR() keeps its sorting offset.
+function Points.PRText(pr)
+    if type(pr) ~= "number" or pr ~= pr or pr <= -Points.NO_PRIORITY / 2 then return "\226\128\148" end
+    return string.format("%.2f", math.max(0, pr))
 end
 
 -- What an item costs the winner: the guild's own price for that item, else in EPGP its GP by slot and

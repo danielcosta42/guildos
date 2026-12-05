@@ -3601,6 +3601,8 @@ local TABLE_ROW_H            = 22
 local TABLE_ITEM_H           = 34
 local TABLE_PAD              = 10
 local TABLE_FOOT             = 40    -- the buttons' row
+local MINE_MIN_W, MINE_MAX_W = 44, 96  -- a button of "Your roll", before the row is fitted to the line
+local MINE_ITEM_W            = 140   -- what the item's name keeps of its line beside them
 
 -- The candidates' columns, by priority: the player, the answer and the roll stay; the rest drop.
 local TABLE_COLS = {
@@ -3667,6 +3669,52 @@ function LootMaster:TableCandidates(item)
     local itemId = item and tonumber(tostring(item.link):match("item:(%d+)"))
     local rows, top, tied = self:InterestFor(itemId)
     return rows, "lists", tied == 1 and top or nil, tied
+end
+
+-- "Your roll" on the item's line, right to left: one button for each of the rule's answers, by its
+-- label (LootRule:ResponseLabel, as the popup's), each as wide as its label within MINE_MIN_W and
+-- MINE_MAX_W, all narrowed alike when the line (`rightW` wide) would leave the item under MINE_ITEM_W.
+-- A label cut short is whole in the button's tooltip.
+function LootMaster:LayoutMine(f, answers, rightW)
+    local LR, mine = GuildOS.LootRule, f.mine
+    local n = math.min(#answers, #mine)
+    local widths, total = {}, 0
+    for i, b in ipairs(mine) do
+        local r = answers[i]
+        if i <= n and r then
+            b.label:SetText(LR:ResponseLabel(r))
+            widths[i] = math.max(MINE_MIN_W, math.min(MINE_MAX_W, math.ceil(b.label:GetStringWidth() or 0) + 16))
+            total = total + widths[i] + (i > 1 and 4 or 0)
+        else
+            b:Hide()
+        end
+    end
+    if n == 0 then
+        f.mineLabel:Hide()
+        f.itemText:SetPoint("RIGHT", f.right, "RIGHT", 0, 0)
+        return
+    end
+    local room = (tonumber(rightW) or 0) - (f.mineLabel:GetStringWidth() or 0) - 6 - 8 - MINE_ITEM_W
+    if total > room then
+        local each = math.max(24, math.floor((room - 4 * (n - 1)) / n))
+        for i = 1, n do widths[i] = math.min(widths[i], each) end
+    end
+    for i = n, 1, -1 do
+        local b = mine[i]
+        b:SetWidth(widths[i])
+        b.label:SetWidth(math.max(1, widths[i] - 6))
+        b:ClearAllPoints()
+        if i == n then
+            b:SetPoint("TOPRIGHT", f.right, "TOPRIGHT", 0, 2)
+        else
+            b:SetPoint("RIGHT", mine[i + 1], "LEFT", -4, 0)
+        end
+        b:Show()
+    end
+    f.mineLabel:ClearAllPoints()
+    f.mineLabel:SetPoint("RIGHT", mine[1], "LEFT", -6, 0)
+    f.mineLabel:Show()
+    f.itemText:SetPoint("RIGHT", f.mineLabel, "LEFT", -8, 0)
 end
 
 local function tableText(parent, size, col)
@@ -3772,7 +3820,7 @@ function LootMaster:BuildLootTable()
     f.itemText:SetPoint("TOPLEFT", 0, 0)
 
     -- Answer for someone with no GuildOS (issue #334): the name, the answer, the bid when it asks for
-    -- one; and the loot master's own answer, by the rule's first two answers.
+    -- one; and the loot master's own answer, by any of the rule's answers.
     local strip = CreateFrame("Frame", nil, right)
     strip:SetPoint("TOPLEFT", 0, -22)
     strip:SetPoint("TOPRIGHT", 0, -22)
@@ -3799,10 +3847,12 @@ function LootMaster:BuildLootTable()
     end)
     local mineLabel = tableText(right, 10, C.silver)
     mineLabel:SetText(L["Your roll:"])
+    -- One button for each of the rule's answers (up to its ten), each by its label as the raider's popup
+    -- shows it: two buttons by key showed a rule of five as its first two keys alone.
     local mine = {}
     local firstAnswers = LR:Responses(self:Rule())
-    for i = 1, 2 do
-        local b = UI:CreateButton(right, firstAnswers[i] and firstAnswers[i].key or "-", 44, 22)
+    for i = 1, (LR.MAX_RESPONSES or 10) do
+        local b = UI:CreateButton(right, firstAnswers[i] and LR:ResponseLabel(firstAnswers[i]) or "-", MINE_MIN_W, 22)
         b.index = i
         b:SetScript("OnClick", function(self)
             local r = LR:Responses(LootMaster:Rule())[self.index]
@@ -3816,16 +3866,14 @@ function LootMaster:BuildLootTable()
             GameTooltip:Show()
         end)
         b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        b:Hide()
         mine[i] = b
     end
+    f.mine, f.mineLabel = mine, mineLabel
     -- The loot master's own answer sits on the item's line, at its right: on the strip it ran over
     -- "Enter answer" whenever the column was narrower than both (#413).
-    mine[2]:SetPoint("TOPRIGHT", right, "TOPRIGHT", 0, 2)
-    mine[1]:SetPoint("RIGHT", mine[2], "LEFT", -4, 0)
-    mineLabel:SetPoint("RIGHT", mine[1], "LEFT", -6, 0)
-    f.itemText:SetPoint("RIGHT", mineLabel, "LEFT", -8, 0)
-    f.strip, f.forBox, f.forAnswer, f.forBid, f.mine, f.forEnter = strip, forBox, forAnswer, forBid, mine, forEnter
-    f.mineLabel = mineLabel
+    self:LayoutMine(f, firstAnswers, TABLE_W - TABLE_LIST_W - TABLE_PAD * 2 - 14)
+    f.strip, f.forBox, f.forAnswer, f.forBid, f.forEnter = strip, forBox, forAnswer, forBid, forEnter
 
     -- The window is never narrower than the strip (the bid's box included, and the translation's
     -- longer label and button): below that, its controls ran into each other.
@@ -4123,10 +4171,7 @@ function LootMaster:RefreshRollFrame()
     for _, o in ipairs(opts) do keep = keep or o.value == f.forAnswer:GetValue() end
     if not keep then f.forAnswer:SetValue(opts[1] and opts[1].value) end
     if LR:HasBids(rule) then f.forBid:Show() else f.forBid:Hide() end
-    for i, b in ipairs(f.mine) do
-        local r = answers[i]
-        if r then b.label:SetText(r.key); b:Show() else b:Hide() end
-    end
+    self:LayoutMine(f, answers, W - TABLE_LIST_W - TABLE_PAD * 2 - 14)
 
     local rows, mode, first, tied = self:TableCandidates(item)
     local loot = self.activeLoot
@@ -4427,7 +4472,8 @@ function LootMaster:WhyHere(c, rule)
         elseif k == "points" then
             parts[#parts + 1] = string.format(L["%d points"], c.dkp or 0)
         elseif k == "pr" then
-            parts[#parts + 1] = string.format("PR %.2f", c.pr or 0)
+            local P = GuildOS.Points
+            parts[#parts + 1] = "PR " .. (P and P.PRText and P.PRText(c.pr) or string.format("%.2f", math.max(0, c.pr or 0)))
         elseif k == "account" then
             local acct = LR:Counter(entry.acct, rule) or LR:Queue(entry.acct, rule)
             local held = LR:Held(c, entry.acct, rule)
