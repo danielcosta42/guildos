@@ -701,6 +701,12 @@ PAGES.chat = function(F, isOfficer)
         F:Check(L["Show the family's guild chat"], L["The /g of the family's other guilds, in yours, with their guild's name in front."],
             function() return GuildOS.Family:Bridge() end, function(checked) GuildOS.Family:SetBridge(checked) end,
             { shown = function() return GuildOS.Family:Active() end })
+        -- Sending a player to another guild of the family (Family:Forward): whether they are whispered where they
+        -- go. Off by default; only a family officer sends, so only they see it.
+        F:Check(L["Whisper the player when I send them to a family guild"],
+            L["They read which guild of the family invites them, and that it will be soon."],
+            function() return GuildOS.Family:ForwardWhispers() end, function(checked) GuildOS.Family:SetForwardWhispers(checked) end,
+            { shown = function() return GuildOS.Family:Active() and GuildOS.Family:CanForward() end })
     end
 
     -- Mentions (issue #59): what /gos mentions sets. Personal, never synced.

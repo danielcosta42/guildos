@@ -30,7 +30,10 @@
 --   * recruiting while the main is full: the keyword whisper on the main's officer is answered and handed to the
 --     branch with the whole name, nothing invited there (nor with no branch named); the branch's officer invites (the queue on Anniversary, the /ginvite line to
 --     copy with its note on WoW: Forever);
---   * /gos family status never says the key.
+--   * /gos family status never says the key;
+--   * an officer's hand-off by hand (Family:Forward, "fwd"): to any other guild, the main full or not, the default
+--     guild (recruitTo, then room), the slash command's words, the right-click menu's entry, the honest line to the
+--     officer, the opt-in whisper, the sender's gap; taken only from a family officer, for this guild, through the bans.
 --
 --   lua5.1 -e 'ADDON="."' tools/family.lua      (or luajit)
 --
@@ -981,4 +984,173 @@ check(env.joined[FCH] ~= nil and env.joined["GOSAFDHabc123"] ~= nil and env.join
   "(7) never the one in force, the alliance's, nor a player's own")
 GetChannelList = nil
 GuildOS.guildKey = nil
+-- ════════════════════════════════════════════════════════════════════════
+-- 8. Sending a player to another guild of the family by hand (Family:Forward, "fwd")
+-- ════════════════════════════════════════════════════════════════════════
+-- Pure: where a forward goes, and the slash command's words.
+do
+  local P = F.Read(contract({ full = false, guilds = {
+    { name = MAIN, main = true, members = 600, cap = 1000 },
+    { name = BRANCH, self = true, members = 900, cap = 1000 },
+    { name = "Bisnetos da Horda", members = 100, cap = 1000 } } }), BRANCH)
+  check(F.ForwardTarget(P, MAIN) == "Bisnetos da Horda", "(8) no recruitTo: the branch with the most room, never the main for room")
+  check(F.ForwardTarget(P, MAIN, "netos da horda") == BRANCH and F.ForwardTarget(P, MAIN, MAIN) == nil
+    and F.ForwardTarget(P, MAIN, "Outra") == nil, "(8) a guild named: that one, by SameGuildName; never ours nor one of no family")
+  local R2 = F.Read(contract({ guilds = {
+    { name = MAIN, main = true, members = 999, cap = 1000 },
+    { name = BRANCH, self = true, members = 900, cap = 1000, recruits = true },
+    { name = "Bisnetos da Horda", members = 100, cap = 1000 } } }), BRANCH)
+  check(F.ForwardTarget(R2, MAIN) == BRANCH, "(8) the main full: recruitTo first, room or not")
+  check(F.ForwardTarget(R2, BRANCH) == "Bisnetos da Horda", "(8) from recruitTo itself: the next by room")
+  local full = F.Read(contract({ full = false, guilds = {
+    { name = MAIN, main = true }, { name = BRANCH, self = true, members = 1000, cap = 1000 } } }), BRANCH)
+  check(F.ForwardTarget(full, BRANCH) == MAIN, "(8) nothing with room: the first other guild, the main")
+  local n, g = F.ParseSend(P, "Recruta-Realm Netos da Horda")
+  check(n == "Recruta-Realm" and g == BRANCH, "(8) a name, then the guild's name with its spaces")
+  n, g = F.ParseSend(P, "Ana Lima bisnetos da horda", true)
+  check(n == "Ana Lima" and g == "Bisnetos da Horda", "(8) WoW: Forever's surname and a guild in any case")
+  n, g = F.ParseSend(P, "Ana Lima", true)
+  check(n == "Ana Lima" and g == nil, "(8) a whole name and no guild: the default")
+  n, g = F.ParseSend(P, "Recruta Outra Guilda")
+  check(n == "Recruta" and g == "Outra Guilda", "(8) a guild the family does not have stays a guild, never part of the name")
+  check(F.ParseSend(P, "   ") == nil, "(8) nothing typed: nothing")
+end
+
+-- The main, NOT full: an officer sends a player to the branch by hand; the branch's officer may accept it.
+local menus = {}
+Menu = { ModifyMenu = function(tag, fn) menus[tag] = fn end }
+load("tbc", MAIN, 0)
+F = GuildOS.Family
+env.block = { guild = MAIN, at = 1790999000, family = contract({ full = false, guilds = {
+  { name = MAIN, main = true, self = true, members = 700, cap = 1000 }, { name = BRANCH, members = 12, cap = 1000 } } }) }
+env.roster = { { "Ana", 0 } }
+fire("PLAYER_ENTERING_WORLD")
+runTimers(130)
+check(F:Active() and not F:Full() and not F:Redirect() and F:CanForward(), "(8) the main is not full; its officer may send by hand")
+local n8 = #env.addon
+check(F:Forward("Recruta-Realm") == true, "(8) Forward says the job went")
+check(env.addon[n8 + 1] and env.addon[n8 + 1].text:find("^1\tfwd\t3\t1\t0\tRecruta%-Realm\t2$"),
+  "(8) a \"fwd\" job on the family channel: the whole name and the branch's index")
+local function printedHas(s) for _, p in ipairs(env.printed) do if p:find(s, 1, true) then return true end end return false end
+check(printedHas("Sent Recruta-Realm to " .. BRANCH .. ", but no officer of " .. BRANCH .. " is online right now: try again later or ask them."),
+  "(8) no officer of the branch heard: the officer is told so, honestly")
+local sentWhispers = 0
+for _, s in ipairs(env.sent) do if s.chatType == "WHISPER" then sentWhispers = sentWhispers + 1 end end
+check(sentWhispers == 0 and not F:ForwardWhispers(), "(8) the player is not whispered unless the officer turns it on")
+-- A branch officer heard: named.
+addonLine(F:ChannelName(), F.EncodeMsg("hi", 3, 2, 0, { "-" }), "Neta-Realm")
+env.clock = env.clock + 10
+F:SetForwardWhispers(true)
+n8 = #env.addon
+F:HandleCommand("send Outro-Realm netos da horda")
+check(env.addon[n8 + 1] and env.addon[n8 + 1].text:find("^1\tfwd\t3\t1\t0\tOutro%-Realm\t2$"), "(8) /gos family send <name> <guild>")
+check(printedHas("Sent Outro-Realm to " .. BRANCH .. "'s officers (Neta)."), "(8) and told which officers of it were heard")
+local w
+for _, s in ipairs(env.sent) do if s.chatType == "WHISPER" then w = s end end
+check(w and w.target == "Outro-Realm" and w.msg == "You will be invited to " .. BRANCH .. ", a guild of the same family as " .. MAIN
+  .. ": one of its officers will invite you soon.", "(8) with the switch on, the player is whispered where they go")
+F:SetForwardWhispers(false)
+-- Two at once: the second waits SENDER_GAP, or the others would drop it.
+env.clock = env.clock + 10
+n8 = #env.addon
+F:Forward("Um-Realm", BRANCH)
+F:Forward("Dois-Realm", BRANCH)
+check(#env.addon == n8 + 1, "(8) a second name at once waits its turn")
+runTimers(env.clock + F.SENDER_GAP + 1)
+local dois = false
+for i = n8 + 2, #env.addon do if env.addon[i].text:find("^1\tfwd\t.*\tDois%-Realm\t2$") then dois = true end end
+check(dois, "(8) and goes after the sender's gap")
+-- Refusals.
+n8 = #env.addon
+F:Forward("Victim|cffff0000x", BRANCH)
+F:HandleCommand("send Recruta Outra Guilda")
+F:Forward("Recruta-Realm", MAIN)
+check(#env.addon == n8 and printedHas("is not a character's name.") and printedHas("No other guild of the family is called Outra Guilda"),
+  "(8) a name no character has, a guild of no family, our own guild: nothing sent, the officer told why")
+env.rank = 5
+check(not F:CanForward() and F:Forward("Recruta-Realm") == false and #env.addon == n8
+  and printedHas("Only an officer of the family can send a player to another guild of it."), "(8) a member may not send")
+-- The right-click menu on a name (retail's Menu.ModifyMenu): only for a family officer.
+local function openMenu(tag, ctx)
+  local root = { items = {} }
+  function root:CreateDivider() self.items[#self.items + 1] = "-" end
+  function root:CreateButton(text, fn)
+    local b = { text = text, fn = fn, items = {} }
+    b.CreateButton = root.CreateButton
+    self.items[#self.items + 1] = b
+    return b
+  end
+  menus[tag](nil, root, ctx)
+  return root
+end
+check(menus.MENU_UNIT_PLAYER and menus.MENU_UNIT_FRIEND, "(8) the player menus took the entry (unit frames, a name in chat)")
+check(#openMenu("MENU_UNIT_FRIEND", { name = "Recruta", server = "Outro" }).items == 0, "(8) nothing on a member's menu")
+env.rank = 0
+check(#openMenu("MENU_UNIT_FRIEND", { name = "Ana" }).items == 0, "(8) nor on this character's own name")
+local root = openMenu("MENU_UNIT_FRIEND", { name = "Recruta", server = "Outro" })
+local entry = root.items[2]
+check(root.items[1] == "-" and entry and entry.text == "Send to family guild" and #entry.items == 1 and entry.items[1].text == BRANCH,
+  "(8) an officer's: \"Send to family guild\", one line a guild")
+env.clock = env.clock + 10
+n8 = #env.addon
+entry.items[1].fn()
+check(env.addon[n8 + 1] and env.addon[n8 + 1].text:find("^1\tfwd\t3\t1\t0\tRecruta%-Outro\t2$"), "(8) its click sends the name with its realm")
+env.joined[F:ChannelName()] = nil
+n8 = #env.addon
+check(F:Forward("Fora-Realm") == false and #env.addon == n8
+  and printedHas("Fora-Realm could not be sent: the family channel is not open on this character."), "(8) out of the channel: told it did not go")
+Menu = nil
+
+-- The branch's officer: the main is not full, the job is accepted only as a forward from a family officer.
+load("tbc", BRANCH, 0)
+F = GuildOS.Family
+AQ = GuildOS.ActionQueue
+env.block = { guild = BRANCH, at = 1790999000, family = contract({ full = false }) }
+env.roster = { { "Ana", 0 }, { "Ofi", 0 } }
+fire("PLAYER_ENTERING_WORLD")
+runTimers(130)
+check(F:Active() and not F:Full(), "(8) the branch, the main not full")
+CH = F:ChannelName()
+famMsg("inv", 1, 0, { "Velho-Realm" }, "Chefe-Realm")
+check(AQ:Pending() == 0, "(8) an automatic hand-off still needs the main full")
+env.clock = env.clock + 10
+famMsg("fwd", 1, 5, { "Recruta-Realm", "2" }, "Raso-Realm")
+check(AQ:Pending() == 0, "(8) a forward from a member of the main who is no officer: nothing")
+famMsg("fwd", 1, 0, { "Recruta-Realm", "1" }, "Chefe-Realm")
+check(AQ:Pending() == 0, "(8) a forward for another guild (the main): nothing here")
+famMsg("fwd", 2, 0, { "Recruta-Realm", "2" }, "Intruso-Realm")
+check(AQ:Pending() == 0, "(8) one claiming our guild and not on our roster: nothing")
+famMsg("fwd", 2, 0, { "Recruta-Realm", "2" }, "Ofi-Realm")
+check(AQ:Pending() == 0, "(8) nor from an officer of our own guild (they invite by themselves)")
+env.clock = env.clock + 10
+GuildOS.BanList = { IsBanned = function(_, n) return n == "Banido-Realm" end, AllianceBansFor = function() return nil end }
+famMsg("fwd", 1, 0, { "Banido-Realm", "2" }, "Chefe-Realm")
+check(AQ:Pending() == 0, "(8) a banned name: nothing, the bans still gate a forward")
+env.clock = env.clock + 10
+famMsg("fwd", 1, 0, { "Recruta-Realm", "2" }, "Chefe-Realm")
+local job8 = AQ:Peek()
+check(job8 and job8.name == "Recruta, asked by Chefe (" .. MAIN .. ")" and job8.force and #env.invited == 0,
+  "(8) a family officer's forward waits for this officer's key press, the main not full")
+check(printedHas("Chefe (" .. MAIN .. "), an officer of the family, sends you Recruta-Realm to invite to " .. BRANCH .. "."),
+  "(8) and says who sent it, not that the main is full")
+env.officers["Ofi-Realm"] = true
+famMsg("took", 2, 0, { "Recruta-Realm" }, "Ofi-Realm")
+check(AQ:Pending() == 0, "(8) another officer of ours took it: off this queue")
+GuildOS.BanList = nil
+
+-- The main's officer gets a forward from a branch officer (rank 2 maps to the main's 1).
+load("tbc", MAIN, 0)
+F = GuildOS.Family
+AQ = GuildOS.ActionQueue
+env.block = { guild = MAIN, at = 1790999000, family = contract({ full = false, guilds = {
+  { name = MAIN, main = true, self = true, members = 700, cap = 1000 }, { name = BRANCH, members = 12, cap = 1000 } } }) }
+env.roster = { { "Ana", 0 } }
+fire("PLAYER_ENTERING_WORLD")
+runTimers(130)
+CH = F:ChannelName()
+famMsg("fwd", 2, 3, { "Volta-Realm", "1" }, "Neto-Realm")
+check(AQ:Pending() == 0, "(8) a branch member below the officers: nothing")
+env.clock = env.clock + 10
+famMsg("fwd", 2, 2, { "Volta-Realm", "1" }, "Neta-Realm")
+check(AQ:Peek() and AQ:Peek().name == "Volta, asked by Neta (" .. BRANCH .. ")", "(8) a branch officer may send one to the main")
 print(("family: %d checks passed"):format(checks))

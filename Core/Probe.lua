@@ -47,6 +47,8 @@ Probe.APIS = {
     "hooksecurefunc", "securecallfunction", "tContains",
     -- hooksecurefunc targets not listed above
     "SetItemRef", "ContainerFrameItemButton_OnModifiedClick", "HandleModifiedItemClick", "WorldMapFrame.OnMapChanged",
+    -- The player menus' addon entries (Compat.ModifyPlayerMenus): missing on a client of the old menus
+    "Menu.ModifyMenu",
     -- C_ namespaces
     "C_ChatInfo.RegisterAddonMessagePrefix", "C_ChatInfo.SendAddonMessage", "C_Container.GetContainerItemInfo",
     "C_Container.GetContainerItemLink", "C_Container.GetContainerNumSlots", "C_Container.UseContainerItem",
