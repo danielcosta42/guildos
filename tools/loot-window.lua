@@ -728,6 +728,43 @@ local function lootTable()
   local src = assert(io.open(ADDON .. "/Modules/LootMaster.lua", "rb")):read("*a")
   check(not src:find('SaveCfgKey("wishlistOnlyMode"', 1, true), "nothing in the loot master writes the wishlist-only switch any more")
 
+  -- A guild's own five answers (Crucial's EPGP rule): "Your roll" has a button for each, by its label, never by its
+  -- key and never the first two alone.
+  do
+    local five = { { key = "HUNTER", label = "Hunter" }, { key = "MSBIG", label = "MS big upgrade" },
+      { key = "MSSMALL", label = "MS small upgrade" }, { key = "OS", label = "Off spec" }, { key = "TRANSMOG", label = "Transmog" } }
+    local keepRule = LR:Active()
+    check(LR:Set({ v = 1, model = "custom", responses = five, order = { { k = "response" }, { k = "pr" } } }) == true,
+      "a rule of five answers of the guild's own")
+    LM:RefreshRollFrame()
+    local shown, labels = 0, {}
+    for i, b in ipairs(f.mine) do
+      if b:IsShown() then shown = shown + 1; labels[i] = b.label.text end
+    end
+    check(shown == 5, "Your roll has one button for each of the five answers: " .. shown)
+    check(table.concat(labels, ",") == "Hunter,MS big upgrade,MS small upgrade,Off spec,Transmog",
+      "each by its label, as the popup shows it: " .. table.concat(labels, ","))
+    check(f.mine[5].points[1][1] == "TOPRIGHT" and f.mine[5].points[1][2] == f.right and f.mineLabel.points[1][2] == f.mine[1],
+      "the last answer ends the item's line and Your roll comes before the first")
+    local used = f.mineLabel:GetStringWidth() + 6 + 8
+    for i = 1, 5 do used = used + f.mine[i].w + (i > 1 and 4 or 0) end
+    check(used + 140 <= 1000 - 214 - 20 - 14, "and the five leave the item its room on the line: " .. used)
+    -- A rule of two after it: the other three go.
+    check(LR:Set(keepRule) == true, "the rule of before again")
+    LM:RefreshRollFrame()
+    check(f.mine[2]:IsShown() and not f.mine[3]:IsShown() and f.mine[1].label.text == "MS", "two answers, two buttons")
+  end
+  -- PR is read, never its sorting offset: under the guild's minimum EP (no EP and no GP, a new raider) a dash, and
+  -- with no minimum, no EP over no GP is 0.
+  do
+    local byPR = { v = 1, model = "custom", order = { { k = "pr" } } }
+    check(LM:WhyHere({ pr = 0 - GuildOS.Points.NO_PRIORITY, rollType = "MS" }, byPR) == "PR \226\128\148",
+      "under the minimum EP, PR is a dash: " .. LM:WhyHere({ pr = 0 - GuildOS.Points.NO_PRIORITY, rollType = "MS" }, byPR))
+    check(LM:WhyHere({ pr = 0, rollType = "MS" }, byPR) == "PR 0.00", "no EP and no GP above the minimum: PR 0.00")
+    check(LM:WhyHere({ pr = 2.5, rollType = "MS" }, byPR) == "PR 2.50", "a PR as it is: " .. LM:WhyHere({ pr = 2.5, rollType = "MS" }, byPR))
+    check(GuildOS.Points.PRText(nil) == "\226\128\148" and GuildOS.Points.PRText(0 / 0) == "\226\128\148", "and no PR at all is a dash too")
+  end
+
   -- A roll: the candidates in the rule's order, and why.
   click(f, "Open Roll")
   check(LM.activeLoot and LM.activeLoot.link == LINK1 and f.itemRows[1].stateKey == "rolling", "Open roll announces the item")
