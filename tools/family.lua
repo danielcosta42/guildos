@@ -1098,7 +1098,8 @@ check(env.addon[n8 + 1] and env.addon[n8 + 1].text:find("^1\tfwd\t3\t1\t0\tRecru
 env.joined[F:ChannelName()] = nil
 n8 = #env.addon
 check(F:Forward("Fora-Realm") == false and #env.addon == n8
-  and printedHas("Fora-Realm could not be sent: the family channel is not open on this character."), "(8) out of the channel: told it did not go")
+  and printedHas("Fora-Realm could not be sent: this character is not in the family channel (/gos family join)."),
+  "(8) out of the channel: told it did not go, and why")
 Menu = nil
 
 -- The branch's officer: the main is not full, the job is accepted only as a forward from a family officer.
@@ -1153,4 +1154,76 @@ check(AQ:Pending() == 0, "(8) a branch member below the officers: nothing")
 env.clock = env.clock + 10
 famMsg("fwd", 2, 2, { "Volta-Realm", "1" }, "Neta-Realm")
 check(AQ:Peek() and AQ:Peek().name == "Volta, asked by Neta (" .. BRANCH .. ")", "(8) a branch officer may send one to the main")
+
+-- (8) on WoW: Forever: the channel takes no addon message (#466, Compat.ChannelAddonOK), so the job goes as a line of
+-- the channel inside the officer's key press or click, and the branch's officer reads it with the same checks.
+load("forever", MAIN, 0)
+F = GuildOS.Family
+env.block = { guild = MAIN, at = 1790999000, family = contract({ full = false, guilds = {
+  { name = MAIN, main = true, self = true, members = 700, cap = 1000 }, { name = BRANCH, members = 12, cap = 1000 } } }) }
+env.roster = { { "Ana", 0 } }
+fire("PLAYER_ENTERING_WORLD")
+runTimers(130)
+local function channelSent()
+  local out = {}
+  for _, m in ipairs(env.sent) do if m.chatType == "CHANNEL" then out[#out + 1] = m end end
+  return out
+end
+check(F:CanForward() and not GuildOS.Compat.ChannelAddonOK() and select(2, F:_SendReady()) == "addon",
+  "(8) WoW: Forever, no channel probe: no addon message may go on the channel, and _SendReady says so")
+local nA, nS = #env.addon, #channelSent()
+check(F:Forward("Recruta-Realm") == true, "(8) WoW: Forever: Forward says the job went")
+local fl = channelSent()[nS + 1]
+check(#env.addon == nA and fl and fl.target == 7 and fl.msg == "~1~fwd~3~1~0~Recruta-Realm~2",
+  "(8) WoW: Forever: as a line of the family channel from the key press, no addon message")
+check(F.LineJob(fl.msg) == F.EncodeMsg("fwd", 3, 1, 0, { "Recruta-Realm", 2 }) and F.LineJob("gabc x") == nil,
+  "(8) the line carries the addon message's text; a /g line is none")
+check(printedHas("Sent Recruta-Realm to " .. BRANCH .. "'s officers on the family channel. This client cannot tell which of them are online"),
+  "(8) WoW: Forever: told it went, and honestly that who is online cannot be known (no hello travels)")
+check(not printedHas("could not be sent: the family channel is not open"), "(8) never the old line that blamed the channel")
+nS = #channelSent()
+check(F:Forward("Dois-Realm") == false and #channelSent() == nS
+  and printedHas("Dois-Realm could not be sent: the family channel is busy. Try again in a few seconds."),
+  "(8) WoW: Forever: a second name at once cannot wait for the sender's gap (no timer sends a line): told to try again")
+env.clock = env.clock + 10
+local lockdown = GuildOS.Compat.InChatLockdown
+GuildOS.Compat.InChatLockdown = function() return true end
+check(F:Forward("Tres-Realm") == false and #channelSent() == nS
+  and printedHas("Tres-Realm could not be sent: the game is holding chat messages right now (combat or an encounter)."),
+  "(8) chat held by the game: told so, nothing sent")
+GuildOS.Compat.InChatLockdown = lockdown
+F:_OnNotice("THROTTLED", "7. " .. F:ChannelName())
+check(F:Throttled() and F:Forward("Quatro-Realm") == false and #channelSent() == nS
+  and printedHas("Quatro-Realm could not be sent: the family channel is busy."), "(8) the server said too fast: told so")
+env.clock = env.clock + 10
+env.joined[F:ChannelName()] = nil
+check(F:Forward("Cinco-Realm") == false and #channelSent() == nS
+  and printedHas("Cinco-Realm could not be sent: this character is not in the family channel"), "(8) WoW: Forever, out of the channel")
+
+-- The branch's officer on WoW: Forever: the line, from a family officer only, onto the /ginvite line to copy.
+load("forever", BRANCH, 0)
+F = GuildOS.Family
+AQ = GuildOS.ActionQueue
+env.block = { guild = BRANCH, at = 1790999000, family = contract({ full = false }) }
+env.roster = { { "Ana", 0 }, { "Ofi", 0 } }
+fire("PLAYER_ENTERING_WORLD")
+runTimers(130)
+CH = F:ChannelName()
+local function famLine(kind, gi_, rank_, fields_, sender)
+  channelLine(CH, F.JobLine(F.EncodeMsg(kind, 3, gi_, rank_, fields_)), sender)
+end
+local drawn = #env.added + #env.replayed[1]
+famLine("fwd", 1, 5, { "Recruta-Realm", "2" }, "Raso-Realm")
+check(AQ:Pending() == 0 and AQ:NextTyped() == nil, "(8) WoW: Forever: a line from a member of the main who is no officer: nothing")
+famLine("fwd", 2, 0, { "Recruta-Realm", "2" }, "Ofi-Realm")
+check(AQ:NextTyped() == nil, "(8) nor from an officer of our own guild")
+famLine("fwd", 1, 0, { "Recruta-Realm", "1" }, "Chefe-Realm")
+check(AQ:NextTyped() == nil, "(8) nor one for another guild")
+env.clock = env.clock + 10
+famLine("hi", 1, 0, { "-" }, "Chefe2-Realm")
+check(F.heard.Chefe2 == nil, "(8) a line carries only \"fwd\": never another kind (a hello so said is not heard)")
+env.clock = env.clock + 10
+famLine("fwd", 1, 0, { "Recruta-Realm", "2" }, "Chefe-Realm")
+check(AQ:NextTyped() == "Recruta-Realm" and #env.invited == 0, "(8) WoW: Forever: a family officer's line: the /ginvite line to copy")
+check(#env.added + #env.replayed[1] == drawn, "(8) a job's line is never drawn as /g")
 print(("family: %d checks passed"):format(checks))

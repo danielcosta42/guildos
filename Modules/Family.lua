@@ -33,6 +33,8 @@
 --     family, full main or not ("fwd", the same job with its guild named; /gos family send, the right-click menu on a
 --     name, the join requests' Send). The receiving officers take it only from a family officer, behind their own key
 --     press or click, through the bans; the sender is told whether an officer of that guild was heard to take it.
+--     Where the channel takes no addon message (WoW: Forever, #466) the job goes as a line of the channel from that
+--     key press or click instead (Family:SayJob), the way the family's /g does, and is read with the same checks.
 --   * THE FAMILY CHANNEL, the alliance's technique (Modules/AllianceLink.lua, GreenWall's): a hidden channel with
 --     a password, "GOSF" .. twelve base-36 characters of the key's hash (Family.ChannelNameFor: 16 of the 31 the
 --     game keeps), its password sixteen more of other hashes of it (Family.ChannelPasswordFor), taken out of every chat frame. Every member carries their own /g there
@@ -70,6 +72,7 @@ Family.ID_MAX     = 2147483647
 Family.PREFIX     = "GuildOSFam"   -- 10 bytes, under the game's 16
 Family.PROTO      = "1"
 Family.MSG_MAX    = 255
+Family.LINE_MARK  = "~"     -- a job carried as a line of the channel (Family.JobLine): never the first byte of a /g line
 Family.CHANNEL_HASH_LEN = 6
 Family.JOIN_GAP   = 15      -- seconds between two joins
 Family.JOIN_RETRY = 20      -- the watchdog
@@ -302,6 +305,19 @@ function Family.EncodeMsg(kind, version, gi, rank, fields)
         out = out .. "\t" .. f
     end
     return out
+end
+
+-- Pure. A message as a line of the family channel, for where the channel takes no addon message (Family:SayJob): its
+-- text behind LINE_MARK, the tabs (a chat line carries none) as LINE_MARK too. No field holds one: a job carries a
+-- name of a character's shape (Family.InviteName) and numbers.
+function Family.JobLine(text)
+    return Family.LINE_MARK .. (tostring(text):gsub("\t", Family.LINE_MARK))
+end
+
+-- Pure. The message a channel line carries (Family.JobLine), or nil: a /g line ("g", "G") or anything else.
+function Family.LineJob(msg)
+    if type(msg) ~= "string" or msg:sub(1, 1) ~= Family.LINE_MARK then return nil end
+    return (msg:sub(2):gsub(Family.LINE_MARK, "\t"))
 end
 
 -- Pure. (kind, version, guild index, rank or nil, fields) of a message, or nil when it is none of ours.
@@ -920,6 +936,8 @@ function Family:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseNa
     if GuildOS.Compat.IsSecret(msg, author) or type(msg) ~= "string" or type(author) ~= "string" then return end
     local Link = link()
     if Link.IsMe(author) then return end
+    local job = Family.LineJob(msg)
+    if job then return self:_OnAddon(job, author, true) end
     self.stats.heard = self.stats.heard + 1
     local kind, code, text, said = Link.Decode(msg)
     local guild = kind == "G" and self:LineGuild(code, said)
@@ -978,16 +996,21 @@ function Family:OnMessage(kind, fn)
     if type(kind) == "string" and type(fn) == "function" then self.handlers[kind] = fn end
 end
 
--- (family, our guild's name in it, the channel's index, its name) when a message may go on the channel now, else nil:
--- what Family:Send checks, asked before too by what must say honestly whether it went (Family:Forward).
+-- (family, our guild's name in it, the channel's index, its name) when a message may go on the channel now, else nil
+-- and why: "channel" (not in it), "throttled" (the server said too fast), "lockdown" (the game holds chat now),
+-- "addon" (this client's channel takes no addon message: WoW: Forever, Compat.ChannelAddonOK) or "held" (a refusal
+-- holds the timer sends, Compat.ChannelHeld). What Family:Send checks, asked before too by what must say honestly
+-- whether it went (Family:Forward).
 function Family:_SendReady()
     local fam, mine = self:Get(), self:Mine()
     local index = mine and self:ChannelIndex()
-    if not index or self:Throttled() then return nil end
+    if not index then return nil, "channel" end
+    if self:Throttled() then return nil, "throttled" end
     local Compat = GuildOS.Compat
+    if Compat.InChatLockdown and Compat.InChatLockdown() then return nil, "lockdown" end
     local name = self:ChannelName()
-    if not Compat.ChannelAddonOK() or Compat.ChannelHeld(name) then return nil end
-    if Compat.InChatLockdown and Compat.InChatLockdown() then return nil end
+    if not Compat.ChannelAddonOK() then return nil, "addon" end
+    if Compat.ChannelHeld(name) then return nil, "held" end
     return fam, mine, index, name
 end
 
@@ -1007,11 +1030,27 @@ function Family:Send(kind, fields, prio)
     return true
 end
 
-function Family:_OnAddon(text, sender)
+-- A job said as a line of the channel from a key press (Family:SayJob), where the channel takes no addon message:
+-- only "fwd", then held to the same checks as the addon message.
+function Family:SayJob(kind, fields)
+    local fam, mine = self:Get(), self:Mine()
+    local index = mine and self:ChannelIndex()
+    if not (fam and index) then return false end
+    local _, gi = Family.GuildOf(fam, mine)
+    local _, _, rank = GetGuildInfo("player")
+    if not GuildOS.Compat.SendChannelMessage(Family.JobLine(Family.EncodeMsg(kind, fam.version, gi, rank, fields)), index) then
+        return false
+    end
+    self.stats.msgs = self.stats.msgs + 1
+    return true
+end
+
+-- `line`: the message came as a line of the channel (Family.LineJob), where only "fwd" is taken.
+function Family:_OnAddon(text, sender, line)
     if type(sender) ~= "string" or link().IsMe(sender) then return end
     local fam = self:Get()
     local kind, version, gi, rank, fields = Family.DecodeMsg(text)
-    if not fam or not kind or version ~= fam.version then
+    if not fam or not kind or version ~= fam.version or (line and kind ~= "fwd") then
         self.stats.msgDropped = self.stats.msgDropped + 1
         return
     end
@@ -1422,9 +1461,11 @@ function Family:SetForwardWhispers(on)
 end
 
 -- Sends `name` to `toGuild`'s officers (Family.ForwardTarget's default when nil): a job on the family channel they
--- accept with a key press or a click. Only a family officer, from a click or a typed command. The officer is told
--- what happened, honestly: sent and who of that guild was heard, sent with nobody of it heard (it reaches only who is
--- online now), or not sent at all (no family channel here). Whether the job went.
+-- accept with a key press or a click. Only a family officer, from a click or a typed command: where the channel takes
+-- no addon message (WoW: Forever) the job is a line of the channel inside that key press (Family:SayJob). The officer
+-- is told what happened, honestly: sent and who of that guild was heard, sent with nobody of it heard (it reaches
+-- only who is online now; on a client where nobody's hello travels, that it cannot be known), or not sent and why
+-- (not in the channel, the channel too busy, chat held by the game). Whether the job went.
 function Family:Forward(name, toGuild)
     local fam = self:Get()
     if not fam then
@@ -1449,26 +1490,46 @@ function Family:Forward(name, toGuild)
     local _, ti = Family.GuildOf(fam, target)
     -- One message of a kind from one sender every SENDER_GAP, or the others drop it (Family:_OnAddon): a second name
     -- sent at once waits its turn. Whether the channel takes it is known now; the wait cannot change that much.
-    local ready = self:_SendReady() ~= nil
+    local ready, why = self:_SendReady()
+    local t = clock()
+    local wait = math.max(0, (self._fwdNext or 0) - t)
+    local sent, asLine = false, false
     if ready then
-        local t = clock()
-        local wait = math.max(0, (self._fwdNext or 0) - t)
+        sent = true
         self._fwdNext = t + wait + Family.SENDER_GAP + 0.5
         local function go() Family:Send("fwd", { full, ti }, "NORMAL") end
         if wait > 0 then GuildOS.Compat.After(wait, go) else go() end
+    elseif why == "addon" or why == "held" then
+        -- A line of the channel goes from this key press or click only: it cannot wait for the sender's gap.
+        if wait > 0 then
+            why = "throttled"
+        elseif self:SayJob("fwd", { full, ti }) then
+            sent, asLine = true, true
+            self._fwdNext = t + Family.SENDER_GAP + 0.5
+        else
+            why = "lockdown"
+        end
     end
     local shown = GuildOS:SenderName(full) or full
-    if not ready then
-        GuildOS:Print(string.format(L["%s could not be sent: the family channel is not open on this character. Ask an officer of %s to invite them."],
+    local heard = self:OfficersHeard(target, 3)
+    if not sent and why == "throttled" then
+        GuildOS:Print(string.format(L["%s could not be sent: the family channel is busy. Try again in a few seconds."], shown))
+    elseif not sent and why == "lockdown" then
+        GuildOS:Print(string.format(L["%s could not be sent: the game is holding chat messages right now (combat or an encounter). Try again in a moment, or ask an officer of %s to invite them."],
             shown, target))
-    elseif #self:OfficersHeard(target, 3) > 0 then
-        GuildOS:Print(string.format(L["Sent %s to %s's officers (%s)."], shown, target,
-            table.concat(self:OfficersHeard(target, 3), ", ")))
+    elseif not sent then
+        GuildOS:Print(string.format(L["%s could not be sent: this character is not in the family channel (/gos family join). Ask an officer of %s to invite them."],
+            shown, target))
+    elseif #heard > 0 then
+        GuildOS:Print(string.format(L["Sent %s to %s's officers (%s)."], shown, target, table.concat(heard, ", ")))
+    elseif asLine then
+        GuildOS:Print(string.format(L["Sent %s to %s's officers on the family channel. This client cannot tell which of them are online: if nobody invites them, ask an officer of %s."],
+            shown, target, target))
     else
         GuildOS:Print(string.format(L["Sent %s to %s, but no officer of %s is online right now: try again later or ask them."],
             shown, target, target))
     end
-    if ready and self:ForwardWhispers() then
+    if sent and self:ForwardWhispers() then
         local mine = self._mineEntry
         local reply
         if fam.full and mine == fam.main and target ~= fam.main then
@@ -1481,7 +1542,7 @@ function Family:Forward(name, toGuild)
         local Q = GuildOS.WhisperQueue
         if Q and Q.SendNow then Q:SendNow(to, reply) else GuildOS.Compat.SendWhisper(reply, to) end
     end
-    return ready
+    return sent
 end
 
 -- The right-click menu's entry (Compat.ModifyPlayerMenus): "Send to family guild", one line a guild. Nothing for a
