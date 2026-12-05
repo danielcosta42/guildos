@@ -1,4 +1,4 @@
-## [2.9.19] - 2026-12-05
+## [2.9.20] - 2026-12-05
 
 ### Other
-- Guild family: an officer can now send any player to another guild of the family, full main or not, from the right-click menu on their name (where the game client allows it), the Send button on a join request, or /gos family send <name> [guild]; that guild's officers get the invite to accept, and the officer is told whether any of them is online.
+- Fixed: the loot table's "Your roll" now shows a button for every answer of a custom loot rule, by its label, and a player under the minimum EP shows "PR —" instead of a huge negative number.
