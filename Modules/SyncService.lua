@@ -252,10 +252,44 @@ function SyncService:Publish(domain, action, data, opts)
         end
     end
 
-    local ok, serialized = pcall(function() return LibSerialize:Serialize(env) end)
-    if not ok or type(serialized) ~= "string" then return nil end
-    if not GuildOS.CommSystem then return nil end
+    -- Serialized in this frame when it fits in its share of work, else over the next frames (CommSystem:SerializeFor,
+    -- the 2.9.16 login spike: a points snapshot was serialized and compressed in one frame); the same string.
+    local CS = GuildOS.CommSystem
+    local done, serialized = true
+    if CS and CS.SerializeFor then
+        local ok, d, r = pcall(CS.SerializeFor, CS, env)
+        if not ok then return nil end
+        done, serialized = d, r
+    else
+        local ok, r = pcall(function() return LibSerialize:Serialize(env) end)
+        if not ok then return nil end
+        serialized = r
+    end
+    if done and type(serialized) ~= "string" then return nil end
+    if not CS then return nil end
     if sig then scope.sent[sig] = true end
+
+    if not done then
+        local function onReady(str)
+            if env.ack then
+                self.pendingAcks[env.id] = {
+                    tries = 1, payload = str, target = opts.target,
+                    priority = opts.priority, dom = domain, act = action,
+                }
+                local id = env.id
+                GuildOS.Compat.After(10, function() self:RetryAck(id) end)
+            end
+        end
+        local kind = self.ENVELOPE_MSGTYPE .. " " .. tostring(domain)
+        if officersOnly then
+            local chan = CS:OfficerChannel()
+            if not chan then return nil end
+            CS:SendSerializing(self.ENVELOPE_MSGTYPE, serialized, nil, opts.priority, kind, chan, onReady)
+        else
+            CS:SendSerializing(self.ENVELOPE_MSGTYPE, serialized, opts.target, opts.priority, kind, nil, onReady)
+        end
+        return env.id
+    end
 
     if officersOnly then
         GuildOS.CommSystem:SendToOfficers(self.ENVELOPE_MSGTYPE, serialized, opts.priority,
