@@ -459,8 +459,11 @@ runTimers(env.clock + FH.ANSWER_MAX + 1)
 check(FH:State().answered["abc123"] and #addonsOf("pong") == 0 and #channelSent() == 0,
   "a ping line is read, but no answer can go from a timer here (and never a line without a key press)")
 
--- The family ended (a block naming none): the tab still shows, with "ended at vN".
+-- The family ended (two blocks of different hours naming none, ADR-0049): the tab still shows, with "ended at vN".
 env.block = { guild = BRANCH, at = 1791000000, family = nil }
+F:SyncSite()
+check(FH:Source().active, "one block naming none ends nothing")
+env.block = { guild = BRANCH, at = 1791003600, family = nil }
 F:SyncSite()
 S = FH:Source()
 check(not S.active and S.ended == 3 and FH:Shown() and #FH:Rows() == 0, "an ended family: the tab shows \"ended at v3\"")

@@ -27,6 +27,10 @@
 --   * the family's end is its key and version: a new family with another key is taken, an old end ends nothing else;
 --   * the officers' relay for members without the companion: only from an officer, never over our own block, never
 --     older, its end only of what it relayed;
+--   * ADR-0049: a member hands its copy on ("have") naming the officer it came from, taken only when that officer is
+--     one on the roster, never an end; the newest key wins (the higher version within one hour); one block naming no
+--     family ends nothing, and an end gives way to a newer block of the family; no family held asks again (now and
+--     then, an officer coming online, the first roster), and a copy waits for the roster rather than being lost;
 --   * recruiting while the main is full: the keyword whisper on the main's officer is answered and handed to the
 --     branch with the whole name, nothing invited there (nor with no branch named); the branch's officer invites (the queue on Anniversary, the /ginvite line to
 --     copy with its note on WoW: Forever);
@@ -655,11 +659,19 @@ F:EnsureJoined()
 check(env.joined[CH2] == nil, "a guild gone for good: the channel is left")
 env.guild = BRANCH
 F:EnsureJoined()
--- The block names none: the family ends, its channel is left.
+-- The block names none: once is nothing (a poll the site failed to build, ADR-0049); a later block naming none too ends
+-- the family, its channel is left.
 env.block = { guild = BRANCH, at = 1790999600 }
 F:EnsureJoined()
+check(F:Active() and env.joined[CH2] == PW2, "one block that names none ends nothing")
+check(table.concat(F:StatusReport(), "\n"):find("version 4", 1, true), "and the status still reads the family")
+F:EnsureJoined()
+check(F:Active(), "nor does reading that same block again")
+env.block = { guild = BRANCH, at = 1791003200 }
+F:EnsureJoined()
 check(not F:Active() and env.joined[CH2] == nil and F.GoneOf(GuildOS.db).version == 4 and F.GoneOf(GuildOS.db).key == KEY2,
-  "a block that names none ends it, by its key and version")
+  "a later block that names none too ends it, by its key and version")
+check(F.GoneOf(GuildOS.db).at == 1790999600, "the end's hour is the first block that named none")
 check(env.published[#env.published].data.gone.version == 4 and env.published[#env.published].data.gone.key == KEY2,
   "and the officer tells the guild")
 
@@ -716,14 +728,147 @@ relay({ act = "site", data = { gone = 3 } }, "Ofi")
 check(F:Active(), "an end that names no key is nothing")
 relay({ act = "site", data = { gone = { version = 3, key = KEY } } }, "Ofi")
 check(not F:Active() and F.GoneOf(GuildOS.db).version == 3, "its end ends it")
+relay({ act = "site", data = { f = contract(), at = 1790999100 } }, "Ofi")
+check(not F:Active(), "and the copy that ended does not come back (an end with no hour: the copy it ended's)")
 relay({ act = "site", data = { f = contract(), at = 1790999999 } }, "Ofi")
-check(not F:Active(), "and the version that ended does not come back")
+check(F:Active() and F.GoneOf(GuildOS.db) == nil, "a newer block of that version does: the end is not sticky (ADR-0049)")
+relay({ act = "site", data = { gone = { version = 3, key = KEY, at = 1790999500 } } }, "Ofi")
+check(F:Active(), "an end from a block older than the copy held ends nothing")
+relay({ act = "site", data = { gone = { version = 3, key = KEY, at = 1791003600 } } }, "Ofi")
+check(not F:Active(), "a newer end does")
+relay({ act = "site", data = { f = contract(), at = 1791000000 } }, "Ofi")
+check(not F:Active(), "and a copy from before it stays out")
 relay({ act = "site", data = { f = contract({ key = KEY2, version = 1 }), at = 1791000000 } }, "Ofi")
 check(F:Active() and GuildOS.db.familySite.key == KEY2, "a new family with another key restarting at version 1 is taken (review R1)")
 env.block = { guild = BRANCH, at = 1790999000, family = contract({ version = 5, key = KEY2 }) }
 F:SyncSite()
 relay({ act = "site", data = { f = contract({ version = 6 }), at = 1790999999 } }, "Ofi")
 check(GuildOS.db.familySite.version == 5 and not GuildOS.db.familySite.relayed, "never over this client's own block")
+
+-- ════════════════════════════════════════════════════════════════════════
+-- 3b. Members hand the copy on; asked again; the roster waited for (ADR-0049)
+-- ════════════════════════════════════════════════════════════════════════
+local function lastOf(act)
+  for i = #env.published, 1, -1 do
+    local p = env.published[i]
+    if p.dom == "family" and p.act == act then return p, i end
+  end
+end
+local function countOf(act)
+  local n = 0
+  for _, p in ipairs(env.published) do if p.dom == "family" and p.act == act then n = n + 1 end end
+  return n
+end
+check(F.OnlineName("|Hplayer:Ofi|h[Ofi]|h has come online.", "|Hplayer:%s|h[%s]|h has come online.") == "Ofi",
+  "the name in the game's online notice")
+check(F.OnlineName("Ofi has gone offline.", "|Hplayer:%s|h[%s]|h has come online.") == nil, "and nothing else")
+check(F.Newer({ key = KEY2, version = 4, at = 5 }, { key = KEY, version = 3, at = 5 })
+  and not F.Newer({ key = KEY, version = 3, at = 5 }, { key = KEY2, version = 4, at = 5 }),
+  "another key in the same hour: the higher version is the newer")
+check(not F.Newer({ key = KEY, version = 3, at = 5 }, { key = KEY, version = 3, at = 5 }) and F.Newer({ key = KEY }, nil),
+  "nothing is newer than itself; anything than no copy")
+
+-- A member nobody's officer reached gets the family from another member, naming the officer it came from.
+load("tbc", BRANCH, 5)
+F = GuildOS.Family
+env.officer = false
+env.roster = { { "Ana", 5 }, { "Ofi", 0 }, { "Bia", 5 } }
+env.sync.family({ act = "have", data = { f = contract(), at = 1790999000, by = "Bia" } }, "Bia")
+check(not F:Active(), "a copy that names a member as its officer is refused")
+env.sync.family({ act = "have", data = { f = contract(), at = 1790999000 } }, "Bia")
+check(not F:Active(), "a copy that names no officer is refused")
+env.sync.family({ act = "have", data = { gone = { version = 3, key = KEY }, by = "Ofi" } }, "Bia")
+check(not F:Active() and F.GoneOf(GuildOS.db) == nil, "an end is never handed on")
+env.sync.family({ act = "have", data = { f = contract(), at = 1790999000, by = "Ofi" } }, "Bia")
+check(F:Active() and GuildOS.db.familySite.relayed and GuildOS.db.familySite.by == "Ofi",
+  "a member's copy naming an officer of ours is taken, and keeps that officer")
+F:EnsureJoined()
+check(env.joined[CH] == PW, "and its channel joined")
+check(table.concat(F:StatusReport(), "\n"):find("relay of Ofi", 1, true), "the status says whose copy it is")
+
+-- It hands it on in turn: after the officers' moment, unless somebody's copy came first.
+local haves = countOf("have")
+env.clock = env.clock + 1
+env.sync.family({ act = "ask", data = { version = 0, at = 0 } }, "Novo")
+runTimers(env.clock + F.ANSWER_MAX + F.HAVE_MAX + 1)
+local h = lastOf("have")
+check(countOf("have") == haves + 1 and h.data.by == "Ofi" and h.data.f.key == KEY and h.data.gone == nil,
+  "a member answers an ask with the copy it holds, naming its officer")
+env.sync.family({ act = "ask", data = { version = 0, at = 0 } }, "Novo2")
+env.clock = env.clock + 0.5
+env.sync.family({ act = "have", data = { f = contract(), at = 1790999000, by = "Ofi" } }, "Bia")
+runTimers(env.clock + F.ANSWER_MAX + F.HAVE_MAX + 1)
+check(countOf("have") == haves + 1, "not when another copy answered first")
+env.sync.family({ act = "ask", data = { version = 3, at = 1790999000, key = KEY } }, "Igual")
+runTimers(env.clock + F.ANSWER_MAX + F.HAVE_MAX + 1)
+check(countOf("have") == haves + 1, "nor to somebody holding the same copy")
+env.clock = env.clock + F.ASK_GAP + 1
+local asks = countOf("ask")
+env.sync.family({ act = "ask", data = { version = 4, at = 1790999500, key = KEY2 } }, "Novato")
+check(countOf("ask") == asks + 1, "an asker holding a newer copy is asked back")
+
+-- The newest key wins: a newer copy moves the member to the new channel; an older one never moves it back.
+env.sync.family({ act = "have", data = { f = contract({ key = KEY2, version = 4 }), at = 1790999000, by = "Ofi" } }, "Bia")
+F:EnsureJoined()
+F:EnsureJoined()
+check(GuildOS.db.familySite.key == KEY2 and env.joined[F.ChannelNameFor(KEY2)] == PW2 and env.joined[CH] == nil,
+  "another key in the same hour with a higher version is taken, and its channel joined instead")
+env.sync.family({ act = "site", data = { f = contract(), at = 1790999000 } }, "Ofi")
+check(GuildOS.db.familySite.key == KEY2, "the older key of that hour never comes back")
+GuildOS.db.familySite.by = nil
+env.clock = env.clock + 1
+env.sync.family({ act = "ask", data = { version = 0, at = 0 } }, "Novo3")
+runTimers(env.clock + F.ANSWER_MAX + F.HAVE_MAX + 1)
+check(lastOf("have").data.f.key == KEY, "a copy that names no officer is not handed on")
+
+-- No family held: asked again every ASK_EVERY seconds, and when an officer of ours comes online.
+load("tbc", BRANCH, 5)
+F = GuildOS.Family
+env.officer = false
+env.roster = { { "Ana", 5 }, { "Ofi", 0 }, { "Bia", 5 } }
+fire("PLAYER_ENTERING_WORLD")
+runTimers(env.clock + F.ASK_DELAY + 1)
+asks = countOf("ask")
+check(asks == 1, "the login asks once (" .. asks .. ")")
+F:_Tick()
+check(countOf("ask") == asks, "the watchdog does not ask again at once")
+env.clock = env.clock + F.ASK_EVERY + 1
+F:_Tick()
+check(countOf("ask") == asks + 1, "it does past ASK_EVERY while no family is held")
+ERR_FRIEND_ONLINE_SS = "|Hplayer:%s|h[%s]|h has come online."
+env.clock = env.clock + F.ASK_GAP + 1
+fire("CHAT_MSG_SYSTEM", "|Hplayer:Bia|h[Bia]|h has come online.")
+runTimers(env.clock + F.ONLINE_ASK + 1)
+check(countOf("ask") == asks + 1, "a member coming online asks nothing")
+fire("CHAT_MSG_SYSTEM", "|Hplayer:Ofi|h[Ofi]|h has come online.")
+runTimers(env.clock + F.ONLINE_ASK + 1)
+check(countOf("ask") == asks + 2, "an officer of ours coming online is asked a moment later")
+
+-- The roster not in yet (nobody reads as an officer): the copy waits for it instead of being lost.
+env.officers = {}
+env.sync.family({ act = "have", data = { f = contract(), at = 1790999000, by = "Ofi" } }, "Bia")
+check(not F:Active(), "a copy whose officer cannot be checked yet is not taken")
+env.officers = { ["Ofi"] = true }
+fire("GUILD_ROSTER_UPDATE")
+runTimers(env.clock + F.UI_GAP + 1)
+check(F:Active() and GuildOS.db.familySite.by == "Ofi", "the roster in: the waiting copy is taken")
+-- A forged one stays out whatever the roster says.
+load("tbc", BRANCH, 5)
+F = GuildOS.Family
+env.officer = false
+env.roster = { { "Ana", 5 }, { "Ofi", 0 }, { "Bia", 5 } }
+env.sync.family({ act = "have", data = { f = contract(), at = 1790999000, by = "Bia" } }, "Bia")
+fire("GUILD_ROSTER_UPDATE")
+runTimers(env.clock + F.UI_GAP + 1)
+check(not F:Active(), "a copy naming a member stays out once the roster is in")
+-- The first roster with no family held asks again (the login's answer may have come before anybody read as an officer).
+fire("PLAYER_ENTERING_WORLD")
+runTimers(env.clock + F.ASK_DELAY + 1)
+asks = countOf("ask")
+F._rosterSeen = nil
+fire("GUILD_ROSTER_UPDATE")
+runTimers(env.clock + F.UI_GAP + 1)
+check(countOf("ask") == asks + 1, "the first roster of the session asks again while no family is held")
 
 -- ════════════════════════════════════════════════════════════════════════
 -- 4. The full main's officer: the keyword whisper goes to the branch
