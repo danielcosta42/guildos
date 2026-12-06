@@ -707,6 +707,12 @@ PAGES.chat = function(F, isOfficer)
             L["They read which guild of the family invites them, and that it will be soon."],
             function() return GuildOS.Family:ForwardWhispers() end, function(checked) GuildOS.Family:SetForwardWhispers(checked) end,
             { shown = function() return GuildOS.Family:Active() and GuildOS.Family:CanForward() end })
+        -- Its text, the guild's: %s our guild, then theirs; empty for the default (Family:WhisperFor).
+        F:Field(L["Whisper text:"], { w = 360, max = Fam.WHISPER_MAX, indent = SUB_INDENT,
+            hint = L["%s: our guild, then theirs. Empty: the default."],
+            get = function() return GuildOS.Family:WhisperTemplate() or "" end,
+            save = function(box) GuildOS.Family:SetWhisperTemplate(box:GetText()) end,
+            shown = function() return GuildOS.Family:Active() and GuildOS.Family:CanForward() end })
     end
 
     -- Mentions (issue #59): what /gos mentions sets. Personal, never synced.
