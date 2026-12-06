@@ -1729,10 +1729,12 @@ everything. Until now cores reached the game only through the companion's `Inbox
   act on the press or the release by it: `Compat.SecureClicks` registers both, `Compat.SecureClickActs(down)` lets
   exactly one arm the line, and `Compat.ClickMacro` gives the macro `/click GuildOSBulkNext LeftButton 1` while
   the option is on (a bare /click arrives as a release).
-- **Typed fallback.** On WoW: Forever (`Compat.SecureGuildMacro` false), or after a blocked-action event for a
-  rank function of GuildOS raised while a click runs its line (between PreClick and PostClick), the click prints
-  the line for the officer to type and goes on. The blocked click's member is never marked sent; a member
-  already sent is never put back. A surname's space goes as a hyphen, as `/w` takes it (`WhisperTarget`). `/gos bulk next` is addon
+- **Typed fallback.** Where `Compat.SecureGuildMacro(action)` is false (since 2026-12-06 only `/ginvite` on WoW:
+  Forever; see ADR-0046), or after a blocked-action event for a
+  rank function of GuildOS raised while a click runs its line (between PreClick and PostClick), the line goes to
+  the copy box for the officer to copy and send (ADR-0046; it was printed in chat until then). The blocked click's member is never marked sent; a member
+  already sent is never put back. A surname goes with its space, as the roster spells it (amended 2026-12-06; it
+  went hyphenated as `/w` takes it until then, which the server ignores for the rank commands). `/gos bulk next` is addon
   code, so it never runs the line: it says who is next, or prints the line where it is typed anyway.
 - **Permission** is the game's `Can*` (now `Compat.CanGuildPromote/Demote/Remove`, guarded by compat-guard), and
   `Eligible` leaves out oneself, ranks at or above one's own, promotions to one's own rank and demotions below
@@ -1746,8 +1748,12 @@ everything. Until now cores reached the game only through the companion's `Inbox
 ### Consequences
 - (+) Bulk changes with one click (or one macro press) per member, inside what the game allows.
 - (+) The first secure frame of the addon is in one place, with the combat rules in Compat and the panel.
-- (−) Not verified in game yet on any client: the secure macro path is the one other addons use on the Classic
-  clients; retail's press/release handling and WoW: Forever's typed fallback follow what #256 measured.
+- (−) Not verified in game yet on retail or Anniversary: the secure macro path is the one other addons use on the
+  Classic clients. **Amended 2026-12-06 (ADR-0046):** on WoW: Forever 1.60.1 the secure path was measured in game
+  and works for `/gpromote`, `/gdemote`, `/gremove` (a surname with its space, the line set in PreClick, two lines
+  in one press through an override key). "Forever = typed fallback" for rank changes and removals was wrong: it
+  generalised #256, which measured `/ginvite` only (a non-secure slash command there). Forever now uses the button,
+  batched; the typed copy box is the fallback after a blocked click.
 - (−) A rank changed by the click but not yet seen by the roster stays "sent" until the next roster update.
 
 ## ADR-0039 — The member history: passages and ranks kept past the log, from merges that never double (#425)
@@ -2012,7 +2018,104 @@ everything. Until now cores reached the game only through the companion's `Inbox
 - (−) On WoW: Forever, until the OFFICER channel is checked there, the notes stay on the client that wrote them
   (they synced over GUILD before), as the sheet and the marks.
 
-## ADR-0046 — Calendar signups travel with the event's catch-up ("event.rsvps"), merged per player by stamp
+## ADR-0046 — Bulk actions on WoW: Forever: the secure button batched with a key, the copy box as fallback, opt-in marks (amends ADR-0038)
+
+### Amendment, 2026-12-06: Forever runs the rank lines from the secure button
+Research (`guildos-web/pm/research-forever-guild-api.md`, Blizzard UI source branch `forever`, 1.60.1.71309):
+`/gpromote`, `/gdemote` and `/gremove` are registered there with `CheckAddSecureSlashCommand` (a private secure
+table the macro runner reads first); `/ginvite` is not (the global `SlashCmdList`, tainted by addons), which is
+what #256 measured. Daniel then ran three tests in game on Forever, **all passed**:
+1. A `SecureActionButtonTemplate` button, `type=macro`, `macrotext="/gdemote First Last"` (surname with a SPACE),
+   clicked: demoted.
+2. The macrotext set in PreClick (GuildOS's way): worked.
+3. Two `/gdemote` lines in one macrotext, `SetOverrideBindingClick(GP, true, "F8", "GP", "LeftButton")`, one F8
+   press: both demoted.
+
+Decision, replacing "Forever = typed" above:
+- `Compat.SecureGuildMacro(action)` is false only for `"invite"` on Forever; promote, demote and remove use the
+  Next button on every client. `/ginvite` stays on the typed path (the officer action queue's copy box).
+- **Batch** (`Compat.SecureGuildBatch()`, Forever only, the client where it was measured): `BulkActions:_Batch`
+  packs after Current's member the next pending members, each read again from the roster (`_Check`, Current's own
+  test), one line each joined by a line break, while the macrotext stays within `Compat.MACRO_TEXT_MAX` (255).
+  Never a member twice in one press, nor one with a step still "sent" (the game counts every line from the old
+  rank: one step per member per press; a group's next step is queued only when Confirm sees the first). PostClick
+  marks the whole press sent; Confirm moves each to done as the roster shows it. Other clients keep one a press.
+- **Blocked press**: a blocked-action event for a rank function during the press marks nobody of it sent and turns
+  the copy box on for the session (the fallback below, unchanged).
+- **Key for Next**: while a queue has a member waiting for a press, the button runs the line (not typed) and out
+  of combat, `UI/BulkPanel.lua` binds the chosen key (`bulkHotkey`: F8 by default, F6 to F12, or Off, a dropdown
+  in the Bulk panel) with `SetOverrideBindingClick(owner, true, key, "GuildOSBulkNext", "LeftButton")` on its own
+  frame (`Compat.SetOverrideClick`), and drops it with `ClearOverrideBindings(owner)` (`Compat.ClearOverrides`) on
+  stop, when nothing waits, when the copy box takes over, when turned off, and on `PLAYER_REGEN_DISABLED` (just
+  before the lockdown); never in combat; bound again on `PLAYER_REGEN_ENABLED`. Bindings.xml also lists
+  `CLICK GuildOSBulkNext:LeftButton` for a key of the player's own.
+- **Names**: `Compat.GuildRankCommand` sends the surname with its space, as the roster gives it; a chat spelling
+  (`First-Last`, `First Last-Realm`) is turned back with `GuildOS:SenderName`; more than one space writes no line.
+  `WhisperTarget` is unchanged for whispers.
+- A user macro `/click GuildOSBulkNext` stays offered, marked "not verified on this client" on Forever: Blizzard
+  said (WoWUIBugs #552) one macro may not /click a button that runs another since 11.0.2. Not removed.
+- The marks' opt-in is offered only where their rows exist (`BulkGuildMarks.Supported`): Forever's guild window is
+  Blizzard_Communities, whose rows are none of the names below. Not expanded.
+- (+) A 100-member purge on Forever is about 10 key presses instead of 100 copy-pastes.
+- (−) A press's members are all marked sent before the roster answers; one the server ignored reads "not confirmed"
+  after 15 s (Retry puts it back).
+- (−) The batch, the key and the surname spelling are measured on Forever only; retail and Anniversary keep one
+  member a press.
+
+### Context (the copy box, first version)
+- (Superseded by the amendment above: #256 measured `/ginvite` only.) On WoW: Forever the secure Next button was
+  taken not to run the rank line (MACRO_ACTION_BLOCKED, #256). The typed fallback
+  of ADR-0038 printed `/gpromote|/gdemote|/gremove Name` in chat for the officer to read and type, one chat line
+  per member: the owner found it useless for a queue of dozens.
+- Measured in game on Forever (2026-12-06), all dead ends:
+  - The addon pre-filling the chat box (`ChatFrame_OpenChat("/gdemote X")`, the officer presses Enter):
+    ADDON_ACTION_FORBIDDEN, Demote() called from a tainted path (ChatFrameEditBox ParseText → SlashCommands).
+  - Right-click on a player name in chat: the game's menu has no promote, demote or remove.
+  - `SetGuildRosterSelection(i)` from code, then the officer opens the game's guild panel: nothing selected.
+  - Calling the game's guild UI functions from addon code would taint its own Promote button.
+- What works: the officer typing (or pasting) the line himself, and clicking the game's own buttons in its guild panel.
+
+### Decision
+- **The copy box** (`UI/BulkCopyBox.lua`, primary). Wherever the line is typed (`BulkActions:Typed()`), a queue
+  that starts, Next, `/gos bulk next`, Retry and a blocked click open a small movable window instead of a chat line:
+  the member (class colour), the action, "n of N", their rank, and the exact line (`Compat.GuildRankCommand`, the
+  surname hyphenated as /w takes it) selected in an edit box, with the hint "Ctrl+C, Enter, Ctrl+V, Enter".
+  Ctrl+C lets go of the focus a frame later so the next Enter opens the game's chat box; Enter in the box only lets
+  go; typing in it puts the line back; a click on the window, Copy again, or the window shown again selects it again.
+  **The addon never sends the line and never writes into the chat box** (the measured taint above).
+- **Logic stays in `BulkActions`** (Rule 10): `_BoxPick` takes Current's member and marks it sent as the box shows
+  it (`state().box`); `Confirm` (GUILD_ROSTER_UPDATE) moving that member to done moves the box to the next member by
+  itself; the box's member never turns "not confirmed" while the box shows it (the officer may take a minute).
+  Skip skips the box's member, Stop (`StopBox`) and the end of the queue say the one summary line ("Bulk actions
+  done: ..."); there is no chat line per step. Closing the box by hand (`HideBox`) leaves the member sent, liable to
+  "not confirmed"; Next opens the box again on them. In combat the window hides and comes back on the same member.
+- **Marks on the game's guild panel** (`UI/BulkGuildMarks.lua`, fallback, opt-in "Mark the queue in the game's
+  guild panel", setting `bulkGuildMarks`, shown in the Bulk panel only where the line is typed). While the game's
+  panel is visible, a GuildOS label sits just past its right edge, level with each visible row whose member is
+  queued: the action, "sent", "done" with a tick, and the next one as ">> Action" in gold. Which row is which comes
+  from the row's `guildIndex` (roster names by index read on GUILD_ROSTER_UPDATE), else from its Name font string.
+  Rows looked for: `GuildFrameButtonN`, `GuildFrameGuildStatusButtonN` (the classic panel's two views) and
+  `GuildRosterContainerButtonN` (Blizzard_GuildUI); panels `GuildFrame`, `GuildRosterFrame`. None found: nothing drawn.
+- **Taint safety of the marks.** Only reads of the game's frames: `_G[name]` lookups, getters (IsVisible, GetRight,
+  GetText) and the `guildIndex` field. Never a Blizzard UI function, never SetScript/HookScript/hooksecurefunc on
+  them, never a write to a Blizzard global or a frame field, never a frame parented to them. Our labels are children
+  of our own holder on UIParent, mouse-off, and anchored TO the rows (an addon frame anchored to a Blizzard frame
+  makes ours depend on theirs, never theirs on ours). Redrawing is an OnUpdate on our OWN frame every 0.2 s, set only
+  while the option is on and a queue runs (cleared otherwise), with nothing drawn in combat; no hook on the panel's
+  update function was needed. `tools/bulk-actions.lua` runs it against read-only stand-ins of the game's frames.
+- The retail/Anniversary secure Next button path is unchanged.
+- The other typed lines already had a copy box: `/ginvite` (the officer action queue's, UI/ActionQueue.lua, which
+  the family send and join requests use on Forever) and the departure popup's `/gremove` lines (UI/DeparturePopup.lua).
+
+### Consequences
+- (+) A Forever queue is Ctrl+C, Enter, Ctrl+V, Enter per member, the box moving on by itself; one chat line per run.
+- (+) An officer who prefers the game's own buttons sees the queue on its panel.
+- (−) A member is marked sent as soon as the box shows them; one skipped after the officer did send the line reads
+  "skipped" though the roster changed.
+- (−) Not verified in game yet: the Ctrl+C focus release, and the native row names on Forever's guild panel (if it
+  names its rows otherwise, the marks draw nothing).
+
+## ADR-0047 — Calendar signups travel with the event's catch-up ("event.rsvps"), merged per player by stamp
 
 ### Context
 - A signup was one live `event.rsvp` over GUILD, never sent again. The catch-up of 2.9.18 (#524: a member's `ask`, an

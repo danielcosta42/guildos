@@ -1,8 +1,9 @@
 ----------------------------------------------------------------------
 -- Guild OS - Bulk actions panel (issue #420; Leadership > Bulk actions)
 -- The rules, the preview of who they pick, and the Next button that acts
--- on one member per click. Visual layout only: what is picked, the queue
--- and the line each click runs are GuildOS.BulkActions' (Rule 10).
+-- on one member per click (several a press on WoW: Forever), and its key.
+-- Visual layout only: what is picked, the queue and the line each click
+-- runs are GuildOS.BulkActions' (Rule 10).
 --
 -- Next is a secure action button (ADR-0038): its PreClick asks the module
 -- for this click's line and sets it, the game runs it, its PostClick clears
@@ -74,6 +75,7 @@ local function setNextLabel(text)
 end
 
 local slot   -- where the panel shows the button, once built
+local hotkeyOwner, boundKey   -- our own frame holding the key for Next, and the key bound now (syncHotkey)
 local function dock()
     if not (ensure() and slot) or GuildOS.Compat.InCombat() then return end
     nextBtn:SetParent(slot)
@@ -87,17 +89,49 @@ local function undock()
     nextBtn:ClearAllPoints()
     nextBtn:Hide()
 end
--- What the panel and tools/bulk-actions.lua reach of the button: the slot it docks in, the dock itself, the button.
+-- The binding's name in Key Bindings, AddOns, Guild OS (Bindings.xml): a key of the player's own for Next, kept
+-- with their bindings, beside the override key the panel binds while a queue waits.
+_G["BINDING_NAME_CLICK GuildOSBulkNext:LeftButton"] = L["GuildOS: bulk actions' Next"]
+
+-- What the panel and tools/bulk-actions.lua reach of the button: the slot it docks in, the dock itself, the button,
+-- and the key bound to it now (nil for none).
 GuildOS.BulkNext = {
     SetSlot = function(f) slot = f end,
     Dock = function() dock() end,
     Button = function() return nextBtn end,
+    BoundKey = function() return boundKey end,
 }
+-- The key for Next (BulkActions:HotkeyWanted): an override binding held by our own frame while a queue waits for a
+-- press, out of combat only. Dropped (ClearOverrideBindings on that frame) when the queue stops or is through, the
+-- copy box takes over, the key is turned off, and as combat starts (PLAYER_REGEN_DISABLED comes just before the
+-- lockdown); bound again after it. A key press is a hardware event into the secure button, as a click is.
+local function syncHotkey()
+    local BA = GuildOS.BulkActions
+    local want = BA and BA.HotkeyWanted and BA:HotkeyWanted() or nil
+    if want == boundKey or GuildOS.Compat.InCombat() then return end
+    if boundKey and hotkeyOwner and GuildOS.Compat.ClearOverrides(hotkeyOwner) then boundKey = nil end
+    if boundKey then return end
+    if want and ensure() then
+        hotkeyOwner = hotkeyOwner or CreateFrame("Frame")
+        if GuildOS.Compat.SetOverrideClick(hotkeyOwner, want, "GuildOSBulkNext") then boundKey = want end
+    end
+end
+local function dropHotkey()
+    if boundKey and hotkeyOwner and GuildOS.Compat.ClearOverrides(hotkeyOwner) then boundKey = nil end
+end
+if GuildOS.BulkActions then GuildOS.BulkActions.hotkeyUI = syncHotkey end
+
 local combat = CreateFrame("Frame")
 GuildOS.Compat.RegisterEvent(combat, "PLAYER_REGEN_DISABLED")
 GuildOS.Compat.RegisterEvent(combat, "PLAYER_REGEN_ENABLED")
 combat:SetScript("OnEvent", function(_, event)
-    if event == "PLAYER_REGEN_DISABLED" then undock() else dock() end
+    if event == "PLAYER_REGEN_DISABLED" then
+        dropHotkey()
+        undock()
+    else
+        dock()
+        syncHotkey()
+    end
 end)
 
 ----------------------------------------------------------------------
@@ -193,6 +227,15 @@ function GuildOS:BuildBulkSub(panel)
     local rankDaysBox, tenureBox = field(card), field(card)
     card:Pair(Forms:MakeField(card, L["In the rank at least"] .. " (" .. L["days"] .. ")", rankDaysBox, { w = 100 }),
               Forms:MakeField(card, L["In the guild at least"] .. " (" .. L["days"] .. ")", tenureBox, { w = 100 }))
+    -- The key for Next while a queue waits (where the button runs the line; the copy box has none).
+    local keyDD = UI:CreateDropdown(card, 120, 24)
+    do
+        local opts = { { value = BA.HOTKEY_OFF, text = L["Off"] } }
+        for _, k in ipairs(BA.HOTKEYS) do opts[#opts + 1] = { value = k, text = k } end
+        keyDD:SetOptions(opts)
+    end
+    keyDD.onSelect = function(_, v) BA:SetHotkey(v) end
+    card:Field(L["Key for Next"], keyDD, { w = 120, gap = 10, shown = function() return not BA:Typed() end })
     local noAddon = card:Check(L["Without GuildOS only"])
     noAddon.checkbox.onChanged = function() preview = nil; refresh() end
     -- A removal by days: the player's alts (the Inactivity screen's setting decides whether they count), and the
@@ -278,6 +321,15 @@ function GuildOS:BuildBulkSub(panel)
     stopBtn:SetScript("OnClick", function() BA:Stop() end)
     qcard:Flow({ retryBtn, skipBtn, stopBtn }, { shown = function() return stopBtn:IsShown() end })
     local macroFS = qcard:Note("", { size = UI.SP.META, shown = function() return (macroFS_text or "") ~= "" end })
+    -- Where the line is typed (WoW: Forever): the queue marked beside the game's own guild panel's rows, for an
+    -- officer who would rather click its Promote / Demote / Remove (opt-in; UI/BulkGuildMarks.lua, ADR-0046).
+    local marksCB = qcard:Check(L["Mark the queue in the game's guild panel"],
+        L["While the game's guild panel is open, each queued member's row gets a GuildOS label: the action, done, and the next one. Tick the game's Show Offline Members to see the offline ones."],
+        { gap = 6, shown = function()
+            local GM = GuildOS.BulkGuildMarks
+            return BA:Queue() ~= nil and BA:Typed() and (GM == nil or GM.Supported == nil or GM.Supported())
+        end })
+    marksCB.checkbox.onChanged = function(_, on) BA:SetGuildMarks(on) end
     dock()
 
     local listHolder = qcard:Body(ROW_H * 4, { gap = 10 })
@@ -333,6 +385,7 @@ function GuildOS:BuildBulkSub(panel)
         rankDD:SetOptions(opts)
         if rankDD:GetValue() == nil then rankDD:SetValue(-1) end
         if wholeCB then wholeCB.checkbox:SetChecked(RM:WholeGroup()) end
+        keyDD:SetValue(BA:HotkeySetting())
         local hasAtt = BA:HasAttendance()
         for _, part in ipairs(attParts) do part:SetShown(hasAtt) end
         if not hasAtt then attMin:SetText(""); attMax:SetText("") end
@@ -345,23 +398,41 @@ function GuildOS:BuildBulkSub(panel)
         local q = BA:Queue()
         if q then
             local c = BA:Counts()
-            local item = BA:Current()
+            local item = BA:Focus()
+            local pos, total = BA:Progress()
             queueFS:SetText(item and string.format(L["Next: %s (%s), %d of %d"], item.name, item.rankName or "?",
-                    c.done + c.sent + c.skipped + 1, c.total)
+                    pos, total)
                 or string.format(L["Bulk actions done: %d done, %d waiting for the roster, %d skipped."],
                     c.done, c.sent, c.skipped))
             setNextLabel(BA:NextLabel())
-            macroFS_text = BA:Typed() and L["On this client the game takes the line only typed: each click of Next prints it for you."]
-                or string.format(L["Or press a macro with %s, one member per press."], GuildOS.Compat.ClickMacro(BA.BUTTON))
-            -- The officer action queue's key does the same step when nothing else waits in it (#449).
-            local AQ = GuildOS.ActionQueue
-            local key = AQ and not BA:Typed() and AQ:KeyText()
-            if key then macroFS_text = macroFS_text .. " " .. string.format(L["Or press %s."], key) end
+            local typed = BA:Typed()
+            if typed then
+                macroFS_text = L["On this client the game takes the line only typed: Next opens a box with it selected to copy."]
+            else
+                -- The key bound to Next while the queue waits, then the macro (unverified on WoW: Forever, where one
+                -- macro may not /click a button that runs another: kept documented, the key is the way there).
+                local parts = {}
+                local bound = boundKey and GuildOS.Compat.BindingKeyText(boundKey)
+                if bound then parts[#parts + 1] = string.format(L["Or press %s."], bound) end
+                if GuildOS.Compat.SecureGuildBatch() then
+                    parts[#parts + 1] = L["Each press runs as many members as fit, one rank step each; the rest follow as the roster shows the change."]
+                end
+                local macro = GuildOS.Compat.ClickMacro(BA.BUTTON)
+                parts[#parts + 1] = GuildOS.Compat.SecureGuildBatch()
+                    and string.format(L["Or a macro with %s (not verified on this client)."], macro)
+                    or string.format(L["Or press a macro with %s, one member per press."], macro)
+                -- The officer action queue's key does the same step when nothing else waits in it (#449).
+                local AQ = GuildOS.ActionQueue
+                local key = AQ and AQ:KeyText()
+                if key then parts[#parts + 1] = string.format(L["Or press %s."], key) end
+                macroFS_text = table.concat(parts, " ")
+            end
             macroFS:SetText(macroFS_text)
             skipBtn:SetShown(item ~= nil)
             retryBtn.label:SetText(string.format(L["Retry (%d)"], c.unconfirmed))
             retryBtn:SetShown(c.unconfirmed > 0)
             stopBtn:Show()
+            marksCB.checkbox:SetChecked(BA:GuildMarksOn())
             summary:SetText("")
             empty:SetText("")
             list:SetData(q.items)

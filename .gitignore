@@ -34,3 +34,53 @@ __pycache__/
 
 # Agent worktrees (local only)
 .claude/worktrees/
+
+# Written by tools/salao_art.py, engenhoca_art.py and onboarding_art.py when the harnesses run: the game loads
+# the .blp of each (tools/media-refs.lua refuses a name on disk as both). Never committed.
+/Media/Engenhoca/button-line.tga
+/Media/Engenhoca/button-soft.tga
+/Media/Engenhoca/button.tga
+/Media/Engenhoca/card.tga
+/Media/Engenhoca/circle.tga
+/Media/Engenhoca/disc.tga
+/Media/Engenhoca/orb.tga
+/Media/Engenhoca/pill-line.tga
+/Media/Engenhoca/pill.tga
+/Media/Engenhoca/ring-dash.tga
+/Media/Engenhoca/ring.tga
+/Media/Engenhoca/shadow.tga
+/Media/Engenhoca/wood.tga
+/Media/Salao/button-line.tga
+/Media/Salao/button-soft.tga
+/Media/Salao/button.tga
+/Media/Salao/glow.tga
+/Media/Salao/grain.tga
+/Media/Salao/halo.tga
+/Media/Salao/onboarding/alts.tga
+/Media/Salao/onboarding/bank.tga
+/Media/Salao/onboarding/compact.tga
+/Media/Salao/onboarding/crafts.tga
+/Media/Salao/onboarding/departure.tga
+/Media/Salao/onboarding/done.tga
+/Media/Salao/onboarding/gm.tga
+/Media/Salao/onboarding/groups.tga
+/Media/Salao/onboarding/light.tga
+/Media/Salao/onboarding/looks.tga
+/Media/Salao/onboarding/map-fires.tga
+/Media/Salao/onboarding/map.tga
+/Media/Salao/onboarding/members.tga
+/Media/Salao/onboarding/moderation.tga
+/Media/Salao/onboarding/notes.tga
+/Media/Salao/onboarding/officers.tga
+/Media/Salao/onboarding/raids.tga
+/Media/Salao/onboarding/salao.tga
+/Media/Salao/onboarding/search.tga
+/Media/Salao/onboarding/shield.tga
+/Media/Salao/onboarding/signup.tga
+/Media/Salao/onboarding/site.tga
+/Media/Salao/onboarding/wishlist.tga
+/Media/Salao/pill.tga
+/Media/Salao/shadow.tga
+/Media/Salao/snow.tga
+/Media/Salao/titlebar.tga
+/Media/Salao/wood.tga
