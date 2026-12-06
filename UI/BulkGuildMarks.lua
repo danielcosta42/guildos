@@ -1,7 +1,7 @@
 ----------------------------------------------------------------------
 -- Guild OS - Bulk actions: marks on the game's own guild panel (opt-in; ADR-0046)
--- On WoW: Forever the officer can always click the game's own Promote,
--- Demote and Remove in its guild panel. With "Mark the queue in the game's
+-- Where the line is typed (the copy box) the officer can also click the
+-- game's own Promote, Demote and Remove in its guild panel. With "Mark the queue in the game's
 -- guild panel" on (Leadership > Bulk actions), while that panel is shown,
 -- a small GuildOS label sits beside each of its rows whose member is in the
 -- queue: the action, "sent", "done", and the next one in gold.
@@ -22,8 +22,9 @@
 --     update function at all), and does nothing in combat;
 --   * the roster names by index are read on GUILD_ROSTER_UPDATE, never from
 --     the OnUpdate (Rule: no roster loop in an OnUpdate).
--- On a client without those frames (retail's Communities, a renamed panel)
--- nothing is found and nothing is drawn.
+-- On a client without those frames (retail's and WoW: Forever's
+-- Blizzard_Communities, a renamed panel) nothing is found and nothing is
+-- drawn, and the Bulk panel does not offer the option (Supported).
 ----------------------------------------------------------------------
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local UI = GuildOS.UI
@@ -78,6 +79,16 @@ local function shownPanel()
         if type(p) == "table" and p.IsVisible and p:IsVisible() then return p end
     end
     return nil
+end
+
+-- Whether this client has rows the marks know (their first one exists): WoW: Forever's guild window is
+-- Blizzard_Communities, whose rows are none of these, so there the opt-in is not offered at all. A load-on-demand
+-- panel (Blizzard_GuildUI) counts once loaded. A lookup by name only, as everything here.
+local function supported()
+    for _, base in ipairs(ROW_NAMES) do
+        if type(_G[base .. "1"]) == "table" then return true end
+    end
+    return false
 end
 
 local function textOf(kind, action)
@@ -159,5 +170,5 @@ end
 if BA then BA.marksUI = sync end
 
 -- What tools/bulk-actions.lua reaches.
-GuildOS.BulkGuildMarks = { Sync = function() sync() end, Draw = function() draw() end,
+GuildOS.BulkGuildMarks = { Sync = function() sync() end, Draw = function() draw() end, Supported = supported,
     Labels = function() return labels end, ReadRoster = function() readRoster() end }

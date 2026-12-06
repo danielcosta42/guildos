@@ -45,13 +45,20 @@ to prepare the list and act on **one member per click** of the officer.
 
 - Next is a secure action button. Its PreClick writes, for that click only, the game's own
   `/gpromote`, `/gdemote` or `/gremove` for one member; the game runs it; PostClick clears it.
-- **WoW: Forever** refused an addon-written guild command on a secure button (#256): there a small
-  window (the copy box, ADR-0046) shows the member and the line selected to copy (Ctrl+C, Enter, Ctrl+V,
-  Enter), and moves on to the next member by itself once the roster shows the change; Skip, Stop, Copy
-  again. Opt-in, GuildOS labels mark the queue beside the game's own guild panel. A surname goes with a
-  hyphen for the space ("Chehul Druida" → `/gpromote Chehul-Druida`), as `/w` takes it. Any client where
-  the game blocks the click while it runs switches to the same typed mode for the session; that member
-  stays next, never marked sent.
+- **WoW: Forever** runs `/gpromote`, `/gdemote` and `/gremove` from the secure button (secure slash
+  commands there; measured in game 2026-12-06, ADR-0046). Each press packs as many members as fit in one
+  macrotext (255 characters), one line and one rank step each; members advance as the roster shows the
+  change. While a queue waits, a key (F8 by default; F6 to F12 or off in the panel) clicks Next as an
+  override binding, dropped on stop, at the end and as combat starts. A surname goes with its space, as
+  the roster spells it (`/gpromote Chehul Druida`). `/ginvite` stays typed there (#256).
+- **The copy box** (ADR-0046) is the fallback: on any client where the game blocks the click while it
+  runs (a blocked-action event for a rank function between PreClick and PostClick), the session switches
+  to it. A small window shows the member and the line selected to copy (Ctrl+C, Enter, Ctrl+V, Enter),
+  and moves on to the next member by itself once the roster shows the change; Skip, Stop, Copy again.
+  No member of the blocked press is marked sent. Opt-in, GuildOS labels mark the queue beside the game's
+  own guild panel, offered only where its rows are known (not Forever's Blizzard_Communities).
+- A user macro `/click GuildOSBulkNext` is still offered; on Forever it is not verified (one macro may
+  not /click a button that runs another there).
 - Retail acts on the press or the release by the game's "cast on key down" option; both are handled.
 
 ## Out of scope

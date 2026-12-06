@@ -6,9 +6,12 @@
         a guild invite, a /who, a whisper, or the bulk actions' next step, one per key press. A key press is the
         hardware event the game asks for. Its name is BINDING_NAME_CLICK GuildOSQueueNext:LeftButton
         (UI/ActionQueue.lua).
+        CLICK GuildOSBulkNext:LeftButton: the bulk actions' Next (UI/BulkPanel.lua), one press per step. While a
+        queue waits, the Bulk actions panel also binds its own key (F8 by default) as an override binding.
     -->
     <Binding name="GUILDOS_TOGGLE" header="GUILDOS" category="ADDONS">
         GuildOS:ToggleRoster()
     </Binding>
     <Binding name="CLICK GuildOSQueueNext:LeftButton" category="ADDONS"/>
+    <Binding name="CLICK GuildOSBulkNext:LeftButton" category="ADDONS"/>
 </Bindings>

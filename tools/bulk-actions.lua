@@ -311,13 +311,95 @@ check(BA:Start({ days = 30 }, "remove", true, shown) and #BA:Queue().items == #s
       "the queue is the list the dialog showed, not one made again")
 BA:Stop()
 
--- WoW: Forever: the line goes to the copy box. A surname goes as /w takes it, the hyphen for the space.
+-- WoW: Forever: a surname goes as the roster spells it, space kept (measured in game 2026-12-06: `/gdemote First
+-- Last` from a secure button demoted; the hyphen is ignored by the server there).
 GuildOS.Client.game, GuildOS.Client.isAnniversary, GuildOS.Client.has.surnames = "FOREVER", false, true
-check(Compat.GuildRankCommand("promote", "Chehul Druida") == "/gpromote Chehul-Druida", "a Forever surname")
+check(Compat.GuildRankCommand("promote", "Chehul Druida") == "/gpromote Chehul Druida", "a Forever surname keeps its space")
+check(Compat.GuildRankCommand("demote", "Chehul-Druida") == "/gdegradar Chehul Druida"
+      and Compat.GuildRankCommand("remove", "Chehul Druida-Realm") == "/gremove Chehul Druida",
+      "a chat spelling and a realm suffix go back to the roster's name")
+check(Compat.GuildRankCommand("promote", "Bob") == "/gpromote Bob", "a name without a surname as it is")
+check(Compat.GuildRankCommand("promote", "Ana Lima Costa") == nil and Compat.GuildRankCommand("promote", "  ") == nil,
+      "more than one space, or nothing at all, writes no line")
 check(Compat.GuildRankCommand("promote", "Chehul;Druida") == nil and Compat.GuildRankCommand("promote", "a/b") == nil,
       "a ; or a / never reaches the line")
--- The copy box (ADR-0046): from Start, one member at a time, never a chat line per step, on to the next by itself
--- when the roster shows the change; Skip, Stop, Retry and /gos bulk next drive the same box.
+-- /ginvite stays typed on Forever (#256); the rank commands run from the secure button there.
+check(Compat.SecureGuildMacro("invite") == false and Compat.SecureGuildMacro("promote") and Compat.SecureGuildMacro("demote")
+      and Compat.SecureGuildMacro("remove"), "Forever: the rank lines on the button, /ginvite never")
+check(Compat.GuildRankCommand("invite", "Bob") == nil, "the bulk line is never a /ginvite")
+printed = {}
+check(Compat.GuildInvite("Bob") == false and said("/ginvite Bob"), "a guild invite on Forever is shown to type")
+check(Compat.SecureGuildBatch(), "Forever: several members a press")
+
+-- ── Forever: the secure button, batched ──
+-- Each press: as many members as fit in one macrotext (255), one line each, one rank step per member.
+local longRoster = { { "Arthas", 1, 60, true } }
+for i = 1, 20 do
+  longRoster[#longRoster + 1] = { string.format("Membro%02d Sobrenomelongo", i), 3, 60, false, 40 + i }
+end
+setRoster(longRoster)
+printed, boxSteps = {}, {}
+check(BA:Start({ days = 30 }, "demote") and not BA:Typed() and #boxSteps == 0, "Forever: a queue starts on the button, no box")
+check(BA:HotkeyWanted() == "F8", "the key for Next is F8 while the queue waits")
+local text = BA:Arm(false)
+local nLines = 0
+for _ in text:gmatch("[^\n]+") do nLines = nLines + 1 end
+local lineLen = #"/gdegradar Membro01 Sobrenomelongo"
+check(#text <= 255 and nLines == math.floor((255 + 1) / (lineLen + 1)) and nLines > 1,
+      "one press packs as many lines as fit in 255 characters (" .. nLines .. ")")
+check(text:find("/gdegradar Membro20 Sobrenomelongo", 1, true) == 1, "longest offline first, the surname with its space")
+BA:AfterClick(false)
+q = BA:Queue()
+check(BA:Counts().sent == nLines and q.items[nLines + 1].status == "pending", "the press sent exactly those members")
+local second = BA:Arm(false)
+check(second and not second:find("Membro20", 1, true) and select(2, second:gsub("\n", "")) + 1 <= nLines,
+      "the next press takes the next members, never one still waiting for the roster")
+BA:AfterClick(false)
+-- The roster shows the first press's members demoted: done.
+for i = 2, #roster do if roster[i][1]:find("Membro2") or roster[i][1]:find("Membro1[3-9]") then roster[i][2] = 4 end end
+BA:Confirm()
+check(BA:Counts().done >= nLines, "members advance as the roster confirms")
+BA:Stop()
+check(BA:HotkeyWanted() == nil, "no key once the queue stops")
+-- One step per member per press: the same member twice in a queue goes once a press.
+setRoster({ { "Arthas", 1, 60, true }, { "Chehul Druida", 3, 60, false, 40 }, { "Bob", 3, 60, false, 45 } })
+local twice = BA:ListFor({ key("Chehul Druida"), key("Bob") })
+twice[#twice + 1] = twice[2]
+check(BA:StartList("demote", twice) and #BA:Queue().items == 3, "a list with Chehul Druida twice")
+text = BA:Arm(false)
+check(text == "/gdegradar Bob\n/gdegradar Chehul Druida", "one press: each member once (" .. tostring(text) .. ")")
+BA:AfterClick(false)
+BA:Stop()
+-- Toward a rank two steps away: one step a press, the next only once the roster shows the first.
+setRoster({ { "Arthas", 1, 60, true }, { "Chehul Druida", 2, 60, false, 40 } })
+check(BA:StartOne("demote", key("Chehul Druida"), 4), "Chehul Druida toward the last rank")
+check(BA:Arm(false) == "/gdegradar Chehul Druida", "the first press: one step")
+BA:AfterClick(false)
+check(BA:Arm(false) == nil, "no second line for the same member before the roster shows the first")
+roster[2][2] = 3
+BA:Confirm()
+check(BA:Arm(false) == "/gdegradar Chehul Druida", "the roster shows it: the next press takes the next step")
+BA:AfterClick(false)
+BA:Stop()
+-- A block raised while a batched press runs: nobody of the press is marked sent, the copy box takes over.
+setRoster(longRoster)
+for i = 2, #roster do roster[i][2] = 3 end
+BA:Start({ days = 30 }, "demote")
+printed, boxSteps = {}, {}
+check(BA:Arm(false):find("\n", 1, true), "a batched press armed")
+BA:OnBlocked("MACRO_ACTION_BLOCKED", "C_GuildInfo.Demote")
+BA:AfterClick(false)
+check(BA:Typed() and lastBox() and lastBox().item.name == "Membro20 Sobrenomelongo"
+      and lastBox().line == "/gdegradar Membro20 Sobrenomelongo" and BA:Counts().sent == 1,
+      "blocked: typed mode, the copy box on the first member, the rest still pending")
+check(not said("Sent "), "no 'sent' line for the blocked press")
+check(BA:HotkeyWanted() == nil, "no key while the copy box is the way")
+BA:Stop()
+SLASH_GUILD_DEMOTE1 = nil
+
+-- The copy box (ADR-0046), the fallback once a click was blocked: from Start, one member at a time, never a chat
+-- line per step, on to the next by itself when the roster shows the change; Skip, Stop, Retry and /gos bulk next
+-- drive the same box.
 setRoster({ { "Arthas", 1, 60, true }, { "Bob", 4, 60, false, 45 }, { "Chehul Druida", 4, 60, false, 40 } })
 printed, boxSteps = {}, {}
 check(BA:Start({ days = 30 }, "promote"), "Forever: a queue starts")
@@ -338,7 +420,7 @@ roster[2][2] = 3
 BA:Confirm()
 st = lastBox()
 check(BA:Queue().items[1].status == "done" and st and st.item.fullName == "Chehul Druida"
-      and st.line == "/gpromote Chehul-Druida" and st.pos == 2, "done: the box moves to the next, a surname as /w takes it")
+      and st.line == "/gpromote Chehul Druida" and st.pos == 2, "done: the box moves to the next, the surname with its space")
 check(#printed == 0, "still no chat line")
 -- /gos bulk next and Next show the same member again, never the one after.
 BA:Command("next")
@@ -368,8 +450,10 @@ check(BA:Queue().items[1].status == "sent", "a member in the box is not retried"
 -- Never the protected call (the stubs raise), and no line for a name that could carry a second command.
 check(Compat.GuildRankCommand("promote", "Chehul;Druida") == nil, "a ; never reaches the line")
 BA:Stop()
+GuildOS.State.bulk.typed = nil
 GuildOS.Client.game, GuildOS.Client.isAnniversary, GuildOS.Client.has.surnames = "ANNIVERSARY", true, false
 roster[2][2] = 4
+check(not Compat.SecureGuildBatch() and Compat.SecureGuildMacro("invite"), "elsewhere one member a press, as before")
 
 -- Elsewhere a typed command only says who is next: it may not run the game's command.
 BA:Start({ days = 30 }, "promote")
@@ -494,6 +578,43 @@ do
   check(not b.shown and b.parent ~= slot, "combat starts: it leaves the window")
   events.PLAYER_REGEN_ENABLED.OnEvent(nil, "PLAYER_REGEN_ENABLED")
   check(b.shown and b.parent == slot, "combat ends: back in its slot")
+  -- The key for Next: an override binding on the panel's own frame while a queue waits, out of combat only.
+  local overrides = {}
+  SetOverrideBindingClick = function(owner, prio, k, btn, mouse)
+    check(not combat, "never bound in combat")
+    overrides[k] = { owner = owner, prio = prio, btn = btn, mouse = mouse }
+  end
+  ClearOverrideBindings = function(owner)
+    check(not combat, "never cleared in combat")
+    for k, o in pairs(overrides) do if o.owner == owner then overrides[k] = nil end end
+  end
+  local keepGame, keepSur = GuildOS.Client.game, GuildOS.Client.has.surnames
+  GuildOS.Client.game, GuildOS.Client.has.surnames = "FOREVER", true
+  setRoster({ { "Arthas", 1, 60, true }, { "Bob", 4, 60, false, 45 }, { "Cid", 4, 60, false, 50 } })
+  BA:Start({ days = 30 }, "promote")
+  local o = overrides.F8
+  check(o and o.btn == "GuildOSBulkNext" and o.mouse == "LeftButton" and o.prio == true and o.owner ~= b
+        and BN.BoundKey() == "F8", "a queue waits: F8 clicks Next (an override on the panel's own frame)")
+  events.PLAYER_REGEN_DISABLED.OnEvent(nil, "PLAYER_REGEN_DISABLED")
+  check(overrides.F8 == nil and BN.BoundKey() == nil, "combat starts: the key is dropped before the lockdown")
+  combat = true
+  BA:Refresh()
+  check(overrides.F8 == nil, "nothing bound during the fight")
+  combat = false
+  events.PLAYER_REGEN_ENABLED.OnEvent(nil, "PLAYER_REGEN_ENABLED")
+  check(overrides.F8 ~= nil, "after the fight: bound again")
+  BA:SetHotkey("F10")
+  check(overrides.F8 == nil and overrides.F10 ~= nil, "another key chosen in the panel: that one")
+  BA:SetHotkey(BA.HOTKEY_OFF)
+  check(next(overrides) == nil, "off: no key")
+  BA:SetHotkey("F8")
+  BA:Arm(false); BA:AfterClick(false)
+  check(BA:Counts().pending == 0 and overrides.F8 == nil, "every member sent: the key goes")
+  BA:Start({ days = 30 }, "promote")
+  check(overrides.F8 ~= nil, "a new queue: back")
+  BA:Stop()
+  check(next(overrides) == nil, "Stop: the key goes")
+  GuildOS.Client.game, GuildOS.Client.has.surnames = keepGame, keepSur
   local panelSrc = io.open(ADDON .. "/UI/BulkPanel.lua"):read("*a")
   check(panelSrc:find("refresh = function()\n        -- Docked at every refresh", 1, true)
     and panelSrc:find('panel:HookScript("OnShow", function() dock() end)', 1, true),
@@ -508,6 +629,7 @@ check(BA.MarkKind(nil, nil) == nil and BA.MarkKind({ status = "skipped" }, nil) 
 local it = { status = "sent" }
 check(BA.MarkKind(it, it) == "next" and BA.MarkKind(it, nil) == "sent", "the focused member is 'next'")
 GuildOS.Client.game = "FOREVER"
+GuildOS.State.bulk.typed = true   -- the copy box (a click was blocked): the marks are its companion
 setRoster({ { "Arthas", 1, 60, true }, { "Bob", 4, 60, false, 45 }, { "Cid", 4, 60, false, 50 }, { "Dan", 4, 60, false, 40 } })
 boxSteps = {}
 BA:Start({ days = 30 }, "promote")
@@ -608,6 +730,11 @@ do
   GuildFrameButton2, GuildFrameButton2Name = row(3, "Cid")
   GuildFrameButton3, GuildFrameButton3Name = row(1, "Arthas")
   local GMk = GuildOS.BulkGuildMarks
+  check(GMk.Supported(), "the classic panel's rows exist: the opt-in is offered")
+  local keepRow = GuildFrameButton1
+  GuildFrameButton1 = nil
+  check(not GMk.Supported(), "no known rows (Forever's Blizzard_Communities): the opt-in is not offered")
+  GuildFrameButton1 = keepRow
   GMk.Sync()
   check(#GMk.Labels() == 0, "off: nothing drawn")
   BA:SetGuildMarks(true)
@@ -635,5 +762,6 @@ do
   GuildOS.Compat.After, GuildOS.RecordError = keepAfter, keepRecord
 end
 GuildOS.Client.game = "ANNIVERSARY"
+GuildOS.State.bulk.typed = nil
 
 print("bulk-actions: " .. checks .. " checks passed")

@@ -660,8 +660,9 @@ Removed: `Compat.NewTimer`.
 | `BulkActions:Allowed(action)` / `:Preview(raw, action)` | The rank's right (Compat.CanGuild*); who the rules pick now, and why not |
 | `BulkActions:Start(raw, action, confirmed)` / `:StartAndSay(...)` / `:Stop()` / `:Skip()` | The queue (session state); a removal only confirmed |
 | `BulkActions:Current()` / `:Counts()` / `:NextLabel()` / `:Queue()` | The next member, read again from the roster (who left or changed rank is skipped) |
-| `BulkActions:Arm(down)` / `:AfterClick(down)` | The secure Next button's PreClick (the one line this click runs) and PostClick |
-| `BulkActions:Typed()` / `:CommandNext()` / `:Command(rest)` | Whether the line goes to the copy box to type (Forever, or a blocked click); `/gos bulk` next, skip, stop |
+| `BulkActions:Arm(down)` / `:AfterClick(down)` | The secure Next button's PreClick (this press's lines: one member, or on Forever as many as fit in 255 characters, `_Batch`) and PostClick |
+| `BulkActions:HotkeySetting()` / `:SetHotkey(key)` / `:HotkeyWanted()` | The key for Next (`bulkHotkey`, F8 by default, `HOTKEYS` or `HOTKEY_OFF`); the key to bind now (a queue waiting, not typed, out of combat), bound by UI/BulkPanel.lua as an override |
+| `BulkActions:Typed()` / `:CommandNext()` / `:Command(rest)` | Whether the line goes to the copy box to type (a blocked click, or Compat.SecureGuildMacro false); `/gos bulk` next, skip, stop |
 | `BulkActions:Confirm()` / `:OnBlocked(event, arg1)` | GUILD_ROSTER_UPDATE: a change the roster shows is done and logged once; a block right after a click turns typed mode on |
 
 | `BulkActions.Toward(rank, action, target)` / `.GroupMatch(members, group, mainKey, action, target, ctx)` | Pure (#424): a step left toward the target rank; a group's alts (never the main) short of it that Eligible allows |
@@ -737,8 +738,8 @@ Removed: `Compat.NewTimer`.
 AltAutoDetect (#424): `Overruled(p, entries)` (a newer officer tombstone or link elsewhere ends a claim), `UnlinkAnswered(p, entries)` (a member's own waiting unlink ends on a tombstone or a newer officer link), `Overlay(links)` (claims and waiting unlinks), `OnOfficerLinks()` (a claim goes only applied or overruled).
 
 UI: `UI/BulkPanel.lua` — `GuildOS:BuildBulkSub(panel)`, the secure `GuildOSBulkNext` button (docked out of combat only).
-Compat (#420): `CanGuildPromote/Demote/Remove`, `MyGuildRankIndex`, `GuildRankCommand(action, name)`, `SecureGuildMacro`,
-`SecureClicks(button)`, `SecureClickActs(down)`, `SetSecureMacro(button, text)`.
+Compat (#420): `CanGuildPromote/Demote/Remove`, `MyGuildRankIndex`, `GuildRankCommand(action, name)` (a Forever surname with its space), `SecureGuildMacro(action)` (false only for "invite" on Forever),
+`SecureGuildBatch()`, `MACRO_TEXT_MAX`, `SecureClicks(button)`, `SecureClickActs(down)`, `SetSecureMacro(button, text)`, `SetOverrideClick(owner, key, button)`, `ClearOverrides(owner)`.
 
 ---
 
