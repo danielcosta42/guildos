@@ -1497,8 +1497,10 @@ function Family:Forward(name, toGuild)
     if ready then
         sent = true
         self._fwdNext = t + wait + Family.SENDER_GAP + 0.5
-        local function go() Family:Send("fwd", { full, ti }, "NORMAL") end
-        if wait > 0 then GuildOS.Compat.After(wait, go) else go() end
+        -- Always from a timer, never inside the click or command: Compat.ChannelAddonOK vouches for a timer's addon
+        -- message on the channel, and on WoW: Forever /gos debug probe channel measured the command's not sent while
+        -- the timer's came back (GuildOSDB.probeChannel { click = false, heard = { timer = true } }).
+        GuildOS.Compat.After(wait, function() Family:Send("fwd", { full, ti }, "NORMAL") end)
     elseif why == "addon" or why == "held" then
         -- A line of the channel goes from this key press or click only: it cannot wait for the sender's gap.
         if wait > 0 then

@@ -1028,7 +1028,8 @@ fire("PLAYER_ENTERING_WORLD")
 runTimers(130)
 check(F:Active() and not F:Full() and not F:Redirect() and F:CanForward(), "(8) the main is not full; its officer may send by hand")
 local n8 = #env.addon
-check(F:Forward("Recruta-Realm") == true, "(8) Forward says the job went")
+check(F:Forward("Recruta-Realm") == true and #env.addon == n8, "(8) Forward says the job went, never sent inside the click")
+runTimers(env.clock)
 check(env.addon[n8 + 1] and env.addon[n8 + 1].text:find("^1\tfwd\t3\t1\t0\tRecruta%-Realm\t2$"),
   "(8) a \"fwd\" job on the family channel: the whole name and the branch's index")
 local function printedHas(s) for _, p in ipairs(env.printed) do if p:find(s, 1, true) then return true end end return false end
@@ -1043,7 +1044,10 @@ env.clock = env.clock + 10
 F:SetForwardWhispers(true)
 n8 = #env.addon
 F:HandleCommand("send Outro-Realm netos da horda")
-check(env.addon[n8 + 1] and env.addon[n8 + 1].text:find("^1\tfwd\t3\t1\t0\tOutro%-Realm\t2$"), "(8) /gos family send <name> <guild>")
+runTimers(env.clock)
+local outro = false
+for i = n8 + 1, #env.addon do if env.addon[i].text:find("^1\tfwd\t3\t1\t0\tOutro%-Realm\t2$") then outro = true end end
+check(outro, "(8) /gos family send <name> <guild>")
 check(printedHas("Sent Outro-Realm to " .. BRANCH .. "'s officers (Neta)."), "(8) and told which officers of it were heard")
 local w
 for _, s in ipairs(env.sent) do if s.chatType == "WHISPER" then w = s end end
@@ -1055,6 +1059,7 @@ env.clock = env.clock + 10
 n8 = #env.addon
 F:Forward("Um-Realm", BRANCH)
 F:Forward("Dois-Realm", BRANCH)
+runTimers(env.clock)
 check(#env.addon == n8 + 1, "(8) a second name at once waits its turn")
 runTimers(env.clock + F.SENDER_GAP + 1)
 local dois = false
@@ -1094,6 +1099,7 @@ check(root.items[1] == "-" and entry and entry.text == "Send to family guild" an
 env.clock = env.clock + 10
 n8 = #env.addon
 entry.items[1].fn()
+runTimers(env.clock)
 check(env.addon[n8 + 1] and env.addon[n8 + 1].text:find("^1\tfwd\t3\t1\t0\tRecruta%-Outro\t2$"), "(8) its click sends the name with its realm")
 env.joined[F:ChannelName()] = nil
 n8 = #env.addon
@@ -1195,6 +1201,18 @@ GuildOS.Compat.InChatLockdown = lockdown
 F:_OnNotice("THROTTLED", "7. " .. F:ChannelName())
 check(F:Throttled() and F:Forward("Quatro-Realm") == false and #channelSent() == nS
   and printedHas("Quatro-Realm could not be sent: the family channel is busy."), "(8) the server said too fast: told so")
+env.clock = env.clock + 10
+-- Daniel's probe on WoW: Forever: the command's message not sent, the timer's came back. The addon message goes,
+-- and only from a timer, never inside the command or click.
+GuildOSDB.probeChannel = { timer = true, click = false, heard = { timer = true, click = false }, build = GuildOS.Client.build }
+env.clock = env.clock + GuildOS.Compat.CHANNEL_HOLD_MAX   -- past the hold the throttle notice above set
+nA, nS = #env.addon, #channelSent()
+check(GuildOS.Compat.ChannelAddonOK() and F:Forward("Seis-Realm") == true and #env.addon == nA and #channelSent() == nS,
+  "(8) WoW: Forever, the probe heard a timer's: nothing sent inside the command")
+runTimers(env.clock)
+check(env.addon[nA + 1] and env.addon[nA + 1].channel == "CHANNEL" and env.addon[nA + 1].text:find("\tfwd\t.*\tSeis%-Realm\t2$")
+  and #channelSent() == nS, "(8) and the addon message goes from the timer")
+GuildOSDB.probeChannel = nil
 env.clock = env.clock + 10
 env.joined[F:ChannelName()] = nil
 check(F:Forward("Cinco-Realm") == false and #channelSent() == nS
