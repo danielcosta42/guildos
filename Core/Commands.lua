@@ -451,6 +451,9 @@ local function handleCommand(msg)
         else
             GuildOS:Print(L["Usage: /gos cta [worldboss|pvp|defend|event|rally] [message]"])
         end
+    elseif msg == "family" and GuildOS.Family and GuildOS.Family:Active() and GuildOS.UI:GetFeature("family") then
+        -- /gos family alone opens the Family tab (ADR-0048); its words (status, join, gchat, send) stay below.
+        GuildOS.UI:OpenWindow("family")
     elseif msg == "family" or msg:match("^family%s") then
         -- The guild family (site spec 127): its status, its channel again, the shared /g's switch.
         if GuildOS.Family then

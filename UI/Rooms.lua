@@ -26,6 +26,8 @@ UI.ROOMS = {
         { id = "cta",      label = L["Call to Arms"], feature = "guild", sub = "cta" },
         { id = "chat",     label = L["Chat"],         feature = "guild", sub = "chat" },
         { id = "alliance", label = L["Alliance"],     feature = "alliance", sub = "hall" },
+        -- The guild family's health, channel and forwarded recruits (ADR-0048), while this guild is in one.
+        { id = "family",   label = L["Family"],       feature = "family" },
         { id = "veil",     label = L["Secret Santa"], feature = "winterveil" },
         { id = "recruit",  label = L["Recruitment"],  feature = "recruitment", members = true },
     } },
