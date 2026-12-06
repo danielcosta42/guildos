@@ -3,10 +3,8 @@
 -- What's new opens with them at the first login with this version (Modules/Onboarding.lua).
 ----------------------------------------------------------------------
 GuildOS.RELEASE_NOTES = {
-    version = "2.10.0",
+    version = "2.10.1",
     lines = {
-        "WoW: Forever bulk actions: Next (or F8) now promotes, demotes or removes several members per press",
-        "Bulk actions: choose the key for Next (F6 to F12, or off) in the Bulk actions panel",
-        "Bulk actions: if the game blocks a press, a copy box shows each member's line to copy and moves on by itself"
+        "Calendar: players who were offline when others signed up now receive those signups when the event catches up at login."
     },
 }

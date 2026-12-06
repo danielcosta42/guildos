@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.10.1] - 2026-12-06
+
+### Fixed
+- Calendar: players who were offline when others signed up now receive those signups when the event catches up at login.
+
+
 ## [2.10.0] - 2026-12-06
 
 ### Added
