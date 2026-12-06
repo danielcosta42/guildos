@@ -1438,3 +1438,19 @@ Atlases are named by ELEMENT (`UI-Frame-Metal-CornerTopLeft`); Forever resolves 
 | `Birthdays:CheckAnnounce(now)` | An officer's /g line (setting `birthdayAnnounce`, off): claim, wait, say unless said or a lower name claimed; `said` kept by every client in `db.birthdaySaid` |
 | `Birthdays:Backfill()` / `:PublishSelf()` / `:Departed(present)` | Officers re-send all, a member their own at login; whoever leaves takes theirs along |
 | `GameCalendar:PutNextBirthday()` / `Compat.CalendarCreateGuildAnnouncement(spec)` | WoW: Forever: the next birthday of the month into the game's calendar, one click each |
+
+## The Family tab — FamilyHealth.lua, UI/FamilyPanel.lua (ADR-0048)
+
+| Function | Notes |
+|---|---|
+| `FamilyHealth.Percent` / `.Outdated` / `.Version` / `.Nonce` / `.NewNonce` | Pure: percent of the cap; a version older than ours (nil: can't tell); an answer's version and a ping's nonce held to their shapes |
+| `FamilyHealth.PongFields` / `.ReadPong` | Pure: the "pong" fields (nonce, addon version, auto-invite, members, family key version) and their reading |
+| `FamilyHealth.CanEditFamily(fam, guild, rank)` | Pure: the permission gate, a guild master (rank 0) of a family guild; officers read-only |
+| `FamilyHealth.BuildRows(fam, d)` / `.Alerts(rows, o)` | Pure: one row a guild (members of cap and source, GM, officers heard, last officer heard, versions, auto-invite); the alerts (full, quiet, noinvite) |
+| `FamilyHealth.LogAdd` / `.LogSet` / `.LogExpire` / `.SameName` | Pure: the forwarded recruits' log, capped at LOG_MAX and LOG_TTL; a took names the entry; open past LOST_AFTER reads lost |
+| `FamilyHealth:Rows()` / `:CurrentAlerts(rows)` / `:Channel()` / `:Source()` / `:Shown()` / `:Routing()` / `:Target()` / `:CanEdit()` / `:Log()` / `:CanHear()` | What the tab reads; `Source` is /gos family status's first facts (site/relay, key version, ended at vN) |
+| `FamilyHealth:Pref(k)` / `:SetPref(k, v)` / `:AutoInvite()` / `:SetAutoInvite(on)` | The alert thresholds (`fullPct` 95, `quietDays` 3, clamped; db.familyHealth.prefs); this guild's auto-invite switch |
+| `FamilyHealth:TestPath()` / `:Ping()` / `:_OnPing` / `:_OnPong` | The test path from a click (timer addon message, else the "~" line), one a PING_GAP; officers answer by themselves from a timer |
+| `FamilyHealth:Snapshot()` / `:Initialize()` | Officers heard into db.familyHealth.seen; chains Family's "took", wraps Family:Forward and Recruitment:FamilyInvite for the log, adds "ping" to Family.LINE_KINDS |
+| `Family.LINE_KINDS` / `Family:JoinError()` | The kinds a channel line may carry (`fwd`, plus FamilyHealth's `ping`); the channel's refusal in force, read-only |
+| `GuildOS:CreateFamilyPanel(parent)` | The Salão's Family (feature `family`, `/gos family` alone): Guilds, Alerts, Family channel (Rejoin, Test path), Forwarded recruits, This character, Family-wide routing |

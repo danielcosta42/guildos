@@ -115,6 +115,14 @@ UI:RegisterFeature({
     build = function(c, win) GuildOS:CreateAlliancePanel(c, win) end,
 })
 
+-- The guild family (ADR-0048): its guilds' health, the channel, the forwarded recruits and the test path. Every
+-- client of a family guild; what changes something is the officers' (and the family-wide routing the site's).
+UI:RegisterFeature({
+    id = "family", label = L["Family"], order = 62,
+    condition = function() return GuildOS.FamilyHealth ~= nil and GuildOS.FamilyHealth:Shown() end,
+    build = function(c, win) GuildOS:CreateFamilyPanel(c, win) end,
+})
+
 -- An officer's view has sub-tabs; Trials only for officers, while its feature is on (issue #367).
 UI:RegisterFeature({
     id = "recruitment", label = L["Recruitment"], order = 70,
