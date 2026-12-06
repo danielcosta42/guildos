@@ -82,6 +82,7 @@ Family.HI_DELAY   = 25      -- and before saying hello on the channel
 Family.ANSWER_MAX = 4
 Family.ASK_GAP    = 30
 Family.GONE_TELL  = 30 * 86400
+Family.FWD_SAME   = 120     -- seconds a forward of one name from one sender is the same job (it comes two ways)
 Family.SENDER_GAP = 2       -- seconds between two addon messages of one kind from one sender
 Family.HEARD_MAX  = 1000
 Family.ALT_MAX    = 10      -- characters a "hi" names
@@ -495,6 +496,21 @@ function Family:Sender(sender, gi, rank)
     if ours ~= nil then return self._mineEntry, ours end
     if g.name == self._mineEntry then return nil end
     return g.name, rank
+end
+
+-- Whether a forward's sender is an officer of the family. The main's own threshold where we are the main; a branch
+-- knows none (MainOfficerMax's 1), so a sender of the main may say it (`said`, the job's third field): its rank is
+-- its own word already, and the job still waits for this officer's click. Without it a main officer of rank 2 under
+-- a threshold of 2 could send (CanForward) and every branch dropped the job.
+function Family:ForwardFromOfficer(sender, gi, rank, said)
+    local fam = self:Get()
+    local guild, r = self:Sender(sender, gi, rank)
+    if not (fam and guild) then return false end
+    local max = self:MainOfficerMax()
+    if not self:IsMain() and guild == fam.main then
+        max = math.max(max, int(tonumber(said), 0, Family.RANKS - 1) or 0)
+    end
+    return Family.IsOfficerRank(fam, guild, r, max)
 end
 
 -- Whether a family message's sender is an officer of the family, by the rank Family:Sender gave.
@@ -1353,7 +1369,14 @@ function Family:_OnInvite(sender, guild, rank, fields, gi, forward)
     if forward then
         local target = fam.guilds[tonumber(fields[2]) or 0]
         if not target or target.name ~= self._mineEntry or guild == self._mineEntry then return end
-        if not self:IsOfficerByName(sender, gi, rank) then return end
+        if not self:ForwardFromOfficer(sender, gi, rank, fields[3]) then return end
+        -- The same job comes twice, as an addon message and as a line (Family:Forward): taken once.
+        local t, slot = clock(), link().Speaker(sender) .. "\0" .. name:lower()
+        self._fwdSeen = self._fwdSeen or {}
+        if self._fwdSeen[slot] and t - self._fwdSeen[slot] < Family.FWD_SAME then return end
+        self._fwdSeenN = (self._fwdSeenN or 0) + 1
+        if self._fwdSeenN > Family.HEARD_MAX then self._fwdSeen, self._fwdSeenN = {}, 1 end
+        self._fwdSeen[slot] = t
         from = guild
         asker = asker .. " (" .. guild .. ")"
     else
@@ -1446,18 +1469,63 @@ function Family.ParseSend(fam, text, surnames)
     return table.concat(words, " ", 1, n), rest
 end
 
--- The player's switch (Settings › Chat, shown to family officers): whether a forward whispers the player where they
--- go. OFF by default: the officer may want to tell them in their own words, or already did.
+-- The officer's switch, this character's (GuildOSDB.familyWhisper[character]): whether a forward whispers the player
+-- where they go. Ticked where the send happens (the join requests' Send menu, the right-click menu, /gos family send
+-- -w | -nw) and in Settings › Chat. OFF by default: the officer may want to tell them in their own words. Before it was
+-- per character, the guild's switch (db.familyPrefs.forwardWhisper) said it: still read until this character sets its own.
+local function charKey() return GuildOS:GetPlayerKey(GuildOS.Compat.PlayerName(), GuildOS:RealmName()) end
 function Family:ForwardWhispers()
+    local per = type(GuildOSDB) == "table" and type(GuildOSDB.familyWhisper) == "table" and GuildOSDB.familyWhisper[charKey()]
+    if per ~= nil then return per == true end
     local db = GuildOS.db
     return db ~= nil and type(db.familyPrefs) == "table" and db.familyPrefs.forwardWhisper == true
 end
 
 function Family:SetForwardWhispers(on)
+    if type(GuildOSDB) ~= "table" then return end
+    GuildOSDB.familyWhisper = type(GuildOSDB.familyWhisper) == "table" and GuildOSDB.familyWhisper or {}
+    GuildOSDB.familyWhisper[charKey()] = on and true or false
+end
+
+-- The officers' own whisper text (Settings › Chat), the guild's: nil for the default. %s is our guild, then the guild
+-- the player goes to.
+Family.WHISPER_MAX = 200
+function Family:WhisperTemplate()
+    local db = GuildOS.db
+    local t = db and type(db.familyPrefs) == "table" and db.familyPrefs.whisperText
+    return type(t) == "string" and t ~= "" and t or nil
+end
+
+function Family:SetWhisperTemplate(text)
     local db = GuildOS.db
     if not db then return end
     db.familyPrefs = type(db.familyPrefs) == "table" and db.familyPrefs or {}
-    db.familyPrefs.forwardWhisper = on and true or nil
+    text = type(text) == "string" and strtrim((text:gsub("[|%c]", ""))) or ""
+    db.familyPrefs.whisperText = text ~= "" and GuildOS:CutBytes(text, Family.WHISPER_MAX) or nil
+end
+
+-- Pure. The whisper from a template: each %s takes the next of (mine, target), %% is a percent sign, any other % stays
+-- as typed (an officer's text never breaks a format). Never a bar, nothing past the game's 255 bytes.
+function Family.WhisperText(tpl, mine, target)
+    local args, i = { tostring(mine or ""), tostring(target or "") }, 0
+    local out = tostring(tpl or ""):gsub("%%(.?)", function(c)
+        if c == "s" then i = i + 1; return args[i] or "" end
+        if c == "%" then return "%" end
+        return "%" .. c
+    end)
+    return GuildOS:CutBytes((out:gsub("[|%c]", "")), 255)
+end
+
+-- What a forward whispers the player: the officers' text, else the default (that ours is full, where it is).
+function Family:WhisperFor(target)
+    local fam, mine = self:Get(), self._mineEntry
+    local tpl = self:WhisperTemplate()
+    if not tpl then
+        tpl = (fam and fam.full and mine == fam.main and target ~= fam.main)
+            and L["Hi! %s is full, so I've passed your request to %s; an officer there will invite you."]
+            or L["Hi! I've passed your request from %s to %s, a guild of the same family; an officer there will invite you."]
+    end
+    return Family.WhisperText(tpl, mine, target)
 end
 
 -- Sends `name` to `toGuild`'s officers (Family.ForwardTarget's default when nil): a job on the family channel they
@@ -1466,7 +1534,8 @@ end
 -- is told what happened, honestly: sent and who of that guild was heard, sent with nobody of it heard (then that who
 -- is online cannot be told, never that nobody is), or not sent and why
 -- (not in the channel, the channel too busy, chat held by the game). Whether the job went.
-function Family:Forward(name, toGuild)
+-- `whisper`: true or false for this send (and remembered, Family:SetForwardWhispers), nil for the switch as it is.
+function Family:Forward(name, toGuild, whisper)
     local fam = self:Get()
     if not fam then
         GuildOS:Print(L["This guild is in no family."])
@@ -1494,18 +1563,24 @@ function Family:Forward(name, toGuild)
     local t = clock()
     local wait = math.max(0, (self._fwdNext or 0) - t)
     local sent = false
+    -- The main's officer threshold as this client knows it: a branch's officers read it from the job (Family:_OnInvite).
+    local job = { full, ti, self:MainOfficerMax() }
     if ready then
         sent = true
         self._fwdNext = t + wait + Family.SENDER_GAP + 0.5
         -- Always from a timer, never inside the click or command: Compat.ChannelAddonOK vouches for a timer's addon
         -- message on the channel, and on WoW: Forever /gos debug probe channel measured the command's not sent while
         -- the timer's came back (GuildOSDB.probeChannel { click = false, heard = { timer = true } }).
-        GuildOS.Compat.After(wait, function() Family:Send("fwd", { full, ti }, "NORMAL") end)
+        GuildOS.Compat.After(wait, function() Family:Send("fwd", job, "NORMAL") end)
+        -- And the line from this key press too: the probe only heard the sender's OWN timer message come back, and in
+        -- game (v2.9.21) an officer of the other guild never got a job sent that way. The line reaches every client
+        -- the family's /g reaches; the receiver takes one of the two (Family:_OnInvite).
+        if wait == 0 then self:SayJob("fwd", job) end
     elseif why == "addon" or why == "held" then
         -- A line of the channel goes from this key press or click only: it cannot wait for the sender's gap.
         if wait > 0 then
             why = "throttled"
-        elseif self:SayJob("fwd", { full, ti }) then
+        elseif self:SayJob("fwd", job) then
             sent = true
             self._fwdNext = t + Family.SENDER_GAP + 0.5
         else
@@ -1531,15 +1606,10 @@ function Family:Forward(name, toGuild)
         GuildOS:Print(string.format(L["Sent %s to %s's officers on the family channel. This client cannot tell which of them are online: if nobody invites them, ask an officer of %s."],
             shown, target, target))
     end
+    if whisper ~= nil then self:SetForwardWhispers(whisper) end
+    -- From this click or key press, never a timer: WoW: Forever drops a chat line an addon sends from one (#61).
     if sent and self:ForwardWhispers() then
-        local mine = self._mineEntry
-        local reply
-        if fam.full and mine == fam.main and target ~= fam.main then
-            reply = string.format(L["%s is full. You will be invited to %s, the family's other guild."], mine, target)
-        else
-            reply = string.format(L["You will be invited to %s, a guild of the same family as %s: one of its officers will invite you soon."],
-                target, mine)
-        end
+        local reply = self:WhisperFor(target)
         local to = GuildOS:WhisperTarget(full)
         local Q = GuildOS.WhisperQueue
         if Q and Q.SendNow then Q:SendNow(to, reply) else GuildOS.Compat.SendWhisper(reply, to) end
@@ -1555,6 +1625,9 @@ function Family:_PlayerMenu(name)
     for _, g in ipairs(self:OtherGuilds()) do
         items[#items + 1] = { text = g, func = function() Family:Forward(name, g) end }
     end
+    items[#items + 1] = { text = L["Whisper the player where they go"],
+                          check = { get = function() return Family:ForwardWhispers() end,
+                                    set = function(on) Family:SetForwardWhispers(on) end } }
     return { title = L["Send to family guild"], items = items }
 end
 
@@ -1636,11 +1709,13 @@ function Family:HandleCommand(args)
         end
     elseif verb == "send" then
         -- /gos family send <name> [guild]: an officer's hand-off by hand (Family:Forward).
+        local whisper
+        rest = (" " .. (rest or "") .. " "):gsub("%s%-(n?)w%f[%s]", function(n) whisper = n == ""; return " " end)
         local name, guild = Family.ParseSend(self:Get(), rest, GuildOS.Client.has.surnames)
         if not name then
-            GuildOS:Print(L["Usage: /gos family send <name> [guild]"])
+            GuildOS:Print(L["Usage: /gos family send <name> [guild] [-w | -nw]"])
         else
-            self:Forward(name, guild)
+            self:Forward(name, guild, whisper)
         end
     elseif verb == "status" or verb == "" then
         for _, line in ipairs(self:StatusReport()) do GuildOS:Print(line) end

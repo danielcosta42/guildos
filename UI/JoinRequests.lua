@@ -209,14 +209,18 @@ local function Build()
     return f
 end
 
--- The family's other guilds under the Send button (Family:Forward). One guild: sent at once, nothing to choose.
--- Made on the first click, like the roster's menu (issue #493).
+-- The family's other guilds under the Send button (Family:Forward), and the switch that whispers the player where they
+-- go (this character's, Family:ForwardWhispers): a menu even for one guild, so the switch is where the send is. Made on
+-- the first click, like the roster's menu (issue #493).
 local sendMenu
 function GuildOS:ShowFamilySendMenu(anchor, character)
     local Fam = GuildOS.Family
     local guilds = Fam and Fam:OtherGuilds() or {}
-    if #guilds == 1 then Fam:Forward(character, guilds[1]); return end
-    if #guilds == 0 or not UIDropDownMenu_Initialize then return end
+    if #guilds == 0 then return end
+    if not UIDropDownMenu_Initialize then
+        if #guilds == 1 then Fam:Forward(character, guilds[1]) end
+        return
+    end
     sendMenu = sendMenu or CreateFrame("Frame", "GuildOSFamilySendMenu", UIParent, "UIDropDownMenuTemplate")
     UIDropDownMenu_Initialize(sendMenu, function(_, level)
         local info = UIDropDownMenu_CreateInfo()
@@ -228,6 +232,11 @@ function GuildOS:ShowFamilySendMenu(anchor, character)
             info.func = function() Fam:Forward(character, g) end
             UIDropDownMenu_AddButton(info, level)
         end
+        info = UIDropDownMenu_CreateInfo()
+        info.text, info.isNotRadio, info.keepShownOnClick = L["Whisper the player where they go"], true, true
+        info.checked = Fam:ForwardWhispers()
+        info.func = function() Fam:SetForwardWhispers(not Fam:ForwardWhispers()) end
+        UIDropDownMenu_AddButton(info, level)
     end, "MENU")
     ToggleDropDownMenu(1, nil, sendMenu, anchor or "cursor", 0, 0)
 end

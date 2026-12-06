@@ -2358,8 +2358,13 @@ function Compat.ModifyPlayerMenus(entryFor)
         root:CreateDivider()
         local sub = root:CreateButton(spec.title)
         for _, item in ipairs(spec.items) do
-            local func = item.func
-            sub:CreateButton(item.text, function() GuildOS:SafeCall(func) end)
+            local func, check = item.func, item.check
+            if check and sub.CreateCheckbox then
+                sub:CreateCheckbox(item.text, function() return check.get() end,
+                    function() GuildOS:SafeCall(check.set, not check.get()) end)
+            elseif not check then
+                sub:CreateButton(item.text, function() GuildOS:SafeCall(func) end)
+            end
         end
     end
     local took = false
