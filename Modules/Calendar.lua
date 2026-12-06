@@ -1007,7 +1007,10 @@ function Calendar:Rsvp(id, status, role)
         name = GuildOS.Compat.PlayerName(), ts = GetServerTime(),
     }
     if GuildOS.SyncService then
-        GuildOS.SyncService:Publish("event", "rsvp", { id = id, status = status, role = role, class = class })
+        -- `ts` (server time) orders the answers when the catch-up carries them again ("rsvps"); a client before this
+        -- reads the four fields it knows.
+        GuildOS.SyncService:Publish("event", "rsvp",
+            { id = id, status = status, role = role, class = class, ts = e.rsvps[keyOf(GuildOS.Compat.PlayerName())].ts })
     end
     self:Refresh()
 end
@@ -1019,6 +1022,43 @@ end
 ----------------------------------------------------------------------
 -- Sync
 ----------------------------------------------------------------------
+-- An answer's stamp (server time): the one it carries, never ahead of now; none (a client before this): now.
+local function rsvpStamp(ts)
+    local now = GetServerTime()
+    ts = GuildOS.Finite(tonumber(ts))
+    if not ts or ts <= 0 then return now end
+    return math.min(math.floor(ts), now)
+end
+
+-- Puts `answer` under `key` in `rsvps` when it is newer than the one held (an answer held with no stamp is the
+-- oldest). `live`: the player's own message, taken on a tie as well. Returns true when taken.
+local function mergeRsvp(rsvps, key, answer, live)
+    local held = rsvps[key]
+    local heldTs = held and tonumber(held.ts) or 0
+    local ts = tonumber(answer.ts) or 0
+    if held and (ts < heldTs or (ts == heldTs and not live)) then return false end
+    rsvps[key] = answer
+    return true
+end
+
+-- One row of an "rsvps" list, cleaned like anything off the guild channel: the key it is filed under and the answer,
+-- or nil. A row with no stamp is taken as the oldest (0).
+local function cleanField(v, max)
+    if type(v) ~= "string" or v == "" or #v > max then return nil end
+    return v
+end
+local function rsvpOfRow(row)
+    if type(row) ~= "table" then return nil end
+    local key, status = cleanField(row.k, 64), cleanField(row.s, 16)
+    if not (key and status) then return nil end
+    local ts = GuildOS.Finite(tonumber(row.t))
+    ts = ts and ts > 0 and math.min(math.floor(ts), GetServerTime()) or 0
+    return key, {
+        status = status, role = cleanField(row.r, 16), class = cleanField(row.c, 16),
+        name = cleanField(row.n, 48) and GuildOS:SanitizeUserText(row.n, 48) or key:match("^([^-]+)"), ts = ts,
+    }
+end
+
 -- The event writes a creator who is not an officer may send (SyncService.RANKED_ACTIONS).
 local function rankedAct(act)
     local ranked = GuildOS.SyncService and GuildOS.SyncService.RANKED_ACTIONS
@@ -1066,7 +1106,9 @@ function Calendar:OnSync(env, sender)
         local ended = series and not existing and self:IsSeriesEnded(series.id)
         if not ended and not self:IsDeleted(e.id) and GuildOS.SyncService:ShouldApply("event", e.id, env.rev) then
             local wireCanceled = e.canceled == true
-            e.rsvps    = (existing and existing.rsvps) or self:_TakeHeldRsvps(e.id)
+            -- The answers held stay; any that came before the event (or its catch-up) join them, the newer winning.
+            e.rsvps    = (existing and existing.rsvps) or {}
+            for key, answer in pairs(self:_TakeHeldRsvps(e.id)) do mergeRsvp(e.rsvps, key, answer, true) end
             e.canceled = (existing and existing.canceled) or false
             e.shareAlliance = e.shareAlliance and true or false
             if self:IsWebEvent(e) then
@@ -1123,19 +1165,45 @@ function Calendar:OnSync(env, sender)
         end
     elseif env.act == "rsvp" and d and d.id and d.status then
         local e = self:GetEvents()[d.id]
+        -- The sender's own live answer: stamped when given (a client before this sends no stamp: when it came), and
+        -- taken on a tie, since one sender's answers arrive in the order given.
         local answer = {
             status = d.status, role = d.role, class = d.class,
-            name = GuildOS:ShortName(sender), ts = GetServerTime(),
+            name = GuildOS:ShortName(sender), ts = rsvpStamp(d.ts),
         }
         if e and not e.canceled then
             e.rsvps = e.rsvps or {}
-            e.rsvps[keyOf(sender)] = answer
-            self:Refresh()
+            if mergeRsvp(e.rsvps, keyOf(sender), answer, true) then self:Refresh() end
         elseif not e then
             -- An event this client has not heard of yet (its catch-up is on the way): the answer waits for it.
-            self:_HoldRsvp(d.id, keyOf(sender), answer)
+            self:_HoldRsvp(d.id, keyOf(sender), answer, true)
+        end
+    elseif env.act == "rsvps" and type(d) == "table" and type(d.id) == "string" and type(d.list) == "table" then
+        self:OnRsvpList(d)
+    end
+end
+
+-- The answers of one event, from an officer's (or its creator's) catch-up (SendRsvps): merged, never replaced. Per
+-- player the newer stamp wins, a tie keeps what this client has, and nobody missing from the list is taken out.
+-- Returns how many were taken.
+function Calendar:OnRsvpList(d)
+    if self:IsDeleted(d.id) then return 0 end
+    local e = self:GetEvents()[d.id]
+    if e and e.canceled then return 0 end
+    local n = 0
+    for i = 1, math.min(#d.list, Calendar.RSVPS_ROWS_IN) do
+        local key, answer = rsvpOfRow(d.list[i])
+        if key then
+            if e then
+                e.rsvps = e.rsvps or {}
+                if mergeRsvp(e.rsvps, key, answer, false) then n = n + 1 end
+            else
+                self:_HoldRsvp(d.id, key, answer, false)
+            end
         end
     end
+    if n > 0 then self:Refresh() end
+    return n
 end
 
 ----------------------------------------------------------------------
@@ -1151,6 +1219,10 @@ end
 -- new one: a client that has the event already (or a newer edit, a cancel, a delete) drops it in ShouldApply, one that
 -- missed it takes it, its answers kept. Paced (PublishPaced). A client before this drops the ask and applies the
 -- update as any other; `catchup` in it is only the "somebody answered" mark.
+--
+-- Each event's answers follow its update ("rsvps", SendRsvps): a signup was one live message, so a member offline
+-- then never had it (2.9.22). Cut in lists under RSVPS_BYTES, merged on receipt per player by the answer's stamp,
+-- nobody taken out. A client before this drops the act unread (no branch in OnSync; a creator's, at Validate).
 ----------------------------------------------------------------------
 Calendar.ASK_DELAY = 20        -- seconds after the roster is read before asking
 Calendar.ASK_JITTER = 20       -- random seconds on top
@@ -1161,6 +1233,9 @@ Calendar.RESEND_DELAY = 15     -- seconds after the officer start before the sta
 Calendar.RESEND_JITTER = 30
 Calendar.CATCHUP_MAX = 40      -- the soonest events an answer carries
 Calendar.HELD_RSVPS_MAX = 200  -- answers waiting for their event, at most
+Calendar.RSVPS_ROWS = 12       -- answers in one "rsvps" envelope, at most
+Calendar.RSVPS_BYTES = 640     -- estimated serialized bytes of one envelope's list, at most (2 to 3 wire chunks)
+Calendar.RSVPS_ROWS_IN = 64    -- rows a received list is read for, at most
 
 -- What this client re-sends: an officer every upcoming event, a creator who is not one only their own.
 function Calendar:Resendable()
@@ -1186,9 +1261,71 @@ function Calendar:SendUpcoming()
         if rev > 0 and not self:IsDeleted(e.id) then
             SS:PublishPaced("event", "update", { event = wireOf(e), catchup = true }, { rev = rev })
             n = n + 1
+            self:SendRsvps(e)
         end
     end
     return n
+end
+
+-- One answer as an "rsvps" row: { k = key, n = name, s = status, r = role, c = class, t = stamp }, or nil when it
+-- has no status or a field is longer than a receiver takes.
+local function rowOfRsvp(key, r)
+    if type(key) ~= "string" or type(r) ~= "table" then return nil end
+    local row = { k = key, s = r.status, r = r.role, c = r.class, n = r.name, t = tonumber(r.ts) }
+    if type(row.n) ~= "string" or #row.n > 48 then row.n = nil end
+    if not rsvpOfRow(row) or (row.r ~= nil and not cleanField(row.r, 16)) or (row.c ~= nil and not cleanField(row.c, 16)) then
+        return nil
+    end
+    if row.n == key:match("^([^-]+)") then row.n = nil end   -- the receiver reads it off the key
+    if row.t then row.t = math.floor(row.t) end
+    return row
+end
+
+-- What one row weighs serialized, at most (LibSerialize writes a key or a short string as its bytes plus at most 3,
+-- a number in at most 9): the lists are cut by it, so no envelope grows past RSVPS_BYTES.
+local function rowBytes(row)
+    local b = 4
+    for k, v in pairs(row) do
+        b = b + #k + 3 + (type(v) == "string" and #v + 3 or 9)
+    end
+    return b
+end
+Calendar.rowBytes = rowBytes   -- tests
+
+-- The answers of one event as "rsvps" lists, each under RSVPS_BYTES and RSVPS_ROWS, oldest key order fixed
+-- (sorted) so two officers cut the same lists. Pure; tests.
+function Calendar:RsvpChunks(e)
+    local keys = {}
+    for key in pairs(type(e) == "table" and type(e.rsvps) == "table" and e.rsvps or {}) do
+        if type(key) == "string" then keys[#keys + 1] = key end
+    end
+    table.sort(keys)
+    local chunks, list, bytes = {}, nil, 0
+    for _, key in ipairs(keys) do
+        local row = rowOfRsvp(key, e.rsvps[key])
+        if row then
+            local w = rowBytes(row)
+            if list and (#list >= Calendar.RSVPS_ROWS or bytes + w > Calendar.RSVPS_BYTES) then list = nil end
+            if not list then
+                list, bytes = {}, 0
+                chunks[#chunks + 1] = list
+            end
+            list[#list + 1] = row
+            bytes = bytes + w
+        end
+    end
+    return chunks
+end
+
+-- The event's answers after its catch-up update, paced the same way. Not for a web raid (its answers are the site's)
+-- or one of the site's events with counts only. Returns how many envelopes.
+function Calendar:SendRsvps(e)
+    if self:IsWebEvent(e) or self:IsSiteEvent(e) then return 0 end
+    local chunks = self:RsvpChunks(e)
+    for i, list in ipairs(chunks) do
+        GuildOS.SyncService:PublishPaced("event", "rsvps", { id = e.id, list = list, part = i, of = #chunks })
+    end
+    return #chunks
 end
 
 function Calendar:AskUpcoming()
@@ -1244,7 +1381,7 @@ function Calendar:ResendUpcoming()
 end
 
 -- Answers that came before their event, this session only.
-function Calendar:_HoldRsvp(id, key, answer)
+function Calendar:_HoldRsvp(id, key, answer, live)
     if type(id) ~= "string" or self:IsDeleted(id) then return end
     local held = self._heldRsvps or {}
     self._heldRsvps = held
@@ -1252,8 +1389,11 @@ function Calendar:_HoldRsvp(id, key, answer)
         if (self._heldCount or 0) >= Calendar.HELD_RSVPS_MAX then return end
         held[id] = {}
     end
-    if not held[id][key] then self._heldCount = (self._heldCount or 0) + 1 end
-    held[id][key] = answer
+    if not held[id][key] then
+        if (self._heldCount or 0) >= Calendar.HELD_RSVPS_MAX then return end
+        self._heldCount = (self._heldCount or 0) + 1
+    end
+    mergeRsvp(held[id], key, answer, live)
 end
 
 function Calendar:_TakeHeldRsvps(id)

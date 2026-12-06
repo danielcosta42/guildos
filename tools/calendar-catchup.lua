@@ -6,6 +6,9 @@
 -- events at the revision it holds, and an officer sends them once at start-up. The same revision never overwrites
 -- what a client has: a newer edit, a cancel, a delete or the answers.
 --
+-- The signups (section 5): one live message each, so a member offline then never had them. Each event's catch-up
+-- now carries its answers ("rsvps"), cut small, merged per player by stamp: never older over newer, nobody taken out.
+--
 -- Every client is its own session (its own db, Calendar, dedup set and paced queue) on one virtual clock; a message
 -- reaches each client online a moment later.
 --
@@ -408,5 +411,170 @@ resetCount()
 login(asker)
 run(60)
 check(sentBy.ask == 1 and (sentBy.catchup or 0) <= upcoming, "a /reload's ask: at most one more answer")
+
+-- ── 5. The signups travel with the catch-up ───────────────────────────
+for _, c in ipairs(clients) do logout(c) end
+run(300)
+local signer = newClient("Signer", 5)
+local late2 = newClient("Late", 5)
+login(gm)
+login(signer)
+run(120)
+use(gm)
+local mc = gm.cal:Create("Temple run", BASE + 3 * 86400, 40, "", "RAID")
+run(5)
+check(has(signer, mc.id), "the signer has the raid")
+use(signer)
+signer.cal:Rsvp(mc.id, "yes", "TANK")
+run(5)
+use(gm)
+gm.cal:Rsvp(mc.id, "tentative", "HEALER")
+run(5)
+local sk = "Signer-Realm"
+check(gm.db.calendar.events[mc.id].rsvps[sk] and gm.db.calendar.events[mc.id].rsvps[sk].status == "yes",
+  "the GM, online, got the signup live")
+check(gm.db.calendar.events[mc.id].rsvps[sk].ts ~= nil, "stamped")
+check(late2.db.calendar == nil, "the late member was offline for both")
+
+-- The real serializer and compressor, apart from the mocked wire, to weigh what goes out.
+local function loadLib(path)
+  local env = setmetatable({ LibStub = false }, { __index = _G })
+  local chunk = assert(loadfile(path))
+  setfenv(chunk, env)
+  return chunk()
+end
+local realSer = loadLib(ADDON .. "/Libs/LibSerialize.lua")
+local realDef = loadLib(ADDON .. "/Libs/LibDeflate.lua")
+local function wireBytes(env)
+  local ser = realSer:Serialize(env)
+  return #ser, #realDef:EncodeForWoWAddonChannel(realDef:CompressDeflate("SV:" .. ser))
+end
+local rsvpEnvs = {}
+local send0 = CS.SendMessage
+CS.SendMessage = function(self, msgType, data, ...)
+  local env = store[data]
+  if type(env) == "table" and env.act == "rsvps" then rsvpEnvs[#rsvpEnvs + 1] = env end
+  return send0(self, msgType, data, ...)
+end
+
+resetCount()
+login(late2)
+run(90)
+check(has(late2, mc.id), "the late member got the raid at login")
+local lr = late2.db.calendar.events[mc.id].rsvps
+check(lr[sk] and lr[sk].status == "yes" and lr[sk].role == "TANK", "and the signer's signup with it")
+check(lr["Gm-Realm"] and lr["Gm-Realm"].status == "tentative", "and the GM's own")
+check(sentBy.rsvps == 1, "one list for the one event that has answers (" .. tostring(sentBy.rsvps) .. ")")
+check(#rsvpEnvs == 1 and rsvpEnvs[1].data.event == nil and rsvpEnvs[1].data.status == nil,
+  "an \"rsvps\" carries no event and no status: no branch of a client before this reads it")
+
+-- The receiver's merge, as an officer's list would reach it.
+use(late2)
+late2.db.settings.eventMaxRank = 4           -- "Maker" creates events here
+local function list(id, rows, from, tag)
+  local env = { v = 2, id = "rl" .. tag, dom = "event", act = "rsvps", data = { id = id, list = rows } }
+  CS:OnMessageReceived("S:SV:" .. LibStub("GuildOS-LibSerialize"):Serialize(env), "GUILD", from or "Gm")
+end
+local now = GetServerTime()
+lr[sk].ts = now - 100
+list(mc.id, { { k = sk, s = "no", t = now - 200 }, { k = "Other-Realm", s = "yes", r = "DPS", c = "ROGUE", t = now - 50 } }, "Gm", 1)
+lr = late2.db.calendar.events[mc.id].rsvps
+check(lr[sk].status == "yes", "an older copy does not overwrite a newer answer")
+check(lr["Other-Realm"] and lr["Other-Realm"].status == "yes" and lr["Other-Realm"].name == "Other",
+  "a new player is added, named off the key")
+list(mc.id, { { k = sk, s = "no", t = now - 10 } }, "Gm", 2)
+check(lr[sk].status == "no", "a newer one wins")
+check(lr["Other-Realm"] and lr["Gm-Realm"], "and the players missing from that list stay")
+lr.Stampless = { status = "yes" }
+list(mc.id, { { k = "Stampless", s = "no" } }, "Gm", 3)
+check(lr.Stampless.status == "yes", "a row with no stamp is the oldest: a tie with one held stampless keeps it")
+list(mc.id, { { k = "Stampless", s = "tentative", t = now - 400 } }, "Gm", 4)
+check(lr.Stampless.status == "tentative", "and any stamp is newer than none")
+list(mc.id, { { k = "Future", s = "yes", t = now + 9999 } }, "Gm", 5)
+check(lr.Future and lr.Future.ts <= GetServerTime(), "a stamp ahead of now is held to now")
+list(mc.id, { { k = "Forged", s = "yes", t = now } }, "Mem", 6)
+check(lr.Forged == nil, "a member's list is dropped at the wire")
+list(mc.id, { { k = "Forged", s = "yes", t = now } }, "Maker", 7)
+check(lr.Forged == nil, "and a creator's for an event not theirs")
+list(mc.id, { { s = "yes" }, { k = sk }, "junk", { k = ("x"):rep(200), s = "yes" } }, "Gm", 8)
+check(lr[("x"):rep(200)] == nil and lr[sk].status == "no", "bad rows are skipped")
+
+-- The player's own signup on their own client.
+use(signer)
+local mine = signer.db.calendar.events[mc.id].rsvps[sk]
+check(mine and mine.status == "yes", "the signer holds their own yes")
+mine.ts = GetServerTime()
+local env = { v = 2, id = "own1", dom = "event", act = "rsvps",
+              data = { id = mc.id, list = { { k = sk, s = "no", t = mine.ts - 60 }, { k = sk, s = "no", t = mine.ts } } } }
+CS:OnMessageReceived("S:SV:" .. LibStub("GuildOS-LibSerialize"):Serialize(env), "GUILD", "Gm")
+check(signer.db.calendar.events[mc.id].rsvps[sk].status == "yes", "never overwritten by an older (or same-second) copy")
+
+-- A live answer from a client before this (no stamp) is taken, stamped when it came.
+use(late2)
+CS:OnMessageReceived("S:SV:" .. LibStub("GuildOS-LibSerialize"):Serialize(
+  { v = 2, id = "oldrs", dom = "event", act = "rsvp", data = { id = mc.id, status = "yes", role = "DPS" } }), "GUILD", "Oldie")
+check(lr["Oldie-Realm"] and lr["Oldie-Realm"].status == "yes" and lr["Oldie-Realm"].ts == GetServerTime(),
+  "an old-format rsvp is still taken")
+-- Two live answers in one second: the second, sent after, wins.
+CS:OnMessageReceived("S:SV:" .. LibStub("GuildOS-LibSerialize"):Serialize(
+  { v = 2, id = "tie1", dom = "event", act = "rsvp", data = { id = mc.id, status = "no", ts = GetServerTime() } }), "GUILD", "Oldie")
+check(lr["Oldie-Realm"].status == "no", "a live answer in the same second replaces the one before")
+
+-- A list that came before its event waits for it, and the event takes it.
+list("early1", { { k = sk, s = "yes", r = "TANK", t = now } }, "Gm", 9)
+check(late2.db.calendar.events.early1 == nil, "a list alone makes no event")
+resend("early1", 1)
+local early = late2.db.calendar.events.early1
+check(early and early.rsvps[sk] and early.rsvps[sk].role == "TANK", "the event, once here, has the held answers")
+list("gone1", { { k = sk, s = "yes", t = now } }, "Gm", 10)
+late2.db.calendar.deleted.gone2 = now
+list("gone2", { { k = sk, s = "yes", t = now } }, "Gm", 11)
+check(late2.cal._heldRsvps.gone2 == nil, "none held for a deleted event")
+
+-- A client before this: a creator's list is dropped at Validate; an officer's has no branch to land in (above).
+local cre = { v = 2, id = "cr1", dom = "event", act = "rsvps", data = { id = own.id, list = {} } }
+check(SS:Validate(cre, "Maker", "GUILD"), "this client takes a creator's list to its handler")
+local ranked = SS.RANKED_ACTIONS.event
+SS.RANKED_ACTIONS.event = { create = true, update = true, cancel = true, delete = true }
+check(not SS:Validate(cre, "Maker", "GUILD"), "a client before this drops it")
+SS.RANKED_ACTIONS.event = ranked
+
+-- 40 signups with long names: cut so no envelope's list passes RSVPS_BYTES, each a few wire chunks.
+use(gm)
+local big = gm.db.calendar.events[mc.id]
+local roles, classes = { "TANK", "HEALER", "DPS" }, { "WARRIOR", "DEATHKNIGHT", "DEMONHUNTER", "PALADIN" }
+for i = 1, 40 do
+  local t = {}                                -- random letters: what compresses worst
+  for j = 1, 12 do t[j] = string.char(97 + math.random(0, 25)) end
+  local nm = string.upper(t[1]) .. table.concat(t, "", 2)
+  big.rsvps[nm .. "-Areallylongrealmname"] = { status = i % 3 == 0 and "tentative" or "yes", role = roles[i % 3 + 1],
+    class = classes[i % 4 + 1], name = nm .. " Surname", ts = GetServerTime() - i }
+end
+local chunks = gm.cal:RsvpChunks(big)
+local rows, worstSer, worstWire = 0, 0, 0
+for _, l in ipairs(chunks) do
+  rows = rows + #l
+  local est = 0
+  for _, r in ipairs(l) do est = est + gm.cal.rowBytes(r) end
+  check(est <= gm.cal.RSVPS_BYTES and #l <= gm.cal.RSVPS_ROWS, "each list under the budget")
+  check(#realSer:Serialize(l) <= est, "the estimate is never below the real serialized size")
+  local ser, wire = wireBytes({ v = 2, id = "ABCDEF12", av = "2.9.22", dom = "event", act = "rsvps",
+    ts = 123456.789, pv = 1, src = "local", data = { id = mc.id, list = l, part = 1, of = #chunks } })
+  worstSer, worstWire = math.max(worstSer, ser), math.max(worstWire, wire)
+end
+check(rows == 42, "every answer is in a list (" .. rows .. ")")
+print(string.format("42 signups: %d lists, largest envelope %d bytes serialized, %d on the wire (%d chunk(s))",
+  #chunks, worstSer, worstWire, math.ceil(worstWire / CS.CHUNK_SIZE)))
+check(math.ceil(worstWire / CS.CHUNK_SIZE) <= 3, "each envelope is at most 3 wire chunks")
+resetCount()
+rsvpEnvs = {}
+gm.cal:SendRsvps(big)
+run(30)
+check(sentBy.rsvps == #chunks and #rsvpEnvs == #chunks, "sent paced, one envelope a list")
+use(late2)
+local got = 0
+for _ in pairs(late2.db.calendar.events[mc.id].rsvps) do got = got + 1 end
+check(got >= 42, "the late member has every one of them (" .. got .. ")")
+CS.SendMessage = send0
 
 print(string.format("calendar-catchup: %d checks passed", checks))

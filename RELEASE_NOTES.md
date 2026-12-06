@@ -1,5 +1,6 @@
-## [2.9.21] - 2026-12-06
+## [2.10.0] - 2026-12-06
 
-### Fixed
-- WoW: Forever: family officers can send a player to another guild of the family again (right-click, join requests' Send, /gos family send); the send now always goes from a timer, with a hidden-channel fallback where the channel takes no addon messages
-- Family send: failure messages say the real reason, and a successful send no longer claims no officer is online when the addon cannot know
+### Added
+- WoW: Forever bulk actions: Next (or F8) now promotes, demotes or removes several members per press
+- Bulk actions: choose the key for Next (F6 to F12, or off) in the Bulk actions panel
+- Bulk actions: if the game blocks a press, a copy box shows each member's line to copy and moves on by itself
