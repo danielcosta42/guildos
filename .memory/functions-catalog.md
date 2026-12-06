@@ -661,12 +661,16 @@ Removed: `Compat.NewTimer`.
 | `BulkActions:Start(raw, action, confirmed)` / `:StartAndSay(...)` / `:Stop()` / `:Skip()` | The queue (session state); a removal only confirmed |
 | `BulkActions:Current()` / `:Counts()` / `:NextLabel()` / `:Queue()` | The next member, read again from the roster (who left or changed rank is skipped) |
 | `BulkActions:Arm(down)` / `:AfterClick(down)` | The secure Next button's PreClick (the one line this click runs) and PostClick |
-| `BulkActions:Typed()` / `:CommandNext()` / `:Command(rest)` | Whether the line is printed to type (Forever, or a blocked click); `/gos bulk` next, skip, stop |
+| `BulkActions:Typed()` / `:CommandNext()` / `:Command(rest)` | Whether the line goes to the copy box to type (Forever, or a blocked click); `/gos bulk` next, skip, stop |
 | `BulkActions:Confirm()` / `:OnBlocked(event, arg1)` | GUILD_ROSTER_UPDATE: a change the roster shows is done and logged once; a block right after a click turns typed mode on |
 
 | `BulkActions.Toward(rank, action, target)` / `.GroupMatch(members, group, mainKey, action, target, ctx)` | Pure (#424): a step left toward the target rank; a group's alts (never the main) short of it that Eligible allows |
 | `BulkActions:StartGroup(key, action, target)` / `:StartGroupAndSay(...)` / `:CommandGroup(rest)` | A queue taking a member's alts to the main's rank (or `target`), one step per click, re-queued until there; `/gos altgroup` |
 | `BulkActions:StartList(action, list)` / `:StartListAndSay(...)` / `:ListFor(keys)` / `:Busy()` | (#426) A queue of exactly `list` (Collect's lines), each checked by Eligible; never replaces a queue still running ("busy"). The alts of a removed member, the banned still in the guild |
+| `BulkActions:OpenBox()` / `:BoxStep()` / `:HideBox()` / `:StopBox()` / `:BoxOpen()` | (ADR-0046) The copy box where the line is typed (Forever, a blocked click): one member's line at a time, marked sent as shown, on to the next when Confirm sees the change; `boxUI(step)` is UI/BulkCopyBox.lua's draw |
+| `BulkActions:Focus()` / `:Progress()` | The member acted on now (the box's while it waits, else Current's); its step and the total |
+| `BulkActions.MarkKind(item, focus)` / `:Marks()` / `.ByShort(marks)` / `.RowMark(marks, byShort, indexName, guildIndex, text)` | Pure (ADR-0046): the label beside a queued member in the game's guild panel ("next", "pending", "sent", "done") and which row it belongs to |
+| `BulkActions:GuildMarksOn()` / `:SetGuildMarks(on)` | The Bulk panel's opt-in (`bulkGuildMarks`) for UI/BulkGuildMarks.lua |
 
 ## AltDeparture.lua — GuildOS.AltDeparture (somebody with alts removed or gone, #426; ADR-0041)
 

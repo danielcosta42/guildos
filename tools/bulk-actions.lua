@@ -6,7 +6,7 @@
 -- demotion below the last; a removal starts only confirmed; a click arms one line, the game's own
 -- /gpromote, /gdemote or /gremove, never the protected call; who left or changed rank is skipped; what
 -- the roster then shows goes to the Roster Log once, beside the game's own message; WoW: Forever, or a
--- click the game blocked, prints the line to type.
+-- click the game blocked, shows the line in the copy box to type (ADR-0046).
 --
 --   luajit -e 'ADDON="."' tools/bulk-actions.lua
 --
@@ -97,6 +97,10 @@ GuildOS.db = { settings = {}, members = {}, rosterLog = { events = {} } }
 local BA, Compat = GuildOS.BulkActions, GuildOS.Compat
 BA:Initialize()
 local key = function(n) return GuildOS:GetPlayerKey(n) end
+-- The copy box's draw call (UI/BulkCopyBox.lua's): each step it is asked to show, false for "hide".
+local boxSteps = {}
+BA.boxUI = function(step) boxSteps[#boxSteps + 1] = step or false end
+local function lastBox() return boxSteps[#boxSteps] end
 
 -- ── The line the game runs ──────────────────────────────────────────────
 check(Compat.GuildRankCommand("promote", "Bob") == "/gpromote Bob", "a promotion is the game's /gpromote")
@@ -251,30 +255,45 @@ check(BA:Arm(false) == nil and said("Your guild rank may not do this."), "no lin
 can.promote = true
 
 -- A block the game raises while this click runs its line: the member is never marked sent, and from then on the
--- click prints the line to type. Another addon's block, or one for another function, is not ours.
+-- line goes to the copy box. Another addon's block, or one for another function, is not ours.
+printed = {}
 check(BA:Arm(false) == "/gpromote Bob", "armed")
 BA:OnBlocked("ADDON_ACTION_FORBIDDEN", "SomeOtherAddon", "GuildPromote")
 BA:OnBlocked("MACRO_ACTION_BLOCKED", "CastSpellByName")
 check(not BA:Typed(), "another addon's block, or another function's, changes nothing")
 BA:OnBlocked("MACRO_ACTION_BLOCKED", "GuildPromote")
 BA:AfterClick(false)
-check(BA:Queue().items[1].status == "pending" and BA:Typed(), "blocked during the click: Bob was never sent, typed mode on")
-check(said("The game blocked the click. Click Next again: it shows the line to type."), "and the officer is told")
+check(BA:Typed() and lastBox() and lastBox().item.name == "Bob" and lastBox().line == "/gpromote Bob",
+      "blocked during the click: typed mode on, and the copy box opens on Bob's line")
+check(not said("Sent /gpromote Bob") and not said("blocked the click"), "no chat line for the blocked click")
 printed = {}
-check(BA:Arm(false) == nil and BA:Queue().items[1].status == "sent", "typed: the click arms nothing and goes on")
-check(said("Type /gpromote Bob in chat, then click Next for the one after."), "it prints the line to type")
+local nBox = #boxSteps
+check(BA:Arm(false) == nil and BA:Queue().items[1].status == "sent" and #boxSteps == nBox + 1
+      and lastBox().item.name == "Bob", "typed: the click arms nothing and shows the box on Bob again")
+check(#printed == 0, "and says nothing in chat")
 -- A block after the click is over (nothing armed) never puts a sent member back.
 BA:OnBlocked("MACRO_ACTION_BLOCKED", "GuildPromote")
 check(BA:Queue().items[1].status == "sent", "a member already sent is never put back")
--- No change in the roster for a while: "not confirmed", never sent again.
+-- The copy box's member waits as long as the officer takes to type it.
 CLOCK = CLOCK + 20
 for _, fn in ipairs(timers) do fn() end
 timers = {}
+check(BA:Queue().items[1].status == "sent", "the box's member is never 'not confirmed' while the box shows it")
+-- Closed by hand: no change in the roster for a while then reads "not confirmed".
+BA:HideBox()
+check(lastBox() == false and not BA:BoxOpen(), "closing the box hides it")
+CLOCK = CLOCK + 20
+BA:Confirm()
 check(BA:Queue().items[1].status == "unconfirmed", "no change seen in the roster: not confirmed, check it")
-check(BA:Arm(false) == nil and BA:Counts().sent == 0, "and nobody is sent twice")
+check(BA:Arm(false) == nil and lastBox().item.name == "Bob" and BA:Counts().sent == 1,
+      "Next opens the box again on the same member, nobody new is sent")
+printed = {}
 roster[2][2] = 3
 BA:Confirm()
-check(BA:Queue().items[1].status == "done", "a later roster update still confirms it")
+check(BA:Queue().items[1].status == "done", "the roster shows it: done")
+check(lastBox() == false and not BA:BoxOpen() and said("Bulk actions done: 1 done, 0 waiting for the roster, 0 skipped."),
+      "the queue through: the box goes and the one summary line is said")
+check(#printed == 1, "and nothing else in chat")
 GuildOS.State.bulk.typed = nil
 
 -- The rules are checked again before each click: who logged in since is no longer 30 days offline.
@@ -292,31 +311,62 @@ check(BA:Start({ days = 30 }, "remove", true, shown) and #BA:Queue().items == #s
       "the queue is the list the dialog showed, not one made again")
 BA:Stop()
 
--- WoW: Forever prints the line from the first click; `/gos bulk next` does the same there. A surname goes as /w
--- takes it, the hyphen for the space.
+-- WoW: Forever: the line goes to the copy box. A surname goes as /w takes it, the hyphen for the space.
 GuildOS.Client.game, GuildOS.Client.isAnniversary, GuildOS.Client.has.surnames = "FOREVER", false, true
 check(Compat.GuildRankCommand("promote", "Chehul Druida") == "/gpromote Chehul-Druida", "a Forever surname")
 check(Compat.GuildRankCommand("promote", "Chehul;Druida") == nil and Compat.GuildRankCommand("promote", "a/b") == nil,
       "a ; or a / never reaches the line")
-setRoster({ { "Arthas", 1, 60, true }, { "Bob", 4, 60, false, 45 } })
+-- The copy box (ADR-0046): from Start, one member at a time, never a chat line per step, on to the next by itself
+-- when the roster shows the change; Skip, Stop, Retry and /gos bulk next drive the same box.
+setRoster({ { "Arthas", 1, 60, true }, { "Bob", 4, 60, false, 45 }, { "Chehul Druida", 4, 60, false, 40 } })
+printed, boxSteps = {}, {}
+check(BA:Start({ days = 30 }, "promote"), "Forever: a queue starts")
+local st = lastBox()
+check(st and st.item.name == "Bob" and st.line == "/gpromote Bob" and st.action == "promote" and st.actionText == "Promote"
+      and st.pos == 1 and st.total == 2, "the box opens at once on the first member: name, action, 1 of 2, the line")
+check(BA:Queue().items[1].status == "sent" and BA:Focus() == BA:Queue().items[1], "the box's member is the one acted on")
+check(#printed == 0, "no chat line when the queue starts or a step shows")
+check(BA:NextLabel() == "Promote Bob", "Next names the box's member")
+local p1, p2 = BA:Progress()
+check(p1 == 1 and p2 == 2, "the panel reads 1 of 2")
+CLOCK = CLOCK + 30
+for _, fn in ipairs(timers) do fn() end
+timers = {}
+check(BA:Queue().items[1].status == "sent" and lastBox().item.name == "Bob", "the box waits for the officer, however long")
+-- The roster shows Bob promoted: the box goes on to the next member by itself, line selected again.
+roster[2][2] = 3
+BA:Confirm()
+st = lastBox()
+check(BA:Queue().items[1].status == "done" and st and st.item.fullName == "Chehul Druida"
+      and st.line == "/gpromote Chehul-Druida" and st.pos == 2, "done: the box moves to the next, a surname as /w takes it")
+check(#printed == 0, "still no chat line")
+-- /gos bulk next and Next show the same member again, never the one after.
+BA:Command("next")
+check(lastBox().item.fullName == "Chehul Druida" and BA:Counts().sent == 1, "/gos bulk next shows the box again")
+-- Skip: the member is skipped, the queue is through, the box goes, the one summary.
+check(BA:Skip() and BA:Queue().items[2].status == "skipped" and BA:Queue().items[2].why == "you", "Skip passes over the box's member")
+check(lastBox() == false and said("Bulk actions done: 1 done, 0 waiting for the roster, 1 skipped.") and #printed == 1,
+      "the queue through: the box hides and the summary is the one chat line")
+-- Stop from the box: the summary, the queue dropped, the box hidden.
+roster[2][2] = 4
+printed = {}
 BA:Start({ days = 30 }, "promote")
-printed = {}
-BA:Command("next")
-check(BA:Queue().items[1].status == "sent" and said("Type /gpromote Bob in chat"), "Forever: /gos bulk next prints the line")
--- Never typed: the roster shows no change, the member reads "not confirmed", and Retry puts them back next (audit M13).
+BA:StopBox()
+check(BA:Queue() == nil and lastBox() == false and said("Bulk actions done: 0 done, 1 waiting for the roster, 0 skipped."),
+      "Stop: the summary, and the queue is dropped")
+-- Closed by hand, the member never typed: not confirmed after the wait; Retry puts them back and the box takes them.
+BA:Start({ days = 30, rank = 4 }, "promote")
+BA:HideBox()
 CLOCK = CLOCK + 16
 BA:Confirm()
-check(BA:Queue().items[1].status == "unconfirmed" and BA:Current() == nil, "unconfirmed after the wait, and no longer next")
-check(BA:RetryUnconfirmed() == 1 and BA:Queue().items[1].status == "pending" and BA:Current() == BA:Queue().items[1],
-      "Retry puts the member back in the queue, next")
-printed = {}
-BA:Command("next")
-check(BA:Queue().items[1].status == "sent" and said("Type /gpromote Bob in chat"), "and the next click prints their line again")
-check(BA:RetryUnconfirmed() == 0, "a member just sent is not retried")
-CLOCK = CLOCK + 16
-BA:Confirm()
+check(BA:Queue().items[1].status == "unconfirmed" and BA:Current() == BA:Queue().items[2], "unconfirmed after the wait")
+boxSteps = {}
+check(BA:RetryUnconfirmed() == 1 and lastBox() and lastBox().item == BA:Queue().items[1] and BA:Queue().items[1].status == "sent",
+      "Retry puts the member back, and the box opens on them")
 BA:Command("retry")
-check(BA:Queue().items[1].status == "pending", "/gos bulk retry does the same")
+check(BA:Queue().items[1].status == "sent", "a member in the box is not retried")
+-- Never the protected call (the stubs raise), and no line for a name that could carry a second command.
+check(Compat.GuildRankCommand("promote", "Chehul;Druida") == nil, "a ; never reaches the line")
 BA:Stop()
 GuildOS.Client.game, GuildOS.Client.isAnniversary, GuildOS.Client.has.surnames = "ANNIVERSARY", true, false
 roster[2][2] = 4
@@ -450,5 +500,140 @@ do
     "the panel docks it at every refresh and whenever it is shown")
   CreateFrame, GuildOS.UI = keepCF, keepUI
 end
+
+-- ── Marks on the game's own guild panel (opt-in; ADR-0046) ──
+check(BA.MarkKind(nil, nil) == nil and BA.MarkKind({ status = "skipped" }, nil) == nil
+      and BA.MarkKind({ status = "unconfirmed" }, nil) == nil and BA.MarkKind({ status = "done" }, nil) == "done",
+      "a mark for pending, sent and done only")
+local it = { status = "sent" }
+check(BA.MarkKind(it, it) == "next" and BA.MarkKind(it, nil) == "sent", "the focused member is 'next'")
+GuildOS.Client.game = "FOREVER"
+setRoster({ { "Arthas", 1, 60, true }, { "Bob", 4, 60, false, 45 }, { "Cid", 4, 60, false, 50 }, { "Dan", 4, 60, false, 40 } })
+boxSteps = {}
+BA:Start({ days = 30 }, "promote")
+local marks, mAction = BA:Marks()
+check(mAction == "promote" and marks.Cid == "next" and marks.Bob == "pending" and marks.Dan == "pending",
+      "the box's member is next, the rest pending")
+roster[3][2] = 3
+BA:Confirm()
+marks = BA:Marks()
+check(marks.Cid == "done" and marks.Bob == "next" and lastBox().item.name == "Bob", "done and the next one, as the box moves on")
+local byShort = BA.ByShort({ ["Bob-Realm"] = "next" })
+check(byShort.Bob == "Bob-Realm", "by short name")
+check(BA.RowMark(marks, BA.ByShort(marks), { [2] = "Bob" }, 2, nil) == "next", "a row by its roster index")
+check(BA.RowMark(marks, BA.ByShort(marks), {}, nil, "Cid") == "done", "a row by the name it shows")
+check(BA.RowMark({ ["Bob-Realm"] = "next" }, byShort, {}, nil, "Bob") == "next", "a short name shown finds the whole one")
+check(BA.RowMark(marks, BA.ByShort(marks), {}, nil, "Zed") == nil and BA.RowMark(marks, {}, {}, nil, nil) == nil,
+      "a row of somebody else, or with nothing to read, has no mark")
+check(not BA:GuildMarksOn(), "the marks are off by default")
+
+-- The two windows, loaded under stubs: the copy box draws the step; the marks read the game's panel and never write it.
+do
+  local keepCF, keepUI, keepKit, keepColors = CreateFrame, GuildOS.UI, GuildOS.Kit, GuildOS.Colors
+  local keepAfter, keepRecord = GuildOS.Compat.After, GuildOS.RecordError
+  local evts = {}
+  local function obj()
+    local o = { shown = false, points = {}, hooks = {}, scripts = {} }
+    function o:RegisterEvent(e) evts[e] = self end
+    function o:SetScript(k, fn) self.scripts[k] = fn end
+    function o:HookScript(k, fn) self.hooks[k] = fn end
+    function o:Hide() local was = self.shown; self.shown = false; if was and self.hooks.OnHide then self.hooks.OnHide(self) end end
+    function o:Show() local was = self.shown; self.shown = true; if not was and self.hooks.OnShow then self.hooks.OnShow(self) end end
+    function o:IsShown() return self.shown end
+    function o:SetShown(v) if v then self:Show() else self:Hide() end end
+    function o:SetPoint(...) self.points[#self.points + 1] = { ... } end
+    function o:ClearAllPoints() self.points = {} end
+    function o:SetText(t) self.text = t end
+    function o:GetText() return self.text end
+    function o:SetTextColor(r, g, b) self.color = { r, g, b } end
+    function o:SetFocus() self.focused = true end
+    function o:HasFocus() return self.focused end
+    function o:ClearFocus() self.focused = false end
+    function o:HighlightText() self.highlighted = (self.highlighted or 0) + 1 end
+    function o:CreateTexture() return obj() end
+    for _, k in ipairs({ "SetSize", "EnableMouse", "SetFrameStrata", "SetAllPoints", "SetJustifyH", "SetWidth",
+                         "SetWordWrap", "SetTexture", "SetHeight" }) do o[k] = function() end end
+    return o
+  end
+  CreateFrame = function() return obj() end
+  UIParent = UIParent or obj()
+  local col = { r = 1, g = 1, b = 1 }
+  GuildOS.Colors = setmetatable({}, { __index = function() return col end })
+  GuildOS.UI = { SP = { META = 10, FIELD = 24, FIELD_GAP = 6, BODY = 12, PAD = 8 },
+    CreateText = function() return obj() end, CreateInput = function() return obj() end,
+    CreateButton = function() local b = obj(); b.label = obj(); return b end, SetButtonVariant = function() end }
+  GuildOS.Kit = { HEADER_H = 30, PAD = 12, Float = function(_, _, o2) local f = obj(); f.body = obj(); f.onClose = o2.onClose; return f end }
+  GuildOS.Compat.After = function(_, fn) fn() end
+  GuildOS.ClassColors = GuildOS.ClassColors or {}
+  dofile(ADDON .. "/UI/BulkCopyBox.lua")
+  dofile(ADDON .. "/UI/BulkGuildMarks.lua")
+  local CB = GuildOS.BulkCopyBox
+  GuildOS.RecordError = function(_, e) io.stderr:write("error in a window: " .. tostring(type(e) == "table" and e.msg or e) .. "\n") end
+  -- The copy box on the queue's member: the line in the box, focused and selected; read-only; hidden in combat.
+  BA:OpenBox()
+  local f = CB.Frame()
+  check(f and f.shown and f.box.text == "/gpromote Bob" and f.box.focused and (f.box.highlighted or 0) > 0
+        and f.nameFS.text == "Bob", "the copy box shows Bob's line, focused and selected")
+  f.box.text = "/gpromote Bobx"
+  f.box.hooks.OnTextChanged(f.box, true)
+  check(f.box.text == "/gpromote Bob", "typing into the box puts the line back")
+  f.box.focused, f.box.highlighted = false, 0
+  f.hooks.OnMouseDown(f)
+  check(f.box.focused and f.box.highlighted > 0, "clicking the window selects the line again")
+  IsControlKeyDown = function() return true end
+  f.box.hooks.OnKeyDown(f.box, "C")
+  check(not f.box.focused, "Ctrl+C lets go of the focus, so the next Enter opens the chat box")
+  check(f.box.scripts.OnEnterPressed ~= nil, "Enter in the box only lets go")
+  f.box.scripts.OnEnterPressed(f.box)
+  check(BA:Queue().items[2].status == "sent" and BA:Counts().done == 1, "and sends nothing, marks nothing")
+  evts.PLAYER_REGEN_DISABLED.scripts.OnEvent(nil, "PLAYER_REGEN_DISABLED")
+  check(not f.shown and BA:BoxOpen(), "combat: the window goes, the box stays open")
+  evts.PLAYER_REGEN_ENABLED.scripts.OnEvent(nil, "PLAYER_REGEN_ENABLED")
+  check(f.shown and f.box.text == "/gpromote Bob", "after combat: back on the same member")
+  f:Hide()
+  check(not BA:BoxOpen(), "closed by hand (Escape, the close): the box is off until Next")
+  BA:OpenBox()
+  check(f.shown, "Next opens it again")
+
+  -- The marks: the game's frames are read-only tables here (a write raises), with only getters on them.
+  local function blizzard(t)
+    return setmetatable(t, { __newindex = function(_, k) error("wrote a Blizzard frame's field " .. tostring(k)) end })
+  end
+  local function row(idx, name)
+    return blizzard({ guildIndex = idx, IsVisible = function() return true end, GetRight = function() return 380 end }),
+           blizzard({ GetText = function() return name end })
+  end
+  GuildFrame = blizzard({ IsVisible = function() return true end, GetRight = function() return 400 end })
+  GuildFrameButton1, GuildFrameButton1Name = row(2, "Bob")
+  GuildFrameButton2, GuildFrameButton2Name = row(3, "Cid")
+  GuildFrameButton3, GuildFrameButton3Name = row(1, "Arthas")
+  local GMk = GuildOS.BulkGuildMarks
+  GMk.Sync()
+  check(#GMk.Labels() == 0, "off: nothing drawn")
+  BA:SetGuildMarks(true)
+  check(BA:GuildMarksOn(), "the opt-in is kept")
+  GMk.Draw()
+  local labs = GMk.Labels()
+  check(#labs == 2 and labs[1].shown and labs[1].text.text:find("Promote", 1, true) and labs[1].text.text:find(">>", 1, true)
+        and labs[1].points[1][2] == GuildFrameButton1 and labs[1].points[1][4] == 24,
+        "Bob's row: '>> Promote', anchored just past the panel's right edge")
+  check(labs[2].text.text == "done" and labs[2].icon.shown, "Cid's row: done, with the tick")
+  GuildFrame = blizzard({ IsVisible = function() return false end })
+  GMk.Draw()
+  check(not labs[1].shown and not labs[2].shown, "the game's panel closed: the marks go")
+  GuildFrame, GuildFrameButton1, GuildFrameButton2, GuildFrameButton3 = nil, nil, nil, nil
+  GMk.Draw()
+  check(not labs[1].shown, "no such panel on this client: nothing drawn, no error")
+  local src = io.open(ADDON .. "/UI/BulkGuildMarks.lua"):read("*a"):gsub("%-%-[^\n]*", "")
+  check(not src:find("HookScript", 1, true) and not src:find("hooksecurefunc", 1, true) and not src:find("SetParent", 1, true),
+        "the marks hook nothing and parent nothing to the game's frames")
+  BA:SetGuildMarks(false)
+  BA:Stop()
+  check(not GuildOS.BulkCopyBox.Frame().shown, "Stop hides the copy box")
+  CreateFrame, GuildOS.UI, GuildOS.Kit, GuildOS.Colors = keepCF, keepUI, keepKit, keepColors
+  IsControlKeyDown = nil
+  GuildOS.Compat.After, GuildOS.RecordError = keepAfter, keepRecord
+end
+GuildOS.Client.game = "ANNIVERSARY"
 
 print("bulk-actions: " .. checks .. " checks passed")

@@ -45,8 +45,10 @@ to prepare the list and act on **one member per click** of the officer.
 
 - Next is a secure action button. Its PreClick writes, for that click only, the game's own
   `/gpromote`, `/gdemote` or `/gremove` for one member; the game runs it; PostClick clears it.
-- **WoW: Forever** refused an addon-written guild command on a secure button (#256): there each click
-  prints the line ("Type /gpromote Bob in chat") and goes on to the next member. A surname goes with a
+- **WoW: Forever** refused an addon-written guild command on a secure button (#256): there a small
+  window (the copy box, ADR-0046) shows the member and the line selected to copy (Ctrl+C, Enter, Ctrl+V,
+  Enter), and moves on to the next member by itself once the roster shows the change; Skip, Stop, Copy
+  again. Opt-in, GuildOS labels mark the queue beside the game's own guild panel. A surname goes with a
   hyphen for the space ("Chehul Druida" → `/gpromote Chehul-Druida`), as `/w` takes it. Any client where
   the game blocks the click while it runs switches to the same typed mode for the session; that member
   stays next, never marked sent.

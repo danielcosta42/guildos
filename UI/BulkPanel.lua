@@ -278,6 +278,12 @@ function GuildOS:BuildBulkSub(panel)
     stopBtn:SetScript("OnClick", function() BA:Stop() end)
     qcard:Flow({ retryBtn, skipBtn, stopBtn }, { shown = function() return stopBtn:IsShown() end })
     local macroFS = qcard:Note("", { size = UI.SP.META, shown = function() return (macroFS_text or "") ~= "" end })
+    -- Where the line is typed (WoW: Forever): the queue marked beside the game's own guild panel's rows, for an
+    -- officer who would rather click its Promote / Demote / Remove (opt-in; UI/BulkGuildMarks.lua, ADR-0046).
+    local marksCB = qcard:Check(L["Mark the queue in the game's guild panel"],
+        L["While the game's guild panel is open, each queued member's row gets a GuildOS label: the action, done, and the next one. Tick the game's Show Offline Members to see the offline ones."],
+        { gap = 6, shown = function() return BA:Queue() ~= nil and BA:Typed() end })
+    marksCB.checkbox.onChanged = function(_, on) BA:SetGuildMarks(on) end
     dock()
 
     local listHolder = qcard:Body(ROW_H * 4, { gap = 10 })
@@ -345,13 +351,14 @@ function GuildOS:BuildBulkSub(panel)
         local q = BA:Queue()
         if q then
             local c = BA:Counts()
-            local item = BA:Current()
+            local item = BA:Focus()
+            local pos, total = BA:Progress()
             queueFS:SetText(item and string.format(L["Next: %s (%s), %d of %d"], item.name, item.rankName or "?",
-                    c.done + c.sent + c.skipped + 1, c.total)
+                    pos, total)
                 or string.format(L["Bulk actions done: %d done, %d waiting for the roster, %d skipped."],
                     c.done, c.sent, c.skipped))
             setNextLabel(BA:NextLabel())
-            macroFS_text = BA:Typed() and L["On this client the game takes the line only typed: each click of Next prints it for you."]
+            macroFS_text = BA:Typed() and L["On this client the game takes the line only typed: Next opens a box with it selected to copy."]
                 or string.format(L["Or press a macro with %s, one member per press."], GuildOS.Compat.ClickMacro(BA.BUTTON))
             -- The officer action queue's key does the same step when nothing else waits in it (#449).
             local AQ = GuildOS.ActionQueue
@@ -362,6 +369,7 @@ function GuildOS:BuildBulkSub(panel)
             retryBtn.label:SetText(string.format(L["Retry (%d)"], c.unconfirmed))
             retryBtn:SetShown(c.unconfirmed > 0)
             stopBtn:Show()
+            marksCB.checkbox:SetChecked(BA:GuildMarksOn())
             summary:SetText("")
             empty:SetText("")
             list:SetData(q.items)
