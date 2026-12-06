@@ -112,8 +112,18 @@ local function alertText(a)
     return ""
 end
 
-local function channelText(ch)
-    local lines = {}
+-- /gos family status's first facts: where the family came from, its key's version, or the version that ended it.
+local function sourceText(s)
+    if not s.active then
+        return paint(C.warn, s.ended and string.format(L["Family ended at key v%d (an officer's block or relay said so)."], s.ended)
+            or L["This guild is in no family."])
+    end
+    return string.format(L["Family key: v%d"], s.version or 0) .. soft(" \194\183 "
+        .. (s.source == "relay" and L["relayed by an officer"] or L["from this client's guildos.me block"]))
+end
+
+local function channelText(ch, s)
+    local lines = { sourceText(s) }
     if ch.joined then
         lines[#lines + 1] = paint(C.ok, L["Joined"])
     elseif ch.refused then
@@ -139,6 +149,7 @@ local function pingText(p, routing)
     for who, a in pairs(p.answers) do
         by[a.guild] = by[a.guild] or {}
         by[a.guild][#by[a.guild] + 1] = clean(who) .. (a.v and (" " .. clean(a.v)) or "")
+            .. (a.kv and soft(" " .. string.format(L["key v%d"], a.kv)) or "")
     end
     local lines = { p.done and L["Test done."] or L["Waiting for answers..."] }
     local any = false
@@ -150,6 +161,10 @@ local function pingText(p, routing)
         elseif p.done and g ~= Fam():Mine() then
             lines[#lines + 1] = clean(g) .. ": " .. paint(C.warn, L["no answer"])
         end
+    end
+    if p.done then
+        local s = FH():Source()
+        lines[#lines + 1] = soft(string.format(L["Only clients on the same family key (v%d) can answer: a guild that never answers may hold another key version."], s.version or 0))
     end
     if p.done and not any then
         lines[#lines + 1] = soft(FH():CanHear()
@@ -230,10 +245,10 @@ function GuildOS:CreateFamilyPanel(parent, _win)
     whChk.checkbox.onChanged = function(_, checked) Fam():SetForwardWhispers(checked) end
     -- The whisper's own text, where Family has one (Family:WhisperTemplate); nothing is invented here.
     local hasText = function() return Fam().WhisperTemplate ~= nil and Fam():CanForward() end
-    local textBox = UI:CreateInput(meCard, 300, Forms.FIELD_H, { max = 200 })
+    local textBox = UI:CreateInput(meCard, 300, Forms.FIELD_H, { max = Fam().WHISPER_MAX or 200 })
     local textSave = Forms:Button(meCard, L["Save"])
-    meCard:Field(L["Recruit whisper text"], textBox, { button = textSave, shown = hasText,
-        hint = L["%s is your guild, then the guild they go to. Empty: the default."] })
+    meCard:Field(L["Whisper text:"], textBox, { button = textSave, shown = hasText,
+        hint = L["%s: our guild, then theirs. Empty: the default."] })
     local pctBox = UI:CreateInput(meCard, 60, Forms.FIELD_H, { numeric = true, max = 3 })
     local daysBox = UI:CreateInput(meCard, 60, Forms.FIELD_H, { numeric = true, max = 2 })
     meCard:Pair(Forms:MakeField(meCard, L["Nearly full at"] .. " (%)", pctBox, { w = 80 }),
@@ -256,7 +271,7 @@ function GuildOS:CreateFamilyPanel(parent, _win)
         local al = {}
         for i, a in ipairs(alerts) do al[i] = alertText(a) end
         alertsFS:SetText(#al > 0 and table.concat(al, "\n") or paint(C.ok, L["No alerts."]))
-        chanFS:SetText(channelText(H:Channel()))
+        chanFS:SetText(channelText(H:Channel(), H:Source()))
         local routing = H:Routing()
         pingFS:SetText(pingText(H:Ping(), routing))
         logFS:SetText(logText(H:Log()))

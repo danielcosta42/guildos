@@ -86,12 +86,15 @@ function FH.Nonce(v)
     return v
 end
 
-function FH.PongFields(nonce, version, autoInvite, members)
+-- The answer's fields: the nonce, the addon's version, the auto-invite, the guild's members and the family key's version
+-- the answering client holds (only a client on the same key hears a ping at all: the channel is the key's).
+function FH.PongFields(nonce, version, autoInvite, members, keyVersion)
     return { nonce, FH.Version(version) or "-", autoInvite == nil and "-" or (autoInvite and "1" or "0"),
-             tonumber(members) and tostring(math.floor(members)) or "-" }
+             tonumber(members) and tostring(math.floor(members)) or "-",
+             tonumber(keyVersion) and tostring(math.floor(keyVersion)) or "-" }
 end
 
--- An answer's fields read: { nonce, v, ai (true/false/nil), m } or nil when the nonce is no nonce.
+-- An answer's fields read: { nonce, v, ai (true/false/nil), m, kv } or nil when the nonce is no nonce.
 function FH.ReadPong(fields)
     if type(fields) ~= "table" then return nil end
     local nonce = FH.Nonce(fields[1])
@@ -100,7 +103,9 @@ function FH.ReadPong(fields)
     if m and m > 100000 then m = nil end
     local ai
     if fields[3] == "1" then ai = true elseif fields[3] == "0" then ai = false end
-    return { nonce = nonce, v = FH.Version(fields[2]), ai = ai, m = m }
+    local kv = tonumber(type(fields[5]) == "string" and fields[5]:match("^%d+$") or nil)
+    if kv and kv > 2147483647 then kv = nil end
+    return { nonce = nonce, v = FH.Version(fields[2]), ai = ai, m = m, kv = kv }
 end
 
 -- The permission gate (ADR-0048): a family-wide setting may be changed only by a guild master (rank 0) of a guild
@@ -298,18 +303,36 @@ end
 -- The channel for this character: { joined, index, held (seconds left or nil), refused (reason or nil),
 -- addonOK, probed (a probe result is stored), throttled }.
 function FH:Channel()
-    local Fam, Compat = F(), GuildOS.Compat
+    local Fam = F()
     local out = { addonOK = self:CanHear() }
     if not (Fam and Fam:Active()) then return out end
     out.index = Fam:ChannelIndex()
     out.joined = out.index ~= nil
-    local held, left = Compat.ChannelHeld(Fam:ChannelName())
+    local held, left = GuildOS.Compat.ChannelHeld(Fam:ChannelName())
     if held then out.held = math.ceil(tonumber(left) or 0) end
     local e = Fam.JoinError and Fam:JoinError()
     if e and e.name == Fam:ChannelName() then out.refused = e.reason end
     out.throttled = Fam:Throttled() or nil
     out.probed = type(GuildOSDB) == "table" and type(GuildOSDB.probeChannel) == "table" or false
     return out
+end
+
+-- What /gos family status's first lines say (Family:StatusReport), for the tab: { active, source ("site" or
+-- "relay"), version (the key's), ended (the version a "gone" ended, or nil) }. A key-version split between guilds shows
+-- as different versions here, and as a guild that never answers a test path (only clients on our key hear it).
+function FH:Source()
+    local Fam = F()
+    local fam = Fam and Fam:Get()
+    local gone = Fam and Fam.GoneOf and Fam.GoneOf(GuildOS.db) or nil
+    local out = { active = fam ~= nil, ended = type(gone) == "table" and tonumber(gone.version) or nil }
+    if fam then out.source, out.version = fam.relayed and "relay" or "site", fam.version end
+    return out
+end
+
+-- Whether the Family tab has anything to show: a family in force, or one that ended (its "ended at vN").
+function FH:Shown()
+    local s = self:Source()
+    return s.active or s.ended ~= nil
 end
 
 -- Our roster: (members, guild master, officers online).
@@ -483,7 +506,7 @@ end
 
 -- A ping heard: a family officer answers by itself, only to a family officer, once a nonce, at most one answer an
 -- ANSWER_GAP, and only from a timer where its own channel takes addon messages (a line needs a key press).
-function FH:_OnPing(sender, guild, rank, fields, gi)
+function FH:_OnPing(sender, _, rank, fields, gi)
     local Fam = F()
     local nonce = FH.Nonce(type(fields) == "table" and fields[1] or nil)
     if not nonce or not Fam:CanForward() then return false end
@@ -494,7 +517,8 @@ function FH:_OnPing(sender, guild, rank, fields, gi)
     st.answered[nonce], st.answeredN, st.answerAt = true, st.answeredN + 1, t
     if not Fam:_SendReady() then return false end
     local members = select(1, self:_OwnRoster())
-    local fields2 = FH.PongFields(nonce, GuildOS.VERSION, self:AutoInvite(), members)
+    local fam = Fam:Get()
+    local fields2 = FH.PongFields(nonce, GuildOS.VERSION, self:AutoInvite(), members, fam and fam.version)
     GuildOS.Compat.After(math.random() * FH.ANSWER_MAX, function() Fam:Send("pong", fields2, "NORMAL") end)
     return true
 end
@@ -524,7 +548,7 @@ function FH:_OnPong(sender, guild, _, fields)
     if not s.seen[guild] or t > s.seen[guild] then s.seen[guild] = t end
     local ping = self:State().ping
     if ping and ping.nonce == p.nonce and not ping.done then
-        ping.answers[who] = { guild = guild, v = p.v, ai = p.ai, m = p.m }
+        ping.answers[who] = { guild = guild, v = p.v, ai = p.ai, m = p.m, kv = p.kv }
     end
     self:_Changed()
 end

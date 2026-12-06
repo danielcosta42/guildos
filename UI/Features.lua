@@ -119,7 +119,7 @@ UI:RegisterFeature({
 -- client of a family guild; what changes something is the officers' (and the family-wide routing the site's).
 UI:RegisterFeature({
     id = "family", label = L["Family"], order = 62,
-    condition = function() return GuildOS.Family ~= nil and GuildOS.Family:Active() end,
+    condition = function() return GuildOS.FamilyHealth ~= nil and GuildOS.FamilyHealth:Shown() end,
     build = function(c, win) GuildOS:CreateFamilyPanel(c, win) end,
 })
 

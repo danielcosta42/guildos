@@ -273,10 +273,10 @@ check(FH.Version("2.10.1") == "2.10.1" and FH.Version("2.9.24-family1") and FH.V
   and FH.Version(("9"):rep(30)) == nil and FH.Version("") == nil, "a version an answer may carry")
 check(FH.Nonce("ab12cd") and not FH.Nonce("ab12c") and not FH.Nonce("ab12c!") and not FH.Nonce(nil), "a nonce's shape")
 check(#FH.NewNonce() == FH.NONCE_LEN and FH.Nonce(FH.NewNonce()), "a new nonce has the shape")
-local p = FH.ReadPong(FH.PongFields("ab12cd", "2.10.1", false, 987))
-check(p and p.nonce == "ab12cd" and p.v == "2.10.1" and p.ai == false and p.m == 987, "an answer reads back")
+local p = FH.ReadPong(FH.PongFields("ab12cd", "2.10.1", false, 987, 4))
+check(p and p.nonce == "ab12cd" and p.v == "2.10.1" and p.ai == false and p.m == 987 and p.kv == 4, "an answer reads back, the key's version too")
 p = FH.ReadPong(FH.PongFields("ab12cd", "bad|v", nil, nil))
-check(p and p.v == nil and p.ai == nil and p.m == nil, "an answer's unknowns stay unknown")
+check(p and p.v == nil and p.ai == nil and p.m == nil and p.kv == nil, "an answer's unknowns stay unknown")
 check(FH.ReadPong({ "x", "2.10.1" }) == nil and FH.ReadPong(nil) == nil, "no nonce: no answer")
 
 local fam = F:Get()
@@ -356,10 +356,11 @@ check(ping and ping.text == "1\tping\t3\t1\t0\t" .. nonce and ping.target == 7, 
 local again, why, left = FH:TestPath()
 check(not again and why == "wait" and left and left > 0, "one test a PING_GAP")
 env.clock = env.clock + 1
-famMsg("pong", 2, 0, { nonce, "2.9.0", "0", "15" }, "Neto-Realm")
+famMsg("pong", 2, 0, { nonce, "2.9.0", "0", "15", "3" }, "Neto-Realm")
 famMsg("pong", 2, 1, { "zz99zz", "2.10.1", "1", "15" }, "Neta-Realm")
 local P = FH:Ping()
-check(P.answers["Neto"] and P.answers["Neto"].guild == BRANCH and P.answers["Neto"].v == "2.9.0" and not P.answers["Neta"],
+check(P.answers["Neto"] and P.answers["Neto"].guild == BRANCH and P.answers["Neto"].v == "2.9.0" and P.answers["Neto"].kv == 3
+  and not P.answers["Neta"],
   "the answers to our nonce are listed; another test's are not")
 local store = FH:Store()
 check(store.vers[BRANCH].Neta.v == "2.10.1" and store.vers[BRANCH].Neto.v == "2.9.0" and store.inv[BRANCH].ai == true,
@@ -372,6 +373,8 @@ store.inv[BRANCH] = { ai = false }
 rows = FH:Rows()
 check(rows[2].outdated >= 1 and rows[2].autoInvite == false and rows[2].lastSeen, "the tab's rows from what was heard")
 check(FH:Target() == BRANCH and kinds(FH:CurrentAlerts(rows)):find("noinvite:" .. BRANCH, 1, true), "the target's auto-invite off is an alert")
+local S = FH:Source()
+check(S.active and S.source == "site" and S.version == 3 and S.ended == nil and FH:Shown(), "the source and key version, as /gos family status says")
 local R = FH:Routing()
 check(R.main == MAIN and R.order[1] == MAIN and R.target == BRANCH and not R.full, "the routing, as the site set it")
 check(FH:CanEdit(), "the main's guild master may change it (on the site)")
@@ -405,7 +408,8 @@ famMsg("ping", 1, 0, { "abc123" }, "Chefe-Realm")
 check(#addonsOf("pong") == nP, "never inside the event: from a timer")
 runTimers(env.clock + FH.ANSWER_MAX + 1)
 local pong = addonsOf("pong")[nP + 1]
-check(pong and pong.text == "1\tpong\t3\t2\t0\tabc123\t2.10.1\t1\t3", "a family officer answers by itself: nonce, version, auto-invite, members")
+check(pong and pong.text == "1\tpong\t3\t2\t0\tabc123\t2.10.1\t1\t3\t3",
+  "a family officer answers by itself: nonce, version, auto-invite, members, the key's version")
 env.clock = env.clock + 10
 famMsg("ping", 1, 0, { "abc123" }, "Chefe-Realm")
 runTimers(env.clock + FH.ANSWER_MAX + 1)
@@ -454,6 +458,12 @@ famLine("ping", 1, 0, { "abc123" }, "Chefe-Realm")
 runTimers(env.clock + FH.ANSWER_MAX + 1)
 check(FH:State().answered["abc123"] and #addonsOf("pong") == 0 and #channelSent() == 0,
   "a ping line is read, but no answer can go from a timer here (and never a line without a key press)")
+
+-- The family ended (a block naming none): the tab still shows, with "ended at vN".
+env.block = { guild = BRANCH, at = 1791000000, family = nil }
+F:SyncSite()
+S = FH:Source()
+check(not S.active and S.ended == 3 and FH:Shown() and #FH:Rows() == 0, "an ended family: the tab shows \"ended at v3\"")
 
 -- ════════════════════════════════════════════════════════════════════════
 -- 6. An older client (no FamilyHealth) ignores the new kinds

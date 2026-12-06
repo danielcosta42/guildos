@@ -2144,3 +2144,40 @@ Decision, replacing "Forever = typed" above:
   and a creator's at `Validate`; its old-format `rsvp` is still taken.
 - (−) An answer carries a few more envelopes per event; a 25-signup raid is about 3 more in an answer.
 - (−) Answers an old officer's client holds were stamped when they arrived there, not when given: close, not exact.
+
+## ADR-0048 — The Family tab: health read from what the addon knows, a ping kind older clients ignore, GM-only family settings
+
+### Context
+- Officers of a guild family (site spec 127) could not see whether the family worked: whether the other guilds' officers
+  are on the channel, whether a forward was taken, whether a guild is nearly full or on another key version. Every
+  failure looked like "no officer of that guild took it" (pm/research-family-channel.md).
+
+### Decision
+- **Where:** a tab feature `family` (the Salão's Family; `/gos family` alone opens it, its words stay), shown while a
+  family is in force or one ended (`FamilyHealth:Shown`: "ended at vN"). Logic in `Modules/FamilyHealth.lua` (pure parts
+  pinned by `tools/family-health.lua`), layout in `UI/FamilyPanel.lua`. Family.lua gets only `LINE_KINDS` and the
+  read-only `JoinError`; the log observes by wrapping `Family:Forward` / `Recruitment:FamilyInvite` and chaining the
+  "took" handler at start, never editing them.
+- **Honest health:** what only channel addon messages can tell (officers heard, versions, auto-invite, answers) reads
+  "can't tell on this client" where `Compat.ChannelAddonOK` is false (WoW: Forever without a measured probe), never
+  "none". The channel card shows `/gos family status`'s first facts: source (site/relay), key version, joined/refused,
+  "ended at vN", so a key-version split between guilds is visible.
+- **Test path (`ping`/`pong`):** only a family officer, from a click, one a 30 s. As a timer addon message where the
+  channel takes them, else as a `~` line from the click. A family officer answers by itself (no UI) from a timer, only
+  to a family officer, once a nonce, one answer every 5 s, never where its own channel takes no addon message (a line
+  needs a key press). The answer carries the addon version, auto-invite, members and the family key version. Only
+  clients on the same key hear it (the channel is the key's): a guild that never answers may hold another key.
+  **Older clients:** an addon message of an unknown kind has no handler; a line of a kind other than `fwd` is dropped
+  (`Family:_OnAddon`). Both proven in the test.
+- **Permission (PM):** family-wide settings may be changed only by a Guild Master (rank 0) of a family guild
+  (`FamilyHealth.CanEditFamily`); officers see them read-only. The routing (guild order, `full`, `recruitTo`,
+  `recruits`) is the site's (`Family.Read`), so in the addon it is read-only for everybody: a GM is told to change it on
+  guildos.me. No new sync was invented.
+- **Per character:** the auto-invite switch, the forward whisper and its text (Family's own, #532), and the alert
+  thresholds (`db.familyHealth.prefs`: nearly full 95%, no officer 3 days).
+- **Storage:** `db.familyHealth` = { log (50 entries, 14 days), seen (newest officer heard per guild), vers (20 per
+  guild), inv, mem, prefs, since }.
+
+### Consequences
+- (+) Officers can tell a dead path from a quiet one, and spot a key split, without a new protocol version.
+- (−) Versions and auto-invite are known only after somebody's test path; nothing on WoW: Forever without a probe.
