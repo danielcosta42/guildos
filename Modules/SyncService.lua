@@ -85,7 +85,8 @@ SyncService.OFFICER_CHANNEL_DOMAINS = {
 SyncService.MEMBER_ACTIONS = {
     event = { rsvp = true, ask = true },   -- event signup, and a member asking for the upcoming events at login
     allylink = { ask = true, have = true },   -- asking for the alliance code, and relaying an officer's
-    family = { ask = true },                  -- asking for the family an officer's block names
+    family = { ask = true, have = true },     -- asking for the family an officer's block names, and handing on a copy
+                                              -- that names its officer (Family:_TakeSite checks it, ADR-0049)
     veilev = { ask = true },                  -- a member with no Winter Veil event asking for it
     poll  = { vote = true },    -- poll vote
     cta   = { going = true },   -- "On my way" to an officer's call to arms (issue #108)

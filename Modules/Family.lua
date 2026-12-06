@@ -95,6 +95,10 @@ Family.DUP_WINDOW = 10      -- seconds a /g line drawn from one channel keeps it
 Family.DUP_MAX    = 200
 Family.HI_REPLY_GAP = 30    -- seconds between two hellos sent back to somebody new
 Family.HI_REPLY_MAX = 5     -- seconds an officer waits, at random, before answering one
+Family.ASK_EVERY  = 600     -- seconds between two asks while no family is held (ADR-0049)
+Family.HAVE_MAX   = 6       -- seconds a member waits, at random, past the officers' ANSWER_MAX, before handing on its copy
+Family.PENDING_TTL = 600    -- seconds a copy that could not be checked yet (roster not in) waits for the roster
+Family.ONLINE_ASK = 20      -- seconds after an officer of ours comes online before asking (their addon loads first)
 Family.NOTICE_OK = { YOU_JOINED = true, YOU_CHANGED = true, YOU_LEFT = true, SUSPENDED = true, THROTTLED = true }
 Family.JOIN_REFUSED = { WRONG_PASSWORD = true, BANNED = true, INVALID_NAME = true, TOO_MANY_CHANNELS = true }
 
@@ -356,11 +360,26 @@ end
 
 -- What this client's own block says now: (family) when it names one this guild is in, (false) when a block was read
 -- and names none, (nil) when there is no block, or its field is not the contract's (read as saying nothing).
+-- A block that names none ends the family only once a second block, of a later hour, names none too (ADR-0049): a site
+-- that failed to build the family for one poll sends the block without it, and one read of that ended the family for
+-- every member online. Until then it says nothing (nil).
 function Family:SiteFamily()
     local I = GuildOS.CompanionImport
     local block = I and I.GuildBlock and I:GuildBlock()
     if type(block) ~= "table" then return nil end
-    if block.family == nil then return false end
+    local db = GuildOS.db
+    if block.family == nil then
+        if type(db) ~= "table" then return nil end
+        local at, mine = GuildOS.Finite(block.at) or 0, myGuild()
+        local m = type(db.familyMissing) == "table" and db.familyMissing or nil
+        if not m or m.guild ~= mine or type(m.at) ~= "number" or at < m.at then
+            db.familyMissing = { guild = mine, at = at }
+            return nil
+        end
+        if at > m.at then return false end
+        return nil
+    end
+    if type(db) == "table" and db.familyMissing ~= nil then db.familyMissing = nil end
     if self._readOf ~= block.family or self._readGuild ~= myGuild() then
         self._readOf, self._readGuild = block.family, myGuild()
         self._read = Family.Read(block.family, self._readGuild)
@@ -552,10 +571,27 @@ local function goneOf(db)
 end
 Family.GoneOf = goneOf
 
--- Pure. Whether the end `gone` ({ version, key }) covers `fam`: the same key, at that version or older.
+-- Pure. Whether the end `gone` ({ version, key, at? }) covers `fam`: the same key, at that version or older, and, when
+-- both say their block's hour, from a block no newer than the end's (ADR-0049): the site naming the family again after
+-- an end (a poll that failed to build it) brings it back, an old copy of it never does.
 function Family.Ended(gone, fam)
-    return type(gone) == "table" and type(fam) == "table" and gone.key == fam.key
-        and type(fam.version) == "number" and fam.version <= (gone.version or 0)
+    if not (type(gone) == "table" and type(fam) == "table" and gone.key == fam.key
+            and type(fam.version) == "number" and fam.version <= (gone.version or 0)) then
+        return false
+    end
+    local ga, fa = tonumber(gone.at), tonumber(fam.at)
+    return not (ga and fa and fa > ga)
+end
+
+-- Pure. Whether copy `a` ({ key, version, at }) is newer than `b`, as a receiver takes it: with another key, from a
+-- newer block (the same hour: the higher version, the key turned within it); with the same key, a higher version, or
+-- the same one from a newer block. Nothing is newer than itself; anything is newer than no copy.
+function Family.Newer(a, b)
+    if type(a) ~= "table" or type(a.key) ~= "string" then return false end
+    if type(b) ~= "table" or type(b.key) ~= "string" then return true end
+    local av, bv, aa, ba = tonumber(a.version) or 0, tonumber(b.version) or 0, tonumber(a.at) or 0, tonumber(b.at) or 0
+    if a.key ~= b.key then return aa > ba or (aa == ba and av > bv) end
+    return av > bv or (av == bv and aa > ba)
 end
 
 -- Brings the family held up to this client's block. True when it changed.
@@ -566,18 +602,23 @@ function Family:SyncSite()
     if site == nil then return false end
     local held = db.familySite
     if site then
+        local by = GuildOS:IsOfficer() and GuildOS.Compat.PlayerName() or nil
         if type(held) == "table" and sameFamily(held, site) then
             if held.relayed then held.relayed = nil end
             held.at = site.at or held.at
+            held.by = by
             return false
         end
+        site.by = by
         db.familySite = site
         db.familyGone, db.familyGoneOwn, db.familyGoneAt = nil, nil, nil
     else
         if type(held) ~= "table" then return false end
         db.familySite = nil
         if not held.relayed then
-            db.familyGone, db.familyGoneOwn, db.familyGoneAt = { version = held.version, key = held.key }, true, now()
+            -- The end's hour is the first block that named none (SiteFamily): a copy from an older block stays out.
+            local m = type(db.familyMissing) == "table" and db.familyMissing or nil
+            db.familyGone, db.familyGoneOwn, db.familyGoneAt = { version = held.version, key = held.key, at = m and m.at }, true, now()
         end
     end
     self:_Changed()
@@ -600,19 +641,28 @@ function Family:PublishSite()
     if not (gone and db.familyGoneOwn) or now() - (tonumber(db.familyGoneAt) or 0) > Family.GONE_TELL then
         return false
     end
-    SS:Publish("family", "site", { gone = { version = gone.version, key = gone.key } }, { priority = "ALERT" })
+    SS:Publish("family", "site", { gone = { version = gone.version, key = gone.key, at = gone.at } }, { priority = "ALERT" })
     return true
 end
 
--- An officer's relay. Never over this client's own block; checked again (Read, with our guild). The key first: a
--- family with another key than the one held is another family, taken when its block is not older; with the same
--- key an older version, or the same one from an older block, never replaces what is held. An end ({ version, key })
--- ends only a relayed family of that key, at that version or older, and keeps only that key's versions out.
-function Family:_TakeSite(d, sender)
+-- A copy of the family from the guild: an officer's relay ("site", `issuer` nil: the sender is the officer), or a
+-- member handing on the one it holds ("have", ADR-0049: `issuer` is the officer the copy names, d.by). Either way it
+-- counts only when that officer is one on our roster; one that cannot be checked yet (the roster not in, the officers'
+-- threshold not heard yet) waits for the roster (Family:_RetryPending) instead of being lost. Never over this
+-- client's own block; checked again (Read, with our guild). Newer only (Family.Newer); an end ({ version, key, at })
+-- comes only from an officer, ends only a relayed family of that key, at that version or older, from a block no newer.
+function Family:_TakeSite(d, sender, issuer)
     self._siteHeard = clock()
     local db = GuildOS.db
     if type(d) ~= "table" or not db or not GuildOS:StillOnGuildDB() then return false end
-    if type(sender) ~= "string" or not GuildOS:IsOfficerByName(sender) then return false end
+    if type(sender) ~= "string" then return false end
+    local by = issuer or sender
+    if type(by) ~= "string" or by == "" then return false end
+    if issuer and d.gone ~= nil then return false end   -- an end is never handed on
+    if not GuildOS:IsOfficerByName(by) then
+        if d.f ~= nil then self:_Pend(d, sender, issuer) end
+        return false
+    end
     if self:SiteFamily() ~= nil then return false end
     local held = type(db.familySite) == "table" and db.familySite or nil
     if d.gone ~= nil then
@@ -620,7 +670,8 @@ function Family:_TakeSite(d, sender)
         local v = g and int(g.version, 1, Family.ID_MAX)
         local key = g and type(g.key) == "string" and #g.key == Family.KEY_LEN and g.key or nil
         if not (v and key) then return false end
-        local gone = { version = v, key = key }
+        -- An officer of a version before ADR-0049 says no hour: the end then covers the copy it ends, and older.
+        local gone = { version = v, key = key, at = GuildOS.Finite(g.at) or (held and held.at) }
         if not held or not held.relayed or not Family.Ended(gone, held) then return false end
         db.familySite, db.familyGone, db.familyGoneOwn = nil, gone, nil
         self:_Changed()
@@ -629,21 +680,55 @@ function Family:_TakeSite(d, sender)
     local fam = Family.Read(d.f, myGuild())
     if not fam then return false end
     fam.at = GuildOS.Finite(d.at)
-    if Family.Ended(goneOf(db), fam) then return false end
+    local gone = goneOf(db)
+    if Family.Ended(gone, fam) then return false end
     if held then
         if held.key ~= fam.key then
-            if (fam.at or 0) < (held.at or 0) then return false end
+            if not Family.Newer(fam, held) then return false end
         else
             if fam.version < held.version then return false end
             if fam.version == held.version and ((fam.at or 0) < (held.at or 0) or sameFamily(fam, held)) then
+                if sameFamily(fam, held) and not held.by then held.by = by end
                 return false
             end
         end
     end
-    fam.relayed = true
+    if gone and gone.key == fam.key and not db.familyGoneOwn then db.familyGone = nil end
+    fam.relayed, fam.by = true, by
     db.familySite = fam
     self:_Changed()
     return true
+end
+
+-- A copy whose officer could not be checked: kept for PENDING_TTL seconds, one per officer it names, a few at most.
+function Family:_Pend(d, sender, issuer)
+    local by = issuer or sender
+    self._pending = self._pending or {}
+    local list = self._pending
+    for i = #list, 1, -1 do
+        if list[i].by == by or clock() - list[i].t > Family.PENDING_TTL then table.remove(list, i) end
+    end
+    if #list >= 5 then table.remove(list, 1) end
+    list[#list + 1] = { d = d, sender = sender, issuer = issuer, by = by, t = clock() }
+end
+
+-- The roster came in (or changed): the copies waiting for it are checked again. True when one was taken.
+function Family:_RetryPending()
+    local list = self._pending
+    if not list or #list == 0 then return false end
+    self._pending = nil
+    local took = false
+    for _, p in ipairs(list) do
+        if clock() - p.t <= Family.PENDING_TTL then
+            if GuildOS:IsOfficerByName(p.by) then
+                took = self:_TakeSite(p.d, p.sender, p.issuer) or took
+            else
+                self._pending = self._pending or {}
+                table.insert(self._pending, p)
+            end
+        end
+    end
+    return took
 end
 
 -- A member asked at login with the version and block time it holds: an officer whose own block says otherwise
@@ -682,13 +767,75 @@ function Family:Ask()
     end
 end
 
+-- Any member holding a copy newer than the asker's hands it on ("have", ADR-0049), after the officers' moment and a
+-- random one of its own, unless somebody's copy came first. Only a copy that names its officer (`by`): the receiver
+-- checks that officer on its roster. An officer whose own block reads it answers as the site instead (_Answer). An
+-- asker holding a newer copy than ours makes us ask, so it hands its copy on.
+function Family:_Hand(version, at, key)
+    if not (GuildOS.SyncService and GuildOS:StillOnGuildDB()) then return end
+    if GuildOS:IsOfficer() and self:SiteFamily() ~= nil then return end
+    local held = self:Get()
+    local theirs = { key = key, version = tonumber(version) or 0, at = tonumber(at) or 0 }
+    if held and key and Family.Newer(theirs, held) then
+        self:Ask()
+        return
+    end
+    if not (held and type(held.by) == "string" and Family.Newer(held, theirs)) then return end
+    local asked = clock()
+    GuildOS.Compat.After(Family.ANSWER_MAX + math.random() * Family.HAVE_MAX, function()
+        if (self._siteHeard or -1) >= asked then return end
+        local cur = self:Get()
+        if not (cur and type(cur.by) == "string") then return end
+        GuildOS.SyncService:Publish("family", "have", { f = cur, at = cur.at, by = cur.by })
+    end)
+end
+
 function Family:OnSync(env, sender)
     local d = env and env.data
     if type(d) ~= "table" or not GuildOS:StillOnGuildDB() then return end
     if env.act == "site" then
         self:_TakeSite(d, sender)
+    elseif env.act == "have" then
+        if type(d.by) == "string" and d.by ~= "" and d.gone == nil then self:_TakeSite(d, sender, d.by) end
+        self._siteHeard = clock()
     elseif env.act == "ask" then
-        self:_Answer(d.version, d.at, type(d.key) == "string" and d.key or nil)
+        local key = type(d.key) == "string" and d.key or nil
+        self:_Answer(d.version, d.at, key)
+        self:_Hand(d.version, d.at, key)
+    end
+end
+
+-- Pure. The name in the game's "<name> has come online." (`fmt`, ERR_FRIEND_ONLINE_SS: the name may be in it twice, a
+-- link and its text), or nil.
+function Family.OnlineName(msg, fmt)
+    if type(msg) ~= "string" or type(fmt) ~= "string" or not fmt:find("%s", 1, true) then return nil end
+    local pat = "^" .. fmt:gsub("[%^%$%(%)%.%[%]%*%+%-%?]", "%%%0"):gsub("%%s", "(.-)") .. "$"
+    local ok, name = pcall(string.match, msg, pat)
+    return ok and type(name) == "string" and name ~= "" and name or nil
+end
+
+-- While no family is held: an officer of ours coming online is asked a moment later, once its addon has loaded.
+function Family:_OnOnline(msg)
+    if self:Active() or not GuildOS.db then return false end
+    local name = Family.OnlineName(msg, _G.ERR_FRIEND_ONLINE_SS)
+    if not (name and GuildOS:IsOfficerByName(name)) then return false end
+    GuildOS.Compat.After(Family.ONLINE_ASK, function()
+        if not Family:Active() then GuildOS:SafeCall(Family.Ask, Family) end
+    end)
+    return true
+end
+
+-- The roster came in or changed: copies waiting for it are checked; the first roster of the session, with no family
+-- held, asks again (the login's ask may have been answered before anybody read as an officer).
+function Family:_OnRoster()
+    if not GuildOS.db or (GetNumGuildMembers and GetNumGuildMembers() or 0) == 0 then return end
+    self:_RetryPending()
+    if not self._rosterSeen then
+        self._rosterSeen = true
+        if not self:Active() and self._askedAt then
+            self._askedAt = nil
+            self:Ask()
+        end
     end
 end
 
@@ -1647,6 +1794,8 @@ function Family:StatusReport(at)
             what = "names another guild's"
         elseif site == false then
             what = "names none"
+        elseif type(block) == "table" and block.family == nil then
+            what = "names none once (the family ends only if a later block names none too)"
         elseif type(block) == "table" and block.family ~= nil then
             -- There and refused (Family.Read): say what the addon needs, never the key.
             local f = type(block.family) == "table" and block.family or nil
@@ -1667,7 +1816,7 @@ function Family:StatusReport(at)
             .. (g.members and string.format(" %d/%s", g.members, tostring(g.cap or "?")) or "")
     end
     out[#out + 1] = string.format("family: %s · source: %s · version %d%s", table.concat(names, " · "),
-        fam.relayed and "relay" or "site", fam.version,
+        fam.relayed and ("relay" .. (type(fam.by) == "string" and (" of " .. fam.by) or "")) or "site", fam.version,
         fam.full and (" · full, recruits to " .. tostring(fam.recruitTo or "-")) or "")
     local index, e = self:ChannelIndex(), self._joinError
     local held, left = GuildOS.Compat.ChannelHeld(self:ChannelName())
@@ -1727,6 +1876,17 @@ end
 ----------------------------------------------------------------------
 -- Lifecycle
 ----------------------------------------------------------------------
+-- The watchdog (every JOIN_RETRY seconds): the channel, the hello, and while no family is held an ask now and then.
+function Family:_Tick()
+    if not GuildOS.db then return end
+    GuildOS:SafeCall(Family.EnsureJoined, Family)
+    if not Family._hiSaid then GuildOS:SafeCall(Family.SayHi, Family) end
+    -- No family held: the guild is asked again now and then (ADR-0049).
+    if Family._askedAt and not Family:Active() and clock() - Family._askedAt >= Family.ASK_EVERY then
+        GuildOS:SafeCall(Family.Ask, Family)
+    end
+end
+
 function Family:Initialize()
     pcall(GuildOS.Compat.RegisterAddonPrefix, Family.PREFIX)
     self:OnMessage("hi", function(...) Family:_OnHi(...) end)
@@ -1749,7 +1909,8 @@ function Family:Initialize()
     end
     local f = CreateFrame("Frame")
     for _, event in ipairs({ "CHAT_MSG_CHANNEL", "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_LEAVE", "CHAT_MSG_ADDON",
-                              "CHAT_MSG_SYSTEM", "CHANNEL_UI_UPDATE", "PLAYER_ENTERING_WORLD", "PLAYER_GUILD_UPDATE" }) do
+                              "CHAT_MSG_SYSTEM", "CHANNEL_UI_UPDATE", "PLAYER_ENTERING_WORLD", "PLAYER_GUILD_UPDATE",
+                              "GUILD_ROSTER_UPDATE" }) do
         GuildOS.Compat.RegisterEvent(f, event)
     end
     f:SetScript("OnEvent", function(_, event, ...)
@@ -1778,7 +1939,11 @@ function Family:Initialize()
             GuildOS:SafeCall(function() Family:_OnNotice(notice, (base ~= nil and base ~= "") and base or channelString) end)
         elseif event == "CHAT_MSG_SYSTEM" then
             local msg = ...
-            if GuildOS.Compat.IsSecret(msg) or not Family._chan then return end
+            if GuildOS.Compat.IsSecret(msg) then return end
+            if not Family._chan or not Family:Active() then
+                GuildOS:SafeCall(function() Family:_OnOnline(msg) end)
+            end
+            if not Family._chan then return end
             GuildOS:SafeCall(function() Family:_OnSystem(msg) end)
         elseif event == "PLAYER_GUILD_UPDATE" then
             -- Another guild now (#471): the old one's family is not in force (Get), and its channel goes at once.
@@ -1786,6 +1951,8 @@ function Family:Initialize()
                 Family._mineOf, Family._chanFor = nil, nil
                 GuildOS:SafeCall(Family.LeaveStale, Family)
             end
+        elseif event == "GUILD_ROSTER_UPDATE" then
+            GuildOS:Coalesce("family.roster", Family.UI_GAP, function() GuildOS:SafeCall(Family._OnRoster, Family) end)
         elseif event == "CHANNEL_UI_UPDATE" then
             GuildOS:Coalesce("family.join", Family.UI_GAP, function() GuildOS:SafeCall(Family.EnsureJoined, Family) end)
         elseif not Family._started then
@@ -1800,12 +1967,7 @@ function Family:Initialize()
             GuildOS.Compat.After(Family.HI_DELAY, function() GuildOS:SafeCall(Family.SayHi, Family) end)
         end
     end)
-    GuildOS.Compat.NewTicker(Family.JOIN_RETRY, function()
-        if GuildOS.db then
-            GuildOS:SafeCall(Family.EnsureJoined, Family)
-            if not Family._hiSaid then GuildOS:SafeCall(Family.SayHi, Family) end
-        end
-    end)
+    GuildOS.Compat.NewTicker(Family.JOIN_RETRY, function() Family:_Tick() end)
     if GuildOS.SyncService then
         GuildOS.SyncService:On("family", function(env, sender) Family:OnSync(env, sender) end)
     end

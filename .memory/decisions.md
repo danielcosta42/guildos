@@ -2144,3 +2144,43 @@ Decision, replacing "Forever = typed" above:
   and a creator's at `Validate`; its old-format `rsvp` is still taken.
 - (−) An answer carries a few more envelopes per event; a 25-signup raid is about 3 more in an answer.
 - (−) Answers an old officer's client holds were stamped when they arrived there, not when given: close, not exact.
+
+## ADR-0049 — The family's copy travels member to member; an end needs two blocks and is never sticky (spec 127)
+
+### Context
+- Only an officer whose companion is connected to the guild's code gets `GOSGILD1.family` from the site. Members learned
+  the family key only from such an officer's relay (`family` "site"), and only while both were online. Characters that
+  never overlapped with one never joined the family channel ("sometimes joins, sometimes not").
+- A site poll that failed to build the family sent the block without `family`. One read of it ended the family on that
+  officer's client and broadcast an end ("gone"). Every member online kept that end and refused the same key/version
+  for good, even after the site named it again.
+- A relay that arrived before the roster loaded was dropped by the officer check and never asked for again.
+
+### Decision
+- **Member hand-on:** `family` "have" `{ f, at, by }` is a member action (`SyncService.MEMBER_ACTIONS`). On an `ask`,
+  any client holding a copy newer than the asker's (`Family.Newer`) answers after `ANSWER_MAX + random * HAVE_MAX`
+  seconds, unless a copy was heard after the ask. An officer whose own block reads it still answers as "site". Only a
+  copy naming its officer (`by`: the officer whose own block it came from) goes out. The receiver takes it only when
+  `by` is an officer on its own roster (allylink's rule). An end is never handed on. An asker holding a newer copy is
+  asked back.
+- **Newest wins:** with another key, the copy from the newer block wins; in the same hour, the higher version (a key
+  turned within the hour no longer flip-flops).
+- **End:** a block without `family` ends the family only when a block of a later hour names none too
+  (`db.familyMissing`). The end carries its block's hour (`gone.at`). A copy from a newer block of the same key and
+  version brings the family back and clears a relayed end. An end from a client before this, which has no hour,
+  covers the copy it ended and older ones.
+- **Asked again:** while no family is held, the client asks every `ASK_EVERY` (600 s, from the watchdog
+  `Family:_Tick`), `ONLINE_ASK` seconds after an officer of ours comes online (`ERR_FRIEND_ONLINE_SS`), and at the
+  session's first roster. A copy whose officer cannot be checked yet waits (`Family:_Pend`, up to `PENDING_TTL`) and
+  is checked again on each roster update.
+
+### Consequences
+- (+) One officer relay reaches the whole guild over time. A member who never met an officer gets the key from any
+  member.
+- (+) A failed site poll no longer ends the family. An end that did spread is undone by the next good block.
+- (+) Wire-compatible. "have" travels over GUILD like the rest of SyncService, not over the family channel, so WoW:
+  Forever's channel rules (`Compat.ChannelAddonOK`, the `~` line) do not apply. A client before this drops a member's
+  "have" at `Validate`, and an officer's has no branch in its `OnSync`. "gone" gains an optional `at` that old clients
+  ignore.
+- (−) A legitimate end now takes two blocks, an hour apart, plus a reload.
+- (−) Copies held before this name no officer and are not handed on until an officer's relay or block refreshes them.
