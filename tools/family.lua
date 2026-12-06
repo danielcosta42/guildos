@@ -1354,4 +1354,24 @@ local fam9 = F:Get()
 fam9.full, fam9.recruitTo = true, BRANCH
 famMsg("inv", 1, 0, { "Auto-Realm" }, "Chefe2-Realm")
 check(AQ:Pending() == 1, "(9) the automatic hand-off still needs the auto-invite on")
+
+-- The branch's Guild Master (rank 0) on WoW: Forever, the auto-invite off (Daniel's receiver): the line of a main
+-- officer reaches the /ginvite line to copy; no check leaves rank 0 out.
+load("forever", BRANCH, 0)
+F = GuildOS.Family
+AQ = GuildOS.ActionQueue
+env.block = { guild = BRANCH, at = 1790999000, family = contract({ full = false }) }
+env.roster = { { "Ana", 0 } }
+GuildOS.db.recruitment.autoInvite.enabled = false
+fire("PLAYER_ENTERING_WORLD")
+runTimers(130)
+CH = F:ChannelName()
+check(select(3, GetGuildInfo("player")) == 0 and F:IsOfficer(BRANCH, 0) and F:CanForward(), "(9) the branch's GM is an officer of the family")
+channelLine(CH, F.JobLine(F.EncodeMsg("fwd", 3, 1, 0, { "Gm-Realm", "2", "1" })), "Daniel-Realm")
+check(AQ:NextTyped() == "Gm-Realm", "(9) the branch's GM, auto-invite off, WoW: Forever: the job from a main GM's line")
+env.clock = env.clock + 10
+addonLine(CH, F.EncodeMsg("fwd", 3, 1, 0, { "Gmdois-Realm", "2", "1" }), "Daniel-Realm")
+local typed = {}
+while AQ:NextTyped() do typed[#typed + 1] = AQ:NextTyped(); AQ:DoneTyped() end
+check(typed[1] == "Gm-Realm" and typed[2] == "Gmdois-Realm", "(9) and by the addon message too")
 print(("family: %d checks passed"):format(checks))
