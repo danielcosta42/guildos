@@ -1033,8 +1033,8 @@ runTimers(env.clock)
 check(env.addon[n8 + 1] and env.addon[n8 + 1].text:find("^1\tfwd\t3\t1\t0\tRecruta%-Realm\t2$"),
   "(8) a \"fwd\" job on the family channel: the whole name and the branch's index")
 local function printedHas(s) for _, p in ipairs(env.printed) do if p:find(s, 1, true) then return true end end return false end
-check(printedHas("Sent Recruta-Realm to " .. BRANCH .. ", but no officer of " .. BRANCH .. " is online right now: try again later or ask them."),
-  "(8) no officer of the branch heard: the officer is told so, honestly")
+check(printedHas("Sent Recruta-Realm to " .. BRANCH .. "'s officers on the family channel. This client cannot tell which of them are online")
+  and not printedHas("is online right now"), "(8) no officer of the branch heard: sent, and who is online cannot be told (never \"nobody online\")")
 local sentWhispers = 0
 for _, s in ipairs(env.sent) do if s.chatType == "WHISPER" then sentWhispers = sentWhispers + 1 end end
 check(sentWhispers == 0 and not F:ForwardWhispers(), "(8) the player is not whispered unless the officer turns it on")

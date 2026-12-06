@@ -5260,7 +5260,6 @@ L["%s could not be sent: the family channel is busy. Try again in a few seconds.
 L["%s could not be sent: the game is holding chat messages right now (combat or an encounter). Try again in a moment, or ask an officer of %s to invite them."] = "%s님을 보내지 못했습니다: 지금은 게임이 채팅 메시지를 보류하고 있습니다 (전투 또는 우두머리 전투). 잠시 후 다시 시도하거나, 초대는 이 길드의 관리자에게 부탁하세요: %s."
 L["Sent %s to %s's officers (%s)."] = "%s님을 보냈습니다. 받는 곳: %s 관리자 (%s)."
 L["Sent %s to %s's officers on the family channel. This client cannot tell which of them are online: if nobody invites them, ask an officer of %s."] = "%s님을 가문 채널로 보냈습니다. 받는 곳: %s 관리자. 이 클라이언트는 누가 접속해 있는지 알 수 없습니다: 아무도 초대하지 않으면 이 길드의 관리자에게 부탁하세요: %s."
-L["Sent %s to %s, but no officer of %s is online right now: try again later or ask them."] = "%s님을 보냈습니다. 받는 곳: %s. 하지만 지금 접속한 관리자가 없습니다: %s. 나중에 다시 하거나 그들에게 부탁하세요."
 L["You will be invited to %s, a guild of the same family as %s: one of its officers will invite you soon."] = "%s에 초대됩니다. %s와(과) 같은 가문의 길드입니다: 곧 관리자 중 한 명이 초대합니다."
 L["Send to family guild"] = "가문 길드로 보내기"
 L["Usage: /gos family send <name> [guild]"] = "사용법: /gos family send <이름> [길드]"

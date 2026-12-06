@@ -5260,7 +5260,6 @@ L["%s could not be sent: the family channel is busy. Try again in a few seconds.
 L["%s could not be sent: the game is holding chat messages right now (combat or an encounter). Try again in a moment, or ask an officer of %s to invite them."] = "无法发送%s：游戏现在暂缓了聊天消息（战斗或首领战）。请稍后再试，或让%s的官员邀请他。"
 L["Sent %s to %s's officers (%s)."] = "已把%s发给%s的官员（%s）。"
 L["Sent %s to %s's officers on the family channel. This client cannot tell which of them are online: if nobody invites them, ask an officer of %s."] = "已通过家族频道把%s发给%s的官员。这个客户端无法得知他们谁在线：如果没人邀请，请找%s的官员。"
-L["Sent %s to %s, but no officer of %s is online right now: try again later or ask them."] = "已把%s发给%s，但%s现在没有官员在线：稍后再试或直接找他们。"
 L["You will be invited to %s, a guild of the same family as %s: one of its officers will invite you soon."] = "你将被邀请加入%s，它和%s属于同一个家族：它的一位官员很快会邀请你。"
 L["Send to family guild"] = "发送到家族公会"
 L["Usage: /gos family send <name> [guild]"] = "用法：/gos family send <名字> [公会]"

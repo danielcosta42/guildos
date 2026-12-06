@@ -5260,7 +5260,6 @@ L["%s could not be sent: the family channel is busy. Try again in a few seconds.
 L["%s could not be sent: the game is holding chat messages right now (combat or an encounter). Try again in a moment, or ask an officer of %s to invite them."] = "Не удалось отправить %s: игра сейчас задерживает сообщения чата (бой или встреча с боссом). Попробуйте чуть позже или попросите офицера %s пригласить его."
 L["Sent %s to %s's officers (%s)."] = "%s отправлен офицерам %s (%s)."
 L["Sent %s to %s's officers on the family channel. This client cannot tell which of them are online: if nobody invites them, ask an officer of %s."] = "%s отправлен офицерам %s через канал семьи. Этот клиент не может узнать, кто из них в сети: если никто не пригласит, попросите офицера %s."
-L["Sent %s to %s, but no officer of %s is online right now: try again later or ask them."] = "%s отправлен в %s, но сейчас в сети нет ни одного офицера %s: попробуйте позже или попросите их."
 L["You will be invited to %s, a guild of the same family as %s: one of its officers will invite you soon."] = "Вас пригласят в %s, гильдию той же семьи, что и %s: один из её офицеров скоро вас пригласит."
 L["Send to family guild"] = "Отправить в гильдию семьи"
 L["Usage: /gos family send <name> [guild]"] = "Использование: /gos family send <имя> [гильдия]"

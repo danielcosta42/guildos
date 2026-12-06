@@ -1463,8 +1463,8 @@ end
 -- Sends `name` to `toGuild`'s officers (Family.ForwardTarget's default when nil): a job on the family channel they
 -- accept with a key press or a click. Only a family officer, from a click or a typed command: where the channel takes
 -- no addon message (WoW: Forever) the job is a line of the channel inside that key press (Family:SayJob). The officer
--- is told what happened, honestly: sent and who of that guild was heard, sent with nobody of it heard (it reaches
--- only who is online now; on a client where nobody's hello travels, that it cannot be known), or not sent and why
+-- is told what happened, honestly: sent and who of that guild was heard, sent with nobody of it heard (then that who
+-- is online cannot be told, never that nobody is), or not sent and why
 -- (not in the channel, the channel too busy, chat held by the game). Whether the job went.
 function Family:Forward(name, toGuild)
     local fam = self:Get()
@@ -1493,7 +1493,7 @@ function Family:Forward(name, toGuild)
     local ready, why = self:_SendReady()
     local t = clock()
     local wait = math.max(0, (self._fwdNext or 0) - t)
-    local sent, asLine = false, false
+    local sent = false
     if ready then
         sent = true
         self._fwdNext = t + wait + Family.SENDER_GAP + 0.5
@@ -1506,7 +1506,7 @@ function Family:Forward(name, toGuild)
         if wait > 0 then
             why = "throttled"
         elseif self:SayJob("fwd", { full, ti }) then
-            sent, asLine = true, true
+            sent = true
             self._fwdNext = t + Family.SENDER_GAP + 0.5
         else
             why = "lockdown"
@@ -1524,11 +1524,11 @@ function Family:Forward(name, toGuild)
             shown, target))
     elseif #heard > 0 then
         GuildOS:Print(string.format(L["Sent %s to %s's officers (%s)."], shown, target, table.concat(heard, ", ")))
-    elseif asLine then
-        GuildOS:Print(string.format(L["Sent %s to %s's officers on the family channel. This client cannot tell which of them are online: if nobody invites them, ask an officer of %s."],
-            shown, target, target))
     else
-        GuildOS:Print(string.format(L["Sent %s to %s, but no officer of %s is online right now: try again later or ask them."],
+        -- Nobody of that guild heard is no proof nobody is on: their hellos go only where their own client's channel
+        -- takes addon messages (Compat.ChannelAddonOK, measured per client on WoW: Forever), and a sent job reached
+        -- the player before while this said "no officer online". So never "nobody online": only that it cannot be told.
+        GuildOS:Print(string.format(L["Sent %s to %s's officers on the family channel. This client cannot tell which of them are online: if nobody invites them, ask an officer of %s."],
             shown, target, target))
     end
     if sent and self:ForwardWhispers() then
