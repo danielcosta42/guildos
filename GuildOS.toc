@@ -212,6 +212,8 @@ UI\AltDepartureDialog.lua
 UI\DeparturePopup.lua
 UI\ModAlerts.lua
 UI\BulkPanel.lua
+UI\BulkCopyBox.lua
+UI\BulkGuildMarks.lua
 UI\ActionQueue.lua
 UI\RemindPanel.lua
 UI\MarksPanel.lua

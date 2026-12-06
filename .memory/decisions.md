@@ -1730,8 +1730,8 @@ everything. Until now cores reached the game only through the companion's `Inbox
   exactly one arm the line, and `Compat.ClickMacro` gives the macro `/click GuildOSBulkNext LeftButton 1` while
   the option is on (a bare /click arrives as a release).
 - **Typed fallback.** On WoW: Forever (`Compat.SecureGuildMacro` false), or after a blocked-action event for a
-  rank function of GuildOS raised while a click runs its line (between PreClick and PostClick), the click prints
-  the line for the officer to type and goes on. The blocked click's member is never marked sent; a member
+  rank function of GuildOS raised while a click runs its line (between PreClick and PostClick), the line goes to
+  the copy box for the officer to copy and send (ADR-0046; it was printed in chat until then). The blocked click's member is never marked sent; a member
   already sent is never put back. A surname's space goes as a hyphen, as `/w` takes it (`WhisperTarget`). `/gos bulk next` is addon
   code, so it never runs the line: it says who is next, or prints the line where it is typed anyway.
 - **Permission** is the game's `Can*` (now `Compat.CanGuildPromote/Demote/Remove`, guarded by compat-guard), and
@@ -2011,3 +2011,57 @@ everything. Until now cores reached the game only through the companion's `Inbox
   reads GUILD only), and an old client's "OA" does not reach a new one (only its live "ON" notes do).
 - (−) On WoW: Forever, until the OFFICER channel is checked there, the notes stay on the client that wrote them
   (they synced over GUILD before), as the sheet and the marks.
+
+## ADR-0046 — Bulk actions on WoW: Forever: the copy box, and opt-in marks on the game's guild panel (amends ADR-0038)
+
+### Context
+- On WoW: Forever the secure Next button cannot run the rank line (MACRO_ACTION_BLOCKED, #256). The typed fallback
+  of ADR-0038 printed `/gpromote|/gdemote|/gremove Name` in chat for the officer to read and type, one chat line
+  per member: the owner found it useless for a queue of dozens.
+- Measured in game on Forever (2026-12-06), all dead ends:
+  - The addon pre-filling the chat box (`ChatFrame_OpenChat("/gdemote X")`, the officer presses Enter):
+    ADDON_ACTION_FORBIDDEN, Demote() called from a tainted path (ChatFrameEditBox ParseText → SlashCommands).
+  - Right-click on a player name in chat: the game's menu has no promote, demote or remove.
+  - `SetGuildRosterSelection(i)` from code, then the officer opens the game's guild panel: nothing selected.
+  - Calling the game's guild UI functions from addon code would taint its own Promote button.
+- What works: the officer typing (or pasting) the line himself, and clicking the game's own buttons in its guild panel.
+
+### Decision
+- **The copy box** (`UI/BulkCopyBox.lua`, primary). Wherever the line is typed (`BulkActions:Typed()`), a queue
+  that starts, Next, `/gos bulk next`, Retry and a blocked click open a small movable window instead of a chat line:
+  the member (class colour), the action, "n of N", their rank, and the exact line (`Compat.GuildRankCommand`, the
+  surname hyphenated as /w takes it) selected in an edit box, with the hint "Ctrl+C, Enter, Ctrl+V, Enter".
+  Ctrl+C lets go of the focus a frame later so the next Enter opens the game's chat box; Enter in the box only lets
+  go; typing in it puts the line back; a click on the window, Copy again, or the window shown again selects it again.
+  **The addon never sends the line and never writes into the chat box** (the measured taint above).
+- **Logic stays in `BulkActions`** (Rule 10): `_BoxPick` takes Current's member and marks it sent as the box shows
+  it (`state().box`); `Confirm` (GUILD_ROSTER_UPDATE) moving that member to done moves the box to the next member by
+  itself; the box's member never turns "not confirmed" while the box shows it (the officer may take a minute).
+  Skip skips the box's member, Stop (`StopBox`) and the end of the queue say the one summary line ("Bulk actions
+  done: ..."); there is no chat line per step. Closing the box by hand (`HideBox`) leaves the member sent, liable to
+  "not confirmed"; Next opens the box again on them. In combat the window hides and comes back on the same member.
+- **Marks on the game's guild panel** (`UI/BulkGuildMarks.lua`, fallback, opt-in "Mark the queue in the game's
+  guild panel", setting `bulkGuildMarks`, shown in the Bulk panel only where the line is typed). While the game's
+  panel is visible, a GuildOS label sits just past its right edge, level with each visible row whose member is
+  queued: the action, "sent", "done" with a tick, and the next one as ">> Action" in gold. Which row is which comes
+  from the row's `guildIndex` (roster names by index read on GUILD_ROSTER_UPDATE), else from its Name font string.
+  Rows looked for: `GuildFrameButtonN`, `GuildFrameGuildStatusButtonN` (the classic panel's two views) and
+  `GuildRosterContainerButtonN` (Blizzard_GuildUI); panels `GuildFrame`, `GuildRosterFrame`. None found: nothing drawn.
+- **Taint safety of the marks.** Only reads of the game's frames: `_G[name]` lookups, getters (IsVisible, GetRight,
+  GetText) and the `guildIndex` field. Never a Blizzard UI function, never SetScript/HookScript/hooksecurefunc on
+  them, never a write to a Blizzard global or a frame field, never a frame parented to them. Our labels are children
+  of our own holder on UIParent, mouse-off, and anchored TO the rows (an addon frame anchored to a Blizzard frame
+  makes ours depend on theirs, never theirs on ours). Redrawing is an OnUpdate on our OWN frame every 0.2 s, set only
+  while the option is on and a queue runs (cleared otherwise), with nothing drawn in combat; no hook on the panel's
+  update function was needed. `tools/bulk-actions.lua` runs it against read-only stand-ins of the game's frames.
+- The retail/Anniversary secure Next button path is unchanged.
+- The other typed lines already had a copy box: `/ginvite` (the officer action queue's, UI/ActionQueue.lua, which
+  the family send and join requests use on Forever) and the departure popup's `/gremove` lines (UI/DeparturePopup.lua).
+
+### Consequences
+- (+) A Forever queue is Ctrl+C, Enter, Ctrl+V, Enter per member, the box moving on by itself; one chat line per run.
+- (+) An officer who prefers the game's own buttons sees the queue on its panel.
+- (−) A member is marked sent as soon as the box shows them; one skipped after the officer did send the line reads
+  "skipped" though the roster changed.
+- (−) Not verified in game yet: the Ctrl+C focus release, and the native row names on Forever's guild panel (if it
+  names its rows otherwise, the marks draw nothing).
