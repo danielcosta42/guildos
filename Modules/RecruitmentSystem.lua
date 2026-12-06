@@ -451,7 +451,9 @@ end
 -- main is full, and `main` is then the sender's guild; only what the officer reads changes. Whether it was offered.
 function Recruitment:FamilyInvite(full, main, asker, onDone, forward)
     local cfg = GuildOS.db.recruitment and GuildOS.db.recruitment.autoInvite
-    if not (cfg and cfg.enabled) then return false end
+    -- An officer's forward by hand is no auto-invite: it waits for this officer's click whether that switch is on or
+    -- not (in game an officer with it off never saw a job sent to them). The automatic hand-off still needs it.
+    if not (cfg and (cfg.enabled or forward)) then return false end
     local name = full:match("^([^-]+)") or full
     local BL = GuildOS.BanList
     if BL and (BL:IsBanned(full) or BL:AllianceBansFor(full)) then return false end
@@ -472,7 +474,7 @@ function Recruitment:FamilyInvite(full, main, asker, onDone, forward)
             and string.format(L["%s, an officer of the family, sends you %s to invite to %s. The game lets no addon invite here: copy the line and send it (Ctrl+C, Enter, Ctrl+V, Enter)."], asker, full, branch)
             or string.format(L["%s asks you to invite %s: %s is full and they come to %s. The game lets no addon invite here: copy the line and send it (Ctrl+C, Enter, Ctrl+V, Enter)."], asker, full, main, branch),
     }
-    local filtered = (cfg.minLevel or 0) > 0 or (cfg.classes and next(cfg.classes) ~= nil)
+    local filtered = cfg.enabled and ((cfg.minLevel or 0) > 0 or (cfg.classes and next(cfg.classes) ~= nil))
     local AQ = GuildOS.ActionQueue
     if filtered and not typed and AQ then
         -- The /who's own job: _FinishWho takes it for this /who only, and drops it whatever the answer.
