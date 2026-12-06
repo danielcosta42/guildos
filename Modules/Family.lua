@@ -73,6 +73,7 @@ Family.PREFIX     = "GuildOSFam"   -- 10 bytes, under the game's 16
 Family.PROTO      = "1"
 Family.MSG_MAX    = 255
 Family.LINE_MARK  = "~"     -- a job carried as a line of the channel (Family.JobLine): never the first byte of a /g line
+Family.LINE_KINDS = { fwd = true }   -- the kinds a line may carry (Family:_OnAddon); Modules/FamilyHealth.lua adds "ping"
 Family.CHANNEL_HASH_LEN = 6
 Family.JOIN_GAP   = 15      -- seconds between two joins
 Family.JOIN_RETRY = 20      -- the watchdog
@@ -980,6 +981,11 @@ function Family:Throttled()
     return self._throttledAt ~= nil and clock() - self._throttledAt < Family.THROTTLE_HOLD
 end
 
+-- Read-only, for the Family tab (Modules/FamilyHealth.lua): the channel's refusal in force, { name, reason, t }, or nil.
+function Family:JoinError()
+    return self._joinError
+end
+
 -- The server's notices about our channel: a refusal is kept (and said once), "throttled" holds the sending.
 function Family:_OnNotice(notice, channel)
     local name = self:ChannelName()
@@ -1213,7 +1219,7 @@ function Family:_OnAddon(text, sender, line)
     if type(sender) ~= "string" or link().IsMe(sender) then return end
     local fam = self:Get()
     local kind, version, gi, rank, fields = Family.DecodeMsg(text)
-    if not fam or not kind or version ~= fam.version or (line and kind ~= "fwd") then
+    if not fam or not kind or version ~= fam.version or (line and not Family.LINE_KINDS[kind]) then
         self.stats.msgDropped = self.stats.msgDropped + 1
         return
     end
