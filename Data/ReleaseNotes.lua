@@ -3,8 +3,9 @@
 -- What's new opens with them at the first login with this version (Modules/Onboarding.lua).
 ----------------------------------------------------------------------
 GuildOS.RELEASE_NOTES = {
-    version = "2.9.20",
+    version = "2.9.21",
     lines = {
-        "Fixed: the loot table's \"Your roll\" now shows a button for every answer of a custom loot rule, by its label, and a player under the minimum EP shows \"PR —\" instead of a huge negative number."
+        "WoW: Forever: family officers can send a player to another guild of the family again (right-click, join requests' Send, /gos family send); the send now always goes from a timer, with a hidden-channel fallback where the channel takes no addon messages",
+        "Family send: failure messages say the real reason, and a successful send no longer claims no officer is online when the addon cannot know"
     },
 }
