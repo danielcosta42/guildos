@@ -2011,3 +2011,33 @@ everything. Until now cores reached the game only through the companion's `Inbox
   reads GUILD only), and an old client's "OA" does not reach a new one (only its live "ON" notes do).
 - (−) On WoW: Forever, until the OFFICER channel is checked there, the notes stay on the client that wrote them
   (they synced over GUILD before), as the sheet and the marks.
+
+## ADR-0046 — Calendar signups travel with the event's catch-up ("event.rsvps"), merged per player by stamp
+
+### Context
+- A signup was one live `event.rsvp` over GUILD, never sent again. The catch-up of 2.9.18 (#524: a member's `ask`, an
+  officer's or the creator's answer, the officer's start-up re-send) carried the event but not its answers, and an
+  update keeps the answers a client holds. A member offline while the guild signed up saw 0 or 1 of 17.
+
+### Decision
+- **Wire:** after each event's catch-up update, `SendRsvps` sends its answers as `event.rsvps`
+  `{ id, list = { { k = key, n?, s = status, r?, c?, t = stamp }, ... }, part, of }`, paced (`PublishPaced`), cut so a
+  list's estimated serialized size stays under `RSVPS_BYTES` (640: 2 to 3 wire chunks, measured with the real
+  LibSerialize and LibDeflate in `tools/calendar-catchup.lua`) and `RSVPS_ROWS` (12). Same answer, same dedup: it rides
+  the existing one-answer-per-ask rule and only for `Resendable` events (upcoming, not cancelled, no web or site event).
+- **Stamp:** every answer carries `ts` (`GetServerTime` when given) on `event.rsvp` too; one with none (a client before
+  this) is stamped when it came. A stamp ahead of now is held to now.
+- **Merge:** per player the newer stamp wins; an answer held with no stamp is the oldest. A received list breaks a tie in
+  favour of what the client holds (so the player's own answer is never replaced by an older or same-second copy); a live
+  `rsvp` takes a tie (one sender's answers arrive in order). Nobody missing from a list is taken out: there is no
+  withdrawal but the "no" status, which travels like any answer. Lists for an event not yet here wait with the held live
+  answers (`_HoldRsvp`) and are merged when the event arrives.
+- **Permission:** `rsvps` is in `RANKED_ACTIONS.event`: an officer for any event, a creator who is not one for their own
+  (`MayWriteRemote` in `OnSync`). A member may still send only `rsvp` and `ask`.
+
+### Consequences
+- (+) Anyone who logs in after the signups gets them with the event; no protocol bump.
+- (+) A client before this drops an officer's `rsvps` unread (no branch in its `OnSync`; no `event` or `status` field),
+  and a creator's at `Validate`; its old-format `rsvp` is still taken.
+- (−) An answer carries a few more envelopes per event; a 25-signup raid is about 3 more in an answer.
+- (−) Answers an old officer's client holds were stamped when they arrived there, not when given: close, not exact.
