@@ -95,7 +95,8 @@ SyncService.MEMBER_ACTIONS = {
 -- Actions inside an officer domain that whoever the guild lets do them may send over GUILD (issue #283).
 -- The domain's handler holds the rest of the rule: a creator who is not an officer writes only their own events.
 SyncService.RANKED_ACTIONS = {
-    event = { create = true, update = true, cancel = true, delete = true },
+    -- `rsvps`: an event's answers in the catch-up; a creator who is not an officer, for their own events only.
+    event = { create = true, update = true, cancel = true, delete = true, rsvps = true },
 }
 
 SyncService.handlers    = {}   -- [domain] = function(env, sender)
