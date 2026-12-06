@@ -9,8 +9,8 @@
 -- time in a small window (UI/DeparturePopup.lua) through GuildOS:ShowWhenClear, never in combat, "1 of 3" when
 -- several left at once. For each one the officer may:
 --   * remove the player's other characters (the alt links, GuildOS:GetLinkedChars) still in the guild: a queue of
---     Bulk actions, one member per click of its Next (ADR-0038); where the game takes no removal from an addon at
---     all (WoW: Forever, Compat.SecureGuildMacro), the /gremove lines to copy, never typed by the addon;
+--     Bulk actions, run by its Next (ADR-0038; several a press on WoW: Forever); where the game takes no removal
+--     from an addon at all (Compat.SecureGuildMacro false), the /gremove lines to copy, never typed by the addon;
 --   * write a permanent officer note (MemberHistory:SetNote: kept with the member's history, over the officers'
 --     channel only, never to a member's client);
 --   * ban the player for good or suspend them for N days (BanList:AddGroup, the whole group of characters), which
@@ -253,7 +253,7 @@ function Departure:Remove(h, keys)
     end
     local list = BA:ListFor(want)
     if #list == 0 then return false, "listEmpty" end
-    if not GuildOS.Compat.SecureGuildMacro() then
+    if not GuildOS.Compat.SecureGuildMacro("remove") then
         local lines = {}
         for _, m in ipairs(list) do
             local line = GuildOS.Compat.GuildRankCommand("remove", m.fullName)

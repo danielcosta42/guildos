@@ -1033,23 +1033,46 @@ local RANK_SLASH = {
 -- with a character that could start or carry a second command (; / \ |) or a line break.
 -- Retail names the member with the realm, as a guild there spans connected realms (#184); the other
 -- clients' guilds are one realm, and the short name is the one their commands take. Where the game spells
--- a surname with a space (WoW: Forever, "Chehul Druida"), the name goes as /w takes it, the hyphen for the
--- space (GuildOS:WhisperTarget): a space would end the name there. Unverified for /gpromote (specs/bulk-actions).
+-- a surname with a space (WoW: Forever, "Chehul Druida"), the name goes as the roster spells it, space kept:
+-- measured in game on Forever 1.60.1 (2026-12-06), `/gdemote First Last` from a secure button demoted the
+-- member; the hyphen spelling is ignored by the server there (other Forever addons say the same). A chat
+-- spelling ("Chehul-Druida", "Chehul Druida-Realm") is turned back into the roster's (GuildOS:SenderName).
 function Compat.GuildRankCommand(action, name)
     local slash = RANK_SLASH[action]
     if not slash or type(name) ~= "string" or name == "" or name:find("[;/\\|\r\n]") then return nil end
-    if not GuildOS.Client.isRetail then name = name:match("^([^-]+)") or name end
-    name = GuildOS:WhisperTarget(strtrim and strtrim(name) or name)
-    if name == "" or name:find("%s") then return nil end
+    local surnames = GuildOS.Client.has and GuildOS.Client.has.surnames
+    if surnames then
+        name = GuildOS:SenderName(strtrim and strtrim(name) or name)
+    elseif not GuildOS.Client.isRetail then
+        name = name:match("^([^-]+)") or name
+    end
+    name = strtrim and strtrim(name) or name
+    if name == "" then return nil end
+    -- One space at most, and only in a surname: anything else would end the name early or carry other words.
+    if name:find("%s") and not (surnames and name:match("^%S+ %S+$")) then return nil end
     local cmd = _G[slash[1]]
     if type(cmd) ~= "string" or not cmd:match("^/%S+$") then cmd = slash[2] end
     return cmd .. " " .. name
 end
 
--- Whether a secure button may run that line. WoW: Forever refused a /ginvite written by the addon on a
--- secure button (MACRO_ACTION_BLOCKED, 1.60.1.70790, #256): there the officer types the line instead.
-function Compat.SecureGuildMacro()
-    return GuildOS.Client.game ~= "FOREVER"
+-- The most a secure button's macrotext holds, in bytes (the game cuts it at 255 since 11.0.2; WoW: Forever too).
+Compat.MACRO_TEXT_MAX = 255
+
+-- Whether a secure button may run the game's line for `action` ("promote", "demote", "remove", "invite").
+-- WoW: Forever registers /gpromote, /gdemote and /gremove as secure slash commands, and a secure button ran
+-- them there (measured in game, 1.60.1, 2026-12-06: a /gdemote with a surname's space, the line set in PreClick,
+-- and two lines from one key press all demoted). /ginvite is not one: an addon-written /ginvite on a secure
+-- button was MACRO_ACTION_BLOCKED (1.60.1.70790, #256), so there the officer types it.
+function Compat.SecureGuildMacro(action)
+    if action == "invite" then return GuildOS.Client.game ~= "FOREVER" end
+    return true
+end
+
+-- Whether one press of a secure button may run several members' rank lines (one line each, up to
+-- MACRO_TEXT_MAX). Measured on WoW: Forever (2026-12-06: two /gdemote lines, one key press, both demoted);
+-- elsewhere one member per press, as ADR-0038 has it, until someone measures it there.
+function Compat.SecureGuildBatch()
+    return GuildOS.Client.game == "FOREVER"
 end
 
 -- The game's "cast on key down" option (ActionButtonUseKeyDown): true or false, or nil on a client without it.
@@ -1085,6 +1108,22 @@ end
 function Compat.ClickMacro(name)
     if keyDownOption() then return "/click " .. name .. " LeftButton 1" end
     return "/click " .. name
+end
+
+-- While `owner` holds it, `key` clicks the secure button `buttonName` (an override binding, priority: it wins
+-- over the player's own binding of that key until ClearOverrides). Never in combat, where the game refuses a
+-- binding change. Returns whether it was set.
+function Compat.SetOverrideClick(owner, key, buttonName)
+    if Compat.InCombat() or not (owner and SetOverrideBindingClick) or type(key) ~= "string" or key == "" then
+        return false
+    end
+    return (pcall(SetOverrideBindingClick, owner, true, key, buttonName, "LeftButton"))
+end
+
+-- Drop every override binding `owner` holds. Never in combat. Returns whether they were dropped.
+function Compat.ClearOverrides(owner)
+    if Compat.InCombat() or not (owner and ClearOverrideBindings) then return false end
+    return (pcall(ClearOverrideBindings, owner))
 end
 
 -- Set the line a secure action button runs. Out of combat only: the game refuses SetAttribute on a

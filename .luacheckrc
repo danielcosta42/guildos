@@ -278,6 +278,7 @@ read_globals = {
     "GetGuildLogoInfo",                      -- the guild tabard's colours and emblem (issue #213)
     -- The officer action queue's binding and the crest's tabard (#449).
     "GetBindingKey", "GetBindingText", "SetBindingClick", "SaveBindings", "GetCurrentBindingSet",
+    "SetOverrideBindingClick", "ClearOverrideBindings",
     "SetLargeGuildTabardTextures", "SetSmallGuildTabardTextures", "GetGuildTabardFileNames",
     "GetGuildTabardFiles",                   -- and its six files, where the border's style is (issue #213)
     "C_XMLUtil",
