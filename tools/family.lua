@@ -946,18 +946,41 @@ local function onChannel()
 end
 check(onChannel() == 0 and not F._hiSaid, "WoW: Forever, no channel probe: no hello went on the channel")
 check(not F:SayHi() and not F:Send("hi", { "-" }) and onChannel() == 0, "nor any other addon message")
+-- #535: the probe gates sending only. An unprobed client still hears the others' messages on the channel.
+check(not GuildOS.Compat.ChannelAddonOK(), "(unprobed) this client cannot send")
+local droppedBefore = F.stats.msgDropped
+addonLine(F:ChannelName(), F.EncodeMsg("hi", 3, 1, 1, { "2" }), "Oficial-Sobrenome")
+check(F.heard["Oficial"] or F.heard["Oficial-Sobrenome"] or F.heard["Oficial Sobrenome"],
+  "(unprobed) a hello from the main's officer is heard all the same")
+check(F.stats.msgDropped == droppedBefore, "(unprobed) and not dropped")
 GuildOSDB.probeChannel = { timer = false, click = true }
 check(not F:Send("hi", { "-" }) and onChannel() == 0, "nor once the probe measured a timer's refused")
 GuildOSDB.probeChannel = { timer = true, click = true, heard = { timer = false }, build = GuildOS.Client.build }
 check(not F:Send("hi", { "-" }) and onChannel() == 0, "nor when the probe's timer message never came back")
-local off = false
-for _, line in ipairs(F:StatusReport()) do if line:find("/gos debug probe channel", 1, true) then off = true end end
-check(off, "/gos family status says the channel's messages are off on WoW: Forever, and how to turn them on")
+-- #535: the status says where the automatic channel check stands, and never asks the player to type the probe.
+local function statusHas(text)
+  for _, line in ipairs(F:StatusReport()) do if line:find(text, 1, true) then return true end end
+  return false
+end
+check(statusHas("Hidden channel check: off (the test message did not come back)") and not statusHas("/gos debug probe channel"),
+  "/gos family status says the check measured them off, and why, with no command to type")
+GuildOSDB.probeChannel = { timer = false, click = true, build = GuildOS.Client.build }
+check(statusHas("Hidden channel check: off (the game refused the test message)"), "a refusal is said as one")
+GuildOSDB.probeChannel = { timer = true, click = true, heard = { timer = true }, build = "1" }
+check(statusHas("Hidden channel check: pending. It runs by itself a moment after login."),
+  "a measure of another build is pending: the check runs by itself on this one")
+GuildOSDB.probeChannel = nil
+check(statusHas("Hidden channel check: pending."), "and so is no measure at all")
+GuildOS.Probe = { AutoChannelWhy = function() return "combat", false end }
+check(statusHas("Hidden channel check: pending (in combat or an encounter). It tries again in a minute."),
+  "what keeps the check from running is said, and that it tries again")
+GuildOS.Probe.AutoChannelWhy = function() return "channels", true end
+check(statusHas("Hidden channel check: pending (too many channels joined). It tries again at the next login."),
+  "and once no look is left this session, that the next login tries again")
+GuildOS.Probe = nil
 GuildOSDB.probeChannel = { timer = true, click = true, heard = { timer = true }, build = GuildOS.Client.build }
-check(F:Send("hi", { "-" }) and onChannel() == 1, "the probe heard one come back on this build (the player's opt-in): it goes")
-off = false
-for _, line in ipairs(F:StatusReport()) do if line:find("/gos debug probe channel", 1, true) then off = true end end
-check(not off, "and the status no longer says it")
+check(F:Send("hi", { "-" }) and onChannel() == 1, "the probe heard one come back on this build: it goes")
+check(statusHas("Hidden channel check: on.") and not statusHas("/gos debug probe channel"), "and the status says it is on")
 addonLine(F:ChannelName(), F.EncodeMsg("inv", 3, 1, 0, { "Recruta" }), "Chefe-Sobrenome")
 local AQ = GuildOS.ActionQueue
 check(AQ:NextTyped() == "Recruta" and AQ:TypedNote("Recruta"):find("asks you to invite Recruta: " .. MAIN .. " is full", 1, true)

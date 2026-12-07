@@ -448,6 +448,8 @@ check(FH:Log()[1].s == "taken" and FH:Log()[1].by:find("^Ofi") and AQ:Pending() 
 -- ════════════════════════════════════════════════════════════════════════
 start("forever", MAIN, 0, NOTFULL)
 check(not FH:CanHear() and not FH:Channel().addonOK, "WoW: Forever without a probe: addon messages limited (can't tell)")
+check(FH:Channel().check and FH:Channel().check:find("Hidden channel check: pending", 1, true)
+  and not FH:Channel().check:find("/gos", 1, true), "the channel card says the automatic check is pending, no command to type (#535)")
 local nA, nS = #env.addon, #channelSent()
 ok, via = FH:TestPath()
 local line = channelSent()[nS + 1]

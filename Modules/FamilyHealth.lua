@@ -301,7 +301,7 @@ function FH:CanHear()
 end
 
 -- The channel for this character: { joined, index, held (seconds left or nil), refused (reason or nil),
--- addonOK, probed (a probe result is stored), throttled }.
+-- addonOK, probed (a probe result is stored), check (the channel check's line), throttled }.
 function FH:Channel()
     local Fam = F()
     local out = { addonOK = self:CanHear() }
@@ -314,6 +314,9 @@ function FH:Channel()
     if e and e.name == Fam:ChannelName() then out.refused = e.reason end
     out.throttled = Fam:Throttled() or nil
     out.probed = type(GuildOSDB) == "table" and type(GuildOSDB.probeChannel) == "table" or false
+    -- The automatic channel check's line (AllianceLink.ChannelCheckText): pending, on, or off and why (#535).
+    local Link = GuildOS.AllianceLink
+    out.check = Link and Link.ChannelCheckText and Link.ChannelCheckText() or nil
     return out
 end
 
