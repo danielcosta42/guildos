@@ -704,7 +704,7 @@ function Probe:_AutoBlocked()
     if Compat.InChatLockdown and Compat.InChatLockdown() then return "lockdown" end
     local gate = GuildOS:ChannelGateState()
     if not (gate.armed and gate.open) or GuildOS:ChannelJoinsHeld() then return "wait" end
-    -- The game's channels still being sorted out (#CHANORDER): the probe's join would take a number among them.
+    -- The game's channels still being sorted out (#537): the probe's join would take a number among them.
     if GuildOS.ChannelReorderPending and GuildOS:ChannelReorderPending() then return "wait" end
     if #Compat.JoinedChannels() >= Probe.AUTO_CHANNELS then return "channels" end
     return nil

@@ -3702,7 +3702,7 @@ function Compat.JoinedChannels()
     return out
 end
 
--- Moving a channel to another number (#CHANORDER). The game's own reorder, the one the chat settings' up and down
+-- Moving a channel to another number (#537). The game's own reorder, the one the chat settings' up and down
 -- arrows call: C_ChatInfo.SwapChatChannelsByChannelIndex(a, b) on the retail-style UI (WoW: Forever 1.60.1 included,
 -- Gethe/wow-ui-source branch forever), the old global SwapChatChannelByLocalID on a client that kept it. Either number
 -- may be empty: the channel then simply takes it. Nothing where neither exists.

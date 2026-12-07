@@ -399,7 +399,7 @@ do
 end
 
 
--- ── 11. Ours to the end (#CHANORDER): the game's own reorder, stubbed as the client's ──────────
+-- ── 11. Ours to the end (#537): the game's own reorder, stubbed as the client's ──────────
 -- C_ChatInfo.SwapChatChannelsByChannelIndex swaps two numbers (either may be empty), `lag` seconds later, and says
 -- CHANNEL_UI_UPDATE; `noop` makes a client that takes the call and moves nothing.
 local swapsSent, swapLag, swapNoop, lockdown

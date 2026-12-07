@@ -426,7 +426,7 @@ end
 -- Nothing is ever left to move it: the game never numbers a joined channel again, so a number we gave up would only
 -- stay empty, and the rejoin would take it back.
 --
--- The gate alone is not enough (#CHANORDER): it opens once, at the first of the game's channels, and the game joins
+-- The gate alone is not enough (#537): it opens once, at the first of the game's channels, and the game joins
 -- others later: Trade and LocalDefense only on reaching a city, LookingForGroup and a zone's General after a loading
 -- screen, a saved channel whenever the server answers. Each takes the lowest free number, after ours: the family's
 -- channel on /2 and Trade on /3. So once the gate is open, every change to the channel list (CHANNEL_UI_UPDATE, a
@@ -621,7 +621,7 @@ function GuildOS:ChannelGateState()
 end
 
 ----------------------------------------------------------------------
--- Ours to the end (#CHANORDER): see the gate's header above.
+-- Ours to the end (#537): see the gate's header above.
 ----------------------------------------------------------------------
 GuildOS.CHANNEL_REORDER_DELAY = 1     -- seconds after a change to the channel list before it is looked at
 GuildOS.CHANNEL_REORDER_RETRY = 5     -- seconds until a look a chat lockdown put off is tried again

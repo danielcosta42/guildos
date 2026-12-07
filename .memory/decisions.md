@@ -2241,7 +2241,7 @@ Decision, replacing "Forever = typed" above:
 - (−) A legitimate end now takes two blocks, an hour apart, plus a reload.
 - (−) Copies held before this name no officer and are not handed on until an officer's relay or block refreshes them.
 
-## ADR-0050 — Our hidden channels are moved to the end with the game's own reorder (amends #494)
+## ADR-0050 — Our hidden channels are moved to the end with the game's own reorder (#537, amends #494)
 
 ### Context
 - #494 holds every join of ours (`GuildOS:JoinChannelLate`) until the game's channels are listed. The gate opens once,
