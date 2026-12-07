@@ -3051,6 +3051,7 @@ L["The companion is working, but none of its guild links sends this guild's raid
 L["No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"] = "Nada do companion ainda. Se ele está aberto, espere alguns minutos; se não, baixe em %s"
 L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone. Ask your Guild Master to add your rank in Settings › Guild rules."] = "As raides do site aparecem no seu calendário, só para leitura. Sua patente não é uma das patentes de oficial da guilda, então só o cliente de um oficial as coloca no calendário da guilda para todos. Peça ao Mestre da Guilda para adicionar seu cargo em Configurações › Regras da guilda."
 L["Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."] = "Eventos criados aqui ficam no jogo. Para inscrições no Discord, crie a raide em guildos.me ou com /raid create."
+L["To share this raid with your allies, open it on guildos.me."] = "Para compartilhar esta raide com seus aliados, abra-a em guildos.me."
 L["Every year on %s"] = "Todo ano em %s"
 
 -- UI/SettingsPanel.lua and its paths (#367): Settings in six sub-tabs

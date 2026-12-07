@@ -2393,3 +2393,22 @@ would be undone by the next import, or worse, look like one to this client only.
   ships first.
 - (−) A guest whose character no Discord account claims cannot be promoted on the site: it says so, and the
   request stays until an officer removes the guest.
+
+## ADR-0055 — The calendar points to guildos.me for alliance raids instead of sharing them (#541)
+
+### Context
+Officers asked to share a calendar raid with an allied guild. By design nothing in the game does (specs/salao/audit.md
+B29; the editor's `share` stays false): alliance raids are opened on guildos.me and reach the allies through GOSALLY1
+under the leader's `raids` switch (site spec 123).
+
+### Decision
+- The event editor shows one line, "To share this raid with your allies, open it on guildos.me.", with a Copy button
+  that puts the address in the copy box (`GuildOS:ShowExportPopup`; the game opens no web link).
+- Only when `Calendar:ShowsAllyShareHint(kind)` holds: the kind is `RAID`, the player is an officer, and the alliance
+  is in force and sends raids (`AllianceLink:Active()`, `Shares("raids", "send")`). The editor grows by its row
+  only then and asks again on a change of kind.
+
+### Consequences
+- (+) The question is answered where it is asked, with no second share path to keep in step with the site's.
+- (−) A raid made here is not moved to the site: the officer opens it there again.
+

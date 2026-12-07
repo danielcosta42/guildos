@@ -2866,6 +2866,7 @@ L["The companion is working, but none of its guild links sends this guild's raid
 L["No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"] = "暂未收到伴侣程序的消息。如果它在运行，请等几分钟；否则请在 %s 下载"
 L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone. Ask your Guild Master to add your rank in Settings › Guild rules."] = "网站上的团队会以只读方式显示在你的日历上。你的会阶不是公会的官员会阶，所以只有官员的客户端会把它们放进全公会的日历。 请会长在 设置 › 公会规则 中添加你的会阶。"
 L["Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."] = "在这里创建的活动只留在游戏中。若要在 Discord 报名，请在 guildos.me 或用 /raid create 创建团队。"
+L["To share this raid with your allies, open it on guildos.me."] = "要与盟友共享此团队，请在 guildos.me 上打开它。"
 L["Every year on %s"] = "每年 %s"
 
 -- UI/SettingsPanel.lua and its paths (#367): Settings in six sub-tabs
