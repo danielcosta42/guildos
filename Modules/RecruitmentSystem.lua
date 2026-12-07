@@ -929,6 +929,7 @@ function Recruitment:SendWelcomeText(msg, who, back)
         return false
     end
     self:_WelcomeSent()
+    self:_AnnounceSent(who)
     if who then
         local w = type(who) == "table" and table.concat(who, ", ") or tostring(who)
         GuildOS:Print(L["Welcome message sent for |cffFFFFFF"] .. w .. L["|r in guild chat."])
@@ -960,16 +961,28 @@ function Recruitment:OnWelcomeClaim(member, sender)
     if not list then return end
     -- The same order as the election (StableName): the realm plays no part; Forever's surnames are the roster's.
     if not Recruitment.SortsBefore(GuildOS:SenderName(sender) or sender, GuildOS.Compat.PlayerName()) then return end
-    local dropped = false
+    self:_DropPending(member)
+end
+
+-- Takes `member` off the popup (StableName: the game's line and a claim may spell the case apart). The officer action
+-- queue's entry goes with the last one, so no key press sends it from here either; the popup is redrawn without them,
+-- or hidden when nobody is left. Whether one was taken off.
+function Recruitment:_DropPending(member)
+    local list = self._pendingWelcomes
+    if not list then return false end
+    local key, dropped = Recruitment.StableName(member), false
     for i = #list, 1, -1 do
-        if list[i] == member then table.remove(list, i); dropped = true end
+        if Recruitment.StableName(list[i]) == key then table.remove(list, i); dropped = true end
     end
-    if not dropped then return end
-    -- The officer action queue's entry goes with it, so no key press sends it from here either; the popup is
-    -- redrawn without them, or hidden when nobody is left.
+    if not dropped then return false end
     -- (Still others waiting: the entry stays; its key press sends the list as it is now.)
-    if #list == 0 and GuildOS.ActionQueue then GuildOS.ActionQueue:Remove("welcome") end
+    if #list == 0 then
+        if GuildOS.ActionQueue then GuildOS.ActionQueue:Remove("welcome") end
+        -- Not shown yet (combat, another popup first): it never comes.
+        if GuildOS.CancelWhenClear then GuildOS:CancelWhenClear("welcome") end
+    end
     self:ShowWelcomePopup()
+    return true
 end
 
 ----------------------------------------------------------------------
@@ -1103,6 +1116,15 @@ end
 Recruitment.WELCOME_FIRST = 1
 Recruitment.WELCOME_STEP = 5
 Recruitment.WELCOME_ONCE = 600
+-- Where the welcome waits for a click (WoW: Forever): the popup's wait, CLICK_MIN to CLICK_MAX seconds, CLICK_STEP more
+-- for each officer before this one in the election, and up to CLICK_JITTER at random, so two officers' popups seldom
+-- come at the same moment. Pure but for `rnd` (math.random by default).
+Recruitment.CLICK_MIN, Recruitment.CLICK_MAX, Recruitment.CLICK_STEP, Recruitment.CLICK_JITTER = 2, 8, 1.5, 1.5
+function Recruitment.ClickDelay(place, rnd)
+    local r = (rnd or math.random)()
+    local d = Recruitment.CLICK_MIN + math.max(0, tonumber(place) or 0) * Recruitment.CLICK_STEP + r * Recruitment.CLICK_JITTER
+    return math.min(d, Recruitment.CLICK_MAX)
+end
 
 -- How a name is compared: the roster's name without the realm, lower case; the realm after it, apart.
 function Recruitment.StableName(name)
@@ -1160,6 +1182,102 @@ end
 function Recruitment:DismissPendingWelcome()
     self._pendingWelcomes = {}
     if GuildOS.ActionQueue then GuildOS.ActionQueue:Remove("welcome") end
+end
+
+----------------------------------------------------------------------
+-- Welcomed by somebody else, whatever their client (v2.11.1, WoW: Forever: an officer's popup stayed up after another
+-- officer's welcome was in /g). The claim above is sent before the click and only counts from an officer, by this
+-- client's officer ranks, who sorts first; a client whose claim was lost, ignored or never sent (an older version, a
+-- welcome typed by hand) left the others' popups up. Two more signals now close it, for anybody:
+--   * WELCOME_SENT over GUILD when a welcome actually went out (the click, or the automatic one), from any guildmate;
+--   * any guild member's /g line within WELCOME_WATCH seconds of the join that names who joined: the whole name or
+--     the first one, case and accents aside. What closes is only this client's popup: nothing is ever sent for it.
+----------------------------------------------------------------------
+Recruitment.WELCOME_WATCH = 300
+
+-- Lower case, without accents (ModAlerts' fold when it is loaded). Pure.
+function Recruitment.NameFold(s)
+    s = tostring(s or "")
+    local MA = GuildOS.ModAlerts
+    if MA and MA.Fold then return MA.Fold(s) end
+    return s:lower()
+end
+
+local function escapePattern(s) return (s:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")) end
+
+-- Whether the chat line `text` names `name` ("First Surname" or "First"): the whole name, or its first word, as words
+-- of their own, case and accents aside. Pure.
+function Recruitment.MentionsName(text, name)
+    if type(text) ~= "string" or type(name) ~= "string" then return false end
+    local line = Recruitment.NameFold(text)
+    local whole = Recruitment.NameFold(GuildOS:ShortName(name) or name):gsub("%-", " ")
+    whole = strtrim(whole)
+    if whole == "" then return false end
+    local function has(word)
+        return line:find("%f[%w\128-\255]" .. escapePattern(word) .. "%f[^%w\128-\255]") ~= nil
+    end
+    if has(whole) then return true end
+    local first = whole:match("^(%S+)")
+    return first ~= nil and #first >= 2 and has(first)
+end
+
+-- The game said `name` joined: its /g mentions are watched for WELCOME_WATCH seconds.
+function Recruitment:WatchJoin(name, now)
+    local key = Recruitment.StableName(name)
+    if key == "" then return end
+    self._joinWatch = self._joinWatch or {}
+    self._joinWatch[key] = { name = name, at = now or serverNow() }
+end
+
+-- A line of /g (CHAT_MSG_GUILD) from `author`: a member who joined lately and whom it names is welcomed. Returns
+-- whether one was.
+function Recruitment:OnGuildLine(msg, author, now)
+    local watch = self._joinWatch
+    if not watch or next(watch) == nil or type(msg) ~= "string" then return false end
+    now = now or serverNow()
+    local by = type(author) == "string" and (GuildOS:SenderName(author) or author) or nil
+    local byKey = by and Recruitment.StableName(by) or ""
+    local any = false
+    for key, w in pairs(watch) do
+        if now - w.at > Recruitment.WELCOME_WATCH then
+            watch[key] = nil
+        elseif key ~= byKey and Recruitment.MentionsName(msg, w.name) then
+            self:WelcomeHandled(w.name, by)
+            any = true
+        end
+    end
+    return any
+end
+
+-- `name` was welcomed by `by` (a WELCOME_SENT heard, or their /g line): never sent from here, the popup closes.
+function Recruitment:WelcomeHandled(name, by)
+    if type(name) ~= "string" or name == "" then return end
+    if GuildOS.db and GuildOS.db.recruitment then self:MarkWelcomed(name) end
+    self._welcomedRecently = self._welcomedRecently or {}
+    self._welcomedRecently[name] = true
+    self._welcomedRecently[name .. "_sent"] = true
+    if self._joinWatch then self._joinWatch[Recruitment.StableName(name)] = nil end
+    if self:_DropPending(name) and by and GuildOS.Print then
+        GuildOS:Print(string.format(L["%s was already welcomed by %s."], name, by))
+    end
+end
+
+-- From a guildmate over GUILD: the welcome for these members (";" apart) went out.
+function Recruitment:OnWelcomeSent(data, sender)
+    if type(data) ~= "string" then return end
+    local by = GuildOS:SenderName(sender) or sender
+    for name in data:gmatch("[^;]+") do
+        if #name <= 48 then self:WelcomeHandled(name, by) end
+    end
+end
+
+-- The welcome for `who` (a name or a list) went out from here: the other clients close their popups.
+function Recruitment:_AnnounceSent(who)
+    local CS = GuildOS.CommSystem
+    if not (CS and CS.MSG_TYPES.WELCOME_SENT) then return end
+    local names = type(who) == "table" and table.concat(who, ";") or tostring(who or "")
+    -- Never in the way of the welcome itself, which is already in /g.
+    if names ~= "" then pcall(CS.SendMessage, CS, CS.MSG_TYPES.WELCOME_SENT, names, nil, "ALERT") end
 end
 
 -- Async /who lookup, one query at a time. Fail-safe: on timeout / no result,
@@ -2598,8 +2716,14 @@ function Recruitment:RegisterWelcomeEvent()
 
     local frame = CreateFrame("Frame")
     GuildOS.Compat.RegisterEvent(frame, "CHAT_MSG_SYSTEM")
-    frame:SetScript("OnEvent", function(_, event, msg)
+    GuildOS.Compat.RegisterEvent(frame, "CHAT_MSG_GUILD")
+    frame:SetScript("OnEvent", function(_, event, msg, author)
         if GuildOS.Compat.IsSecret(msg) then return end  -- chat in lockdown: nothing readable
+        -- Somebody's /g naming who just joined: their welcome, this client's popup closes.
+        if event == "CHAT_MSG_GUILD" then
+            if not GuildOS.Compat.IsSecret(author) then Recruitment:OnGuildLine(msg, author) end
+            return
+        end
         if event ~= "CHAT_MSG_SYSTEM" then return end
         if not IsInGuild() then return end
         if not Recruitment._rosterReady then return end
@@ -2647,6 +2771,7 @@ function Recruitment:OnJoinWelcome(newMember)
     -- Dedup: already handled on this client, or welcomed within WELCOME_ONCE (a claim heard, a /reload since).
     if self._welcomedRecently[newMember] or self:RecentlyWelcomed(newMember) then return false end
     self._welcomedRecently[newMember] = true
+    self:WatchJoin(newMember)
     C_Timer.After(90, function()
         Recruitment._welcomedRecently[newMember] = nil
         Recruitment._welcomeIntents[newMember]  = nil
@@ -2657,7 +2782,14 @@ function Recruitment:OnJoinWelcome(newMember)
     if GuildOS.CommSystem then
         GuildOS.CommSystem:SendMessage(GuildOS.CommSystem.MSG_TYPES.WELCOME_INTENT, newMember, nil, "ALERT")
     end
-    local delay = self.WELCOME_FIRST + self:WelcomePlace() * self.WELCOME_STEP
+    local delay
+    if GuildOS.Compat.NeedsClick() then
+        -- The popup comes after a short, scattered wait (2 to 8 s, the first in the election soonest): the first
+        -- officer's claim, or the welcome itself in /g, usually lands before the others would see one.
+        delay = Recruitment.ClickDelay(self:WelcomePlace())
+    else
+        delay = self.WELCOME_FIRST + self:WelcomePlace() * self.WELCOME_STEP
+    end
     self._lastWelcomeDelay = delay   -- the tests read it
     C_Timer.After(delay, function()
         -- Another officer's claim came first (it marks the member welcomed here too).

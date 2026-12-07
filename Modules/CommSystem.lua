@@ -25,6 +25,7 @@ CommSystem.MSG_TYPES = {
     NOTES_ALL = "OA",    -- Bulk officer notes sync (officer only)
     WELCOME_INTENT = "WI",-- Officer declares intent to welcome a member (race coordination)
     WELCOME_CLAIM = "WC",-- Welcome message sent (suppresses remaining timers)
+    WELCOME_SENT = "WS", -- the welcome went out in /g (any guildmate; closes the others' popups). Older clients ignore it.
     SYNC_V2   = "SV",    -- SyncService v2 versioned envelope (points/events/bank/polls)
     RECRUIT_INFO = "RI", -- Recruitment status broadcast (officer → all members)
     LFG       = "LG",    -- member self-declared LFG availability (sender bound)
@@ -522,6 +523,12 @@ function CommSystem:OnMessageReceived(msg, channel, sender)
             GuildOS.Recruitment._welcomedRecently[data] = true
             GuildOS.Recruitment._welcomedRecently[data .. "_sent"] = true
             GuildOS.Recruitment:OnWelcomeClaim(data, sender)
+        end
+    elseif msgType == CommSystem.MSG_TYPES.WELCOME_SENT then
+        -- The welcome went out (a click, or the automatic one): the popup closes here, whoever sent it, so long as
+        -- they are on this guild's roster (any rank: the line is in /g for everybody anyway). Nothing is sent for it.
+        if GuildOS.Recruitment and data and data ~= "" and channel == "GUILD" and GuildOS:HasRankUpToByName(sender, math.huge) then
+            GuildOS.Recruitment:OnWelcomeSent(data, sender)
         end
     elseif msgType == CommSystem.MSG_TYPES.RECRUIT_INFO then
         -- Direct officer broadcast OR a member relay. Trust is bound to the

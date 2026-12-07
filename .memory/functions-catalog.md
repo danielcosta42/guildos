@@ -332,6 +332,7 @@ Removed: `Compat.NewTimer`.
 | `Recruitment:Toggle()` | Toggles enabled state |
 | `Recruitment:CreatePopupFrame()` | Creates click-to-send popup with glow, icon, dismiss button |
 | `Recruitment:ShowSendPopup()` | Shows popup; auto-hides after 30s |
+| `Recruitment:OnGuildLine(msg, author)` / `WatchJoin(name)` / `WelcomeHandled(name, by)` / `OnWelcomeSent(data, sender)` / `MentionsName(text, name)` / `ClickDelay(place)` | Welcome dedupe (ADR-0050): a /g line naming a member who joined within `WELCOME_WATCH` s (whole or first name, accents folded), or `WELCOME_SENT` ("WS") from any guildmate, marks them welcomed and closes this client's popup; the click popup waits 2–8 s (`ClickDelay`). Never sends anything |
 | `Recruitment:DoSendRecruitmentMessage()` | Sends to configured channels via SendChatMessage |
 | `Recruitment:HookChatInvite()` | No-op (dropdown hooks removed to avoid taint) |
 | `Recruitment:HandleCommand(args)` | Routes `/gos recruit` subcommands; with no `db.recruitment` (a member whose officers never started recruitment) it says so instead of raising (issue #59) |

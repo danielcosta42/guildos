@@ -1040,6 +1040,7 @@ L["The game refuses the || character in a chat message. Use / or - instead."] = 
 L["A chat message has one line."] = "聊天消息只能有一行。"
 L["The game sends at most 255 characters."] = "游戏最多发送 255 个字符。"
 L["The welcome was not sent: %s"] = "欢迎消息未发送：%s"
+L["%s was already welcomed by %s."] = "%s 已由 %s 发送欢迎。"
 L["Waiting for the game's answer."] = "正在等待游戏回应。"
 L["Waiting for the game's answer..."] = "正在等待游戏回应..."
 L["Reading the game's calendar..."] = "正在读取游戏日历..."
