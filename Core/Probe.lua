@@ -704,6 +704,8 @@ function Probe:_AutoBlocked()
     if Compat.InChatLockdown and Compat.InChatLockdown() then return "lockdown" end
     local gate = GuildOS:ChannelGateState()
     if not (gate.armed and gate.open) or GuildOS:ChannelJoinsHeld() then return "wait" end
+    -- The game's channels still being sorted out (#CHANORDER): the probe's join would take a number among them.
+    if GuildOS.ChannelReorderPending and GuildOS:ChannelReorderPending() then return "wait" end
     if #Compat.JoinedChannels() >= Probe.AUTO_CHANNELS then return "channels" end
     return nil
 end
@@ -837,7 +839,8 @@ function Probe:RunChannel(auto)
         self:LeaveStaleChannel()
         if type(GuildOSDB) == "table" then GuildOSDB.probeChannelOpen = name end
         -- After the game's own channels (#494): a probe in the first seconds of a login waits for them.
-        GuildOS:JoinChannelLate(name, nil, { owner = "probe", permanent = true })
+        -- Temporary, as ours are: a channel the client saved would come back on the next login before the game's.
+        GuildOS:JoinChannelLate(name, nil, { owner = "probe" })
     end)
 
     if auto then
@@ -1091,7 +1094,7 @@ function Probe:RunInvite()
         self._channelName = run.channelName
         self:LeaveStaleChannel()
         if type(GuildOSDB) == "table" then GuildOSDB.probeChannelOpen = run.channelName end
-        GuildOS:JoinChannelLate(run.channelName, nil, { owner = "probe", permanent = true })   -- #494
+        GuildOS:JoinChannelLate(run.channelName, nil, { owner = "probe" })   -- #494; temporary, never saved
     end)
 
     GuildOS:Print(L["Invite probe: a guild invite, a group invite, a /who and a whisper go to a name nobody can have, and a line to a channel only you are in, now and from a timer. Nobody is invited. The verdict follows in a few seconds."])

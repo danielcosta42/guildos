@@ -170,6 +170,7 @@ read_globals = {
     "NUM_CHAT_WINDOWS",
     -- The alliance's hidden channel and the /g it carries (issue #348).
     "JoinTemporaryChannel",
+    "SwapChatChannelByLocalID",
     "ChatFrame_RemoveChannel",
     "GetChatWindowChannels",
     "ChatFrame1EditBox",

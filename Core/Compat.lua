@@ -3702,6 +3702,30 @@ function Compat.JoinedChannels()
     return out
 end
 
+-- Moving a channel to another number (#CHANORDER). The game's own reorder, the one the chat settings' up and down
+-- arrows call: C_ChatInfo.SwapChatChannelsByChannelIndex(a, b) on the retail-style UI (WoW: Forever 1.60.1 included,
+-- Gethe/wow-ui-source branch forever), the old global SwapChatChannelByLocalID on a client that kept it. Either number
+-- may be empty: the channel then simply takes it. Nothing where neither exists.
+local function swapChannelsFn()
+    if type(C_ChatInfo) == "table" and type(C_ChatInfo.SwapChatChannelsByChannelIndex) == "function" then
+        return C_ChatInfo.SwapChatChannelsByChannelIndex
+    end
+    if type(SwapChatChannelByLocalID) == "function" then return SwapChatChannelByLocalID end
+    return nil
+end
+
+function Compat.CanSwapChannels()
+    return swapChannelsFn() ~= nil
+end
+
+-- Swaps the channels numbered `a` and `b`. True when the call went.
+function Compat.SwapChannels(a, b)
+    local swap = swapChannelsFn()
+    a, b = tonumber(a), tonumber(b)
+    if not swap or not a or not b or a < 1 or b < 1 or a == b then return false end
+    return (pcall(swap, a, b))
+end
+
 -- Leaves `name`. True when the call went, whether or not the channel was joined.
 function Compat.LeaveChannel(name)
     if not LeaveChannelByName then return false end

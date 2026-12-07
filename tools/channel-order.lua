@@ -46,9 +46,10 @@ end
 
 -- The game's join: the lowest free number, a moment later (the server answers). Numbers are given once: a channel
 -- keeps its number until it is left, and a number given up stays empty until the next join takes it.
-local function clientJoin(name, password, byAddon)
+local function clientJoin(name, password, byAddon, permanent)
   if byAddon then
-    log[#log + 1] = { what = "join", name = name, password = password, at = clock, combat = combat }
+    log[#log + 1] = { what = "join", name = name, password = password, at = clock, combat = combat,
+                      permanent = permanent }
   end
   after(0.2, function()
     if numberOf(name) > 0 then return end
@@ -85,7 +86,7 @@ local function load()
   function IsInGuild() return true end
   function GetRealmName() return "Realm" end
   function UnitName() return "Tester" end
-  function JoinChannelByName(name) clientJoin(name, nil, true) end
+  function JoinChannelByName(name) clientJoin(name, nil, true, true) end
   function JoinTemporaryChannel(name, password) clientJoin(name, password, true) end
   function LeaveChannelByName(name)
     log[#log + 1] = { what = "leave", name = name, at = clock, combat = combat }
@@ -394,6 +395,204 @@ do
   check(not said("The channel could not be joined."), "and not that the channel could not be joined")
   advance(clock + 60)
   check(G:ChannelGateState().open and joinsOf(run.name) == 0, "the held join never goes after the verdict")
+  C_ChatInfo = nil
+end
+
+
+-- ── 11. Ours to the end (#CHANORDER): the game's own reorder, stubbed as the client's ──────────
+-- C_ChatInfo.SwapChatChannelsByChannelIndex swaps two numbers (either may be empty), `lag` seconds later, and says
+-- CHANNEL_UI_UPDATE; `noop` makes a client that takes the call and moves nothing.
+local swapsSent, swapLag, swapNoop, lockdown
+local function withSwap()
+  swapsSent, swapLag, swapNoop, lockdown = {}, 0, false, false
+  C_ChatInfo = {
+    InChatMessagingLockdown = function() return lockdown end,
+    SwapChatChannelsByChannelIndex = function(a, b)
+      swapsSent[#swapsSent + 1] = { a, b, combat = combat, lockdown = lockdown }
+      local function apply()
+        if not swapNoop then slots[a], slots[b] = slots[b], slots[a] end
+        fire("CHANNEL_UI_UPDATE")
+      end
+      if swapLag > 0 then after(swapLag, apply) else apply() end
+    end,
+  }
+end
+local function order()
+  local out = {}
+  for n = 1, 10 do out[#out + 1] = slots[n] and slots[n].name or "-" end
+  return table.concat(out, ","):gsub("[,%-]+$", "")
+end
+
+-- The planner, pure.
+do
+  local G = load()
+  local function ours(n) return n:sub(1, 3) == "GOS" end
+  local function plan(list)
+    local l = {}
+    for n, name in pairs(list) do l[#l + 1] = { num = n, name = name } end
+    local out = {}
+    for _, s in ipairs(G.PlanChannelOrder(l, ours)) do out[#out + 1] = s[1] .. ">" .. s[2] end
+    return table.concat(out, " ")
+  end
+  check(plan({ "General", "Trade", "GOSF1" }) == "", "ours already last: nothing to do")
+  check(plan({ "General", "GOSF1", "Trade" }) == "2>3", "a game channel after ours: one swap")
+  check(plan({ "General", "GOSF1", "GOSA1", "Trade" }) == "3>4 2>3", "two of ours keep their order")
+  check(plan({ [1] = "General", [2] = "GOSF1", [4] = "Trade" }) == "2>4", "an empty number between is skipped")
+  check(plan({ "GOSF1", "Mine", "General" }) == "1>2 2>3", "the player's channel and the game's keep their order")
+  check(plan({}) == "" and plan({ "GOSF1" }) == "", "nothing, or only ours: nothing to do")
+end
+
+-- Login outside a city, then the city: Trade and LocalDefense come after ours, and ours move to the end.
+do
+  local G = load()
+  withSwap()
+  registerOurs(G)
+  G:ArmChannelGate()
+  modulesAsk(G)
+  fire("PLAYER_ENTERING_WORLD", true, false)
+  gameJoins(clock + 1, { "General - Elwynn Forest" })
+  advance(clock + 20)
+  check(numberOf(ALLY) == 2 and numberOf(FAM) == 3, "outside a city ours come right after General")
+  check(#swapsSent == 0, "and nothing moves while the order is right")
+  gameJoins(clock + 5, { "Trade - City", "LocalDefense - Stormwind City" })
+  fire("PLAYER_ENTERING_WORLD", false, false)
+  advance(clock + 30)
+  check(order() == "General - Elwynn Forest,Trade - City,LocalDefense - Stormwind City," .. ALLY .. "," .. FAM,
+    "in the city Trade and LocalDefense get /2 and /3 back, ours after them: " .. order())
+  check(leaves() == 0 and joinsOf(ALLY) == 1 and joinsOf(FAM) == 1, "moved, never left nor joined again")
+  local sent = #swapsSent
+  for _ = 1, 30 do fire("CHANNEL_UI_UPDATE"); fire("CHAT_MSG_CHANNEL_NOTICE", "YOU_CHANGED") end
+  advance(clock + 30)
+  check(#swapsSent == sent, "once in order, nothing more is sent")
+  C_ChatInfo = nil
+end
+
+-- A player's own channel: it keeps its number before ours, and its order with the game's.
+do
+  local G = load()
+  withSwap()
+  registerOurs(G)
+  slots[1] = { name = "General - Stormwind City" }
+  slots[2] = { name = "MyRaidChat" }
+  G:ArmChannelGate()
+  modulesAsk(G)
+  fire("PLAYER_ENTERING_WORLD", true, false)
+  advance(clock + 20)
+  check(numberOf(ALLY) == 3 and numberOf(FAM) == 4, "ours join after the player's channel")
+  gameJoins(clock + 1, { "Trade - City" })
+  advance(clock + 20)
+  check(numberOf("MyRaidChat") == 2, "the player's channel keeps /2")
+  check(order() == "General - Stormwind City,MyRaidChat,Trade - City," .. ALLY .. "," .. FAM, "Trade before ours: " .. order())
+  for _, sw in ipairs(swapsSent) do
+    check(sw[1] ~= 2 and sw[2] ~= 2, "no swap touches the player's channel's number")
+  end
+  C_ChatInfo = nil
+end
+
+-- A client slow to answer, and one that moves nothing: a swap is never sent twice, and it stops.
+do
+  local G = load()
+  withSwap()
+  swapLag = 3                                        -- longer than the reorder's delay
+  registerOurs(G)
+  G:ArmChannelGate()
+  modulesAsk(G)
+  fire("PLAYER_ENTERING_WORLD", true, false)
+  gameJoins(clock + 1, { "General - Elwynn Forest" })
+  advance(clock + 20)
+  gameJoins(clock + 1, { "Trade - City" })
+  advance(clock + 40)
+  check(numberOf("Trade - City") == 2 and numberOf(FAM) == 4, "a slow client still ends in order: " .. order())
+  check(#swapsSent == 2, "each swap sent once, never undone by a second: " .. #swapsSent)
+  C_ChatInfo = nil
+end
+do
+  local G = load()
+  withSwap()
+  swapNoop = true
+  registerOurs(G)
+  G:ArmChannelGate()
+  modulesAsk(G)
+  fire("PLAYER_ENTERING_WORLD", true, false)
+  gameJoins(clock + 1, { "General - Elwynn Forest" })
+  advance(clock + 20)
+  gameJoins(clock + 1, { "Trade - City" })
+  advance(clock + 120)
+  for _ = 1, 50 do fire("CHANNEL_UI_UPDATE") end
+  advance(clock + 120)
+  local once = #swapsSent
+  check(once >= 1 and once <= 2, "a client that moves nothing gets the fix once: " .. once)
+  for _ = 1, 20 do fire("PLAYER_ENTERING_WORLD", false, false); advance(clock + 30) end
+  check(#swapsSent <= G.CHANNEL_REORDER_MAX, "and never more than the session's cap, loading screens included")
+  check(leaves() == 0, "nothing is left to move it")
+  C_ChatInfo = nil
+end
+
+-- Combat and the chat lockdown: nothing moves until they are over.
+do
+  local G = load()
+  withSwap()
+  registerOurs(G)
+  G:ArmChannelGate()
+  modulesAsk(G)
+  fire("PLAYER_ENTERING_WORLD", true, false)
+  gameJoins(clock + 1, { "General - Elwynn Forest" })
+  advance(clock + 20)
+  combat = true
+  gameJoins(clock + 1, { "Trade - City" })
+  advance(clock + 30)
+  check(#swapsSent == 0 and numberOf(ALLY) == 2, "in combat nothing moves")
+  combat = false
+  fire("PLAYER_REGEN_ENABLED")
+  advance(clock + 5)
+  check(numberOf("Trade - City") == 2 and numberOf(FAM) == 4, "the fight over, ours move: " .. order())
+  lockdown = true
+  gameJoins(clock + 1, { "LocalDefense - Stormwind City" })
+  advance(clock + 20)
+  check(numberOf("LocalDefense - Stormwind City") == 5, "joined after ours")
+  local sent = #swapsSent
+  advance(clock + 10)
+  check(#swapsSent == sent, "in a chat lockdown nothing moves")
+  lockdown = false
+  advance(clock + 10)
+  check(numberOf("LocalDefense - Stormwind City") == 3 and numberOf(FAM) == 5, "the lockdown over, ours move: " .. order())
+  for _, sw in ipairs(swapsSent) do check(not sw.combat and not sw.lockdown, "no swap in combat or lockdown") end
+  C_ChatInfo = nil
+end
+
+-- A probe's channel a crash left saved: the game rejoins it on /1 at login, and it goes to the end until it is left.
+do
+  local G = load()
+  withSwap()
+  registerOurs(G)
+  slots[1] = { name = "GOSProbe4321" }
+  G:ArmChannelGate()
+  fire("PLAYER_ENTERING_WORLD", true, false)
+  gameJoins(clock + 1, { "General - Stormwind City", "Trade - City" })
+  advance(clock + 20)
+  check(numberOf("General - Stormwind City") == 1 and numberOf("Trade - City") == 2 and numberOf("GOSProbe4321") == 3,
+    "the leftover probe channel moves after the game's: " .. order())
+  C_ChatInfo = nil
+end
+
+-- ── 12. The probe's channel is temporary, and its automatic run waits for the order ─────────────
+do
+  local G = load()
+  withSwap()
+  C_ChatInfo.RegisterAddonMessagePrefix = function() return true end
+  C_ChatInfo.SendAddonMessage = function() return 0 end
+  dofile(ADDON .. "/Core/Probe.lua")
+  G:ArmChannelGate()
+  fire("PLAYER_ENTERING_WORLD", true, false)
+  gameJoins(clock + 1, { "General - Stormwind City" })
+  advance(clock + 20)
+  local run = G.Probe:RunChannel()
+  advance(clock + 1)
+  local j = firstJoin(run.name)
+  check(j and not j.permanent, "the probe joins a temporary channel, never one the client saves")
+  fire("CHANNEL_UI_UPDATE")
+  check(G:ChannelReorderPending() and G.Probe:_AutoBlocked() ~= nil, "the automatic probe waits while the order is looked at")
+  advance(clock + 30)
   C_ChatInfo = nil
 end
 
