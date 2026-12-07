@@ -1051,7 +1051,15 @@ function GuildOS:_InitModules()
     -- Login digest: shown a bit later so guild/roster data is ready and it
     -- doesn't collide with the first-run onboarding wizard.
     if GuildOS.Digest then
-        GuildOS.Compat.After(9, function() GuildOS.Digest:ShowOnLogin() end)
+        -- A stage of the roster pass (RosterStage): the roster read in a frame of its own, the digest's counts (the
+        -- birthdays, the inactive, the stuck in rank) from it in the next.
+        GuildOS.Compat.After(9, function()
+            if GuildOS.RosterStage then
+                GuildOS:RosterStage(function() GuildOS.Digest:ShowOnLogin() end)
+            else
+                GuildOS.Digest:ShowOnLogin()
+            end
+        end)
     end
 
     -- Officer-only modules: defer init until guild info is available. The
