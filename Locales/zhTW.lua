@@ -5362,3 +5362,17 @@ L["Key"] = "鑰匙"
 L["HAS KEY"] = "已有鑰匙"
 L["NO KEY"] = "沒有鑰匙"
 L["|cffFF4444No key|r"] = "|cffFF4444沒有鑰匙|r"
+
+
+-- #539: the join, leave and alt popups' switches
+L["Someone joins"] = "有人加入"
+L["Someone leaves or is removed"] = "有人離開或被移出"
+L["My alts at login"] = "登入時詢問我的分身"
+L["Usage: /gos popups [join/leave/alt/all] [on/off]"] = "用法：/gos popups [join/leave/alt/all] [on/off]"
+L["Popups on this character:"] = "此角色的彈窗："
+L["List or turn off the join, leave and alt popups"] = "列出或關閉加入、離開和分身彈窗"
+L["Popups"] = "彈窗"
+L["A popup turned off stays closed on this character, with nothing in chat. Also /gos popups."] = "關閉的彈窗在此角色上不再開啟，聊天中也不顯示。也可用 /gos popups。"
+L["The welcome to send with a click, and the notice when a former member returns. Other officers still send the welcome."] = "需點擊送出的歡迎詞，以及前成員回歸時的提示。其他幹部仍會送出歡迎詞。"
+L["The window about the player's alts, a note and a ban. Former members still has it all."] = "關於該玩家分身、備註和封禁的視窗。前成員中仍可完成這一切。"
+L["The question at login about linking your own characters. Detect my alts on your sheet still asks."] = "登入時詢問是否連結你自己的角色。你資料頁上的偵測我的分身仍會詢問。"

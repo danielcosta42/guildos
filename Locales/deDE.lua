@@ -5482,3 +5482,17 @@ L["Key"] = "Schlüssel"
 L["HAS KEY"] = "SCHLÜSSEL DA"
 L["NO KEY"] = "KEIN SCHLÜSSEL"
 L["|cffFF4444No key|r"] = "|cffFF4444Kein Schlüssel|r"
+
+
+-- #539: the join, leave and alt popups' switches
+L["Someone joins"] = "Jemand tritt bei"
+L["Someone leaves or is removed"] = "Jemand geht oder wird entfernt"
+L["My alts at login"] = "Meine Twinks beim Einloggen"
+L["Usage: /gos popups [join/leave/alt/all] [on/off]"] = "Verwendung: /gos popups [join/leave/alt/all] [on/off]"
+L["Popups on this character:"] = "Popups auf diesem Charakter:"
+L["List or turn off the join, leave and alt popups"] = "Popups für Beitritt, Austritt und Twinks anzeigen oder ausschalten"
+L["Popups"] = "Popups"
+L["A popup turned off stays closed on this character, with nothing in chat. Also /gos popups."] = "Ein ausgeschaltetes Popup bleibt auf diesem Charakter geschlossen, ohne Chatzeile. Auch /gos popups."
+L["The welcome to send with a click, and the notice when a former member returns. Other officers still send the welcome."] = "Die Begrüßung, die per Klick gesendet wird, und der Hinweis, wenn ein ehemaliges Mitglied zurückkehrt. Andere Offiziere senden die Begrüßung weiterhin."
+L["The window about the player's alts, a note and a ban. Former members still has it all."] = "Das Fenster zu den Twinks des Spielers, einer Notiz und einem Bann. Ehemalige Mitglieder hat weiterhin alles."
+L["The question at login about linking your own characters. Detect my alts on your sheet still asks."] = "Die Frage beim Einloggen, ob deine eigenen Charaktere verknüpft werden sollen. Meine Twinks finden auf deinem Blatt fragt weiterhin."

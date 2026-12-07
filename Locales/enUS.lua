@@ -3347,3 +3347,17 @@ L["Key"] = "Key"
 L["HAS KEY"] = "HAS KEY"
 L["NO KEY"] = "NO KEY"
 L["|cffFF4444No key|r"] = "|cffFF4444No key|r"
+
+
+-- #539: the join, leave and alt popups' switches
+L["Someone joins"] = "Someone joins"
+L["Someone leaves or is removed"] = "Someone leaves or is removed"
+L["My alts at login"] = "My alts at login"
+L["Usage: /gos popups [join/leave/alt/all] [on/off]"] = "Usage: /gos popups [join/leave/alt/all] [on/off]"
+L["Popups on this character:"] = "Popups on this character:"
+L["List or turn off the join, leave and alt popups"] = "List or turn off the join, leave and alt popups"
+L["Popups"] = "Popups"
+L["A popup turned off stays closed on this character, with nothing in chat. Also /gos popups."] = "A popup turned off stays closed on this character, with nothing in chat. Also /gos popups."
+L["The welcome to send with a click, and the notice when a former member returns. Other officers still send the welcome."] = "The welcome to send with a click, and the notice when a former member returns. Other officers still send the welcome."
+L["The window about the player's alts, a note and a ban. Former members still has it all."] = "The window about the player's alts, a note and a ban. Former members still has it all."
+L["The question at login about linking your own characters. Detect my alts on your sheet still asks."] = "The question at login about linking your own characters. Detect my alts on your sheet still asks."

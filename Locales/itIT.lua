@@ -5506,3 +5506,17 @@ L["Key"] = "Chiave"
 L["HAS KEY"] = "HA LA CHIAVE"
 L["NO KEY"] = "NESSUNA CHIAVE"
 L["|cffFF4444No key|r"] = "|cffFF4444Nessuna chiave|r"
+
+
+-- #539: the join, leave and alt popups' switches
+L["Someone joins"] = "Qualcuno entra"
+L["Someone leaves or is removed"] = "Qualcuno esce o viene rimosso"
+L["My alts at login"] = "I miei alt all'accesso"
+L["Usage: /gos popups [join/leave/alt/all] [on/off]"] = "Uso: /gos popups [join/leave/alt/all] [on/off]"
+L["Popups on this character:"] = "Popup su questo personaggio:"
+L["List or turn off the join, leave and alt popups"] = "Elenca o disattiva i popup di ingresso, uscita e alt"
+L["Popups"] = "Popup"
+L["A popup turned off stays closed on this character, with nothing in chat. Also /gos popups."] = "Un popup disattivato resta chiuso su questo personaggio, senza nulla in chat. Anche /gos popups."
+L["The welcome to send with a click, and the notice when a former member returns. Other officers still send the welcome."] = "Il benvenuto da inviare con un clic e l'avviso quando torna un ex membro. Gli altri ufficiali inviano comunque il benvenuto."
+L["The window about the player's alts, a note and a ban. Former members still has it all."] = "La finestra sugli alt del giocatore, una nota e un ban. Ex membri ha ancora tutto."
+L["The question at login about linking your own characters. Detect my alts on your sheet still asks."] = "La domanda all'accesso sul collegare i tuoi personaggi. Rileva i miei alt sulla tua scheda chiede ancora."

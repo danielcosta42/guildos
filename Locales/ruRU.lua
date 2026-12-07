@@ -5362,3 +5362,17 @@ L["Key"] = "Ключ"
 L["HAS KEY"] = "КЛЮЧ ЕСТЬ"
 L["NO KEY"] = "НЕТ КЛЮЧА"
 L["|cffFF4444No key|r"] = "|cffFF4444Нет ключа|r"
+
+
+-- #539: the join, leave and alt popups' switches
+L["Someone joins"] = "Кто-то вступает"
+L["Someone leaves or is removed"] = "Кто-то уходит или исключён"
+L["My alts at login"] = "Мои твинки при входе"
+L["Usage: /gos popups [join/leave/alt/all] [on/off]"] = "Использование: /gos popups [join/leave/alt/all] [on/off]"
+L["Popups on this character:"] = "Всплывающие окна на этом персонаже:"
+L["List or turn off the join, leave and alt popups"] = "Показать или отключить окна о вступлении, уходе и твинках"
+L["Popups"] = "Всплывающие окна"
+L["A popup turned off stays closed on this character, with nothing in chat. Also /gos popups."] = "Отключённое окно больше не открывается на этом персонаже, и в чате ничего нет. Также /gos popups."
+L["The welcome to send with a click, and the notice when a former member returns. Other officers still send the welcome."] = "Приветствие, отправляемое по клику, и уведомление о возвращении бывшего участника. Другие офицеры по-прежнему отправляют приветствие."
+L["The window about the player's alts, a note and a ban. Former members still has it all."] = "Окно о твинках игрока, заметке и бане. В «Бывших участниках» всё это по-прежнему есть."
+L["The question at login about linking your own characters. Detect my alts on your sheet still asks."] = "Вопрос при входе о связывании ваших персонажей. «Найти моих твинков» в вашей карточке по-прежнему спрашивает."
