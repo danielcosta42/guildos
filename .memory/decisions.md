@@ -2302,3 +2302,30 @@ typed by hand) left the other popups up, and the click itself announced nothing.
 - (−) The chat color of a CHANNELn follows the number, not the channel. Not swapped, which leaves Trade with the
   color the player gave /2.
 - (−) A gap below the game's channels can still be taken for a moment by a join of ours before it moves.
+
+## ADR-0052 — Forever's T1 opens at 23:00 UTC; its keys ride the attunement table, read by item
+
+### Context
+- Blizzard's blue post (EU forums, 2026-12-03) says the raids unlock "on 9 December at 23:00 GMT globally": one
+  instant for every region. `Readiness.FOREVER_RAIDS` counted to 00:00 UTC, a placeholder (guildos.me #241).
+- The countdown's local keys were `hyjal`/`onyxia`, not guildos.me's `forever-hyjal`/`forever-onyxia`; `hyjal` is
+  also TBC's Hyjal in RaidTracker.
+- The attunement table labelled Onyxia `T2` (Classic's); Forever's is Tier 1. The endgame's dungeon keys and the
+  Barrow Deeps brooch were not tracked. Their Forever quest ids are unknown; their item ids are in Wowhead's Forever
+  database.
+
+### Decision
+- `opensAt = 1796857200` (2026-12-09 23:00 UTC) for the three raids; the keys are the site's.
+- Onyxia's `tier = "T1"`.
+- Five rows with `isKey = true`, `quests = {}` and a `keyItemId`, after Onyxia in `FOREVER_ATTUNEMENTS`: Brooch of
+  the Wardens 277136 (tier T1), Seal of Ascension 12344, Skeleton Key 13704, Crescent Key 18249, Shadowforge Key
+  11000 (tier "Key"). Held = the item in the bags, keyring or bank.
+- A key is a grid column (`GetGuildColumns(true)`), never a readiness target (`GetGuildColumns()`), and not counted
+  as an attunement by readiness or milestones (`CountsAsAttunement`). The member sheet says HAS KEY / NO KEY.
+- Anniversary and retail are unchanged (their tables have no `isKey` row).
+
+### Consequences
+- (+) Officers see who holds each key; the countdown ends at the real opening.
+- (−) A client from before this change ignores the key rows it receives (unknown shorts), but its milestone count
+  reads the raw list and may log a key as an attunement.
+- (−) The trial progress and the roster's "X/Y" summary include the keys.

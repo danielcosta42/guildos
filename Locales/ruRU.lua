@@ -5357,3 +5357,8 @@ L["relayed by an officer"] = "переслан офицером"
 L["from this client's guildos.me block"] = "из блока guildos.me этого клиента"
 L["key v%d"] = "ключ v%d"
 L["Only clients on the same family key (v%d) can answer: a guild that never answers may hold another key version."] = "Ответить могут только клиенты с тем же ключом семьи (v%d): гильдия, которая никогда не отвечает, может держать другую версию ключа."
+-- WoW: Forever keys in the attunement tracker (Brooch, UBRS, Scholomance, Dire Maul, BRD)
+L["Key"] = "Ключ"
+L["HAS KEY"] = "КЛЮЧ ЕСТЬ"
+L["NO KEY"] = "НЕТ КЛЮЧА"
+L["|cffFF4444No key|r"] = "|cffFF4444Нет ключа|r"

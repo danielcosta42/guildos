@@ -765,7 +765,8 @@ UI: `UI/RemindPanel.lua` — `GuildOS:BuildRemindSub(panel)`. Store: `GuildOS.db
 
 | Function | Description |
 |---|---|
-| `AttunementTracker:GetGuildColumns()` | Raid attunements that require a quest chain (grid columns) |
+| `AttunementTracker:GetGuildColumns(withKeys)` | Raid attunements that require a quest chain (readiness targets); `withKeys` adds Forever's key rows (the grid's columns, ADR-0052) |
+| `AttunementTracker.CountsAsAttunement(att)` / `TierLabel(att)` | False for a Forever key row (`isKey`); the tier badge, "Key" localized (ADR-0052) |
 | `AttunementTracker:GetGuildMatrix()` | (cols, rows) guild attunement matrix, sorted attuned-first |
 | `GearAudit:GetGuildEnchantAudit()` | Rows of members with equipped-but-unenchanted slots |
 | `GearAudit:GetEnchantableSlots()` | Slot IDs that should be enchanted, this game's (`Client.enchantSlots`) |

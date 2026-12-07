@@ -1850,7 +1850,8 @@ function CreateAttunementRow(parent, att, yOff, width)
     GuildOS:ApplyFont(tierBadge, SP.META)
     tierBadge:SetPoint("TOPLEFT", PADX, yOff - 4)
     tierBadge:SetTextColor(C.accentDim.r, C.accentDim.g, C.accentDim.b)
-    tierBadge:SetText("[" .. att.tier .. "]")
+    local AT = GuildOS.AttunementTracker
+    tierBadge:SetText("[" .. (AT and AT.TierLabel and AT.TierLabel(att) or att.tier or "") .. "]")
     tierBadge:Show()
 
     -- Raid name
@@ -1873,7 +1874,8 @@ function CreateAttunementRow(parent, att, yOff, width)
             local srcName = att.sourceChar:match("^([^-]+)") or att.sourceChar
             statusText:SetText(L["ATTUNED"] .. " |cff888888(" .. L["account: "] .. srcName .. ")|r")
         else
-            statusText:SetText(L["ATTUNED"])
+            -- A Forever key is held, not attuned to.
+            statusText:SetText(att.isKey and L["HAS KEY"] or L["ATTUNED"])
         end
     elseif att.progress and att.progress > 0 then
         nameText:SetTextColor(C.gold.r, C.gold.g, C.gold.b)
@@ -1884,7 +1886,7 @@ function CreateAttunementRow(parent, att, yOff, width)
         nameText:SetTextColor(C.red.r, C.red.g, C.red.b, 0.7)
         nameText:SetText(att.name)
         statusText:SetTextColor(C.red.r, C.red.g, C.red.b, 0.7)
-        statusText:SetText(L["NOT STARTED"])
+        statusText:SetText(att.isKey and L["NO KEY"] or L["NOT STARTED"])
     end
 
     -- Progress bar (only for in-progress attunements, not completed ones)
