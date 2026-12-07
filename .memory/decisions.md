@@ -2302,3 +2302,34 @@ typed by hand) left the other popups up, and the click itself announced nothing.
 - (−) The chat color of a CHANNELn follows the number, not the channel. Not swapped, which leaves Trade with the
   color the player gave /2.
 - (−) A gap below the game's channels can still be taken for a moment by a join of ours before it moves.
+
+## ADR-0052 — A guest is promoted where the core's people are decided (#340 follow-up; guildos-web core guests)
+
+### Context
+Officers add pugs to a core as guests of the night (ADR-0036). A guest who stays is often somebody the core wants
+for good, and the only way to make them a member was to remove them and add them again by hand, losing the record.
+In a guild linked to the site the Discord decides who is on a Discord core (specs/085): a member made in the game
+would be undone by the next import, or worse, look like one to this client only.
+
+### Decision
+- "Make member" on each guest (whoever may edit the core, `IsRaidLeader`), after a confirmation dialog.
+- A core the officers own (`not TakesGuests`): the guest becomes a member with the same name, class, role and note,
+  leaves the guests, and the change travels as both already do: a `guests` change (`gone`) and the whole roster
+  (`BroadcastRoster`).
+- A Discord core of a linked guild: nothing is faked here. The guest record gains `promoteAt`/`promoteBy` (kept
+  through `guestRecord`, so it travels to the other officers with the guest), and the companion's upload carries
+  it in the core receipt's new `guestInfo` (each guest's class, role, stay, when and by whom added, and the ask).
+  The site shows the core's guests and the ask on the core's page, and its officers promote them there through
+  the core's own invite (`/core invite`): accepted, they are on the Discord core and its role, and the next
+  Discord import makes them a member here and takes the guest off. Until then the row says "requested, applies
+  after sync", and the night's end keeps a guest whose promotion waits.
+- The dialog for a Discord core also offers the site's address, for a guild whose officers run no companion.
+
+### Consequences
+- (+) No membership exists in the game that the Discord does not have; the request reaches the site on the channel
+  that already carries the receipt, with no new file or queue.
+- (+) A request is shown on every officer's client and survives the night.
+- (−) `guestInfo` is a new key of the receipt: a site from before refuses the receipt whole, so the site's change
+  ships first.
+- (−) A guest whose character no Discord account claims cannot be promoted on the site: it says so, and the
+  request stays until an officer removes the guest.

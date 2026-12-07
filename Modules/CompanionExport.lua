@@ -944,7 +944,9 @@ Companion.LootWhy = lootWhy
 
 -- The receipt of the cores (issue #347, the site's #519): what this client has of each core, so the site
 -- can say "in the game: 19 of 20, 2 h ago" and show the difference both ways, changing nothing itself.
---   coreReceipt = { at, linkedAt, cores = [ { tag, name, size, members, fromDiscord, guests = [name], importedAt } ] }
+--   coreReceipt = { at, linkedAt, cores = [ { tag, name, size, members, fromDiscord, guests = [name], guestInfo?, importedAt } ] }
+-- `guestInfo` (the guests' details for the site's core page, absent with no guest) is read by guildos-web's
+-- `cleanReceipt` from the site's core-guests change on; a site from before refuses the receipt whole.
 -- `linkedAt` is when this client last imported a GOSCORE1 for the guild (0: never); `tag` is "" and
 -- `importedAt` 0 for a core only in the game. Every figure a whole number, held to RECEIPT_INT: the site's
 -- decoder and this addon's read plain integers, never an exponent.
@@ -973,6 +975,29 @@ end
 -- The night's guests of one core by the name the site shows (a list of names, no two alike): the name
 -- each was added under, or, when two keys share it (a pug of another realm, retail's connected-realm
 -- namesakes), the key with its realm for both. A name the site would refuse is left out and counted.
+-- One guest as the site's core page shows them (`guestInfo`, the same order and names as `guests`): the
+-- class and role, whether they stay past the night, when and by whom they were added, and, when an officer
+-- asked the site to make them a member (CoreManager:PromoteGuest), when and by whom. A name the site would
+-- refuse (`by`, `promoteBy`) is left out, never the guest.
+local RECEIPT_ROLES = { tank = true, healer = true, mdps = true, rdps = true }
+local function receiptWho(v)
+    if type(v) ~= "string" then return nil end
+    local who = cutText(v, RECEIPT_TEXT)
+    if who == "" or GuildOS:NameProblem(who, RECEIPT_TEXT) then return nil end
+    return who
+end
+
+local function guestInfoOf(rec, name)
+    rec = type(rec) == "table" and rec or {}
+    local cls = type(rec.class) == "string" and rec.class:find("^[A-Z_]+$") and #rec.class <= 20 and rec.class or "WARRIOR"
+    local promoteAt = GuildOS.Finite(rec.promoteAt) and receiptInt(rec.promoteAt) or nil
+    return {
+        name = name, class = cls, role = RECEIPT_ROLES[rec.role] and rec.role or "rdps", stay = rec.stay == true,
+        at = receiptInt(rec.at), by = receiptWho(rec.by),
+        promoteAt = promoteAt, promoteBy = promoteAt and receiptWho(rec.promoteBy) or nil,
+    }
+end
+
 local function receiptGuests(guestsOf)
     local shown, byName = {}, {}
     for key, rec in pairs(guestsOf) do
@@ -986,7 +1011,7 @@ local function receiptGuests(guestsOf)
     local keys = {}
     for key in pairs(shown) do keys[#keys + 1] = key end
     table.sort(keys)
-    local out, seen, left = {}, {}, 0
+    local out, seen, left, info = {}, {}, 0, {}
     for _, key in ipairs(keys) do
         local name = shown[key]
         if byName[name] > 1 then name = key end
@@ -996,11 +1021,14 @@ local function receiptGuests(guestsOf)
         else
             seen[name] = true
             out[#out + 1] = name
+            info[name] = guestInfoOf(guestsOf[key], name)
         end
     end
     table.sort(out)
     while #out > RECEIPT_GUESTS do table.remove(out) end
-    return out, left
+    local details = {}
+    for i, name in ipairs(out) do details[i] = info[name] end
+    return out, left, details
 end
 
 -- Never anything the site's door refuses (guildos-web lib/core-receipt.ts `cleanReceipt`, which reads the
@@ -1031,13 +1059,14 @@ local function coreReceipt()
                 members = members + 1
                 if type(rec) == "table" and rec.src == "discord" then fromDiscord = fromDiscord + 1 end
             end
-            local guests, left = receiptGuests(type(core.guests) == "table" and core.guests or {})
+            local guests, left, guestInfo = receiptGuests(type(core.guests) == "table" and core.guests or {})
             leftGuests = leftGuests + left
             local size = CM and CM.GetRaidSize and CM:GetRaidSize(name) or core.raidSize
             members = receiptInt(members, RECEIPT_MEMBERS)
             out[#out + 1] = {
                 tag = tag, name = shown, size = math.max(1, receiptInt(size, RECEIPT_SIZE)),
                 members = members, fromDiscord = math.min(members, receiptInt(fromDiscord)), guests = guests,
+                guestInfo = #guestInfo > 0 and guestInfo or nil,
                 importedAt = tag ~= "" and receiptInt(core.importedAt) or 0,
             }
         end
