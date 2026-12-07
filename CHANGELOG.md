@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.13.1] - 2026-12-07
+
+### Changed
+- Logging in no longer freezes for a moment in big guilds: big addon messages are prepared over several frames.
+
+
 ## [2.13.0] - 2026-12-07
 
 ### Added

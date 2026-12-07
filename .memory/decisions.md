@@ -2394,7 +2394,38 @@ would be undone by the next import, or worse, look like one to this client only.
 - (−) A guest whose character no Discord account claims cannot be promoted on the site: it says so, and the
   request stays until an officer removes the guest.
 
-## ADR-0055 — The calendar points to guildos.me for alliance raids instead of sharing them (#541)
+---
+
+## ADR-0055 — Allied /g is drawn where the player's chat addon reads it; perf tests hold the collector still (#540)
+
+### Context
+The allied and family /g lines (AllianceLink, Family) were replayed as CHAT_MSG_GUILD through each chat frame's own
+handler. Chat addons that draw their own window do not show that replay: Chattynator runs the game's chat events on
+its own frame and, of the game's frames, takes only DEFAULT_CHAT_FRAME:AddMessage calls that do not come from inside
+a chat frame's event handler; Ellesmere Chat mirrors AddMessage of the frames the game has opened only. Players with
+either saw no allied lines (gmtron, #540).
+
+Separately, `tools/perf-alloc.lua` read MemWho rows that are a heap-rise floor by design; a collection step landing
+inside a measured timer or ticker (where it lands depends on the heap's layout, run to run) read 30 KB as 0 KB, and
+the check failed most runs once #537 grew Core.lua.
+
+### Decision
+- One drawing path, `AllianceLink.DrawGuildLine`, for both channels. With the game's chat: the replay, the plain
+  line where a frame refuses it (unchanged). With a chat addon in `Link.CHAT_UIS` loaded: the plain line by
+  AddMessage, to DEFAULT_CHAT_FRAME for Chattynator, to the open frames that show /g for Ellesmere Chat (the default
+  frame when none does). Adding another chat addon is one entry.
+- A per-account choice of chat window, `alliancePrefs.chatFrame` (0 automatic, else 1..NUM_CHAT_WINDOWS):
+  Settings › Chat, `/gos ally gframe auto|N`. `/gos ally status` says where lines go and which chat addon was seen.
+- The perf test stops the collector for MemWho's window (collect, stop, restart after): rows are exact and the test
+  deterministic. MemWho itself is unchanged (a floor in game, where stopping the collector is not ours to do).
+
+### Consequences
+- (+) Allied lines show with Chattynator and Ellesmere Chat, and the default UI draws exactly as before.
+- (+) A player with an unusual setup can name the window instead of relying on detection.
+- (−) Under those addons the line is an addon print (Chattynator files it as ADDON, not GUILD): a tab that shows
+  only guild chat there does not get it; the main window does.
+
+## ADR-0056 — The calendar points to guildos.me for alliance raids instead of sharing them (#541)
 
 ### Context
 Officers asked to share a calendar raid with an allied guild. By design nothing in the game does (specs/salao/audit.md
@@ -2411,4 +2442,3 @@ under the leader's `raids` switch (site spec 123).
 ### Consequences
 - (+) The question is answered where it is asked, with no second share path to keep in step with the site's.
 - (−) A raid made here is not moved to the site: the officer opens it there again.
-

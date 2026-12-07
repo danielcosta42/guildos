@@ -5387,3 +5387,6 @@ L["A popup turned off stays closed on this character, with nothing in chat. Also
 L["The welcome to send with a click, and the notice when a former member returns. Other officers still send the welcome."] = "需點擊送出的歡迎詞，以及前成員回歸時的提示。其他幹部仍會送出歡迎詞。"
 L["The window about the player's alts, a note and a ban. Former members still has it all."] = "關於該玩家分身、備註和封禁的視窗。前成員中仍可完成這一切。"
 L["The question at login about linking your own characters. Detect my alts on your sheet still asks."] = "登入時詢問是否連結你自己的角色。你資料頁上的偵測我的分身仍會詢問。"
+L["Allied /g window: automatic"] = "盟會 /g 視窗：自動"
+L["Allied /g window: chat %d"] = "盟會 /g 視窗：聊天視窗 %d"
+L["Automatic: every chat window that shows guild chat. With Chattynator or Ellesmere Chat the lines are printed where those addons show them. Also /gos ally gframe."] = "自動：每個顯示公會聊天的聊天視窗。使用 Chattynator 或 Ellesmere Chat 時，訊息會顯示在這些插件顯示的位置。也可用 /gos ally gframe。"

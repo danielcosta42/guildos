@@ -32,6 +32,11 @@ local EVENT_SETTING = {
     CHAT_MSG_RAID = "group", CHAT_MSG_RAID_LEADER = "group", CHAT_MSG_RAID_WARNING = "group",
 }
 
+-- Seconds between two staged refreshes while lines come (the roster pass's ROSTER_GAP was 5), and between two
+-- refreshes made at once for an author the cache does not know (#538: both read the whole roster).
+ChatTweaks.REFRESH_GAP = 30
+ChatTweaks.MISS_GAP = 30
+
 local CLASS_TEX = "Interface\\WorldStateFrame\\Icons-Classes"
 
 function ChatTweaks:Initialize()
@@ -187,7 +192,9 @@ function ChatTweaks:_MakeFilter()
             -- The roster moved since the last pass: at most one every ROSTER_GAP (issue #324), in a frame of its own
             -- after this line (GuildOS:RosterStage, reading the roster pass's snapshot when it has one); this line
             -- keeps the prefixes it had, as every line before the pass did.
-            GuildOS:Coalesce("chatTweaks", GuildOS.ROSTER_GAP, ChatTweaks.StagedRefresh)
+            -- REFRESH_GAP, not the roster pass's 5 s: in a big guild the roster moves all the time, and each refresh
+            -- read the whole roster in a frame of its own (#538's profile: the most frames over 1 ms of any addon).
+            GuildOS:Coalesce("chatTweaks", ChatTweaks.REFRESH_GAP, ChatTweaks.StagedRefresh)
         end
         local only = EVENT_SETTING[event]
         if only and not cfg[only] then return false end
@@ -202,9 +209,15 @@ function ChatTweaks:_MakeFilter()
         end
         local cached = key and ChatTweaks._cache[key]
         if not cached and key and ChatTweaks._rosterDirty then
-            -- Someone the last pass did not know (a new member's first line), with the roster moved since: read now.
-            ChatTweaks:_RefreshCache()
-            cached = ChatTweaks._cache[key]
+            -- Someone the last pass did not know (a new member's first line), with the roster moved since: read now,
+            -- at most once every MISS_GAP. Most such authors are not guildmates at all (trade, a pug's whisper), and
+            -- in a big guild the roster is nearly always dirty: each of their lines read the whole roster (#538).
+            local t = GetTime and GetTime() or 0
+            if t - (ChatTweaks._missAt or -math.huge) >= ChatTweaks.MISS_GAP then
+                ChatTweaks._missAt = t
+                ChatTweaks:_RefreshCache()
+                cached = ChatTweaks._cache[key]
+            end
         end
         if not cached then return false end
         local prefix = ChatTweaks:_PrefixFor(cached, cfg, cfgSig(cfg))

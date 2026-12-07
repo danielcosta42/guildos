@@ -1,4 +1,4 @@
-## [2.13.0] - 2026-12-07
+## [2.13.1] - 2026-12-07
 
-### Added
-- Officers can promote a core's guest to member; on a Discord-linked core the request goes to the site and applies after the next sync
+### Changed
+- Logging in no longer freezes for a moment in big guilds: big addon messages are prepared over several frames.

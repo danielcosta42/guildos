@@ -852,7 +852,11 @@ function Calendar:UpsertWebRaid(roster, answeredAt)
 
     if GuildOS.SyncService then
         local rev = GuildOS.SyncService:NextRevision("event", id)
-        GuildOS.SyncService:Publish("event", isNew and "create" or "update", { event = wireOf(e) }, { rev = rev })
+        -- Paced (SyncService:PublishPaced): the site's raids and events come together at login, ten or more
+        -- envelopes with their sign-ups, serialized and compressed in one frame (the 2.9.16 login spike).
+        local SS = GuildOS.SyncService
+        local publish = SS.PublishPaced or SS.Publish
+        publish(SS, "event", isNew and "create" or "update", { event = wireOf(e) }, { rev = rev })
     end
     self:Refresh()
     return e
@@ -907,7 +911,11 @@ function Calendar:UpsertSiteEvent(ev, answeredAt)
 
     if GuildOS.SyncService then
         local rev = GuildOS.SyncService:NextRevision("event", id)
-        GuildOS.SyncService:Publish("event", isNew and "create" or "update", { event = wireOf(e) }, { rev = rev })
+        -- Paced (SyncService:PublishPaced): the site's raids and events come together at login, ten or more
+        -- envelopes with their sign-ups, serialized and compressed in one frame (the 2.9.16 login spike).
+        local SS = GuildOS.SyncService
+        local publish = SS.PublishPaced or SS.Publish
+        publish(SS, "event", isNew and "create" or "update", { event = wireOf(e) }, { rev = rev })
     end
     self:Refresh()
     return e

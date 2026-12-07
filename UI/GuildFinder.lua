@@ -127,31 +127,16 @@ local function chipValue(chip, direction)
     return v
 end
 
--- A chip opens a real drop-down (the same UIDropDownMenu the minimap menu uses) with "any" and every
--- value, the current one ticked. Where that menu is not there, a click cycles to the next value.
-local menuFrame
+-- A chip opens a menu (Compat.ShowMenu: the game's Menu where the client has it, #538) with "any" and every value,
+-- the current one ticked. Where there is no menu at all, a click cycles to the next value.
 local function OpenMenu(button, spec, pick)
-    if not (UIDropDownMenu_Initialize and UIDropDownMenu_CreateInfo and UIDropDownMenu_AddButton and ToggleDropDownMenu) then
-        return false
-    end
-    menuFrame = menuFrame or CreateFrame("Frame", "GuildOSFinderMenu", UIParent, "UIDropDownMenuTemplate")
-    UIDropDownMenu_Initialize(menuFrame, function(_, level)
+    return GuildOS.Compat.ShowMenu("GuildOSFinderMenu", button, function(add)
         local cur = GF():Current()[spec.key]
-        local info = UIDropDownMenu_CreateInfo()
-        info.text = spec.any
-        info.checked = cur == nil
-        info.func = function() pick(nil) end
-        UIDropDownMenu_AddButton(info, level)
+        add({ text = spec.any, radio = true, checked = cur == nil, func = function() pick(nil) end })
         for _, v in ipairs(spec.values()) do
-            info = UIDropDownMenu_CreateInfo()
-            info.text = spec.name(v)
-            info.checked = cur == v
-            info.func = function() pick(v) end
-            UIDropDownMenu_AddButton(info, level)
+            add({ text = spec.name(v), radio = true, checked = cur == v, func = function() pick(v) end })
         end
-    end, "MENU")
-    ToggleDropDownMenu(1, nil, menuFrame, button, 0, 0)
-    return true
+    end)
 end
 
 local function BuildFinder()

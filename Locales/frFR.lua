@@ -5507,3 +5507,6 @@ L["A popup turned off stays closed on this character, with nothing in chat. Also
 L["The welcome to send with a click, and the notice when a former member returns. Other officers still send the welcome."] = "Le message de bienvenue à envoyer d'un clic, et l'avis quand un ancien membre revient. Les autres officiers envoient toujours la bienvenue."
 L["The window about the player's alts, a note and a ban. Former members still has it all."] = "La fenêtre sur les rerolls du joueur, une note et un bannissement. Anciens membres garde tout."
 L["The question at login about linking your own characters. Detect my alts on your sheet still asks."] = "La question à la connexion pour lier vos propres personnages. Détecter mes rerolls sur votre fiche demande toujours."
+L["Allied /g window: automatic"] = "Fenêtre du /g allié : automatique"
+L["Allied /g window: chat %d"] = "Fenêtre du /g allié : discussion %d"
+L["Automatic: every chat window that shows guild chat. With Chattynator or Ellesmere Chat the lines are printed where those addons show them. Also /gos ally gframe."] = "Automatique : chaque fenêtre de discussion qui affiche le chat de guilde. Avec Chattynator ou Ellesmere Chat, les lignes sont écrites là où ces addons les affichent. Aussi /gos ally gframe."

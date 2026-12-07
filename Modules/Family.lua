@@ -40,7 +40,7 @@
 --     game keeps), its password sixteen more of other hashes of it (Family.ChannelPasswordFor), taken out of every chat frame. Every member carries their own /g there
 --     inside the key press that sends it (AllianceLink's Compat.HookChatSend, one budget of lines for both channels), and whoever is in another family guild draws it as
 --     /g (Compat.ReplayChatEvent, the guild's name as a tag, the speaker in their class colour; the guild chat's
---     own colour where the frame takes no replay). No share switches: on by default, the player's switch hides it
+--     own colour where the frame takes no replay; AllianceLink.DrawGuildLine, which also serves Chattynator and Ellesmere Chat, #540). No share switches: on by default, the player's switch hides it
 --     (Settings › Chat, /gos family gchat). Our own guild's lines are never drawn (the game already did), nor our
 --     own echo, nor an ignored player's, nor anything the client keeps secret.
 --     Other kinds ride the same channel as addon messages (PREFIX, Family:OnMessage / Family:Send): "hi" (once a
@@ -1131,17 +1131,7 @@ function Family:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseNa
         local _, c = GetPlayerInfoByGUID(guid)
         if type(c) == "string" and not GuildOS.Compat.IsSecret(c) then class = c end
     end
-    local tagged = "|cff" .. GuildOS.Alliance.GuildColorHex(guild) .. "[" .. guild .. "]|r " .. text
-    for i = 1, (NUM_CHAT_WINDOWS or 10) do
-        local f = _G["ChatFrame" .. i]
-        if f and GuildOS.Compat.ChatFrameShows(f, "GUILD") then
-            if not GuildOS.Compat.ReplayChatEvent(f, "CHAT_MSG_GUILD", tagged, author, lang, "", target, flags,
-                                                  0, 0, "", 0, lineID, guid) and f.AddMessage then
-                local r, g, b = Link.GuildChatColor()
-                f:AddMessage(Link.FormatPlain(guild, author, text, class), r, g, b)
-            end
-        end
-    end
+    Link.DrawGuildLine(guild, author, text, class, lang, target, flags, lineID, guid)   -- where the player reads /g (#540)
     if GuildOS.GuildChat and GuildOS.GuildChat.AddAllied then
         GuildOS.GuildChat:AddAllied(guild, { n = who, m = text, c = class })
     end

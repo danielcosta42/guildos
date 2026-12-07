@@ -732,6 +732,22 @@ PAGES.chat = function(F, isOfficer)
             shown = function() return GuildOS.Family:Active() and GuildOS.Family:CanForward() end })
     end
 
+    -- Where the allied and family guilds' /g is drawn (#540): every chat window that shows /g, or the one the player
+    -- names. A chat addon with its own window (Chattynator, Ellesmere Chat) is read by AllianceLink.DrawGuildLine.
+    local function alliedShown()
+        local link, fam = GuildOS.AllianceLink, GuildOS.Family
+        return (link and link:Active()) or (fam and fam:Active()) or false
+    end
+    if GuildOS.AllianceChat then
+        local out = F:Buttons({ { GuildOS.AllianceChat:ChatFrameLabel(), function()
+            GuildOS.AllianceChat:NextChatFrame()
+            F:Refresh()
+        end, w = 260 } }, { shown = alliedShown })
+        F:Sync(function() out[1].label:SetText(GuildOS.AllianceChat:ChatFrameLabel()) end)
+        F:Note(L["Automatic: every chat window that shows guild chat. With Chattynator or Ellesmere Chat the lines are printed where those addons show them. Also /gos ally gframe."],
+            { shown = alliedShown })
+    end
+
     -- Mentions (issue #59): what /gos mentions sets. Personal, never synced.
     local mcfg = GuildOS.db.mentions
     if mcfg then

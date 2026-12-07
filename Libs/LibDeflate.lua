@@ -1248,6 +1248,15 @@ local function GetBlockLZ77Result(level, string_table, hash_tables, block_start,
 
   local config_max_insert_length = (not config_use_lazy) and
                                      config_max_lazy_match or 2147483646
+  -- Guild OS (2.9.16 login spike): LibDeflate._pace, when set, is called after every 1 KiB of input matched, so a
+  -- caller compressing in a coroutine yields there and a big payload is compressed over several frames instead of in
+  -- one. Not part of upstream LibDeflate; the output is the same byte for byte.
+  -- (2.9.17 reload spike) Also after every 64 KiB compared in the hash chains: at level 9 a KiB of
+  -- repetitive input (a guild's export) compares up to a few hundred thousand, 15 ms of Lua; at the default levels a
+  -- KiB compares a few thousand, and this never fires.
+  local pace = LibDeflate._pace
+  local pace_next = block_start + 1024
+  local pace_work = 0
   local config_good_hash_chain =
     (config_max_hash_chain - config_max_hash_chain % 4 / 4)
 
@@ -1316,6 +1325,10 @@ local function GetBlockLZ77Result(level, string_table, hash_tables, block_start,
   -- I put them together, so it is a bit harder to understand.
   -- because I think this is easier for me to maintain it.
   while (index <= index_end) do
+    if pace and (index >= pace_next or pace_work >= 65536) then   -- Guild OS
+      pace_next, pace_work = index + 1024, 0
+      pace()
+    end
     local string_table_index = index - offset
     local offset_minus_three = offset - 3
     prev_len = cur_len
@@ -1382,6 +1395,7 @@ local function GetBlockLZ77Result(level, string_table, hash_tables, block_start,
             end
           end
           local j = sj - string_table_index
+          pace_work = pace_work + j   -- Guild OS: see pace above
           if j > cur_len then
             cur_len = j
             cur_dist = index - prev
@@ -1542,7 +1556,9 @@ local function GetDynamicHuffmanBlockSize(lcodes, dcodes, HCLEN,
   end
 
   local length_code_count = 0
+  local pace = LibDeflate._pace   -- Guild OS: see GetBlockLZ77Result
   for i = 1, #lcodes do
+    if pace and i % 2048 == 0 then pace() end
     local code = lcodes[i]
     local huffman_bitlen = lcodes_huffman_bitlens[code]
     block_bitlen = block_bitlen + huffman_bitlen
@@ -1607,7 +1623,9 @@ local function CompressDynamicHuffmanBlock(WriteBits, is_last_block, lcodes,
   local length_code_with_extra_count = 0
   local dist_code_with_extra_count = 0
 
+  local pace = LibDeflate._pace   -- Guild OS: see GetBlockLZ77Result
   for i = 1, #lcodes do
+    if pace and i % 2048 == 0 then pace() end
     local deflate_codee = lcodes[i]
     local huffman_code = lcodes_huffman_codes[deflate_codee]
     local huffman_bitlen = lcodes_huffman_bitlens[deflate_codee]
@@ -1646,7 +1664,9 @@ end
 local function GetFixedHuffmanBlockSize(lcodes, dcodes)
   local block_bitlen = 3
   local length_code_count = 0
+  local pace = LibDeflate._pace   -- Guild OS: see GetBlockLZ77Result
   for i = 1, #lcodes do
+    if pace and i % 2048 == 0 then pace() end
     local code = lcodes[i]
     local huffman_bitlen = _fix_block_literal_huffman_bitlen[code]
     block_bitlen = block_bitlen + huffman_bitlen
@@ -1679,7 +1699,9 @@ local function CompressFixedHuffmanBlock(WriteBits, is_last_block, lcodes,
   local length_code_count = 0
   local length_code_with_extra_count = 0
   local dist_code_with_extra_count = 0
+  local pace = LibDeflate._pace   -- Guild OS: see GetBlockLZ77Result
   for i = 1, #lcodes do
+    if pace and i % 2048 == 0 then pace() end
     local deflate_code = lcodes[i]
     local huffman_code = _fix_block_literal_huffman_code[deflate_code]
     local huffman_bitlen = _fix_block_literal_huffman_bitlen[deflate_code]
@@ -1761,7 +1783,7 @@ end
 -- This function determines whether to use store/fixed/dynamic blocks by
 -- calculating the block size of each block type and chooses the smallest one.
 local function Deflate(configs, WriteBits, WriteString, FlushWriter, str,
-                       dictionary)
+                       dictionary, open)
   local string_table = {}
   local hash_tables = {}
   local is_last_block = nil
@@ -1874,16 +1896,16 @@ local function Deflate(configs, WriteBits, WriteString, FlushWriter, str,
     if level == 0 or
       (strategy ~= "fixed" and strategy ~= "dynamic" and store_block_bitlen ==
         min_bitlen) then
-      CompressStoreBlock(WriteBits, WriteString, is_last_block, str,
+      CompressStoreBlock(WriteBits, WriteString, is_last_block and not open, str,
                          block_start, block_end, total_bitlen)
       total_bitlen = total_bitlen + store_block_bitlen
     elseif strategy ~= "dynamic" and
       (strategy == "fixed" or fixed_block_bitlen == min_bitlen) then
-      CompressFixedHuffmanBlock(WriteBits, is_last_block, lcodes, lextra_bits,
+      CompressFixedHuffmanBlock(WriteBits, is_last_block and not open, lcodes, lextra_bits,
                                 dcodes, dextra_bits)
       total_bitlen = total_bitlen + fixed_block_bitlen
     elseif strategy == "dynamic" or dynamic_block_bitlen == min_bitlen then
-      CompressDynamicHuffmanBlock(WriteBits, is_last_block, lcodes, lextra_bits,
+      CompressDynamicHuffmanBlock(WriteBits, is_last_block and not open, lcodes, lextra_bits,
                                   dcodes, dextra_bits, HLIT, HDIST, HCLEN,
                                   rle_codes_huffman_bitlens,
                                   rle_codes_huffman_codes, rle_deflate_codes,
@@ -1942,6 +1964,10 @@ local function Deflate(configs, WriteBits, WriteString, FlushWriter, str,
       end
     end
   end
+  -- Guild OS (open mode): an empty stored block, not the last, ends the output on a byte boundary (zlib's sync flush).
+  if open then
+    CompressStoreBlock(WriteBits, WriteString, false, str, 1, 0, FlushWriter(_FLUSH_MODE_NO_FLUSH))
+  end
 end
 
 --- The description to compression configuration table. <br>
@@ -1957,9 +1983,9 @@ end
 
 -- @see LibDeflate:CompressDeflate(str, configs)
 -- @see LibDeflate:CompressDeflateWithDict(str, dictionary, configs)
-local function CompressDeflateInternal(str, dictionary, configs)
+local function CompressDeflateInternal(str, dictionary, configs, open)
   local WriteBits, WriteString, FlushWriter = CreateWriter()
-  Deflate(configs, WriteBits, WriteString, FlushWriter, str, dictionary)
+  Deflate(configs, WriteBits, WriteString, FlushWriter, str, dictionary, open)
   local total_bitlen, result = FlushWriter(_FLUSH_MODE_OUTPUT)
   local padding_bitlen = (8 - total_bitlen % 8) % 8
   return result, padding_bitlen
@@ -2043,6 +2069,24 @@ function LibDeflate:CompressDeflate(str, configs)
   end
   return CompressDeflateInternal(str, nil, configs)
 end
+
+-- Guild OS (the 2.9.17 reload spike): `str` as raw deflate blocks none of which is the last, ended by an empty
+-- stored block, so the output ends on a byte boundary and pieces made this way can be joined byte for byte, the
+-- whole closed by LibDeflate.DEFLATE_END (an empty last block). Without `dictionary` no match reaches before the
+-- piece; with one (LibDeflate:CreateDictionary of the end of what comes before it in the stream, what an inflater has
+-- just written) matches reach into it. Not part of upstream LibDeflate. Any inflater reads the joined stream.
+function LibDeflate:CompressDeflateOpen(str, configs, dictionary)
+  local arg_valid, arg_err = IsValidArguments(str, dictionary ~= nil, dictionary, true, configs)
+  if not arg_valid then
+    error(("Usage: LibDeflate:CompressDeflateOpen(str, configs, dictionary): " .. arg_err), 2)
+  end
+  return CompressDeflateInternal(str, dictionary, configs, true)
+end
+-- An empty fixed Huffman block marked last: the end of a stream of open pieces.
+LibDeflate.DEFLATE_END = "\003\000"
+-- An empty stored block, not the last: five bytes an open piece may end with any number of times (a piece's length
+-- made a multiple of three, so its EncodeForPrint joins too).
+LibDeflate.DEFLATE_EMPTY = "\000\000\000\255\255"
 
 --- Compress using the raw deflate format with a preset dictionary.
 -- @param str [string] The data to be compressed.
