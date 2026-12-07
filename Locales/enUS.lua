@@ -1031,6 +1031,7 @@ L["The companion is working, but none of its guild links sends this guild's raid
 L["No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"] = "No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"
 L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone. Ask your Guild Master to add your rank in Settings › Guild rules."] = "Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone. Ask your Guild Master to add your rank in Settings › Guild rules."
 L["Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."] = "Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."
+L["To share this raid with your allies, open it on guildos.me."] = "To share this raid with your allies, open it on guildos.me."
 L["Every year on %s"] = "Every year on %s"
 
 -- The guild bank (issue #380)

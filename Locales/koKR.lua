@@ -2866,6 +2866,7 @@ L["The companion is working, but none of its guild links sends this guild's raid
 L["No word from the companion yet. If it is running, wait a few minutes; if not, download it at %s"] = "아직 컴패니언 소식이 없습니다. 실행 중이라면 몇 분 기다리고, 아니라면 %s에서 내려받으세요"
 L["Raids from the site show on your calendar, read-only. Your rank isn't one of the guild's officer ranks, so only an officer's client puts them on the guild's calendar for everyone. Ask your Guild Master to add your rank in Settings › Guild rules."] = "사이트의 공격대는 내 달력에 읽기 전용으로 표시됩니다. 내 등급은 길드의 장교 등급이 아니므로, 장교의 클라이언트만 모두를 위해 길드 달력에 올립니다. 길드장에게 설정 › 길드 규칙에서 내 등급을 추가해 달라고 요청하세요."
 L["Events made here stay in the game. For signups on Discord, create the raid on guildos.me or with /raid create."] = "여기서 만든 일정은 게임 안에만 남습니다. Discord에서 신청을 받으려면 guildos.me 또는 /raid create로 공격대를 만드세요."
+L["To share this raid with your allies, open it on guildos.me."] = "이 공격대를 동맹과 공유하려면 guildos.me에서 여세요."
 L["Every year on %s"] = "매년 %s"
 
 -- UI/SettingsPanel.lua and its paths (#367): Settings in six sub-tabs

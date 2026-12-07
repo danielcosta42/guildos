@@ -19,6 +19,7 @@ local WEEKDAYS = { L["Sun"], L["Mon"], L["Tue"], L["Wed"], L["Thu"], L["Fri"], L
 local ROLES    = { "TANK", "HEALER", "DPS" }
 local SIZES    = GuildOS.Client.raidSizes   -- the game's: 10/25/40 on TBC, 10/20/40 on Forever (#92)
 local DEFAULT_SIZE = GuildOS.Client.defaultRaidSize
+local SITE_URL = "https://guildos.me"   -- where an alliance raid is opened (#541)
 
 local COLS, ROWS = 7, 6
 -- The Raids room's calendar (specs/salao/fase3.md, the mockup's raides-calendario): the month on a
@@ -185,6 +186,7 @@ local function buildEditor()
             p.kind = k
             p:SetScript("OnClick", function()
                 f.kind = k; refreshKinds()
+                if f.refreshAllyHint then f.refreshAllyHint() end
                 -- A size the new kind does not offer moves to one it does: a dungeon's five, or back to the raid default.
                 local sizes = CAL().SizesFor(k, SIZES)
                 local fits = false
@@ -304,6 +306,27 @@ local function buildEditor()
     gameOnly:SetWordWrap(true)
     cancelBtn:SetScript("OnClick", function() f:Hide() end)
 
+    -- An officer whose alliance gets raids from the site (#541, Calendar:ShowsAllyShareHint): nothing made here
+    -- reaches the allies (B29), so the line says where it does, and Copy puts the address in the copy box
+    -- (the game opens no web link). Hidden otherwise; the editor grows by ALLY_ROW while it shows.
+    local ALLY_ROW = 36
+    local allyCopy = UI:CreateButton(f, L["Copy"], 70, 20)
+    allyCopy:SetPoint("BOTTOMRIGHT", gameOnly, "TOPRIGHT", 0, 8)
+    allyCopy:SetScript("OnClick", function() GuildOS:ShowExportPopup("guildos.me", SITE_URL) end)
+    local allyHint = UI:CreateText(f, L["To share this raid with your allies, open it on guildos.me."], UI.SP.META, C.textSoft.r, C.textSoft.g, C.textSoft.b)
+    allyHint:SetPoint("BOTTOMLEFT", gameOnly, "TOPLEFT", 0, 6)
+    allyHint:SetWidth(254)
+    allyHint:SetJustifyH("LEFT")
+    allyHint:SetWordWrap(true)
+    local function refreshAllyHint()
+        local cal = CAL()
+        local on = cal.ShowsAllyShareHint ~= nil and cal:ShowsAllyShareHint(f.kind) == true
+        allyHint:SetShown(on)
+        allyCopy:SetShown(on)
+        f:SetHeight(336 + REP_ROW + HINT_ROW + (on and ALLY_ROW or 0))
+    end
+    f.refreshAllyHint = refreshAllyHint
+
     local function commit()
         local y, m, d = parseDate(dateBox:GetText())
         if not y then GuildOS:Print(L["Enter a date as YYYY-MM-DD."]); return end
@@ -347,7 +370,7 @@ local function buildEditor()
             y = math.floor(dk / 10000); m = math.floor((dk % 10000) / 100); d = dk % 100
             hh, mm, size, title, note = 20, 0, CAL().SizesFor(f.kind, { DEFAULT_SIZE })[1], "", ""
         end
-        f:SetHeight(336 + REP_ROW + HINT_ROW)
+        refreshAllyHint()
         -- New: pick a repeat. An event of a series: change only it, or every later date too.
         f.inSeries = event and type(event.series) == "table" or false
         f.rep = "none"

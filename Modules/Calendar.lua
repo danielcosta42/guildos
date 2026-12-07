@@ -119,6 +119,19 @@ function Calendar:MayCreateKind(kind)
     return GuildOS:MayCreateEvents() and self:KindOpenToMembers(kind)
 end
 
+-- Whether the editor tells an officer to open a raid on guildos.me to share it with the alliance (#541). The
+-- calendar shares nothing with one (specs/salao/audit.md B29): alliance raids are the site's, reaching the allies
+-- through GOSALLY1 under the leader's `raids` switch. So: a raid, an officer, an alliance in force that sends raids.
+function Calendar.AllyShareHintFor(kind, officer, link)
+    if kind ~= "RAID" or not officer or type(link) ~= "table" then return false end
+    if type(link.Active) ~= "function" or type(link.Shares) ~= "function" then return false end
+    return link:Active() == true and link:Shares("raids", "send") == true
+end
+
+function Calendar:ShowsAllyShareHint(kind)
+    return Calendar.AllyShareHintFor(kind, GuildOS:IsOfficer(), GuildOS.AllianceLink)
+end
+
 -- The kinds this client creates, in KINDS order: the editor's pills.
 function Calendar:CreatableKinds()
     local out = {}
