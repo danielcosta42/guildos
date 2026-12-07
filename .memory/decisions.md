@@ -2267,3 +2267,38 @@ typed by hand) left the other popups up, and the click itself announced nothing.
 - (+) Older clients ignore the unknown "WS" type.
 - (−) A /g line merely mentioning the newcomer's first name within 5 minutes also closes the popup (acceptable:
   someone greeted them).
+
+## ADR-0051 — Our hidden channels are moved to the end with the game's own reorder (#537, amends #494)
+
+### Context
+- #494 holds every join of ours (`GuildOS:JoinChannelLate`) until the game's channels are listed. The gate opens once,
+  at the first of them, but the game joins others later: Trade and LocalDefense only in a city, General and
+  LookingForGroup after a loading screen. Each takes the lowest free number, after ours (`/gos family status` showed
+  the family channel on #2), and the player's /2 macros went to the wrong channel.
+- The probe joined with `JoinChannelByName` (saved by the client): a leave the game dropped left it to come back first
+  at the next login.
+- The game never renumbers a channel, and a leave + rejoin takes the same lowest free number back.
+
+### Decision
+- Once the gate is open, `CHANNEL_UI_UPDATE`, `CHAT_MSG_CHANNEL_NOTICE` (YOU_JOINED / YOU_CHANGED), loading screens
+  and the end of a fight are looked at `CHANNEL_REORDER_DELAY` seconds later. When a channel that is not ours sits
+  after one of ours, ours are moved after it with `Compat.SwapChannels`. That is
+  `C_ChatInfo.SwapChatChannelsByChannelIndex`, the call behind the chat settings' arrows, present on WoW: Forever
+  1.60.1 (wow-ui-source branch `forever`), or the old global `SwapChatChannelByLocalID`.
+- `GuildOS.PlanChannelOrder` (pure) moves the highest of ours to the first other channel after it, skipping only
+  empty numbers. The others keep their order among themselves, and so do ours.
+- "Ours": `GuildOS:IsOwnHiddenChannel`. That covers the channels the modules claim, the hidden-channel record, what
+  `JoinChannelLate` joined this session, and the probe's leftover (its saved name or the `GOSProbe####`/`GOSInv####`
+  shape).
+- Never in combat (the end of the fight looks again) or in a chat lockdown (retried). A plan is sent once: a swap
+  undoes itself, so the same plan is not sent again until a loading screen. There is a cap of `CHANNEL_REORDER_MAX`
+  swaps per session.
+- No swap API: nothing changes (the #494 gate only). The watch is not registered.
+- The probes join temporary channels. The automatic probe waits while a reorder is pending.
+
+### Consequences
+- (+) /1, /2... come back to the game's channels without a relog, and the player's channels keep their numbers
+  unless one of ours sat before them.
+- (−) The chat color of a CHANNELn follows the number, not the channel. Not swapped, which leaves Trade with the
+  color the player gave /2.
+- (−) A gap below the game's channels can still be taken for a moment by a join of ours before it moves.

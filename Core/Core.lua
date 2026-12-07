@@ -424,13 +424,21 @@ end
 -- first PLAYER_ENTERING_WORLD in a place with none (an instance). Held in combat too.
 --
 -- Nothing is ever left to move it: the game never numbers a joined channel again, so a number we gave up would only
--- stay empty. Ours are temporary channels the client does not keep for the next login, so a character that had them
--- on /1 and /2 gets the game's channels back there on its next login, ours after them.
+-- stay empty, and the rejoin would take it back.
+--
+-- The gate alone is not enough (#537): it opens once, at the first of the game's channels, and the game joins
+-- others later: Trade and LocalDefense only on reaching a city, LookingForGroup and a zone's General after a loading
+-- screen, a saved channel whenever the server answers. Each takes the lowest free number, after ours: the family's
+-- channel on /2 and Trade on /3. So once the gate is open, every change to the channel list (CHANNEL_UI_UPDATE, a
+-- YOU_JOINED / YOU_CHANGED notice, a loading screen) is looked at a moment later, and when a channel that is not ours
+-- sits after one of ours, ours are moved to the end with the game's own reorder (Compat.SwapChannels, the chat
+-- settings' arrows): never in combat or a chat lockdown, the others keeping their order among themselves.
 ----------------------------------------------------------------------
 GuildOS.CHANNEL_WAIT = 12     -- seconds after the first PLAYER_ENTERING_WORLD the game's channels are waited for
 GuildOS.CHANNEL_SETTLE = 2    -- seconds from the first of the game's channels listed, for the rest of the zone's
 
 local chan = { armed = false, open = false, queue = {}, providers = {} }
+local reorderLater   -- the reorder's look, a moment later (below)
 
 local function chanClock() return (GetTime and GetTime()) or 0 end
 
@@ -471,6 +479,8 @@ end
 
 local function joinNow(item)
     local Compat = GuildOS.Compat
+    chan.joined = chan.joined or {}
+    chan.joined[item.name:lower()] = true   -- ours from here on, for the reorder (the probe's included)
     if Compat.ChannelId(item.name) > 0 then return true end   -- in already: a /reload, or the game rejoined it
     if item.permanent then return Compat.JoinChannel(item.name) end
     return Compat.JoinPrivateChannel(item.name, item.password)
@@ -548,6 +558,7 @@ local function openGate()
         end
     end
     flush()
+    if chan.orderFrame then reorderLater() end
 end
 
 checkChannels = function()
@@ -600,11 +611,165 @@ function GuildOS:ArmChannelGate()
         self.Compat.RegisterEvent(f, event)
     end
     f:SetScript("OnEvent", function(_, event) GuildOS:SafeCall(GuildOS._OnChannelGateEvent, GuildOS, event) end)
+    self:WatchChannelOrder()
 end
 
 -- For /gos debug and the tests: where the gate stands.
 function GuildOS:ChannelGateState()
-    return { armed = chan.armed, open = chan.open, held = #chan.queue }
+    return { armed = chan.armed, open = chan.open, held = #chan.queue, swaps = chan.swaps or 0,
+             reorderPending = chan.reorderTimer and true or false, reorderOff = chan.reorderOff and true or false }
+end
+
+----------------------------------------------------------------------
+-- Ours to the end (#537): see the gate's header above.
+----------------------------------------------------------------------
+GuildOS.CHANNEL_REORDER_DELAY = 1     -- seconds after a change to the channel list before it is looked at
+GuildOS.CHANNEL_REORDER_RETRY = 5     -- seconds until a look a chat lockdown put off is tried again
+GuildOS.CHANNEL_REORDER_STRIKES = 3   -- looks that find the fix just sent still to do: the client is not moving them
+GuildOS.CHANNEL_REORDER_MAX = 40      -- swaps at most a session, whatever happens
+
+-- Whether channel `name` is one of GuildOS's hidden channels: one a module claims now (the alliance's, the family's),
+-- one recorded as joined (GuildOS:NoteHiddenChannel), one joined through GuildOS:JoinChannelLate this session (the
+-- probe's), or a probe's a /reload cut short (its saved name, or the probes' exact shape). A player's channel is not.
+function GuildOS:IsOwnHiddenChannel(name)
+    if type(name) ~= "string" or name == "" or self.Compat.IsSecret(name) then return false end
+    local low = name:lower()
+    if chan.joined and chan.joined[low] then return true end
+    if type(GuildOSDB) == "table" and type(GuildOSDB.probeChannelOpen) == "string"
+        and GuildOSDB.probeChannelOpen:lower() == low then
+        return true
+    end
+    if low:match("^gosprobe%d%d%d%d$") or low:match("^gosinv%d%d%d%d$") then return true end   -- the probes' shapes
+    if self:OwnChannels()[low] then return true end
+    local ok, mine = pcall(self.HiddenChannels, self)
+    return ok and type(mine) == "table" and mine[low] == true
+end
+
+-- The swaps that put every channel of ours (`isOurs(name)`) after every channel that is not, for `list` as
+-- Compat.JoinedChannels gives it: { { a, b }, ... } in order. Each takes the highest of ours with another channel
+-- after it, to the number of the first of those others: only empty numbers lie between, so the others keep their
+-- order among themselves, and so do ours. Empty when the order is right. Pure: the tests read it.
+function GuildOS.PlanChannelOrder(list, isOurs)
+    local slots, top = {}, 0
+    for _, ch in ipairs(list or {}) do
+        local n = tonumber(ch.num)
+        if n and n > 0 then
+            slots[n] = { name = ch.name, ours = isOurs(ch.name) and true or false }
+            if n > top then top = n end
+        end
+    end
+    local swaps = {}
+    for _ = 1, top * top + 1 do
+        local lastOther = 0
+        for n = top, 1, -1 do
+            if slots[n] and not slots[n].ours then lastOther = n break end
+        end
+        local mover
+        for n = lastOther - 1, 1, -1 do
+            if slots[n] and slots[n].ours then mover = n break end
+        end
+        if not mover then return swaps end
+        local target
+        for n = mover + 1, lastOther do
+            if slots[n] and not slots[n].ours then target = n break end
+        end
+        slots[mover], slots[target] = slots[target], slots[mover]
+        swaps[#swaps + 1] = { mover, target }
+    end
+    return swaps
+end
+
+local function planKey(swaps)
+    local parts = {}
+    for _, s in ipairs(swaps) do parts[#parts + 1] = s[1] .. ">" .. s[2] end
+    return table.concat(parts, ",")
+end
+
+local reorderNow
+
+reorderLater = function(delay)
+    if chan.reorderTimer or chan.reorderOff then return end
+    chan.reorderTimer = true
+    GuildOS.Compat.After(delay or GuildOS.CHANNEL_REORDER_DELAY, function()
+        chan.reorderTimer = nil
+        GuildOS:SafeCall(reorderNow)
+    end)
+end
+
+-- One look at the order, and the swaps it needs. Not before the gate opens (nothing of ours is in, and the game's
+-- channels are still coming), not in combat (the end of the fight looks again), not in a chat lockdown (looked at
+-- again a moment later). A fix is sent once; CHANNEL_REORDER_MAX swaps in the session and it stops for good: a client
+-- that does not move them is never asked in a loop.
+reorderNow = function()
+    local Compat = GuildOS.Compat
+    if chan.reorderOff or not chan.armed or not chan.open or not Compat.CanSwapChannels() then return end
+    if Compat.InCombat() then
+        chan.reorderAfterCombat = true
+        return
+    end
+    if Compat.InChatLockdown and Compat.InChatLockdown() then
+        reorderLater(GuildOS.CHANNEL_REORDER_RETRY)
+        return
+    end
+    local swaps = GuildOS.PlanChannelOrder(Compat.JoinedChannels(), function(name)
+        return GuildOS:IsOwnHiddenChannel(name)
+    end)
+    if #swaps == 0 then
+        chan.lastPlan, chan.strikes = nil, 0
+        return
+    end
+    local key = planKey(swaps)
+    if chan.lastPlan == key then
+        -- The same fix as last time: the client has not answered it yet, or did not take it. A swap is its own undo,
+        -- so it is never sent twice; looked at again a little later, and given up after a few looks (the next
+        -- loading screen tries once more).
+        chan.strikes = (chan.strikes or 0) + 1
+        if chan.strikes >= GuildOS.CHANNEL_REORDER_STRIKES then return end
+        reorderLater(GuildOS.CHANNEL_REORDER_RETRY)
+        return
+    end
+    chan.lastPlan, chan.strikes = key, 0
+    for _, s in ipairs(swaps) do
+        if (chan.swaps or 0) >= GuildOS.CHANNEL_REORDER_MAX then
+            chan.reorderOff = true
+            return
+        end
+        chan.swaps = (chan.swaps or 0) + 1
+        if not Compat.SwapChannels(s[1], s[2]) then break end
+    end
+    -- The client's list may answer only on its next CHANNEL_UI_UPDATE; a look after the delay sees the result.
+    reorderLater()
+end
+
+local REORDER_NOTICES = { YOU_JOINED = true, YOU_CHANGED = true }
+
+function GuildOS:_OnChannelOrderEvent(event, notice)
+    if event == "CHAT_MSG_CHANNEL_NOTICE" and not REORDER_NOTICES[notice] then return end
+    if event == "PLAYER_REGEN_ENABLED" then
+        if not chan.reorderAfterCombat then return end
+        chan.reorderAfterCombat = nil
+    end
+    if event == "PLAYER_ENTERING_WORLD" then chan.strikes, chan.lastPlan = 0, nil end
+    reorderLater()
+end
+
+-- From ArmChannelGate: the watch on the order, where the client can reorder at all (nothing else reads the list).
+function GuildOS:WatchChannelOrder()
+    if chan.orderFrame or not self.Compat.CanSwapChannels() then return end
+    local f = CreateFrame("Frame")
+    chan.orderFrame = f
+    for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "CHANNEL_UI_UPDATE", "CHAT_MSG_CHANNEL_NOTICE",
+                              "PLAYER_REGEN_ENABLED" }) do
+        self.Compat.RegisterEvent(f, event)
+    end
+    f:SetScript("OnEvent", function(_, event, notice)
+        GuildOS:SafeCall(GuildOS._OnChannelOrderEvent, GuildOS, event, notice)
+    end)
+end
+
+-- Whether the order is being fixed or waits to be looked at (the probe holds its run meanwhile).
+function GuildOS:ChannelReorderPending()
+    return (chan.reorderTimer or chan.reorderAfterCombat) and true or false
 end
 
 function GuildOS:OnLogin()
