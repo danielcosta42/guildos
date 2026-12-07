@@ -212,33 +212,21 @@ end
 -- The family's other guilds under the Send button (Family:Forward), and the switch that whispers the player where they
 -- go (this character's, Family:ForwardWhispers): a menu even for one guild, so the switch is where the send is. Made on
 -- the first click, like the roster's menu (issue #493).
-local sendMenu
 function GuildOS:ShowFamilySendMenu(anchor, character)
     local Fam = GuildOS.Family
     local guilds = Fam and Fam:OtherGuilds() or {}
     if #guilds == 0 then return end
-    if not UIDropDownMenu_Initialize then
-        if #guilds == 1 then Fam:Forward(character, guilds[1]) end
-        return
-    end
-    sendMenu = sendMenu or CreateFrame("Frame", "GuildOSFamilySendMenu", UIParent, "UIDropDownMenuTemplate")
-    UIDropDownMenu_Initialize(sendMenu, function(_, level)
-        local info = UIDropDownMenu_CreateInfo()
-        info.text, info.isTitle, info.notCheckable = L["Send to family guild"], true, true
-        UIDropDownMenu_AddButton(info, level)
+    -- Compat.ShowMenu: the game's Menu where the client has it, never the shared UIDropDownMenu lists then (#538).
+    local shown = GuildOS.Compat.ShowMenu("GuildOSFamilySendMenu", anchor or "cursor", function(add)
+        add({ text = L["Send to family guild"], title = true })
         for _, g in ipairs(guilds) do
-            info = UIDropDownMenu_CreateInfo()
-            info.text, info.notCheckable = g, true
-            info.func = function() Fam:Forward(character, g) end
-            UIDropDownMenu_AddButton(info, level)
+            add({ text = g, func = function() Fam:Forward(character, g) end })
         end
-        info = UIDropDownMenu_CreateInfo()
-        info.text, info.isNotRadio, info.keepShownOnClick = L["Whisper the player where they go"], true, true
-        info.checked = Fam:ForwardWhispers()
-        info.func = function() Fam:SetForwardWhispers(not Fam:ForwardWhispers()) end
-        UIDropDownMenu_AddButton(info, level)
-    end, "MENU")
-    ToggleDropDownMenu(1, nil, sendMenu, anchor or "cursor", 0, 0)
+        add({ text = L["Whisper the player where they go"], keepOpen = true,
+              checked = function() return Fam:ForwardWhispers() end,
+              func = function() Fam:SetForwardWhispers(not Fam:ForwardWhispers()) end })
+    end)
+    if not shown and #guilds == 1 then Fam:Forward(character, guilds[1]) end
 end
 
 function GuildOS:ShowJoinRequests()

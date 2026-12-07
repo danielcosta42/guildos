@@ -2506,24 +2506,19 @@ end
 ----------------------------------------------------------------------
 -- Made on the first right-click (issue #493): the template's button, text and icon are not made at load for a
 -- menu most sessions never open.
-local memberDropdown
-
-local function MemberDropdown_Initialize(self, level)
-    local data = self.memberData
+local function buildMemberMenu(add, data)
     if not data then return end
 
-    local info = UIDropDownMenu_CreateInfo()
+    local info = {}
     local myName = GuildOS.Compat.PlayerName()
     local isMe = (data.name == myName)
 
     -- Header: player name
     info.text = data.name
-    info.isTitle = true
-    info.notCheckable = true
-    UIDropDownMenu_AddButton(info, level)
+    info.title = true
+    add(info)
 
-    info = UIDropDownMenu_CreateInfo()
-    info.notCheckable = true
+    info = {}
 
     -- Whisper
     if not isMe and data.isOnline then
@@ -2531,27 +2526,25 @@ local function MemberDropdown_Initialize(self, level)
         info.func = function()
             ChatFrame_SendTell(data.name)
         end
-        UIDropDownMenu_AddButton(info, level)
+        add(info)
     end
 
     -- Invite to group
     if not isMe and data.isOnline then
-        info = UIDropDownMenu_CreateInfo()
-        info.notCheckable = true
+        info = {}
         info.text = PARTY_INVITE or L["Invite"]
         info.func = function() GuildOS.Compat.InviteUnit(data.name) end
-        UIDropDownMenu_AddButton(info, level)
+        add(info)
     end
 
     -- Inspect (target must be nearby)
     if not isMe and data.isOnline then
-        info = UIDropDownMenu_CreateInfo()
-        info.notCheckable = true
+        info = {}
         info.text = INSPECT or L["Inspect"]
         info.func = function()
             InspectUnit(data.name)
         end
-        UIDropDownMenu_AddButton(info, level)
+        add(info)
     end
 
     -- Rank management (gated on actual guild permission, not just GM)
@@ -2560,58 +2553,53 @@ local function MemberDropdown_Initialize(self, level)
         local canPromote, canDemote = GM:CanPromote(), GM:CanDemote()
 
         if canPromote then
-            info = UIDropDownMenu_CreateInfo()
-            info.notCheckable = true
+            info = {}
             info.text = "|cff66FF66" .. (GUILD_PROMOTE or L["Promote"]) .. "|r"
             -- Queued in Bulk actions, one click of Next (audit M11): the game takes it from no other button.
             info.func = function()
                 GuildOS.GuildManager:Promote(data.fullName or data.name, data.key)
                 GuildOS.GuildManager:RefreshUI()
             end
-            UIDropDownMenu_AddButton(info, level)
+            add(info)
         end
 
         if canDemote then
-            info = UIDropDownMenu_CreateInfo()
-            info.notCheckable = true
+            info = {}
             info.text = "|cffFFCC66" .. (GUILD_DEMOTE or L["Demote"]) .. "|r"
             info.func = function()
                 GuildOS.GuildManager:Demote(data.fullName or data.name, data.key)
                 GuildOS.GuildManager:RefreshUI()
             end
-            UIDropDownMenu_AddButton(info, level)
+            add(info)
         end
 
     end
 
     -- Guild remove (with confirmation + action logging)
     if not isMe and GuildOS.GuildManager and GuildOS.GuildManager:CanKick() then
-        info = UIDropDownMenu_CreateInfo()
-        info.notCheckable = true
+        info = {}
         info.text = "|cffFF6666" .. (GUILD_UNINVITE or L["Remove from guild"]) .. "|r"
         info.func = function()
             GuildOS.GuildManager:ConfirmKick(data.fullName or data.name, data.key)
         end
-        UIDropDownMenu_AddButton(info, level)
+        add(info)
     end
 
     -- Who
-    info = UIDropDownMenu_CreateInfo()
-    info.notCheckable = true
+    info = {}
     info.text = WHO or L["Who"]
     info.func = function()
         GuildOS.Compat.SendWho(GuildOS.Compat.WhoExact(data.name))
     end
-    UIDropDownMenu_AddButton(info, level)
+    add(info)
 
     -- View detail
-    info = UIDropDownMenu_CreateInfo()
-    info.notCheckable = true
+    info = {}
     info.text = L["GuildOS Detail"]
     info.func = function()
         GuildOS:ShowMemberDetail(data)
     end
-    UIDropDownMenu_AddButton(info, level)
+    add(info)
 
     -- The public note everybody sees (issue #162): for whoever the rank lets edit it, officer or
     -- not, their own included.
@@ -2619,8 +2607,7 @@ local function MemberDropdown_Initialize(self, level)
     -- opens on it instead (Discord, thanks chioku_k).
     local noteMode = GuildOS.NoteCommand and GuildOS.NoteCommand:EditMode()
     if noteMode then
-        info = UIDropDownMenu_CreateInfo()
-        info.notCheckable = true
+        info = {}
         info.text = L["Edit public note"]
         info.func = function()
             if noteMode == "write" then
@@ -2630,7 +2617,7 @@ local function MemberDropdown_Initialize(self, level)
                 GuildOS:OpenBlizzardGuildUI()
             end
         end
-        UIDropDownMenu_AddButton(info, level)
+        add(info)
     end
 
     -- Officer actions
@@ -2639,49 +2626,43 @@ local function MemberDropdown_Initialize(self, level)
         if GuildOS.TrialTracker then
             local key = data.key or GuildOS:GetPlayerKey(data.name, data.realm or GetRealmName())
             if not GuildOS.TrialTracker:IsTrial(key) then
-                info = UIDropDownMenu_CreateInfo()
-                info.notCheckable = true
+                info = {}
                 info.text = L["|cffFFAA00Mark as Trial|r"]
                 info.func = function()
                     GuildOS.TrialTracker:AddTrial(key)
                 end
-                UIDropDownMenu_AddButton(info, level)
+                add(info)
             end
         end
 
         -- Add officer note: Guild OS's own, private to officers — said in its name, beside the public one.
         if GuildOS.OfficerNotes then
-            info = UIDropDownMenu_CreateInfo()
-            info.notCheckable = true
+            info = {}
             info.text = L["|cff8888FFAdd officer note|r"]
             info.func = function()
                 -- A box to type it in (issue #49): only printing the slash command left a Forever
                 -- officer with a command that read "Lethaniel" for "Lethaniel Blightwood".
                 GuildOS:ShowDialog("GUILDOS_OFFICER_NOTE", data.name, nil, { key = data.key, name = data.name })
             end
-            UIDropDownMenu_AddButton(info, level)
+            add(info)
 
             -- The member's sheet, the long text (issue #427).
-            info = UIDropDownMenu_CreateInfo()
-            info.notCheckable = true
+            info = {}
             info.text = L["|cff8888FFEdit officer sheet|r"]
             info.func = function() GuildOS:ShowOfficerSheetEditor(data.key, data.name) end
-            UIDropDownMenu_AddButton(info, level)
+            add(info)
         end
     end
 
     -- Cancel
-    info = UIDropDownMenu_CreateInfo()
-    info.notCheckable = true
+    info = {}
     info.text = CANCEL or L["Cancel"]
-    UIDropDownMenu_AddButton(info, level)
+    add(info)
 end
 
 function GuildOS:ShowMemberContextMenu(_anchor, memberData)
-    memberDropdown = memberDropdown or CreateFrame("Frame", "GuildOSMemberDropdown", UIParent, "UIDropDownMenuTemplate")
-    memberDropdown.memberData = memberData
-    UIDropDownMenu_Initialize(memberDropdown, MemberDropdown_Initialize, "MENU")
-    ToggleDropDownMenu(1, nil, memberDropdown, "cursor", 3, -3)
+    -- Compat.ShowMenu: the game's Menu where the client has it, never the shared UIDropDownMenu lists then (#538).
+    GuildOS.Compat.ShowMenu("GuildOSMemberDropdown", "cursor", function(add) buildMemberMenu(add, memberData) end, 3, -3)
 end
 
 ----------------------------------------------------------------------

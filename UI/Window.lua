@@ -1011,8 +1011,8 @@ local function createWindow()
     end
 
     -- The officers' work waiting (UI.Agora:OfficerCounts): the door's total and each entry's own. That walks
-    -- the whole roster (Agora:NeedsMe), so it is kept on the window and counted again only after the 10s tick, a
-    -- roster update or a re-check of the tabs drops it (UpdateTabVisibility); a layout or a resize reads it.
+    -- the whole roster (Agora:NeedsMe), so it is kept on the window and counted again only after the 10s tick or a
+    -- re-check of the tabs drops it (UpdateTabVisibility); a layout or a resize reads it.
     function f:RefreshOfficerCounts()
         local A = UI.Agora
         local total, by = 0, {}
@@ -1530,9 +1530,11 @@ local function createWindow()
     GuildOS.Compat.RegisterEvent(f, "GUILD_ROSTER_UPDATE")
     -- The crest's tabard: the guild changed, or its data arrived (#449).
     GuildOS.Compat.RegisterEvent(f, "PLAYER_GUILD_UPDATE")
-    -- The title counts who is online over the whole roster: at most once every ROSTER_GAP (issue #324).
+    -- The title counts who is online over the whole roster: at most once every ROSTER_GAP (issue #324). The officers'
+    -- counts (Agora:NeedsMe, the whole roster three times) are left to the 10 s tick: in a big guild a roster update
+    -- comes every few seconds, and counting them on each was the window's longest dispatch (#538).
     local function shownTitle()
-        if f:IsShown() then f:InvalidateOfficerCounts(); f:RefreshTitle() end
+        if f:IsShown() then f:RefreshTitle() end
     end
     -- A raid's group events come in bursts many times a minute: the tabs are checked again at most every
     -- TABS_GAP seconds, the last one never lost (memory audit, memoria.md).
