@@ -181,6 +181,8 @@ Removed: `Compat.NewTimer`.
 | `GuildOS:ShowWebString()` | `/gos web` and the Web tab's "Show the paste text": the popup, or how to turn the companion on |
 | `GuildOS:EraseGuildData()` | `/gos reset` and About → "Erase guild data" (behind a confirmation): this guild's GuildOSDB entry, then a reload |
 | `Mentions:PrintLog()` | `/gos mentions` and Settings → Mentions "Recent mentions": the last 15 mentions to chat |
+| `GuildOS:PopupOn(kind)` / `GuildOS:SetPopupOn(kind, on)` | (Core/Utils.lua, #539, ADR-0053) this character's join/leave/alt popup switch; off drops that kind's queued popups |
+| `GuildOS:PopupsCommand(args)` | `/gos popups` and Settings → Profile → Popups: list or set the switches |
 
 ## Core.lua — GuildOS global
 
@@ -427,7 +429,7 @@ Removed: `Compat.NewTimer`.
 | `LootMaster:PriosHidden()` / `:SayPrio(msg, channel, auto)` | Tonight's priorities are the site's and its holder core keeps them from its members (`priosHidden`, R21): then the drop-time prio lines, a tie's reason, a roll's prio place and the award's reason are printed for the loot master alone (`SayPrio`), and the raid hears the winner and who may roll. The game's priorities and open site ones are said as before (#385) |
 | `CoreManager:TakesGuests(core)` / `AddToRoster(key, info, core)` | An officer's "add" in the core roster: on a Discord core of a linked guild a guest of the night (`AddGuest`, sent as a change), anywhere else a member (`AddMember` + `BroadcastRoster`, as before); returns "guest"/"member" or false and why (ADR-0036, #340) |
 | `CoreManager:GetGuests(core)` / `AddGuest(key, info, core, stay)` / `AddGuestByName(text, role, core)` / `RemoveGuest(key, core)` / `SetGuestStay(key, core, stay)` | `core.guests[key] = { name, class, role, note, stay, at, by }`, apart from the members: never on a core that does not exist, never somebody already a member, at most 40; by name for a pug outside the guild ("Name" or "Name-Realm", no escapes). Each change goes to the officers as `core.roster`/`guests` `{ coreName, tag, put, gone }` (ADR-0036, #340) |
-| `CoreManager:PromoteGuest(key, core)` / `ConfirmPromoteGuest(key, core, done)` / `GuestPromoteAsked(key, core)` | "Make member" on a guest (IsRaidLeader): an officers' core makes them a member (record kept, guest gone, `guests` gone + `BroadcastRoster`); a Discord core of a linked guild marks the guest `promoteAt`/`promoteBy` (sent as a guest change and in the receipt's `guestInfo`) and the site's officers promote them; the next Discord import makes the member. Returns "member"/"requested" or false and why; the confirm asks first (ADR-0052) |
+| `CoreManager:PromoteGuest(key, core)` / `ConfirmPromoteGuest(key, core, done)` / `GuestPromoteAsked(key, core)` | "Make member" on a guest (IsRaidLeader): an officers' core makes them a member (record kept, guest gone, `guests` gone + `BroadcastRoster`); a Discord core of a linked guild marks the guest `promoteAt`/`promoteBy` (sent as a guest change and in the receipt's `guestInfo`) and the site's officers promote them; the next Discord import makes the member. Returns "member"/"requested" or false and why; the confirm asks first (ADR-0054) |
 | `CoreManager:RaidRoster(core)` / `EndNight(core)` | The night's raid: members and guests by key; `CoreForGroup` counts both. `EndNight` (from `RaidTracker:EndSession`, only for a session kept, not one discarded as too short) sends away every guest not marked to stay and tells the officers who left (ADR-0036, #340) |
 | `CoreManager:MigrateGuests(core?)` / `OnGuestsSync(d)` | Whoever is on a Discord core of a linked guild with no `src = "discord"` becomes a guest marked to stay (at `Initialize`, after every own import and every heard `discordList`); a guest the Discord's list then has becomes a member (`SyncDiscordCore`). `OnGuestsSync`: an officer's change lands on the core holding its tag, else of its name, makes no core, puts and takes off only whom it names, every field checked (key ≤ 64 bytes, name ≤ 48, note ≤ 120, known class, playable role, boolean stay, finite time), never past 40 (ADR-0036, #340) |
 | `CoreManager:BackfillDiscord()` | From `CommSystem:HandleRequest` (a member's login and the 10-min re-request), officers only, at most once every `BACKFILL_GAP` (120 s): sends each Discord core's whole list again as `discordList`, at the mark it was imported with (`db.discordAt`, nil sent as nil), so a member who logged in after the officer sees the site's cores and a client with a newer import drops it; releases are not resent; cores made in the game stay local (#293, #318) |
@@ -766,7 +768,8 @@ UI: `UI/RemindPanel.lua` — `GuildOS:BuildRemindSub(panel)`. Store: `GuildOS.db
 
 | Function | Description |
 |---|---|
-| `AttunementTracker:GetGuildColumns()` | Raid attunements that require a quest chain (grid columns) |
+| `AttunementTracker:GetGuildColumns(withKeys)` | Raid attunements that require a quest chain (readiness targets); `withKeys` adds Forever's key rows (the grid's columns, ADR-0052) |
+| `AttunementTracker.CountsAsAttunement(att)` / `TierLabel(att)` | False for a Forever key row (`isKey`); the tier badge, "Key" localized (ADR-0052) |
 | `AttunementTracker:GetGuildMatrix()` | (cols, rows) guild attunement matrix, sorted attuned-first |
 | `GearAudit:GetGuildEnchantAudit()` | Rows of members with equipped-but-unenchanted slots |
 | `GearAudit:GetEnchantableSlots()` | Slot IDs that should be enchanted, this game's (`Client.enchantSlots`) |

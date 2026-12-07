@@ -148,6 +148,8 @@ function AltDeparture:Flush()
     -- every officer's client: while it is on, this question would be the second window about one removal.
     local DP = GuildOS.Departure
     if DP and DP:MayAsk() then return end
+    -- The "leave" popups turned off on this character (#539): no window either.
+    if not GuildOS:PopupOn("leave") then return end
     -- Never in combat, one popup at a time (audit B21).
     if GuildOS.ShowAltRemovedDialog then
         GuildOS:ShowWhenClear("altremoved", function() return GuildOS:ShowAltRemovedDialog(groups) end)
@@ -182,6 +184,7 @@ end
 --- asked, once per event and once per main this session.
 function AltDeparture:OnLeave(evt)
     if type(evt) ~= "table" or evt.action ~= "leave" or not ready() or not GuildOS:IsOfficer() then return end
+    if not GuildOS:PopupOn("leave") then return end   -- turned off on this character (#539)
     local key = self:KeyOf(evt.target)
     if not key or key == meKey() then return end
     local s = state()
@@ -273,6 +276,7 @@ end
 function AltDeparture:CheckOrphans()
     local s = state()
     if s.orphansChecked or not GuildOS:IsOfficer() or not ready() then return end
+    if not GuildOS:PopupOn("leave") then return end   -- turned off on this character (#539): not counted as asked
     if not (GuildOS.WholeRoster and GuildOS:WholeRoster()) then return end
     s.orphansChecked = true
     local asked = orphanStore()

@@ -44,7 +44,7 @@ function Milestones:Check(key, data, prevLevel, prevAttune, hadPrior)
     local newCount = 0
     if data.attunements then
         for _, a in ipairs(data.attunements) do
-            if a.complete then newCount = newCount + 1 end
+            if a.complete and not a.isKey then newCount = newCount + 1 end   -- a Forever key is no attunement
         end
     end
     if prevAttune and newCount > prevAttune then

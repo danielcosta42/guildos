@@ -773,9 +773,13 @@ end
 --- the login's own popups). Counted as asked only when it is on screen.
 function AltAutoDetect:OfferAtLogin()
     if self._prompted then return end
+    -- The "alt" popups turned off on this character (#539): never asked at login; /gos myalts and Detect my alts on
+    -- the sheet still ask.
+    if not GuildOS:PopupOn("alt") then return end
     if not self:_Plan(false) then return end
     self._prompted = true
     GuildOS:ShowWhenClear("altdetect", function()
+        if not GuildOS:PopupOn("alt") then return nil end
         local plan = AltAutoDetect:_Plan(false)   -- the links may have changed while it waited
         if not plan then return nil end
         local f = AltAutoDetect:_Show(plan, false)

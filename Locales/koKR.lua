@@ -5367,3 +5367,22 @@ L["%s is a guest of %s, a Discord core: the Discord says who is on it. Ask the s
 L["Request"] = "요청"
 L["Open the site"] = "사이트 열기"
 L["Promote on the site"] = "사이트에서 승격"
+-- WoW: Forever keys in the attunement tracker (Brooch, UBRS, Scholomance, Dire Maul, BRD)
+L["Key"] = "열쇠"
+L["HAS KEY"] = "열쇠 보유"
+L["NO KEY"] = "열쇠 없음"
+L["|cffFF4444No key|r"] = "|cffFF4444열쇠 없음|r"
+
+
+-- #539: the join, leave and alt popups' switches
+L["Someone joins"] = "누군가 가입함"
+L["Someone leaves or is removed"] = "누군가 탈퇴하거나 추방됨"
+L["My alts at login"] = "접속 시 내 부캐"
+L["Usage: /gos popups [join/leave/alt/all] [on/off]"] = "사용법: /gos popups [join/leave/alt/all] [on/off]"
+L["Popups on this character:"] = "이 캐릭터의 팝업:"
+L["List or turn off the join, leave and alt popups"] = "가입, 탈퇴, 부캐 팝업 보기 또는 끄기"
+L["Popups"] = "팝업"
+L["A popup turned off stays closed on this character, with nothing in chat. Also /gos popups."] = "끈 팝업은 이 캐릭터에서 닫힌 채로 있으며 채팅에도 아무것도 나오지 않습니다. /gos popups로도 가능합니다."
+L["The welcome to send with a click, and the notice when a former member returns. Other officers still send the welcome."] = "클릭으로 보내는 환영 인사와 전 길드원이 돌아왔을 때의 알림입니다. 다른 관리자는 여전히 환영 인사를 보냅니다."
+L["The window about the player's alts, a note and a ban. Former members still has it all."] = "플레이어의 부캐, 메모, 차단에 관한 창입니다. 전 길드원에서 모두 할 수 있습니다."
+L["The question at login about linking your own characters. Detect my alts on your sheet still asks."] = "접속 시 내 캐릭터들을 연결할지 묻는 질문입니다. 내 정보의 내 부캐 찾기는 계속 묻습니다."

@@ -2765,6 +2765,10 @@ end
 function Recruitment:OnJoinWelcome(newMember)
     -- Officers only: a member's client is never in the election, whatever its name.
     if not GuildOS:IsOfficer() then return false end
+    -- Where the welcome waits for a click (WoW: Forever) and this character turned the "join" popups off (#539): it
+    -- stays out of the election, no intent and no claim, so the other officers' clients send it as if it were
+    -- offline. Where it goes out on its own there is no popup, and nothing changes.
+    if GuildOS.Compat.NeedsClick() and not GuildOS:PopupOn("join") then return false end
     local myName = GuildOS.Compat.PlayerName()
     self._welcomedRecently = self._welcomedRecently or {}
     self._welcomeIntents = self._welcomeIntents or {}
@@ -2795,6 +2799,8 @@ function Recruitment:OnJoinWelcome(newMember)
         -- Another officer's claim came first (it marks the member welcomed here too).
         if Recruitment._welcomedRecently[newMember .. "_sent"] then return end
         if Recruitment:RecentlyWelcomed(newMember) then return end
+        -- Turned off while it waited (#539): still out of the election.
+        if GuildOS.Compat.NeedsClick() and not GuildOS:PopupOn("join") then return end
         Recruitment._welcomedRecently[newMember .. "_sent"] = true
         Recruitment:MarkWelcomed(newMember)
         if GuildOS.CommSystem then

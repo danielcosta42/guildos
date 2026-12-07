@@ -5487,3 +5487,22 @@ L["%s is a guest of %s, a Discord core: the Discord says who is on it. Ask the s
 L["Request"] = "Demander"
 L["Open the site"] = "Ouvrir le site"
 L["Promote on the site"] = "Promouvoir sur le site"
+-- WoW: Forever keys in the attunement tracker (Brooch, UBRS, Scholomance, Dire Maul, BRD)
+L["Key"] = "Clé"
+L["HAS KEY"] = "CLÉ OBTENUE"
+L["NO KEY"] = "PAS DE CLÉ"
+L["|cffFF4444No key|r"] = "|cffFF4444Pas de clé|r"
+
+
+-- #539: the join, leave and alt popups' switches
+L["Someone joins"] = "Quelqu'un rejoint"
+L["Someone leaves or is removed"] = "Quelqu'un part ou est renvoyé"
+L["My alts at login"] = "Mes rerolls à la connexion"
+L["Usage: /gos popups [join/leave/alt/all] [on/off]"] = "Usage : /gos popups [join/leave/alt/all] [on/off]"
+L["Popups on this character:"] = "Fenêtres sur ce personnage :"
+L["List or turn off the join, leave and alt popups"] = "Lister ou couper les fenêtres d'arrivée, de départ et de rerolls"
+L["Popups"] = "Fenêtres"
+L["A popup turned off stays closed on this character, with nothing in chat. Also /gos popups."] = "Une fenêtre coupée reste fermée sur ce personnage, sans rien dans le chat. Aussi /gos popups."
+L["The welcome to send with a click, and the notice when a former member returns. Other officers still send the welcome."] = "Le message de bienvenue à envoyer d'un clic, et l'avis quand un ancien membre revient. Les autres officiers envoient toujours la bienvenue."
+L["The window about the player's alts, a note and a ban. Former members still has it all."] = "La fenêtre sur les rerolls du joueur, une note et un bannissement. Anciens membres garde tout."
+L["The question at login about linking your own characters. Detect my alts on your sheet still asks."] = "La question à la connexion pour lier vos propres personnages. Détecter mes rerolls sur votre fiche demande toujours."
