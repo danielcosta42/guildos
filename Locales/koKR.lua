@@ -1040,6 +1040,7 @@ L["The game refuses the || character in a chat message. Use / or - instead."] = 
 L["A chat message has one line."] = "대화 메시지는 한 줄이어야 합니다."
 L["The game sends at most 255 characters."] = "게임은 최대 255자까지만 보냅니다."
 L["The welcome was not sent: %s"] = "환영 메시지를 보내지 못했습니다: %s"
+L["%s was already welcomed by %s."] = "%s 님은 이미 %s 님에게 환영받았습니다."
 L["Waiting for the game's answer."] = "게임의 응답을 기다리는 중입니다."
 L["Waiting for the game's answer..."] = "게임의 응답을 기다리는 중..."
 L["Reading the game's calendar..."] = "게임 달력을 읽는 중..."

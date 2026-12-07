@@ -1765,6 +1765,7 @@ L["The game refuses the || character in a chat message. Use / or - instead."] = 
 L["A chat message has one line."] = "Uma mensagem de chat tem uma linha só."
 L["The game sends at most 255 characters."] = "O jogo manda no máximo 255 caracteres."
 L["The welcome was not sent: %s"] = "As boas-vindas não foram enviadas: %s"
+L["%s was already welcomed by %s."] = "%s já recebeu as boas-vindas de %s."
 L["Waiting for the game's answer."] = "Esperando a resposta do jogo."
 L["Waiting for the game's answer..."] = "Esperando a resposta do jogo..."
 L["Reading the game's calendar..."] = "Lendo o calendário do jogo..."

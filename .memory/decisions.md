@@ -2221,3 +2221,30 @@ Decision, replacing "Forever = typed" above:
   ignore.
 - (−) A legitimate end now takes two blocks, an hour apart, plus a reload.
 - (−) Copies held before this name no officer and are not handed on until an officer's relay or block refreshes them.
+
+---
+
+## ADR-0050 — A welcome is closed by what was actually sent, not only by the election's claim
+
+### Context
+v2.11.1 on WoW: Forever: an officer's "Welcome — X joined the guild" popup stayed open after another officer's
+welcome was already in /g. The only signal was `WELCOME_CLAIM`, sent at the election's timer (before the click on
+Forever) and honoured only from a sender this client ranks as officer (`officerMaxRank`) who sorts before it
+(`OnWelcomeClaim`). A claim lost, ignored (another rank view, sort order) or never sent (older client, welcome
+typed by hand) left the other popups up, and the click itself announced nothing.
+
+### Decision
+- `SendWelcomeText` sends `WELCOME_SENT` ("WS", GUILD, ALERT) with the welcomed names; receivers accept it from
+  any guildmate on the roster and close their popup unconditionally (`Recruitment:WelcomeHandled`).
+- Officers watch `CHAT_MSG_GUILD` for `WELCOME_WATCH` (300 s) after a join: a line from anyone but the joined
+  player that names them (whole name or first name, case/accents folded with `ModAlerts.Fold`, word bounded)
+  marks them welcomed and closes the popup, printing who did it. This covers old clients and typed welcomes.
+- Where the welcome waits for a click, the popup waits `ClickDelay(place)`: 2–8 s, by election place plus jitter,
+  so the first claim or /g line usually lands first; if handled meanwhile it never shows.
+- Nothing is ever sent on its own on Forever; the signals only close this client's popup.
+
+### Consequences
+- (+) Works with any client version and with welcomes typed by hand.
+- (+) Older clients ignore the unknown "WS" type.
+- (−) A /g line merely mentioning the newcomer's first name within 5 minutes also closes the popup (acceptable:
+  someone greeted them).
