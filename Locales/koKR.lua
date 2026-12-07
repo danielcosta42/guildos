@@ -5248,6 +5248,10 @@ L["Hidden channel check: pending. It runs by itself a moment after login."] = "�
 L["Hidden channel check: pending (%s). It tries again at the next login."] = "숨겨진 채널 확인: 대기 중 (%s). 다음 로그인 때 다시 시도합니다."
 L["Hidden channel check: pending (%s). It tries again in a minute."] = "숨겨진 채널 확인: 대기 중 (%s). 1분 후 다시 시도합니다."
 
+L["Copy name"] = "이름 복사"
+L["Ctrl+C copies the name"] = "Ctrl+C로 이름을 복사합니다"
+L["Promote one rank"] = "한 계급 승급"
+L["Demote one rank"] = "한 계급 강등"
 -- A character that changed guild mid-session holds the old guild's db until a reload (#471; Modules/AllianceLink.lua)
 L["This character changed guild: type /reload first."] = "이 캐릭터는 길드를 옮겼습니다: 먼저 /reload를 입력하세요."
 

@@ -5248,6 +5248,10 @@ L["Hidden channel check: pending. It runs by itself a moment after login."] = "�
 L["Hidden channel check: pending (%s). It tries again at the next login."] = "隱藏頻道檢測：待定（%s）。下次登入時重試。"
 L["Hidden channel check: pending (%s). It tries again in a minute."] = "隱藏頻道檢測：待定（%s）。一分鐘後重試。"
 
+L["Copy name"] = "複製名字"
+L["Ctrl+C copies the name"] = "按 Ctrl+C 複製名字"
+L["Promote one rank"] = "提升一級公會階級"
+L["Demote one rank"] = "降低一級公會階級"
 -- A character that changed guild mid-session holds the old guild's db until a reload (#471; Modules/AllianceLink.lua)
 L["This character changed guild: type /reload first."] = "此角色已更換公會：請先輸入 /reload。"
 

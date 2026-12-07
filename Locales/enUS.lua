@@ -3230,6 +3230,10 @@ L["Hidden channel check: pending. It runs by itself a moment after login."] = "H
 L["Hidden channel check: pending (%s). It tries again at the next login."] = "Hidden channel check: pending (%s). It tries again at the next login."
 L["Hidden channel check: pending (%s). It tries again in a minute."] = "Hidden channel check: pending (%s). It tries again in a minute."
 
+L["Copy name"] = "Copy name"
+L["Ctrl+C copies the name"] = "Ctrl+C copies the name"
+L["Promote one rank"] = "Promote one rank"
+L["Demote one rank"] = "Demote one rank"
 -- A character that changed guild mid-session holds the old guild's db until a reload (#471; Modules/AllianceLink.lua)
 L["This character changed guild: type /reload first."] = "This character changed guild: type /reload first."
 
