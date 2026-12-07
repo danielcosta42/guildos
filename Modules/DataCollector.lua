@@ -677,7 +677,7 @@ function DataCollector:StoreReceivedData(playerKey, data)
     local prevAttune = 0
     if existing.attunements then
         for _, a in ipairs(existing.attunements) do
-            if a.complete then prevAttune = prevAttune + 1 end
+            if a.complete and not a.isKey then prevAttune = prevAttune + 1 end   -- as Milestones counts
         end
     end
 

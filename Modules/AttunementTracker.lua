@@ -18,7 +18,7 @@
 -- will show as incomplete in this addon. This is a known limitation.
 ----------------------------------------------------------------------
 -- TBC content on TBC Anniversary; on WoW: Forever one table of its own, Onyxia's Lair (Ricki): the
--- Drakefire Amulet's quest chains. On retail this module does not exist, and every reader already
+-- Drakefire Amulet's quest chains, then the keys its endgame asks for (Brooch, UBRS, Scholomance, Dire Maul, BRD). On retail this module does not exist, and every reader already
 -- treats a missing module as absent (ADR-0014).
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 if GuildOS.Client.isRetail then return end
@@ -167,7 +167,7 @@ AttunementTracker.FOREVER_ATTUNEMENTS = {
         name = "Onyxia's Lair",
         short = "Ony",
         icon = "Interface\\Icons\\INV_Misc_Head_Dragon_01",
-        tier = "T2",
+        tier = "T1",   -- Forever's Onyxia is Tier 1 (Blizzard's raid overview), not Classic's T2
         unverified = true,
         keyItemId = 16309,   -- Drakefire Amulet
         factions = {
@@ -213,7 +213,69 @@ AttunementTracker.FOREVER_ATTUNEMENTS = {
             },
         },
     },
+    ------------------------------------------------------------------
+    -- Keys (`isKey`): a door one holder opens, read by the item alone, in the bags, the keyring or the bank
+    -- (no Forever quest ids are known for their chains). Item ids from Wowhead's Forever database, read
+    -- 2026-12-07 (https://www.wowhead.com/forever/item=<id>); the list is guildos.me's pm/forever-endgame.json.
+    -- They are never a readiness target (GetGuildColumns) and never an attunement count (CountsAsAttunement).
+    ------------------------------------------------------------------
+    {
+        name = "Brooch of the Wardens",   -- Barrow Deeps' Vord'anaar Prison door, bosses 6-8
+        short = "Brooch",
+        icon = "Interface\\Icons\\INV_Jewelry_Talisman_07",
+        tier = "T1",
+        isKey = true,
+        quests = {},
+        keyItemId = 277136,
+    },
+    {
+        name = "Seal of Ascension",   -- Upper Blackrock Spire
+        short = "UBRS",
+        icon = "Interface\\Icons\\INV_Jewelry_Ring_01",
+        tier = "Key",
+        isKey = true,
+        quests = {},
+        keyItemId = 12344,
+    },
+    {
+        name = "Skeleton Key",   -- Scholomance
+        short = "Scholo",
+        icon = "Interface\\Icons\\INV_Misc_Key_11",
+        tier = "Key",
+        isKey = true,
+        quests = {},
+        keyItemId = 13704,
+    },
+    {
+        name = "Crescent Key",   -- Dire Maul West and North
+        short = "DM",
+        icon = "Interface\\Icons\\INV_Misc_Key_10",
+        tier = "Key",
+        isKey = true,
+        quests = {},
+        keyItemId = 18249,
+    },
+    {
+        name = "Shadowforge Key",   -- Blackrock Depths
+        short = "BRD",
+        icon = "Interface\\Icons\\INV_Misc_Key_08",
+        tier = "Key",
+        isKey = true,
+        quests = {},
+        keyItemId = 11000,
+    },
 }
+
+-- A raid attunement, not a key: what the attunement counts (readiness, milestones) add up. Entries synced
+-- from another client carry the flag too.
+function AttunementTracker.CountsAsAttunement(att)
+    return not (att and att.isKey)
+end
+
+-- The label of an entry's tier badge: "Key" in the reader's language, a raid tier as it is.
+function AttunementTracker.TierLabel(att)
+    return att.tier == "Key" and L["Key"] or att.tier
+end
 
 -- This game's table: TBC's on Anniversary, Onyxia's alone on Forever.
 AttunementTracker.ATTUNEMENTS = ANNIVERSARY and AttunementTracker.TBC_ATTUNEMENTS or AttunementTracker.FOREVER_ATTUNEMENTS
@@ -286,6 +348,7 @@ function AttunementTracker:ScanAttunements()
             short = attunement.short,
             tier = attunement.tier,
             icon = attunement.icon,
+            isKey = attunement.isKey,
         }
 
         if attunement.alwaysComplete then
@@ -388,11 +451,12 @@ end
 -- Guild-wide attunement matrix (for the progression grid UI).
 -- Columns are the raid attunements that actually require a quest chain
 -- (alwaysComplete raids like Gruul/Mag/SWP are excluded).
+-- `withKeys`: the grid also shows the keys (Forever), one column each; readiness targets never do.
 ----------------------------------------------------------------------
-function AttunementTracker:GetGuildColumns()
+function AttunementTracker:GetGuildColumns(withKeys)
     local cols = {}
     for _, def in ipairs(self.ATTUNEMENTS) do
-        if not def.alwaysComplete and ((def.finalQuestId and #def.quests > 0) or def.factions) then
+        if not def.alwaysComplete and ((def.finalQuestId and #def.quests > 0) or def.factions or (withKeys and def.isKey)) then
             cols[#cols + 1] = { short = def.short, name = def.name, tier = def.tier, icon = def.icon }
         end
     end
@@ -403,7 +467,7 @@ end
 -- doneCount, cells = { [short] = attEntry } }. Rows sort fully-attuned first,
 -- then by completion count, then name.
 function AttunementTracker:GetGuildMatrix()
-    local cols = self:GetGuildColumns()
+    local cols = self:GetGuildColumns(true)
     local rows = {}
     local n = GetNumGuildMembers() or 0
     for i = 1, n do
