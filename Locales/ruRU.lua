@@ -5386,3 +5386,6 @@ L["A popup turned off stays closed on this character, with nothing in chat. Also
 L["The welcome to send with a click, and the notice when a former member returns. Other officers still send the welcome."] = "Приветствие, отправляемое по клику, и уведомление о возвращении бывшего участника. Другие офицеры по-прежнему отправляют приветствие."
 L["The window about the player's alts, a note and a ban. Former members still has it all."] = "Окно о твинках игрока, заметке и бане. В «Бывших участниках» всё это по-прежнему есть."
 L["The question at login about linking your own characters. Detect my alts on your sheet still asks."] = "Вопрос при входе о связывании ваших персонажей. «Найти моих твинков» в вашей карточке по-прежнему спрашивает."
+L["Allied /g window: automatic"] = "Окно /g союзников: автоматически"
+L["Allied /g window: chat %d"] = "Окно /g союзников: чат %d"
+L["Automatic: every chat window that shows guild chat. With Chattynator or Ellesmere Chat the lines are printed where those addons show them. Also /gos ally gframe."] = "Автоматически: каждое окно чата, где показан гильдейский чат. С Chattynator или Ellesmere Chat строки выводятся там, где их показывают эти аддоны. Также /gos ally gframe."
