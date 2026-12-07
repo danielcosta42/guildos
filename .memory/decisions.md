@@ -1248,6 +1248,25 @@ available before 4 November.
   that a `/reload` cut short is left: by `Probe:Initialize` a moment after login, or by the next run before it writes
   its own. `Gossip.CHANNEL = false` ships the route off: with it on, the beacon goes through
   `GuildOSNet` and not by YELL. Only a new version turns it on, after the probe has run in a real client.
+- The channel probe runs by itself (v2.11.2 hotfix, seen in game: an officer who never typed the command never sent a
+  hello, and the status told players to type a debug command). `Probe:AutoChannel`, once a game build, only where
+  `Compat.ChannelAddonState()` is "pending" (WoW: Forever with no measure of this build; Anniversary and retail never
+  run it): first look `AUTO_WAIT` (40 s) after the modules start, then every `AUTO_RETRY` (60 s) while something stands
+  in the way, `AUTO_TRIES` (10) looks a session. It waits for the channel gate (`GuildOS:ChannelGateState`, the game's
+  own channels in), and skips in combat, in an encounter, in chat lockdown, while another probe runs, and with
+  `AUTO_CHANNELS` (9) channels joined, so the tenth stays free. The automatic run is `RunChannel(true)`: no output, no
+  click (a timer has no key press; `clickSkipped = "auto"`), the timer's message retried every 2 s while the channel
+  has no number, and the verdict 0.5 s after its echo instead of `CHANNEL_WAIT`. Only a measure (`timer ~= nil`) is
+  written, with `auto = true`; a run that measured nothing keeps the old result and says why (`Probe:AutoChannelWhy`).
+  The command in the middle of an automatic run takes it over (click from its key press, verdict printed).
+  `Probe:_ChannelApplied` makes a new result count at once: `ChannelAddonOK` reads `GuildOSDB` every time, the
+  family's hello goes now, the Family tab repaints. The player sees the state, never a command:
+  `AllianceLink.ChannelCheckText` ("Hidden channel check: on / pending (why) / off (why)") in `/gos family status`,
+  the Family tab's channel card and, while not on, `ChannelOffNote` (`/gos ally status`, the Alliance panel).
+- The probe gates sending only. Family (`Family:_OnAddon`, the `CHAT_MSG_ADDON` handler in `Family:Initialize`) and the
+  allies' map (`AllianceMap:HandleLine`) read what others send whatever `ChannelAddonOK` says: an unprobed client hears
+  the others (`tools/family.lua`). A branch's main-officer threshold stays 1 outside a forward's `said` (see
+  `Family:MainOfficerMax`): a hello's threshold is the main's word and moving it either way was refused in review.
 - The Audit panel (Sync) shows, from `Gossip:Audit()` (a copy is kept in `GuildOSDB.recruitAudit`, nothing goes to
   the site): rounds, ads in and out, known peers, discards, the whisper spelling or that none came back, requests open
   / asked / delivered, invites sent and how many times the game's invite line came back, drops by name and by guild,

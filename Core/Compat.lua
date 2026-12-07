@@ -3569,6 +3569,22 @@ function Compat.ChannelAddonOK()
     return not (type(probe) == "table" and probe.timer == false)
 end
 
+-- Where the hidden channels' background messages stand, from the channel probe (run by itself once a build,
+-- Probe:AutoChannel): "on"; "off" and why ("refused": the game did not take the timer's message, "silent": it
+-- never came back); or "pending" (WoW: Forever with no measure on this build yet). Only sending waits on it: what
+-- others send on our channels is read either way.
+function Compat.ChannelAddonState()
+    if Compat.ChannelAddonOK() then return "on" end
+    local c = GuildOS.Client
+    local probe = type(GuildOSDB) == "table" and GuildOSDB.probeChannel
+    if c and (c.isAnniversary or c.isRetail) then return "off", "refused" end
+    if type(probe) ~= "table" or probe.build == nil or tostring(probe.build) ~= tostring(c and c.build)
+       or probe.timer == nil then
+        return "pending"
+    end
+    return "off", probe.timer == false and "refused" or "silent"
+end
+
 -- A refusal of one of our channels holds its timer sends: CHANNEL_HOLD_MIN seconds, doubled by each refusal that
 -- follows the end of a hold, up to CHANNEL_HOLD_MAX; CHANNEL_HOLD_RESET seconds past a hold with no refusal starts
 -- it again at CHANNEL_HOLD_MIN. A refusal heard while held changes nothing (one send, several notices). Keyed by
