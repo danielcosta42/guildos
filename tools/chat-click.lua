@@ -110,11 +110,11 @@ check(B.Compat.NeedsClick() == true, "Forever: a chat line needs a click")
 R:Initialize()
 env.runTimers(8)
 env.join("Xayide Kholin")
-env.runTimers(2)
+env.runTimers(8)   -- the popup waits 2 to 8 s where the welcome needs a click
 check(#env.sent == 0, "Forever: nothing is sent from the timer, where the game would drop it")
 check(env.shown == 1 and R._pendingWelcomes[1] == "Xayide Kholin", "the welcome waits in the popup")
 env.join("Koda Timberstride")
-env.runTimers(2)
+env.runTimers(8)
 check(#R._pendingWelcomes == 2 and env.shown == 2, "a second join joins the same popup")
 check(R:SendPendingWelcome() == true, "the click sends")
 check(#env.sent == 1 and env.sent[1].chan == "GUILD" and env.sent[1].msg == "Bem vindo aos Filhos da Horda!",
