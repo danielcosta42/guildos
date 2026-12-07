@@ -47,6 +47,8 @@ Probe.APIS = {
     "hooksecurefunc", "securecallfunction", "tContains",
     -- hooksecurefunc targets not listed above
     "SetItemRef", "ContainerFrameItemButton_OnModifiedClick", "HandleModifiedItemClick", "WorldMapFrame.OnMapChanged",
+    -- The player menus' addon entries (Compat.ModifyPlayerMenus): missing on a client of the old menus
+    "Menu.ModifyMenu",
     -- C_ namespaces
     "C_ChatInfo.RegisterAddonMessagePrefix", "C_ChatInfo.SendAddonMessage", "C_Container.GetContainerItemInfo",
     "C_Container.GetContainerItemLink", "C_Container.GetContainerNumSlots", "C_Container.UseContainerItem",
@@ -590,7 +592,8 @@ end
 ----------------------------------------------------------------------
 -- /gos probe channel (specs/071-o-recrutamento in guildos-web)
 -- Whether an addon message may go through a created channel, measured: what anything that must reach past the
--- zone and the layer that YELL stops at would need. Only ever on the player's command. The probe joins a temporary
+-- zone and the layer that YELL stops at would need. On the player's command, and by itself once a game build on
+-- WoW: Forever (Probe:AutoChannel: silent, the timer's message alone). The probe joins a temporary
 -- channel of its own, sends one message from the command (the Enter behind it is the key press) and one
 -- from a timer, listens for its own text coming back, leaves, and keeps the result in
 -- GuildOSDB.probeChannel = { timer, click, timerSkipped, clickSkipped, heard = { timer, click }, joined, left, at, build }:
@@ -605,6 +608,11 @@ local CHANNEL_TIMER_AT = 2
 local STALE_WAIT = 15          -- seconds after login before a channel a /reload left behind can be left
 local STALE_AGAIN = 10         -- seconds until a leave is looked at, and tried again if the channel is still there
 local STALE_TRIES = 5          -- leaves at most, per login or run
+local TIMER_AGAIN = 2          -- seconds between the automatic run's timer tries while the channel has no number
+-- The automatic run (Probe:AutoChannel): its first look this long after the modules start (past STALE_WAIT and the
+-- game's own channels, GuildOS.CHANNEL_WAIT), again every AUTO_RETRY seconds while it cannot run, AUTO_TRIES looks
+-- at most a session; never with AUTO_CHANNELS channels or more joined (the game allows ten: one stays free).
+Probe.AUTO_WAIT, Probe.AUTO_RETRY, Probe.AUTO_TRIES, Probe.AUTO_CHANNELS = 40, 60, 10, 9
 
 -- The join and leave lines of the probe's channel are the player's own business, and none needs reading.
 -- The client hands the channel as "5. GOSProbe1234" and its base name ninth, so either one names it.
@@ -666,6 +674,92 @@ end
 -- leaving one then would do nothing: the wait is for the game.
 function Probe:Initialize()
     GuildOS.Compat.After(STALE_WAIT, function() GuildOS:SafeCall(Probe.LeaveStaleChannel, Probe) end)
+    if not self._auto then
+        self._auto = { tries = 0 }
+        self:_AutoLater(Probe.AUTO_WAIT)
+    end
+end
+
+----------------------------------------------------------------------
+-- The channel probe by itself (#535 in game: an officer who never typed the command never sent a hello). Once a
+-- game build, on the clients where a timer's channel message must be measured (WoW: Forever, Compat.ChannelAddonOK):
+-- while Compat.ChannelAddonState() is "pending". Nothing in the chat: the timer's message alone (no key press
+-- behind it, and it is the one ChannelAddonOK reads), the verdict as soon as it comes back, and a measure written
+-- to GuildOSDB.probeChannel as the command's (`auto = true`). What kept it from running (Probe._auto.why) is
+-- looked at again AUTO_RETRY seconds later, AUTO_TRIES looks at most; the next login starts again.
+----------------------------------------------------------------------
+function Probe:AutoChannelWanted()
+    local c = GuildOS.Client
+    if not c or c.isAnniversary or c.isRetail then return false end
+    return GuildOS.Compat.ChannelAddonState() == "pending"
+end
+
+-- Why the automatic run cannot go now, or nil: "busy" (a probe is running), "combat" (a fight or an encounter),
+-- "lockdown" (the game holds chat), "wait" (the game's own channels are not in yet, GuildOS:ChannelGateState),
+-- "channels" (too many joined).
+function Probe:_AutoBlocked()
+    local Compat = GuildOS.Compat
+    if self._channel or self._invite then return "busy" end
+    if Compat.InCombat() or Compat.IsEncounterInProgress() then return "combat" end
+    if Compat.InChatLockdown and Compat.InChatLockdown() then return "lockdown" end
+    local gate = GuildOS:ChannelGateState()
+    if not (gate.armed and gate.open) or GuildOS:ChannelJoinsHeld() then return "wait" end
+    -- The game's channels still being sorted out (#537): the probe's join would take a number among them.
+    if GuildOS.ChannelReorderPending and GuildOS:ChannelReorderPending() then return "wait" end
+    if #Compat.JoinedChannels() >= Probe.AUTO_CHANNELS then return "channels" end
+    return nil
+end
+
+function Probe:_AutoLater(delay)
+    local a = self._auto
+    if not a or a.scheduled then return end
+    a.scheduled = true
+    GuildOS.Compat.After(delay, function()
+        a.scheduled = nil
+        GuildOS:SafeCall(Probe.AutoChannel, Probe)
+    end)
+end
+
+-- One look: runs the probe when it is wanted and nothing stands in the way, else says why and looks again later.
+-- The run when one started.
+function Probe:AutoChannel()
+    local a = self._auto or { tries = 0 }
+    self._auto = a
+    if not self:AutoChannelWanted() then a.why = nil return nil end
+    if a.tries >= Probe.AUTO_TRIES then return nil end
+    a.tries = a.tries + 1
+    local why = self:_AutoBlocked()
+    local run = not why and self:RunChannel(true) or nil
+    if not run then self:_AutoSkipped(why or "combat") end
+    return run
+end
+
+-- The automatic run did not measure: why, and another look later while looks are left.
+function Probe:_AutoSkipped(why)
+    local a = self._auto
+    if not a then return end
+    a.why = why
+    if a.tries < Probe.AUTO_TRIES then self:_AutoLater(Probe.AUTO_RETRY) end
+    self:_ChannelApplied()
+end
+
+-- Where the automatic run stands while the state is "pending": (why it has not measured yet, and true when no look
+-- is left this session), or nil before its first look.
+function Probe:AutoChannelWhy()
+    local a = self._auto
+    if not a or not a.why then return nil end
+    return a.why, a.tries >= Probe.AUTO_TRIES
+end
+
+-- A new measure (or a new reason) takes effect now, with no /reload: Compat.ChannelAddonOK reads GuildOSDB each
+-- time, the family's hello goes at once instead of on the watchdog's next tick, and the Family tab repaints.
+function Probe:_ChannelApplied()
+    local Fam = rawget(GuildOS, "Family")
+    if Fam and GuildOS.Compat.ChannelAddonOK() and not Fam._hiSaid and Fam.Active and Fam:Active() then
+        GuildOS:SafeCall(Fam.SayHi, Fam)
+    end
+    local FH = rawget(GuildOS, "FamilyHealth")
+    if FH and FH._Changed then GuildOS:SafeCall(FH._Changed, FH) end
 end
 
 -- One attempt to send `how` ("click" or "timer"). A channel with no number yet is not a refusal by the
@@ -686,12 +780,22 @@ function Probe:ChannelAttempt(run, how)
     end)
 end
 
-function Probe:RunChannel()
+-- `auto`: the automatic run (Probe:AutoChannel): nothing printed, no click, the verdict once the timer's comes back.
+function Probe:RunChannel(auto)
     if InCombatLockdown and InCombatLockdown() then
-        GuildOS:Print(L["The probe does not run in combat. Try again after the fight."])
+        if not auto then GuildOS:Print(L["The probe does not run in combat. Try again after the fight."]) end
         return nil
     end
     local running = self._channel
+    if running and auto then return nil end
+    if running and running.auto then
+        -- The player's command in the middle of the automatic run: the run becomes the player's, with its click
+        -- from this key press and its verdict printed.
+        running.auto = nil
+        GuildOS:Print(L["Channel probe: a temporary channel is joined and one message goes through it from the command and one from a timer. The verdict follows in a few seconds."])
+        self:ChannelAttempt(running, "click")
+        return running
+    end
     if running then
         -- A second press, from a new key press: the click that was skipped for want of a number gets its
         -- attempt now, and this is the one that counts.
@@ -707,7 +811,8 @@ function Probe:RunChannel()
     local name = "GOSProbe" .. math.random(1000, 9999)
     local run = {
         name = name, heard = { timer = false, click = false }, joined = false, sentTry = {},
-        texts = { click = name .. " click", timer = name .. " timer" },
+        texts = { click = name .. " click", timer = name .. " timer" }, auto = auto and true or nil,
+        clickSkipped = auto and "auto" or nil,
     }
     self._channel, self._channelName = run, name
     -- The verdict first of all: whatever raises below, the channel still ends.
@@ -719,7 +824,13 @@ function Probe:RunChannel()
         self._channelFrame:SetScript("OnEvent", function(_, _, prefix, text, dist)
             if Compat.IsSecret(prefix, text, dist) then return end
             for how, own in pairs(run.texts) do
-                if prefix == PREFIX and text == own and dist == "CHANNEL" then run.heard[how] = true end
+                if prefix == PREFIX and text == own and dist == "CHANNEL" then
+                    run.heard[how] = true
+                    -- The automatic run has what it came for: the channel goes now rather than in CHANNEL_WAIT.
+                    if run.auto and how == "timer" then
+                        Compat.After(0.5, function() GuildOS:SafeCall(Probe.FinishChannel, Probe, run) end)
+                    end
+                end
             end
         end)
         Compat.RegisterEvent(self._channelFrame, "CHAT_MSG_ADDON")
@@ -728,9 +839,20 @@ function Probe:RunChannel()
         self:LeaveStaleChannel()
         if type(GuildOSDB) == "table" then GuildOSDB.probeChannelOpen = name end
         -- After the game's own channels (#494): a probe in the first seconds of a login waits for them.
-        GuildOS:JoinChannelLate(name, nil, { owner = "probe", permanent = true })
+        -- Temporary, as ours are: a channel the client saved would come back on the next login before the game's.
+        GuildOS:JoinChannelLate(name, nil, { owner = "probe" })
     end)
 
+    if auto then
+        -- From a timer: no click to try. The timer's message is tried again while the channel has no number yet.
+        local function timerTry()
+            if Probe._channel ~= run or run.timer then return end
+            self:ChannelAttempt(run, "timer")
+            if not run.sentTry.timer then Compat.After(TIMER_AGAIN, timerTry) end
+        end
+        Compat.After(CHANNEL_TIMER_AT, timerTry)
+        return run
+    end
     GuildOS:Print(L["Channel probe: a temporary channel is joined and one message goes through it from the command and one from a timer. The verdict follows in a few seconds."])
     self:ChannelAttempt(run, "click")
     if run.clickSkipped == "held" then
@@ -770,9 +892,22 @@ function Probe:FinishChannel(run)
                      heard = run.heard, joined = run.joined, held = held or nil, left = left,
                      at = (clockOk and now) or 0,
                      -- The build it was measured on: Compat.ChannelAddonOK trusts a success on this build only (#466).
-                     build = GuildOS.Client and GuildOS.Client.build }
+                     build = GuildOS.Client and GuildOS.Client.build, auto = run.auto }
     if not GuildOSDB then GuildOSDB = {} end
+    if run.auto then
+        -- Silent. Nothing measured (the channel had no number, or its join was held or refused) is no verdict: the
+        -- measure kept stays, and another look comes later.
+        if result.timer == nil then
+            self:_AutoSkipped(held and "wait" or (not result.joined and "nojoin" or "nonumber"))
+            return
+        end
+        GuildOSDB.probeChannel = result
+        if self._auto then self._auto.why = nil end
+        self:_ChannelApplied()
+        return
+    end
     GuildOSDB.probeChannel = result
+    self:_ChannelApplied()
 
     if result.held then
         GuildOS:Print(L["The channel's join was held for the game's own channels or a fight: nothing was measured. Try again in a few seconds."])
@@ -959,7 +1094,7 @@ function Probe:RunInvite()
         self._channelName = run.channelName
         self:LeaveStaleChannel()
         if type(GuildOSDB) == "table" then GuildOSDB.probeChannelOpen = run.channelName end
-        GuildOS:JoinChannelLate(run.channelName, nil, { owner = "probe", permanent = true })   -- #494
+        GuildOS:JoinChannelLate(run.channelName, nil, { owner = "probe" })   -- #494; temporary, never saved
     end)
 
     GuildOS:Print(L["Invite probe: a guild invite, a group invite, a /who and a whisper go to a name nobody can have, and a line to a channel only you are in, now and from a timer. Nobody is invited. The verdict follows in a few seconds."])

@@ -180,6 +180,21 @@ check(long.note.wrap == false and long.h == 64 and rows[2].point[3] == -64, "a s
 rows[2].scripts.OnClick(rows[2])
 check(rows[2].h == 64 and rows[2].note.wrap == false, "a row with no note has nothing to open")
 
+-- The guild family (Family:Forward): a Send button on each open row for a family officer, none for anybody else.
+check(rows[1].send and not rows[1].send.shown, "no family: no Send button")
+local forwarded = {}
+GuildOS.Family = { Active = function() return true end, CanForward = function() return true end,
+                   OtherGuilds = function() return { "Netos da Horda" } end,
+                   Forward = function(_, name, guild) forwarded[#forwarded + 1] = name .. ">" .. guild end }
+f.Refresh()
+check(rows[1].send.shown and rows[1].note.w == 250, "a family officer: Send shows, the note makes room for it")
+rows[1].send.scripts.OnClick(rows[1].send)
+check(forwarded[1] == "Marta Vilar>Netos da Horda", "one other guild: the click sends the person there")
+GuildOS.Family.CanForward = function() return false end
+f.Refresh()
+check(not rows[1].send.shown and rows[1].note.w == 330, "a member of a family guild: no Send")
+GuildOS.Family = nil
+
 -- The notice: its line is cut to the box, its tooltip has all of it and the note.
 GuildOS:JoinRequestsHeard(list[1])
 local toast = _G.GuildOSJoinRequestToast

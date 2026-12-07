@@ -9,15 +9,16 @@
 -- time in a small window (UI/DeparturePopup.lua) through GuildOS:ShowWhenClear, never in combat, "1 of 3" when
 -- several left at once. For each one the officer may:
 --   * remove the player's other characters (the alt links, GuildOS:GetLinkedChars) still in the guild: a queue of
---     Bulk actions, one member per click of its Next (ADR-0038); where the game takes no removal from an addon at
---     all (WoW: Forever, Compat.SecureGuildMacro), the /gremove lines to copy, never typed by the addon;
+--     Bulk actions, run by its Next (ADR-0038; several a press on WoW: Forever); where the game takes no removal
+--     from an addon at all (Compat.SecureGuildMacro false), the /gremove lines to copy, never typed by the addon;
 --   * write a permanent officer note (MemberHistory:SetNote: kept with the member's history, over the officers'
 --     channel only, never to a member's client);
 --   * ban the player for good or suspend them for N days (BanList:AddGroup, the whole group of characters), which
 --     then warns on an invite and on a join as any ban does.
 -- Saving tells the other officers ("dh" on the audit domain, no free text in it): their window says "Handled by
 -- <officer>" and the happening leaves their list. A switch turns the popup off (Officers' Room › Safe list and
--- nicknames). Nothing here removes or bans anybody without the officer's click.
+-- nicknames, Settings › Profile › Popups or /gos popups leave, per character since #539). Nothing here removes or
+-- bans anybody without the officer's click.
 --
 -- Welcome back: somebody the history knows as a former member joins: officers get a notice (date they left, days
 -- away, days they had been a member, the permanent note) or, banned or suspended, a warning in its place
@@ -63,19 +64,22 @@ end
 ----------------------------------------------------------------------
 -- The switch
 ----------------------------------------------------------------------
---- Whether the popup is on (the default) on this client.
+--- Whether the popup is on (the default) for this character: the "leave" popups' switch (#539, Settings › Profile ›
+--- Popups, /gos popups leave).
 function Departure:Enabled()
-    return GuildOS:GetSetting("departurePopup") ~= false
+    return GuildOS:PopupOn("leave")
 end
 
 function Departure:SetEnabled(on)
-    GuildOS:SetSetting("departurePopup", on and true or false)
-    if not on then
-        local s = state()
-        s.list, s.byKey = {}, {}
-        if GuildOS.CancelWhenClear then GuildOS:CancelWhenClear("departure") end
-        self:Redraw()
-    end
+    GuildOS:SetPopupOn("leave", on)
+end
+
+--- The switch went off: the happenings waiting here go, and the window with them.
+function Departure:Forget()
+    local s = state()
+    s.list, s.byKey = {}, {}
+    if GuildOS.CancelWhenClear then GuildOS:CancelWhenClear("departure") end
+    self:Redraw()
 end
 
 --- Whether this client asks: an officer, in the guild whose db is loaded, the switch on.
@@ -253,7 +257,7 @@ function Departure:Remove(h, keys)
     end
     local list = BA:ListFor(want)
     if #list == 0 then return false, "listEmpty" end
-    if not GuildOS.Compat.SecureGuildMacro() then
+    if not GuildOS.Compat.SecureGuildMacro("remove") then
         local lines = {}
         for _, m in ipairs(list) do
             local line = GuildOS.Compat.GuildRankCommand("remove", m.fullName)
@@ -442,7 +446,9 @@ function Departure:OnReturn(key, name, info)
     local r = self.ReturnLines(name or short(key), info, note, ban)
     r.key, r.name = key, name or short(key)
     self.lastReturn = r   -- the tests read it
-    if GuildOS.ShowWelcomeBackNotice then
+    -- The "join" popups turned off (#539): no notice. A ban still warns from BanList, and the history is in Former
+    -- members.
+    if GuildOS.ShowWelcomeBackNotice and GuildOS:PopupOn("join") then
         GuildOS:ShowWhenClear("welcomeback:" .. key, function() return GuildOS:ShowWelcomeBackNotice(r) end)
     end
     return r

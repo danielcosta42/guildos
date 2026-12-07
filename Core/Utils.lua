@@ -1733,6 +1733,105 @@ function GuildOS:CancelWhenClear(key)
     return false
 end
 
+----------------------------------------------------------------------
+-- The popups a player may turn off (#539: players on WoW: Forever disabled the addon over them). Three kinds, one
+-- switch each per character (db.settings.popups[playerKey][kind], false = off), on by default:
+--   join  - the welcome waiting for a click (WoW: Forever) and the officers' "welcome back" notice;
+--   leave - the departure popup (Modules/Departure.lua) and the alt questions after a departure (AltDeparture);
+--   alt   - the login question about this account's own characters (AltAutoDetect).
+-- Off means no window and no chat line: the officers' panels (Former members, the member sheet) still do it all,
+-- and what is asked for by hand (/gos myalts) still opens. A welcome turned off here never joins the election
+-- (no intent, no claim), so the other officers' clients send it as if this one were not there (#536).
+-- The departure popup's older switch (departurePopup) is the "leave" answer of a character that never chose.
+----------------------------------------------------------------------
+GuildOS.POPUP_KINDS = { "join", "leave", "alt" }
+-- The queue keys each kind owns: a name ending in ":" is a prefix ("welcomeback:<key>").
+GuildOS.POPUP_KEYS = {
+    join = { "welcome", "welcomeback:" },
+    leave = { "departure", "altremoved", "mainleft:" },
+    alt = { "altdetect" },
+}
+
+local function popupPrefs(create)
+    local all = GuildOS:GetSetting("popups")
+    if type(all) ~= "table" then
+        if not create then return nil end
+        all = {}
+        GuildOS:SetSetting("popups", all)
+        if GuildOS:GetSetting("popups") ~= all then return nil end   -- no db yet
+    end
+    local me = GuildOS:GetPlayerKey(GuildOS.Compat.PlayerName())
+    if not me then return nil end
+    if type(all[me]) ~= "table" then
+        if not create then return nil end
+        all[me] = {}
+    end
+    return all[me]
+end
+
+--- Whether this character gets the popups of `kind` ("join", "leave", "alt"). On unless turned off.
+function GuildOS:PopupOn(kind)
+    local mine = popupPrefs(false)
+    if mine and mine[kind] ~= nil then return mine[kind] ~= false end
+    if kind == "leave" and self:GetSetting("departurePopup") == false then return false end
+    return true
+end
+
+--- Turns this character's popups of `kind` on or off. Off: what of that kind waits in the queue goes too. Whether
+--- `kind` is one and the switch was kept.
+function GuildOS:SetPopupOn(kind, on)
+    if not self.POPUP_KEYS[kind] then return false end
+    local mine = popupPrefs(true)
+    if not mine then return false end
+    mine[kind] = on and true or false
+    if on then return true end
+    for _, key in ipairs(self.POPUP_KEYS[kind]) do
+        if key:sub(-1) == ":" then
+            for i = #popupQueue.items, 1, -1 do
+                if popupQueue.items[i].key:sub(1, #key) == key then table.remove(popupQueue.items, i) end
+            end
+        else
+            self:CancelWhenClear(key)
+        end
+    end
+    -- The departures already waiting go with the window's own list.
+    if kind == "leave" and self.Departure and self.Departure.Forget then self.Departure:Forget() end
+    return true
+end
+
+--- The kind's name, for the command and the settings.
+function GuildOS.PopupKindLabel(kind)
+    if kind == "join" then return L["Someone joins"] end
+    if kind == "leave" then return L["Someone leaves or is removed"] end
+    return L["My alts at login"]
+end
+
+--- /gos popups [join | leave | alt | all] [on | off]: lists this character's switches, or sets them (a kind alone
+--- flips it). Whether the words were understood.
+function GuildOS:PopupsCommand(args)
+    local kind, value = strtrim(args or ""):lower():match("^(%S*)%s*(%S*)")
+    local okKind = kind == "" or kind == "all" or self.POPUP_KEYS[kind] ~= nil
+    local okValue = value == "" or value == "on" or value == "off"
+    if not okKind or not okValue or (kind == "all" and value == "") then
+        self:Print(L["Usage: /gos popups [join/leave/alt/all] [on/off]"])
+        return false
+    end
+    if kind == "all" then
+        for _, k in ipairs(self.POPUP_KINDS) do self:SetPopupOn(k, value == "on") end
+    elseif kind ~= "" then
+        local on
+        if value == "" then on = not self:PopupOn(kind) else on = value == "on" end
+        self:SetPopupOn(kind, on)
+    end
+    self:Print(L["Popups on this character:"])
+    for _, k in ipairs(self.POPUP_KINDS) do
+        local state = self:PopupOn(k) and ("|cff4CFF4C" .. L["on"] .. "|r") or ("|cffFF6666" .. L["off"] .. "|r")
+        self:Print(string.format("  %s (%s): %s", GuildOS.PopupKindLabel(k), k, state))
+    end
+    if kind == "" then self:Print(L["Usage: /gos popups [join/leave/alt/all] [on/off]"]) end
+    return true
+end
+
 -- Where officers' notes, sheets and marks are edited (audit B11): on a client with no OFFICER addon channel (WoW:
 -- Forever, or a rank that may not speak there) what is written is not shared. The line that says so, or nil.
 function GuildOS:LocalOnlyText()

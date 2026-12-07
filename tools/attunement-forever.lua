@@ -7,6 +7,9 @@
 -- or the bank, is the attunement; with no faction known only the amulet speaks. It is the readiness panel's
 -- only target, a report aimed at it holds a 60 who is not attuned as not ready (never one who never published),
 -- Raid Tools' Onyxia asks for it, and the companion export carries it as `{ short = "Ony", complete, progress }`.
+-- Onyxia is Tier 1. Forever's keys (Brooch 277136, Seal of Ascension 12344, Skeleton Key 13704, Crescent Key
+-- 18249, Shadowforge Key 11000) are rows of their own, read by the item in the bags or the bank: a grid column
+-- each, never a readiness target, never counted as an attunement.
 -- TBC Anniversary keeps its own table, unchanged.
 --
 --   luajit -e 'ADDON="."' tools/attunement-forever.lua
@@ -77,14 +80,25 @@ check(#A.AttunementTracker.HEROIC_KEYS == 5, "and its heroic keys")
 -- ── WoW: Forever: Onyxia's Lair ─────────────────────────────────────────
 local G = load("forever")
 local AT = G.AttunementTracker
-check(AT ~= nil and #AT.ATTUNEMENTS == 1 and AT.ATTUNEMENTS[1].short == "Ony", "Forever: one table, Onyxia's Lair")
+check(AT ~= nil and #AT.ATTUNEMENTS == 6 and AT.ATTUNEMENTS[1].short == "Ony", "Forever: one table, Onyxia's Lair first, then the keys")
 check(#AT.HEROIC_KEYS == 0, "and no heroic keys")
 local ony = AT.ATTUNEMENTS[1]
 check(ony.keyItemId == 16309 and ony.unverified == true, "the Drakefire Amulet confirms it; the quest ids are marked unverified")
+check(ony.tier == "T1", "Onyxia is Tier 1 on Forever, not Classic's T2")
 check(#ony.factions.Horde.quests == 14 and ony.factions.Horde.finalQuestId == 6602, "the Horde's chain ends with Blood of the Black Dragon Champion")
 check(#ony.factions.Alliance.quests == 16 and ony.factions.Alliance.finalQuestId == 6502, "the Alliance's with Drakefire Amulet")
 local cols = AT:GetGuildColumns()
-check(#cols == 1 and cols[1].short == "Ony", "the attunement grid has Onyxia's column")
+check(#cols == 1 and cols[1].short == "Ony", "Onyxia is the only readiness target: a key is none")
+local grid = AT:GetGuildColumns(true)
+check(#grid == 6 and grid[2].short == "Brooch" and grid[3].short == "UBRS" and grid[4].short == "Scholo"
+  and grid[5].short == "DM" and grid[6].short == "BRD", "the attunement grid has a column per key too")
+local KEYS = { Brooch = 277136, UBRS = 12344, Scholo = 13704, DM = 18249, BRD = 11000 }
+for i = 2, 6 do
+  local k = AT.ATTUNEMENTS[i]
+  check(k.isKey == true and KEYS[k.short] == k.keyItemId and #k.quests == 0 and not k.factions, k.short .. ": a key, read by its item alone")
+end
+check(AT.TierLabel(AT.ATTUNEMENTS[3]) == "Key" and AT.TierLabel(ony) == "T1", "a key's badge says Key, a raid's its tier")
+check(AT.CountsAsAttunement(ony) and not AT.CountsAsAttunement({ isKey = true }), "a key is no attunement in the counts")
 
 local me = G:GetPlayerKey("Tess Varn")
 G.db.members[me] = { lastUpdate = 1 }
@@ -117,13 +131,30 @@ e = scan()
 check(e.complete == false, "and without it, no")
 faction = "Horde"
 
+-- ── The keys, by their items ───────────────────────────────────────────
+local function entryOf(short)
+  for _, x in ipairs(AT:ScanAttunements()) do if x.short == short then return x end end
+end
+check(entryOf("UBRS").complete == false and entryOf("UBRS").isKey == true and entryOf("UBRS").tier == "Key", "no seal: the key is missing")
+items[12344] = 1
+check(entryOf("UBRS").complete == true and entryOf("UBRS").progress == 1, "the Seal of Ascension in the bags opens UBRS")
+items[12344] = nil
+items["bank277136"] = 1
+check(entryOf("Brooch").complete == true and entryOf("Brooch").tier == "T1", "the brooch in the bank counts, Barrow Deeps' door")
+items["bank277136"] = nil
+for _, id in ipairs({ 13704, 18249, 11000 }) do items[id] = 1 end
+check(entryOf("Scholo").complete and entryOf("DM").complete and entryOf("BRD").complete, "Skeleton, Crescent and Shadowforge keys")
+items = {}
+check(#AT:ScanAttunements() == 6, "the scan keeps one entry per table row")
+
 -- ── Readiness and Raid Tools ────────────────────────────────────────────
 local R = G.Readiness
 local targets = R:GetTargets()
 check(#targets == 1 and targets[1].short == "Ony", "the readiness panel can aim at Onyxia")
 local key = function(n) return G:GetPlayerKey(n) end
 G.db.members[key("Tess Varn")] = { attunements = { { short = "Ony", complete = true, progress = 1 } } }
-G.db.members[key("Mira Thornwood")] = { attunements = { { short = "Ony", complete = false, progress = 0.5 } } }
+G.db.members[key("Mira Thornwood")] = { attunements = { { short = "Ony", complete = false, progress = 0.5 },
+  { short = "UBRS", complete = true, progress = 1, isKey = true } } }
 G.db.members[key("Kael Dunmore")] = { attunements = { { short = "Ony", complete = true, progress = 1 } } }
 -- Orin never published.
 local by = {}
@@ -143,8 +174,8 @@ check(G.RaidTools:Instance("forever-onyxia").attune == "Ony", "Raid Tools' Onyxi
 -- ── The companion export ────────────────────────────────────────────────
 dofile(ADDON .. "/Modules/CompanionExport.lua")
 local out = G.Companion.AttunementsFor(key("Mira Thornwood"))
-check(#out == 1 and out[1].short == "Ony" and out[1].complete == false and out[1].progress == 0.5,
-  "the export carries Onyxia's attunement in the field it always had")
+check(#out == 2 and out[1].short == "Ony" and out[1].complete == false and out[1].progress == 0.5 and out[2].short == "UBRS",
+  "the export carries Onyxia's attunement in the field it always had, and the keys beside it")
 out = G.Companion.AttunementsFor(key("Orin Vale"))
 check(#out == 0, "and nothing for who never published")
 

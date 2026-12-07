@@ -125,6 +125,8 @@ local IN_UI = {
   -- The tours and What's new (specs/salao/onboarding.md): Settings › Help's rows, behind the title bar's "?".
   tour        = { { "UI/HelpPanel.lua", "UI.Tour:Start(id)" }, { "UI/Window.lua", "f:OpenHelp(" } },
   whatsnew    = { { "UI/HelpPanel.lua", "GuildOS:ShowWhatsNew(true)" } },
+  -- The join, leave and alt popups' switches (#539): Settings › Profile › Popups.
+  popups      = { { "UI/SettingsPanel.lua", "GuildOS:SetPopupOn(kind, checked)" } },
 }
 local ALIAS = {
   points = { "dkp" }, equity = { "lootequity" }, bulletin = { "board" }, polls = { "poll" },

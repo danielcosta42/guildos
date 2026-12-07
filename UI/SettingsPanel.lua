@@ -442,6 +442,23 @@ PAGES.profile = function(F)
     F:Buttons({ { L["Show the digest now"], function() if GuildOS.Digest then GuildOS.Digest:Show() end end, w = 170 } },
         { indent = NOTE_INDENT })
 
+    -- The join, leave and alt popups (#539), each one switch for this character, on by default. The join and leave
+    -- ones only ever open for officers; the alt one for everybody.
+    F:Section(L["Popups"])
+    F:Note(L["A popup turned off stays closed on this character, with nothing in chat. Also /gos popups."], { gap = 4 })
+    local POPUP_DESC = {
+        join = L["The welcome to send with a click, and the notice when a former member returns. Other officers still send the welcome."],
+        leave = L["The window about the player's alts, a note and a ban. Former members still has it all."],
+        alt = L["The question at login about linking your own characters. Detect my alts on your sheet still asks."],
+    }
+    local function officerOnly() return GuildOS:IsOfficer() end
+    for _, kind in ipairs(GuildOS.POPUP_KINDS) do
+        F:Check(GuildOS.PopupKindLabel(kind), POPUP_DESC[kind],
+            function() return GuildOS:PopupOn(kind) end,
+            function(checked) GuildOS:SetPopupOn(kind, checked) end,
+            { shown = kind ~= "alt" and officerOnly or nil })
+    end
+
     -- WoW: Forever's guild feed on guildos.me (issue #205), and the live guild map (#449): the member's own choice.
     if GuildOS.Journal or GuildOS.GuildMap or GuildOS.Family then F:Section(L["Privacy"]) end
     -- The guild family (site spec 127): naming this account's characters to the family is the player's to choose.
@@ -701,6 +718,18 @@ PAGES.chat = function(F, isOfficer)
         F:Check(L["Show the family's guild chat"], L["The /g of the family's other guilds, in yours, with their guild's name in front."],
             function() return GuildOS.Family:Bridge() end, function(checked) GuildOS.Family:SetBridge(checked) end,
             { shown = function() return GuildOS.Family:Active() end })
+        -- Sending a player to another guild of the family (Family:Forward): whether they are whispered where they
+        -- go. Off by default; only a family officer sends, so only they see it.
+        F:Check(L["Whisper the player when I send them to a family guild"],
+            L["They read which guild of the family invites them, and that it will be soon."],
+            function() return GuildOS.Family:ForwardWhispers() end, function(checked) GuildOS.Family:SetForwardWhispers(checked) end,
+            { shown = function() return GuildOS.Family:Active() and GuildOS.Family:CanForward() end })
+        -- Its text, the guild's: %s our guild, then theirs; empty for the default (Family:WhisperFor).
+        F:Field(L["Whisper text:"], { w = 360, max = Fam.WHISPER_MAX, indent = SUB_INDENT,
+            hint = L["%s: our guild, then theirs. Empty: the default."],
+            get = function() return GuildOS.Family:WhisperTemplate() or "" end,
+            save = function(box) GuildOS.Family:SetWhisperTemplate(box:GetText()) end,
+            shown = function() return GuildOS.Family:Active() and GuildOS.Family:CanForward() end })
     end
 
     -- Mentions (issue #59): what /gos mentions sets. Personal, never synced.

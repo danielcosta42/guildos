@@ -103,7 +103,7 @@ local function siteRefuses(raw)
   for i, c in ipairs(raw.cores) do
     local at = ("cores[%d]"):format(i - 1)
     if type(c) ~= "table" then return at end
-    local odd = onlyKeys(c, { "tag", "name", "size", "members", "fromDiscord", "guests", "importedAt" })
+    local odd = onlyKeys(c, { "tag", "name", "size", "members", "fromDiscord", "guests", "guestInfo", "importedAt" })
     if odd then return at .. ": unknown key " .. tostring(odd) end
     if type(c.tag) ~= "string" or not isTag(c.tag) then return at .. ".tag" end
     if c.tag ~= "" and tags[c.tag] then return at .. ".tag repeated" end
@@ -120,6 +120,21 @@ local function siteRefuses(raw)
     for j, g in ipairs(guests) do
       if not isName(g) or seen[g] then return ("%s.guests[%d]"):format(at, j - 1) end
       seen[g] = true
+    end
+    -- The guests' details (the core page's list): a list of at most 40, each read alone; one the site
+    -- cannot read is dropped there, never the receipt. Here each must be one the site keeps.
+    if c.guestInfo ~= nil then
+      if not isList(c.guestInfo) or #c.guestInfo > CAPS.guests then return at .. ".guestInfo" end
+      for j, g in ipairs(c.guestInfo) do
+        local gat = ("%s.guestInfo[%d]"):format(at, j - 1)
+        if type(g) ~= "table" or not isName(g.name) or not seen[g.name] then return gat end
+        if type(g.class) ~= "string" or not g.class:find("^[A-Z_]+$") or #g.class > 20 then return gat .. ".class" end
+        if not ({ tank = true, healer = true, mdps = true, rdps = true })[g.role] then return gat .. ".role" end
+        if type(g.stay) ~= "boolean" or not isInt(g.at, 0, CLOCK_MAX) then return gat end
+        if g.by ~= nil and not isName(g.by) then return gat .. ".by" end
+        if g.promoteAt ~= nil and not isInt(g.promoteAt, 0, CLOCK_MAX) then return gat .. ".promoteAt" end
+        if g.promoteBy ~= nil and not isName(g.promoteBy) then return gat .. ".promoteBy" end
+      end
     end
     if c.tag ~= "" then tags[c.tag] = true end
     names[c.name] = true

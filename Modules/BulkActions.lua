@@ -2,15 +2,19 @@
 -- Guild OS - Bulk actions (issue #420; Leadership > Bulk actions)
 -- Promote, demote or remove the members a set of rules picks (offline for
 -- days, current rank, level, raid attendance, without GuildOS), one member
--- per click of the officer.
+-- per click of the officer (several on WoW: Forever).
 --
 -- GuildPromote / GuildDemote / GuildUninvite are protected: the addon never
 -- calls them (ADR-0010). Each click of the Next button (a secure action
--- button, UI/BulkPanel.lua) or of a `/click GuildOSBulkNext` macro runs the
--- game's own /gpromote, /gdemote or /gremove for ONE member, the line this
--- module wrote for that click only (ADR-0038). Nothing here loops or runs
--- from a timer. Where a client refuses that (WoW: Forever, or a block seen
--- after a click), the click prints the line for the officer to type.
+-- button, UI/BulkPanel.lua), its key (F8 by default, an override binding
+-- while a queue waits) or a `/click GuildOSBulkNext` macro runs the game's
+-- own /gpromote, /gdemote or /gremove for ONE member, the line this module
+-- wrote for that click only (ADR-0038); on WoW: Forever, one line each for
+-- as many members as fit in one macrotext, one rank step each (ADR-0046).
+-- Nothing here loops or runs from a timer. Where a client refuses that (a
+-- block seen during a click), the line goes into the copy box
+-- (UI/BulkCopyBox.lua) for the officer to copy and send himself: the addon
+-- never sends it (ADR-0046).
 --
 -- Before each click the member is read again from the roster: who left or
 -- whose rank changed since the list was made is skipped. A change the roster
@@ -347,6 +351,13 @@ function BulkActions:_Queue(q, list)
     q.items, q.pos = items, 1
     local s = state()
     s.queue, s.armed, s.blocked = q, nil, nil
+    s.box, s.boxLine, s.boxOn = nil, nil, nil
+    if self:Typed() then
+        -- The copy box says it all, from the first member (ADR-0046): no chat line.
+        self:Refresh()
+        self:OpenBox()
+        return
+    end
     GuildOS:Print(string.format(L["%s: %d member(s) in the queue, one per click of Next."], self:ActionText(q.action), #items))
     self:Refresh()
 end
@@ -543,6 +554,8 @@ end
 function BulkActions:Stop()
     local s = state()
     s.queue, s.armed, s.blocked = nil, nil, nil
+    s.box, s.boxLine, s.boxOn = nil, nil, nil
+    self:_BoxUI(nil)
     self:Refresh()
 end
 
@@ -556,56 +569,99 @@ local function live(item)
     return nil
 end
 
+-- Whether pending `item` of queue `q` may still be acted on, read again from the roster now; if not, it is marked
+-- skipped with why. `cache` holds what one pass reads once ({ ctx, players }).
+function BulkActions:_Check(item, q, cache)
+    local idx, rank = live(item)
+    local m = idx and (q.rules or q.target or q.list) and memberAt(idx, q.rules and usesAttendance(q.rules) and self:HasAttendance())
+    cache.ctx = cache.ctx or self:Context()
+    -- A queue from rules checks them again; one for a group of alts, that the target is still ahead (#424);
+    -- one of a list (#426), only that this rank may still do it.
+    local still
+    if m and q.rules and (q.rules.countAlts or q.rules.wholeGroup) then
+        -- The player's days as the roster reads them now: an alt seen since keeps the character.
+        if not cache.players then
+            cache.players = {}
+            for _, p in ipairs(self:Collect(false)) do cache.players[p.key] = p end
+        end
+        local p = cache.players[m.key]
+        if p then m.playerDays, m.seen, m.group = p.playerDays, p.seen, p.group end
+    end
+    local groupOut = not (q.rules and q.rules.wholeGroup and q.rules.days) or m == nil
+        or (m.playerDays or m.daysOffline or -1) >= q.rules.days
+    if m and q.rules and item.viaGroup then
+        -- Taken with its group (wholeGroup): only still as long offline as the rule's days, the whole group too.
+        local off = m.daysOffline
+        still = off ~= nil and off >= (q.rules.days or 0) and groupOut
+    elseif m and q.rules then
+        still = self.Meets(m, q.rules) and groupOut
+    elseif m and q.target then
+        still = self.Toward(m.rankIndex, q.action, q.target)
+    else
+        still = m ~= nil
+    end
+    if not idx then
+        item.status, item.why = "skipped", "left"
+    elseif rank ~= item.rankIndex then
+        item.status, item.why = "skipped", "rank"
+    elseif m and not (self.Eligible(m, q.action, cache.ctx) and still) then
+        item.status, item.why = "skipped", "rules"
+    else
+        return true
+    end
+    return false
+end
+
 --- The member the next click acts on, read again from the roster, or nil when the queue is through. Who left, whose
 --- rank moved, or who no longer meets the rules (logged in since, say) is skipped on the way.
 function BulkActions:Current()
     local q = self:Queue()
     if not q then return nil end
-    local ctx, players
+    local cache = {}
     while q.items[q.pos] do
         local item = q.items[q.pos]
-        if item.status == "pending" then
-            local idx, rank = live(item)
-            local m = idx and (q.rules or q.target or q.list) and memberAt(idx, q.rules and usesAttendance(q.rules) and self:HasAttendance())
-            ctx = ctx or self:Context()
-            -- A queue from rules checks them again; one for a group of alts, that the target is still ahead (#424);
-            -- one of a list (#426), only that this rank may still do it.
-            local still
-            if m and q.rules and (q.rules.countAlts or q.rules.wholeGroup) then
-                -- The player's days as the roster reads them now: an alt seen since keeps the character.
-                if not players then
-                    players = {}
-                    for _, p in ipairs(self:Collect(false)) do players[p.key] = p end
-                end
-                local p = players[m.key]
-                if p then m.playerDays, m.seen, m.group = p.playerDays, p.seen, p.group end
-            end
-            local groupOut = not (q.rules and q.rules.wholeGroup and q.rules.days) or m == nil
-                or (m.playerDays or m.daysOffline or -1) >= q.rules.days
-            if m and q.rules and item.viaGroup then
-                -- Taken with its group (wholeGroup): only still as long offline as the rule's days, the whole group too.
-                local off = m.daysOffline
-                still = off ~= nil and off >= (q.rules.days or 0) and groupOut
-            elseif m and q.rules then
-                still = self.Meets(m, q.rules) and groupOut
-            elseif m and q.target then
-                still = self.Toward(m.rankIndex, q.action, q.target)
-            else
-                still = m ~= nil
-            end
-            if not idx then
-                item.status, item.why = "skipped", "left"
-            elseif rank ~= item.rankIndex then
-                item.status, item.why = "skipped", "rank"
-            elseif m and not (self.Eligible(m, q.action, ctx) and still) then
-                item.status, item.why = "skipped", "rules"
-            else
-                return item
-            end
-        end
+        if item.status == "pending" and self:_Check(item, q, cache) then return item end
         q.pos = q.pos + 1
     end
     return nil
+end
+
+--- The members one press runs after `first` (Current's, whose line is `firstLine`): where the client takes several
+--- (Compat.SecureGuildBatch), the next pending members in order, each checked again, as many as fit in one
+--- macrotext (Compat.MACRO_TEXT_MAX, lines joined by a line break); never a member twice, nor one whose earlier step
+--- the roster has not shown yet (the game counts every line from the old rank: one step per member per press).
+--- Returns the items and their lines.
+function BulkActions:_Batch(first, firstLine)
+    local items, lines = { first }, { firstLine }
+    local q = self:Queue()
+    local C = GuildOS.Compat
+    if not (q and C.SecureGuildBatch()) then return items, lines end
+    local max = C.MACRO_TEXT_MAX or 255
+    local taken = { [first.fullName] = true }
+    for _, it in ipairs(q.items) do
+        if it.status == "sent" and it.fullName then taken[it.fullName] = true end
+    end
+    local len, cache = #firstLine, {}
+    local start
+    for i, it in ipairs(q.items) do
+        if it == first then start = i break end
+    end
+    for i = (start or q.pos) + 1, #q.items do
+        local it = q.items[i]
+        if it.status == "pending" and not taken[it.fullName] then
+            local line = C.GuildRankCommand(q.action, it.fullName)
+            if not line then
+                it.status, it.why = "skipped", "name"
+            elseif len + 1 + #line > max then
+                break
+            elseif self:_Check(it, q, cache) then
+                items[#items + 1], lines[#lines + 1] = it, line
+                len = len + 1 + #line
+                taken[it.fullName] = true
+            end
+        end
+    end
+    return items, lines
 end
 
 --- Counts of the queue's items by status: { pending, sent, unconfirmed, done, skipped, total }.
@@ -625,18 +681,35 @@ function BulkActions:ActionText(action)
     return L["Remove"]
 end
 
+--- The member the officer acts on now: the one in the copy box while it waits for the roster, else Current's.
+function BulkActions:Focus()
+    local s = state()
+    if s.boxOn and s.box and s.box.status == "sent" then return s.box end
+    return self:Current()
+end
+
+--- Where the queue is: the step the focused member is (counting every member handled so far), and the total.
+function BulkActions:Progress()
+    local c = self:Counts()
+    local n = c.done + c.sent + c.skipped + c.unconfirmed
+    local f = self:Focus()
+    if f and f.status == "pending" then n = n + 1 end
+    return n, c.total
+end
+
 --- What the Next button says: the action and the member it is for, or why there is nothing to click.
 function BulkActions:NextLabel()
     local q = self:Queue()
     if not q then return L["Next"] end
-    local item = self:Current()
+    local item = self:Focus()
     if not item then return L["Done"] end
     return self:ActionText(q.action) .. " " .. item.name
 end
 
--- Whether the click prints the line instead of the button running it.
+-- Whether the line goes to the copy box for the officer to type instead of the button running it (ADR-0046).
 function BulkActions:Typed()
-    return state().typed == true or not GuildOS.Compat.SecureGuildMacro()
+    local q = self:Queue()
+    return state().typed == true or not GuildOS.Compat.SecureGuildMacro(q and q.action or nil)
 end
 
 local function finishLine()
@@ -681,35 +754,34 @@ function BulkActions:Arm(down)
     if self:Typed() then return self:_TypedNext() end
     local line, item = self:_Line()
     if not line then return nil end
-    -- This click's member, from now until PostClick: a block the game raises while it runs the line is about them.
-    s.armed, s.armedLine = item, line
-    return line
+    -- This press's members (one, or as many as fit where the client takes several: _Batch), from now until
+    -- PostClick: a block the game raises while it runs the lines is about them.
+    local items, lines = self:_Batch(item, line)
+    s.armed, s.armedLine = items, lines
+    return table.concat(lines, "\n")
 end
 
--- Where the click cannot run the line: print it for the officer to type, and go on to the next member.
+-- Where the click cannot run the line: the copy box shows it (ADR-0046). Never a macro line.
 function BulkActions:_TypedNext()
-    local line, item = self:_Line()
-    if not line then return nil end
-    GuildOS:Print(string.format(L["Type %s in chat, then click Next for the one after."], line))
-    self:_Sent(item, line)
+    self:OpenBox()
     return nil
 end
 
---- The secure button's PostClick: the click ran the armed line, unless the game blocked it while it ran. Then the
---- member was never sent: they stay next, and the next click prints their line to type.
+--- The secure button's PostClick: the click ran the armed lines, unless the game blocked them while they ran. Then
+--- no member of the press was sent: they stay next, and the copy box shows the first one's line to type (ADR-0046).
 function BulkActions:AfterClick(down)
     if not GuildOS.Compat.SecureClickActs(down) then return end
     local s = state()
-    local item, line, blocked = s.armed, s.armedLine, s.blocked
+    local items, lines, blocked = s.armed, s.armedLine, s.blocked
     s.armed, s.armedLine, s.blocked = nil, nil, nil
-    if not item then return end
+    if not items then return end
     if blocked then
-        -- Still next, never sent: the next click prints this member's line to type (typed mode is on now).
-        GuildOS:Print(L["The game blocked the click. Click Next again: it shows the line to type."])
+        -- Still next, never sent: typed mode is on now, and the copy box shows this member's line (ADR-0046).
         self:Refresh()
+        self:OpenBox()
         return
     end
-    self:_Sent(item, line)
+    self:_Sent(items, lines)
 end
 
 --- `/gos bulk next`. A typed command is the addon's code, which may not run the game's protected command: it says who
@@ -723,19 +795,28 @@ function BulkActions:CommandNext()
     return nil
 end
 
---- Skip the current member.
+--- Skip the current member (the copy box's, while it shows one: the box then goes on to the next).
 function BulkActions:Skip()
     local q = self:Queue()
+    local s = state()
+    if q and s.boxOn and s.box and (s.box.status == "sent" or s.box.status == "unconfirmed") then
+        s.box.status, s.box.why = "skipped", "you"
+        s.box, s.boxLine = nil, nil
+        self:Refresh()
+        self:_ShowBox()
+        return true
+    end
     local item = self:Current()
     if not (q and item) then return false end
     item.status, item.why = "skipped", "you"
     q.pos = q.pos + 1
     self:Refresh()
+    if s.boxOn then self:_ShowBox() end
     return true
 end
 
---- Put every member the roster never showed changed ("unconfirmed") back in the queue, next (audit M13). On WoW:
---- Forever a member is marked sent as soon as their line prints, typed or not; one the officer never typed, or whose
+--- Put every member the roster never showed changed ("unconfirmed") back in the queue, next (audit M13). In the copy
+--- box a member is marked sent as soon as their line shows, typed or not; one the officer never typed, or whose
 --- line the game refused, would otherwise stay out for good. Checked again before their click like any other.
 --- Returns how many went back.
 function BulkActions:RetryUnconfirmed()
@@ -750,20 +831,29 @@ function BulkActions:RetryUnconfirmed()
         end
     end
     if first and first < q.pos then q.pos = first end
-    if n > 0 then self:Refresh() end
+    if n > 0 then
+        self:Refresh()
+        -- Where the line is typed, the copy box takes the first of them now (ADR-0046).
+        if self:Typed() and not (state().boxOn and self:Focus()) then self:OpenBox() end
+    end
     return n
 end
 
-function BulkActions:_Sent(item, line)
+-- Mark sent the member `items` (one item, or a press's list) whose `lines` (one line, or the list) went.
+function BulkActions:_Sent(items, lines)
+    if items.fullName then items = { items } end
+    if type(lines) ~= "table" then lines = { lines } end
     local q = self:Queue()
-    item.status, item.sentAt, item.sentClock = "sent", GetServerTime(), GetTime()
-    if q then
-        for i, it in ipairs(q.items) do if it == item then q.pos = i + 1 break end end
+    local now, clock = GetServerTime(), GetTime()
+    for _, item in ipairs(items) do item.status, item.sentAt, item.sentClock = "sent", now, clock end
+    if q and items[1] then
+        for i, it in ipairs(q.items) do if it == items[1] then q.pos = i + 1 break end end
     end
     local nextItem = self:Current()
     if not self:Typed() then
-        GuildOS:Print(nextItem and string.format(L["Sent %s. Next: %s."], line or "?", nextItem.name)
-            or string.format(L["Sent %s. That was the last one."], line or "?"))
+        local said = #lines > 0 and table.concat(lines, ", ") or "?"
+        GuildOS:Print(nextItem and string.format(L["Sent %s. Next: %s."], said, nextItem.name)
+            or string.format(L["Sent %s. That was the last one."], said))
     end
     -- Timers only ask and look: the roster again, then whether it showed the change. Never another action.
     GuildOS.Compat.After(ROSTER_ASK_DELAY, function() GuildOS.Compat.GuildRoster() end)
@@ -794,6 +884,7 @@ function BulkActions:Confirm()
     if not q then return end
     local changed = false
     local now = GetTime()
+    local s = state()
     for _, item in ipairs(q.items) do
         if item.status == "sent" or item.status == "unconfirmed" then
             local idx, rank = live(item)
@@ -821,12 +912,19 @@ function BulkActions:Confirm()
                     again.rankName = GuildOS.GuildManager and GuildOS.GuildManager:GetRankName(rank) or item.rankName
                     q.items[#q.items + 1] = again
                 end
-            elseif item.status == "sent" and now - (item.sentClock or now) >= UNCONFIRMED_AFTER then
+            elseif item.status == "sent" and now - (item.sentClock or now) >= UNCONFIRMED_AFTER
+                and not (s.boxOn and item == s.box) then
+                -- The copy box's member waits as long as the officer takes to type the line.
                 item.status, changed = "unconfirmed", true
             end
         end
     end
     if changed then self:Refresh() end
+    -- The roster showed the copy box's member changed: on to the next one, by itself (ADR-0046).
+    if s.boxOn and s.box and s.box.status ~= "sent" then
+        s.box, s.boxLine = nil, nil
+        self:_ShowBox()
+    end
 end
 
 -- A guild rank function's name, as a blocked-action event names it ("GuildPromote", "C_GuildInfo.Demote", ...).
@@ -837,7 +935,7 @@ end
 
 --- A blocked-action event. It counts only while a click of Next runs its line (between PreClick and PostClick: the
 --- game raises it there), only for GuildOS (ADDON_*: arg1 is the addon) and only for a rank function. Then that
---- click's member is not marked sent by a click that did nothing, and from now on the click prints the line to type.
+--- click's member is not marked sent by a click that did nothing, and from now on the line goes to the copy box.
 --- A member already sent is never put back.
 function BulkActions:OnBlocked(event, arg1, arg2)
     local s = state()
@@ -852,7 +950,9 @@ function BulkActions:OnBlocked(event, arg1, arg2)
 end
 
 function BulkActions:Refresh()
+    if self.hotkeyUI then GuildOS:SafeCall(self.hotkeyUI) end -- the key for Next: bound while a queue waits
     if self.uiRefresh then GuildOS:SafeCall(self.uiRefresh) end
+    if self.marksUI then GuildOS:SafeCall(self.marksUI) end   -- the marks on the game's guild panel, when on
     -- Members removed while a queue ran are asked about once it is through, skipped or stopped (#426).
     local AD = GuildOS.AltDeparture
     if AD and AD.HasPending and AD:HasPending() then GuildOS:SafeCall(AD.Flush, AD) end
@@ -875,4 +975,200 @@ function BulkActions:Command(rest)
     else
         GuildOS:Print(L["Usage: /gos bulk [next | skip | retry | stop]"])
     end
+end
+
+----------------------------------------------------------------------
+-- The copy box (after a blocked click, or where Compat.SecureGuildMacro is
+-- false; ADR-0046). The game takes the rank line there only typed by the officer. The box
+-- (UI/BulkCopyBox.lua) shows one member's line at a time, selected to copy;
+-- the officer sends it himself (Ctrl+C, Enter, Ctrl+V, Enter). The addon
+-- never sends it and never writes it into the chat box (that taints the
+-- chat box: ADDON_ACTION_FORBIDDEN, measured on Forever). When the roster
+-- shows the change (Confirm), the box goes on to the next member by itself.
+----------------------------------------------------------------------
+-- The UI's draw call, guarded: `step` (BoxStep's) or nil to hide.
+function BulkActions:_BoxUI(step)
+    if self.boxUI then GuildOS:SafeCall(self.boxUI, step) end
+end
+
+-- The member the box is on, and their line: the one it shows while the roster has not shown the change, else the
+-- next member Current gives, marked sent as the box shows it (the officer copies it from there). A name no line can
+-- carry is skipped on the way. nil when the queue is through.
+function BulkActions:_BoxPick()
+    local s, q = state(), self:Queue()
+    if not q then
+        s.box, s.boxLine = nil, nil
+        return nil
+    end
+    local b = s.box
+    if b and s.boxQueue == q and (b.status == "sent" or b.status == "unconfirmed") then
+        -- Hidden by hand and opened again: still this member's line, waiting again.
+        if b.status == "unconfirmed" then b.status, b.sentClock = "sent", GetTime() end
+        return b, s.boxLine
+    end
+    s.box, s.boxLine = nil, nil
+    while true do
+        local item = self:Current()
+        if not item then return nil end
+        local line = GuildOS.Compat.GuildRankCommand(q.action, item.fullName)
+        if line then
+            s.box, s.boxLine, s.boxQueue = item, line, q
+            self:_Sent(item, line)
+            return item, line
+        end
+        item.status, item.why = "skipped", "name"
+        q.pos = q.pos + 1
+    end
+end
+
+--- What the copy box shows, or nil when the queue is through: { item, line, action, actionText, pos, total }.
+function BulkActions:BoxStep()
+    local q = self:Queue()
+    if not q then return nil end
+    local item, line = self:_BoxPick()
+    if not item then return nil end
+    local pos, total = self:Progress()
+    return { item = item, line = line, action = q.action, actionText = self:ActionText(q.action),
+             pos = pos, total = total }
+end
+
+-- Draw the box on its member; with none left, hide it and say once what was done (the one chat line of the run).
+function BulkActions:_ShowBox()
+    local s = state()
+    if not s.boxOn or s.boxBusy then return nil end
+    s.boxBusy = true
+    local ok, step = pcall(self.BoxStep, self)
+    s.boxBusy = nil
+    if not ok then step = nil end
+    if not step then
+        s.boxOn = nil
+        self:_BoxUI(nil)
+        if self:Queue() then finishLine() end
+        self:Refresh()
+        return nil
+    end
+    self:_BoxUI(step)
+    return step
+end
+
+--- Open the copy box on the queue's current member (Next where the line is typed, `/gos bulk next`, a queue started
+--- there, a blocked click). Returns BoxStep's step, or nil (and why, printed).
+function BulkActions:OpenBox()
+    local q = self:Queue()
+    if not q then
+        GuildOS:Print(L["No bulk action is running. Set one up in Leadership > Bulk actions."])
+        return nil
+    end
+    if not self:Allowed(q.action) then
+        GuildOS:Print(L["Your guild rank may not do this."])
+        return nil
+    end
+    state().boxOn = true
+    return self:_ShowBox()
+end
+
+--- The box closed by hand: its member stays as they are (sent, waiting for the roster); Next opens it again on them.
+function BulkActions:HideBox()
+    local s = state()
+    if not s.boxOn then return end
+    s.boxOn = nil
+    self:_BoxUI(nil)
+    self:Refresh()
+end
+
+--- Whether the copy box is open.
+function BulkActions:BoxOpen()
+    return state().boxOn == true
+end
+
+--- The box's Stop: the one summary of the run, then the queue dropped.
+function BulkActions:StopBox()
+    if self:Queue() then finishLine() end
+    self:Stop()
+end
+
+----------------------------------------------------------------------
+-- Marks on the game's own guild panel (opt-in; UI/BulkGuildMarks.lua, ADR-0046)
+----------------------------------------------------------------------
+--- What the mark beside a queued member says: "next" (the one to act on now), "pending", "sent" (waiting for the
+--- roster), "done", or nil for no mark (skipped, or not confirmed: the Members list says why). Pure.
+function BulkActions.MarkKind(item, focus)
+    if not item then return nil end
+    if item == focus then return "next" end
+    local st = item.status
+    if st == "pending" or st == "sent" or st == "done" then return st end
+    return nil
+end
+
+--- The marks of the running queue by the roster's whole name: { [fullName] = kind }, empty without a queue.
+function BulkActions:Marks()
+    local out = {}
+    local q = self:Queue()
+    if not q then return out, nil end
+    local focus = self:Focus()
+    for _, item in ipairs(q.items) do
+        local kind = self.MarkKind(item, focus)
+        -- A member queued twice (a group's alt taken a step at a time) shows its latest step.
+        if kind and item.fullName then out[item.fullName] = kind end
+    end
+    return out, q.action
+end
+
+--- The roster's whole names by short name, for a row that shows only the name: { [short] = fullName }. Pure.
+function BulkActions.ByShort(marks)
+    local out = {}
+    for full in pairs(marks or {}) do out[short(full)] = full end
+    return out
+end
+
+--- The mark of one row of the game's guild panel: by the roster index the row carries (`guildIndex`, through
+--- `indexName`, the roster's whole names by index), else by the name it shows. Returns the kind, or nil. Pure.
+function BulkActions.RowMark(marks, byShort, indexName, guildIndex, text)
+    local full = guildIndex and indexName and indexName[guildIndex]
+    if full then return marks[full] end
+    if type(text) ~= "string" or text == "" then return nil end
+    if marks[text] then return marks[text] end
+    local f = byShort and byShort[short(text)]
+    return f and marks[f] or nil
+end
+
+--- Whether the marks on the game's guild panel are on (the Bulk actions panel's opt-in).
+function BulkActions:GuildMarksOn()
+    return GuildOS:GetSetting("bulkGuildMarks") == true
+end
+
+function BulkActions:SetGuildMarks(on)
+    GuildOS:SetSetting("bulkGuildMarks", on and true or false)
+    self:Refresh()
+end
+
+
+----------------------------------------------------------------------
+-- The key for Next (an override binding while a queue waits; UI/BulkPanel.lua binds it)
+----------------------------------------------------------------------
+BulkActions.HOTKEYS = { "F6", "F7", "F8", "F9", "F10", "F11", "F12" }
+BulkActions.HOTKEY_OFF = "OFF"
+local HOTKEY_DEFAULT = "F8"
+
+--- The key the Bulk actions panel chose for Next: one of HOTKEYS, or HOTKEY_OFF. F8 until chosen.
+function BulkActions:HotkeySetting()
+    local v = GuildOS:GetSetting("bulkHotkey")
+    if v == self.HOTKEY_OFF then return v end
+    for _, k in ipairs(self.HOTKEYS) do if k == v then return v end end
+    return HOTKEY_DEFAULT
+end
+
+function BulkActions:SetHotkey(key)
+    GuildOS:SetSetting("bulkHotkey", key)
+    self:Refresh()
+end
+
+--- The key to bind to Next now, or nil: while a queue has a member waiting for a press, where the button runs the
+--- line (never for the copy box), out of combat, and unless the officer turned the key off. Pure of side effects.
+function BulkActions:HotkeyWanted()
+    local key = self:HotkeySetting()
+    if key == self.HOTKEY_OFF then return nil end
+    if not self:Queue() or self:Typed() or GuildOS.Compat.InCombat() then return nil end
+    if self:Counts().pending == 0 then return nil end
+    return key
 end

@@ -27,10 +27,17 @@
 --   * the family's end is its key and version: a new family with another key is taken, an old end ends nothing else;
 --   * the officers' relay for members without the companion: only from an officer, never over our own block, never
 --     older, its end only of what it relayed;
+--   * ADR-0049: a member hands its copy on ("have") naming the officer it came from, taken only when that officer is
+--     one on the roster, never an end; the newest key wins (the higher version within one hour); one block naming no
+--     family ends nothing, and an end gives way to a newer block of the family; no family held asks again (now and
+--     then, an officer coming online, the first roster), and a copy waits for the roster rather than being lost;
 --   * recruiting while the main is full: the keyword whisper on the main's officer is answered and handed to the
 --     branch with the whole name, nothing invited there (nor with no branch named); the branch's officer invites (the queue on Anniversary, the /ginvite line to
 --     copy with its note on WoW: Forever);
---   * /gos family status never says the key.
+--   * /gos family status never says the key;
+--   * an officer's hand-off by hand (Family:Forward, "fwd"): to any other guild, the main full or not, the default
+--     guild (recruitTo, then room), the slash command's words, the right-click menu's entry, the honest line to the
+--     officer, the opt-in whisper, the sender's gap; taken only from a family officer, for this guild, through the bans.
 --
 --   lua5.1 -e 'ADDON="."' tools/family.lua      (or luajit)
 --
@@ -652,11 +659,19 @@ F:EnsureJoined()
 check(env.joined[CH2] == nil, "a guild gone for good: the channel is left")
 env.guild = BRANCH
 F:EnsureJoined()
--- The block names none: the family ends, its channel is left.
+-- The block names none: once is nothing (a poll the site failed to build, ADR-0049); a later block naming none too ends
+-- the family, its channel is left.
 env.block = { guild = BRANCH, at = 1790999600 }
 F:EnsureJoined()
+check(F:Active() and env.joined[CH2] == PW2, "one block that names none ends nothing")
+check(table.concat(F:StatusReport(), "\n"):find("version 4", 1, true), "and the status still reads the family")
+F:EnsureJoined()
+check(F:Active(), "nor does reading that same block again")
+env.block = { guild = BRANCH, at = 1791003200 }
+F:EnsureJoined()
 check(not F:Active() and env.joined[CH2] == nil and F.GoneOf(GuildOS.db).version == 4 and F.GoneOf(GuildOS.db).key == KEY2,
-  "a block that names none ends it, by its key and version")
+  "a later block that names none too ends it, by its key and version")
+check(F.GoneOf(GuildOS.db).at == 1790999600, "the end's hour is the first block that named none")
 check(env.published[#env.published].data.gone.version == 4 and env.published[#env.published].data.gone.key == KEY2,
   "and the officer tells the guild")
 
@@ -713,14 +728,147 @@ relay({ act = "site", data = { gone = 3 } }, "Ofi")
 check(F:Active(), "an end that names no key is nothing")
 relay({ act = "site", data = { gone = { version = 3, key = KEY } } }, "Ofi")
 check(not F:Active() and F.GoneOf(GuildOS.db).version == 3, "its end ends it")
+relay({ act = "site", data = { f = contract(), at = 1790999100 } }, "Ofi")
+check(not F:Active(), "and the copy that ended does not come back (an end with no hour: the copy it ended's)")
 relay({ act = "site", data = { f = contract(), at = 1790999999 } }, "Ofi")
-check(not F:Active(), "and the version that ended does not come back")
+check(F:Active() and F.GoneOf(GuildOS.db) == nil, "a newer block of that version does: the end is not sticky (ADR-0049)")
+relay({ act = "site", data = { gone = { version = 3, key = KEY, at = 1790999500 } } }, "Ofi")
+check(F:Active(), "an end from a block older than the copy held ends nothing")
+relay({ act = "site", data = { gone = { version = 3, key = KEY, at = 1791003600 } } }, "Ofi")
+check(not F:Active(), "a newer end does")
+relay({ act = "site", data = { f = contract(), at = 1791000000 } }, "Ofi")
+check(not F:Active(), "and a copy from before it stays out")
 relay({ act = "site", data = { f = contract({ key = KEY2, version = 1 }), at = 1791000000 } }, "Ofi")
 check(F:Active() and GuildOS.db.familySite.key == KEY2, "a new family with another key restarting at version 1 is taken (review R1)")
 env.block = { guild = BRANCH, at = 1790999000, family = contract({ version = 5, key = KEY2 }) }
 F:SyncSite()
 relay({ act = "site", data = { f = contract({ version = 6 }), at = 1790999999 } }, "Ofi")
 check(GuildOS.db.familySite.version == 5 and not GuildOS.db.familySite.relayed, "never over this client's own block")
+
+-- ════════════════════════════════════════════════════════════════════════
+-- 3b. Members hand the copy on; asked again; the roster waited for (ADR-0049)
+-- ════════════════════════════════════════════════════════════════════════
+local function lastOf(act)
+  for i = #env.published, 1, -1 do
+    local p = env.published[i]
+    if p.dom == "family" and p.act == act then return p, i end
+  end
+end
+local function countOf(act)
+  local n = 0
+  for _, p in ipairs(env.published) do if p.dom == "family" and p.act == act then n = n + 1 end end
+  return n
+end
+check(F.OnlineName("|Hplayer:Ofi|h[Ofi]|h has come online.", "|Hplayer:%s|h[%s]|h has come online.") == "Ofi",
+  "the name in the game's online notice")
+check(F.OnlineName("Ofi has gone offline.", "|Hplayer:%s|h[%s]|h has come online.") == nil, "and nothing else")
+check(F.Newer({ key = KEY2, version = 4, at = 5 }, { key = KEY, version = 3, at = 5 })
+  and not F.Newer({ key = KEY, version = 3, at = 5 }, { key = KEY2, version = 4, at = 5 }),
+  "another key in the same hour: the higher version is the newer")
+check(not F.Newer({ key = KEY, version = 3, at = 5 }, { key = KEY, version = 3, at = 5 }) and F.Newer({ key = KEY }, nil),
+  "nothing is newer than itself; anything than no copy")
+
+-- A member nobody's officer reached gets the family from another member, naming the officer it came from.
+load("tbc", BRANCH, 5)
+F = GuildOS.Family
+env.officer = false
+env.roster = { { "Ana", 5 }, { "Ofi", 0 }, { "Bia", 5 } }
+env.sync.family({ act = "have", data = { f = contract(), at = 1790999000, by = "Bia" } }, "Bia")
+check(not F:Active(), "a copy that names a member as its officer is refused")
+env.sync.family({ act = "have", data = { f = contract(), at = 1790999000 } }, "Bia")
+check(not F:Active(), "a copy that names no officer is refused")
+env.sync.family({ act = "have", data = { gone = { version = 3, key = KEY }, by = "Ofi" } }, "Bia")
+check(not F:Active() and F.GoneOf(GuildOS.db) == nil, "an end is never handed on")
+env.sync.family({ act = "have", data = { f = contract(), at = 1790999000, by = "Ofi" } }, "Bia")
+check(F:Active() and GuildOS.db.familySite.relayed and GuildOS.db.familySite.by == "Ofi",
+  "a member's copy naming an officer of ours is taken, and keeps that officer")
+F:EnsureJoined()
+check(env.joined[CH] == PW, "and its channel joined")
+check(table.concat(F:StatusReport(), "\n"):find("relay of Ofi", 1, true), "the status says whose copy it is")
+
+-- It hands it on in turn: after the officers' moment, unless somebody's copy came first.
+local haves = countOf("have")
+env.clock = env.clock + 1
+env.sync.family({ act = "ask", data = { version = 0, at = 0 } }, "Novo")
+runTimers(env.clock + F.ANSWER_MAX + F.HAVE_MAX + 1)
+local h = lastOf("have")
+check(countOf("have") == haves + 1 and h.data.by == "Ofi" and h.data.f.key == KEY and h.data.gone == nil,
+  "a member answers an ask with the copy it holds, naming its officer")
+env.sync.family({ act = "ask", data = { version = 0, at = 0 } }, "Novo2")
+env.clock = env.clock + 0.5
+env.sync.family({ act = "have", data = { f = contract(), at = 1790999000, by = "Ofi" } }, "Bia")
+runTimers(env.clock + F.ANSWER_MAX + F.HAVE_MAX + 1)
+check(countOf("have") == haves + 1, "not when another copy answered first")
+env.sync.family({ act = "ask", data = { version = 3, at = 1790999000, key = KEY } }, "Igual")
+runTimers(env.clock + F.ANSWER_MAX + F.HAVE_MAX + 1)
+check(countOf("have") == haves + 1, "nor to somebody holding the same copy")
+env.clock = env.clock + F.ASK_GAP + 1
+local asks = countOf("ask")
+env.sync.family({ act = "ask", data = { version = 4, at = 1790999500, key = KEY2 } }, "Novato")
+check(countOf("ask") == asks + 1, "an asker holding a newer copy is asked back")
+
+-- The newest key wins: a newer copy moves the member to the new channel; an older one never moves it back.
+env.sync.family({ act = "have", data = { f = contract({ key = KEY2, version = 4 }), at = 1790999000, by = "Ofi" } }, "Bia")
+F:EnsureJoined()
+F:EnsureJoined()
+check(GuildOS.db.familySite.key == KEY2 and env.joined[F.ChannelNameFor(KEY2)] == PW2 and env.joined[CH] == nil,
+  "another key in the same hour with a higher version is taken, and its channel joined instead")
+env.sync.family({ act = "site", data = { f = contract(), at = 1790999000 } }, "Ofi")
+check(GuildOS.db.familySite.key == KEY2, "the older key of that hour never comes back")
+GuildOS.db.familySite.by = nil
+env.clock = env.clock + 1
+env.sync.family({ act = "ask", data = { version = 0, at = 0 } }, "Novo3")
+runTimers(env.clock + F.ANSWER_MAX + F.HAVE_MAX + 1)
+check(lastOf("have").data.f.key == KEY, "a copy that names no officer is not handed on")
+
+-- No family held: asked again every ASK_EVERY seconds, and when an officer of ours comes online.
+load("tbc", BRANCH, 5)
+F = GuildOS.Family
+env.officer = false
+env.roster = { { "Ana", 5 }, { "Ofi", 0 }, { "Bia", 5 } }
+fire("PLAYER_ENTERING_WORLD")
+runTimers(env.clock + F.ASK_DELAY + 1)
+asks = countOf("ask")
+check(asks == 1, "the login asks once (" .. asks .. ")")
+F:_Tick()
+check(countOf("ask") == asks, "the watchdog does not ask again at once")
+env.clock = env.clock + F.ASK_EVERY + 1
+F:_Tick()
+check(countOf("ask") == asks + 1, "it does past ASK_EVERY while no family is held")
+ERR_FRIEND_ONLINE_SS = "|Hplayer:%s|h[%s]|h has come online."
+env.clock = env.clock + F.ASK_GAP + 1
+fire("CHAT_MSG_SYSTEM", "|Hplayer:Bia|h[Bia]|h has come online.")
+runTimers(env.clock + F.ONLINE_ASK + 1)
+check(countOf("ask") == asks + 1, "a member coming online asks nothing")
+fire("CHAT_MSG_SYSTEM", "|Hplayer:Ofi|h[Ofi]|h has come online.")
+runTimers(env.clock + F.ONLINE_ASK + 1)
+check(countOf("ask") == asks + 2, "an officer of ours coming online is asked a moment later")
+
+-- The roster not in yet (nobody reads as an officer): the copy waits for it instead of being lost.
+env.officers = {}
+env.sync.family({ act = "have", data = { f = contract(), at = 1790999000, by = "Ofi" } }, "Bia")
+check(not F:Active(), "a copy whose officer cannot be checked yet is not taken")
+env.officers = { ["Ofi"] = true }
+fire("GUILD_ROSTER_UPDATE")
+runTimers(env.clock + F.UI_GAP + 1)
+check(F:Active() and GuildOS.db.familySite.by == "Ofi", "the roster in: the waiting copy is taken")
+-- A forged one stays out whatever the roster says.
+load("tbc", BRANCH, 5)
+F = GuildOS.Family
+env.officer = false
+env.roster = { { "Ana", 5 }, { "Ofi", 0 }, { "Bia", 5 } }
+env.sync.family({ act = "have", data = { f = contract(), at = 1790999000, by = "Bia" } }, "Bia")
+fire("GUILD_ROSTER_UPDATE")
+runTimers(env.clock + F.UI_GAP + 1)
+check(not F:Active(), "a copy naming a member stays out once the roster is in")
+-- The first roster with no family held asks again (the login's answer may have come before anybody read as an officer).
+fire("PLAYER_ENTERING_WORLD")
+runTimers(env.clock + F.ASK_DELAY + 1)
+asks = countOf("ask")
+F._rosterSeen = nil
+fire("GUILD_ROSTER_UPDATE")
+runTimers(env.clock + F.UI_GAP + 1)
+check(countOf("ask") == asks + 1, "the first roster of the session asks again while no family is held")
 
 -- ════════════════════════════════════════════════════════════════════════
 -- 4. The full main's officer: the keyword whisper goes to the branch
@@ -798,18 +946,41 @@ local function onChannel()
 end
 check(onChannel() == 0 and not F._hiSaid, "WoW: Forever, no channel probe: no hello went on the channel")
 check(not F:SayHi() and not F:Send("hi", { "-" }) and onChannel() == 0, "nor any other addon message")
+-- #535: the probe gates sending only. An unprobed client still hears the others' messages on the channel.
+check(not GuildOS.Compat.ChannelAddonOK(), "(unprobed) this client cannot send")
+local droppedBefore = F.stats.msgDropped
+addonLine(F:ChannelName(), F.EncodeMsg("hi", 3, 1, 1, { "2" }), "Oficial-Sobrenome")
+check(F.heard["Oficial"] or F.heard["Oficial-Sobrenome"] or F.heard["Oficial Sobrenome"],
+  "(unprobed) a hello from the main's officer is heard all the same")
+check(F.stats.msgDropped == droppedBefore, "(unprobed) and not dropped")
 GuildOSDB.probeChannel = { timer = false, click = true }
 check(not F:Send("hi", { "-" }) and onChannel() == 0, "nor once the probe measured a timer's refused")
 GuildOSDB.probeChannel = { timer = true, click = true, heard = { timer = false }, build = GuildOS.Client.build }
 check(not F:Send("hi", { "-" }) and onChannel() == 0, "nor when the probe's timer message never came back")
-local off = false
-for _, line in ipairs(F:StatusReport()) do if line:find("/gos debug probe channel", 1, true) then off = true end end
-check(off, "/gos family status says the channel's messages are off on WoW: Forever, and how to turn them on")
+-- #535: the status says where the automatic channel check stands, and never asks the player to type the probe.
+local function statusHas(text)
+  for _, line in ipairs(F:StatusReport()) do if line:find(text, 1, true) then return true end end
+  return false
+end
+check(statusHas("Hidden channel check: off (the test message did not come back)") and not statusHas("/gos debug probe channel"),
+  "/gos family status says the check measured them off, and why, with no command to type")
+GuildOSDB.probeChannel = { timer = false, click = true, build = GuildOS.Client.build }
+check(statusHas("Hidden channel check: off (the game refused the test message)"), "a refusal is said as one")
+GuildOSDB.probeChannel = { timer = true, click = true, heard = { timer = true }, build = "1" }
+check(statusHas("Hidden channel check: pending. It runs by itself a moment after login."),
+  "a measure of another build is pending: the check runs by itself on this one")
+GuildOSDB.probeChannel = nil
+check(statusHas("Hidden channel check: pending."), "and so is no measure at all")
+GuildOS.Probe = { AutoChannelWhy = function() return "combat", false end }
+check(statusHas("Hidden channel check: pending (in combat or an encounter). It tries again in a minute."),
+  "what keeps the check from running is said, and that it tries again")
+GuildOS.Probe.AutoChannelWhy = function() return "channels", true end
+check(statusHas("Hidden channel check: pending (too many channels joined). It tries again at the next login."),
+  "and once no look is left this session, that the next login tries again")
+GuildOS.Probe = nil
 GuildOSDB.probeChannel = { timer = true, click = true, heard = { timer = true }, build = GuildOS.Client.build }
-check(F:Send("hi", { "-" }) and onChannel() == 1, "the probe heard one come back on this build (the player's opt-in): it goes")
-off = false
-for _, line in ipairs(F:StatusReport()) do if line:find("/gos debug probe channel", 1, true) then off = true end end
-check(not off, "and the status no longer says it")
+check(F:Send("hi", { "-" }) and onChannel() == 1, "the probe heard one come back on this build: it goes")
+check(statusHas("Hidden channel check: on.") and not statusHas("/gos debug probe channel"), "and the status says it is on")
 addonLine(F:ChannelName(), F.EncodeMsg("inv", 3, 1, 0, { "Recruta" }), "Chefe-Sobrenome")
 local AQ = GuildOS.ActionQueue
 check(AQ:NextTyped() == "Recruta" and AQ:TypedNote("Recruta"):find("asks you to invite Recruta: " .. MAIN .. " is full", 1, true)
@@ -981,4 +1152,394 @@ check(env.joined[FCH] ~= nil and env.joined["GOSAFDHabc123"] ~= nil and env.join
   "(7) never the one in force, the alliance's, nor a player's own")
 GetChannelList = nil
 GuildOS.guildKey = nil
+-- ════════════════════════════════════════════════════════════════════════
+-- 8. Sending a player to another guild of the family by hand (Family:Forward, "fwd")
+-- ════════════════════════════════════════════════════════════════════════
+-- Pure: where a forward goes, and the slash command's words.
+do
+  local P = F.Read(contract({ full = false, guilds = {
+    { name = MAIN, main = true, members = 600, cap = 1000 },
+    { name = BRANCH, self = true, members = 900, cap = 1000 },
+    { name = "Bisnetos da Horda", members = 100, cap = 1000 } } }), BRANCH)
+  check(F.ForwardTarget(P, MAIN) == "Bisnetos da Horda", "(8) no recruitTo: the branch with the most room, never the main for room")
+  check(F.ForwardTarget(P, MAIN, "netos da horda") == BRANCH and F.ForwardTarget(P, MAIN, MAIN) == nil
+    and F.ForwardTarget(P, MAIN, "Outra") == nil, "(8) a guild named: that one, by SameGuildName; never ours nor one of no family")
+  local R2 = F.Read(contract({ guilds = {
+    { name = MAIN, main = true, members = 999, cap = 1000 },
+    { name = BRANCH, self = true, members = 900, cap = 1000, recruits = true },
+    { name = "Bisnetos da Horda", members = 100, cap = 1000 } } }), BRANCH)
+  check(F.ForwardTarget(R2, MAIN) == BRANCH, "(8) the main full: recruitTo first, room or not")
+  check(F.ForwardTarget(R2, BRANCH) == "Bisnetos da Horda", "(8) from recruitTo itself: the next by room")
+  local full = F.Read(contract({ full = false, guilds = {
+    { name = MAIN, main = true }, { name = BRANCH, self = true, members = 1000, cap = 1000 } } }), BRANCH)
+  check(F.ForwardTarget(full, BRANCH) == MAIN, "(8) nothing with room: the first other guild, the main")
+  local n, g = F.ParseSend(P, "Recruta-Realm Netos da Horda")
+  check(n == "Recruta-Realm" and g == BRANCH, "(8) a name, then the guild's name with its spaces")
+  n, g = F.ParseSend(P, "Ana Lima bisnetos da horda", true)
+  check(n == "Ana Lima" and g == "Bisnetos da Horda", "(8) WoW: Forever's surname and a guild in any case")
+  n, g = F.ParseSend(P, "Ana Lima", true)
+  check(n == "Ana Lima" and g == nil, "(8) a whole name and no guild: the default")
+  n, g = F.ParseSend(P, "Recruta Outra Guilda")
+  check(n == "Recruta" and g == "Outra Guilda", "(8) a guild the family does not have stays a guild, never part of the name")
+  check(F.ParseSend(P, "   ") == nil, "(8) nothing typed: nothing")
+end
+
+-- The main, NOT full: an officer sends a player to the branch by hand; the branch's officer may accept it.
+local menus = {}
+Menu = { ModifyMenu = function(tag, fn) menus[tag] = fn end }
+load("tbc", MAIN, 0)
+F = GuildOS.Family
+env.block = { guild = MAIN, at = 1790999000, family = contract({ full = false, guilds = {
+  { name = MAIN, main = true, self = true, members = 700, cap = 1000 }, { name = BRANCH, members = 12, cap = 1000 } } }) }
+env.roster = { { "Ana", 0 } }
+fire("PLAYER_ENTERING_WORLD")
+runTimers(130)
+check(F:Active() and not F:Full() and not F:Redirect() and F:CanForward(), "(8) the main is not full; its officer may send by hand")
+local n8 = #env.addon
+check(F:Forward("Recruta-Realm") == true and #env.addon == n8, "(8) Forward says the job went, never sent inside the click")
+runTimers(env.clock)
+check(env.addon[n8 + 1] and env.addon[n8 + 1].text:find("^1\tfwd\t3\t1\t0\tRecruta%-Realm\t2\t1$"),
+  "(8) a \"fwd\" job on the family channel: the whole name and the branch's index")
+local function printedHas(s) for _, p in ipairs(env.printed) do if p:find(s, 1, true) then return true end end return false end
+check(printedHas("Sent Recruta-Realm to " .. BRANCH .. "'s officers on the family channel. This client cannot tell which of them are online")
+  and not printedHas("is online right now"), "(8) no officer of the branch heard: sent, and who is online cannot be told (never \"nobody online\")")
+local sentWhispers = 0
+for _, s in ipairs(env.sent) do if s.chatType == "WHISPER" then sentWhispers = sentWhispers + 1 end end
+check(sentWhispers == 0 and not F:ForwardWhispers(), "(8) the player is not whispered unless the officer turns it on")
+-- A branch officer heard: named.
+addonLine(F:ChannelName(), F.EncodeMsg("hi", 3, 2, 0, { "-" }), "Neta-Realm")
+env.clock = env.clock + 10
+F:SetForwardWhispers(true)
+n8 = #env.addon
+F:HandleCommand("send Outro-Realm netos da horda")
+runTimers(env.clock)
+local outro = false
+for i = n8 + 1, #env.addon do if env.addon[i].text:find("^1\tfwd\t3\t1\t0\tOutro%-Realm\t2\t1$") then outro = true end end
+check(outro, "(8) /gos family send <name> <guild>")
+check(printedHas("Sent Outro-Realm to " .. BRANCH .. "'s officers (Neta)."), "(8) and told which officers of it were heard")
+local w
+for _, s in ipairs(env.sent) do if s.chatType == "WHISPER" then w = s end end
+check(w and w.target == "Outro-Realm" and w.msg == "Hi! I've passed your request from " .. MAIN .. " to " .. BRANCH
+  .. ", a guild of the same family; an officer there will invite you.", "(8) with the switch on, the player is whispered where they go")
+F:SetForwardWhispers(false)
+-- Two at once: the second waits SENDER_GAP, or the others would drop it.
+env.clock = env.clock + 10
+n8 = #env.addon
+F:Forward("Um-Realm", BRANCH)
+F:Forward("Dois-Realm", BRANCH)
+runTimers(env.clock)
+check(#env.addon == n8 + 1, "(8) a second name at once waits its turn")
+runTimers(env.clock + F.SENDER_GAP + 1)
+local dois = false
+for i = n8 + 2, #env.addon do if env.addon[i].text:find("^1\tfwd\t.*\tDois%-Realm\t2\t1$") then dois = true end end
+check(dois, "(8) and goes after the sender's gap")
+-- Refusals.
+n8 = #env.addon
+F:Forward("Victim|cffff0000x", BRANCH)
+F:HandleCommand("send Recruta Outra Guilda")
+F:Forward("Recruta-Realm", MAIN)
+check(#env.addon == n8 and printedHas("is not a character's name.") and printedHas("No other guild of the family is called Outra Guilda"),
+  "(8) a name no character has, a guild of no family, our own guild: nothing sent, the officer told why")
+env.rank = 5
+check(not F:CanForward() and F:Forward("Recruta-Realm") == false and #env.addon == n8
+  and printedHas("Only an officer of the family can send a player to another guild of it."), "(8) a member may not send")
+-- The right-click menu on a name (retail's Menu.ModifyMenu): only for a family officer.
+local function openMenu(tag, ctx)
+  local root = { items = {} }
+  function root:CreateDivider() self.items[#self.items + 1] = "-" end
+  function root:CreateButton(text, fn)
+    local b = { text = text, fn = fn, items = {} }
+    b.CreateButton, b.CreateCheckbox = root.CreateButton, root.CreateCheckbox
+    self.items[#self.items + 1] = b
+    return b
+  end
+  function root:CreateCheckbox(text, get, set)
+    self.items[#self.items + 1] = { text = text, get = get, set = set, check = true }
+  end
+  menus[tag](nil, root, ctx)
+  return root
+end
+check(menus.MENU_UNIT_PLAYER and menus.MENU_UNIT_FRIEND, "(8) the player menus took the entry (unit frames, a name in chat)")
+check(#openMenu("MENU_UNIT_FRIEND", { name = "Recruta", server = "Outro" }).items == 0, "(8) nothing on a member's menu")
+env.rank = 0
+check(#openMenu("MENU_UNIT_FRIEND", { name = "Ana" }).items == 0, "(8) nor on this character's own name")
+local root = openMenu("MENU_UNIT_FRIEND", { name = "Recruta", server = "Outro" })
+local entry = root.items[2]
+check(root.items[1] == "-" and entry and entry.text == "Send to family guild" and #entry.items == 2 and entry.items[1].text == BRANCH,
+  "(8) an officer's: \"Send to family guild\", one line a guild")
+local cb8 = entry.items[2]
+check(cb8.check and cb8.text == "Whisper the player where they go" and not cb8.get(), "(8) then the whisper switch, a checkbox")
+cb8.set()
+check(F:ForwardWhispers() and cb8.get(), "(8) a click on it turns it on")
+cb8.set()
+check(not F:ForwardWhispers(), "(8) and off")
+env.clock = env.clock + 10
+n8 = #env.addon
+entry.items[1].fn()
+runTimers(env.clock)
+check(env.addon[n8 + 1] and env.addon[n8 + 1].text:find("^1\tfwd\t3\t1\t0\tRecruta%-Outro\t2\t1$"), "(8) its click sends the name with its realm")
+env.joined[F:ChannelName()] = nil
+n8 = #env.addon
+check(F:Forward("Fora-Realm") == false and #env.addon == n8
+  and printedHas("Fora-Realm could not be sent: this character is not in the family channel (/gos family join)."),
+  "(8) out of the channel: told it did not go, and why")
+Menu = nil
+
+-- The branch's officer: the main is not full, the job is accepted only as a forward from a family officer.
+load("tbc", BRANCH, 0)
+F = GuildOS.Family
+AQ = GuildOS.ActionQueue
+env.block = { guild = BRANCH, at = 1790999000, family = contract({ full = false }) }
+env.roster = { { "Ana", 0 }, { "Ofi", 0 } }
+fire("PLAYER_ENTERING_WORLD")
+runTimers(130)
+check(F:Active() and not F:Full(), "(8) the branch, the main not full")
+CH = F:ChannelName()
+famMsg("inv", 1, 0, { "Velho-Realm" }, "Chefe-Realm")
+check(AQ:Pending() == 0, "(8) an automatic hand-off still needs the main full")
+env.clock = env.clock + 10
+famMsg("fwd", 1, 5, { "Recruta-Realm", "2" }, "Raso-Realm")
+check(AQ:Pending() == 0, "(8) a forward from a member of the main who is no officer: nothing")
+famMsg("fwd", 1, 0, { "Recruta-Realm", "1" }, "Chefe-Realm")
+check(AQ:Pending() == 0, "(8) a forward for another guild (the main): nothing here")
+famMsg("fwd", 2, 0, { "Recruta-Realm", "2" }, "Intruso-Realm")
+check(AQ:Pending() == 0, "(8) one claiming our guild and not on our roster: nothing")
+famMsg("fwd", 2, 0, { "Recruta-Realm", "2" }, "Ofi-Realm")
+check(AQ:Pending() == 0, "(8) nor from an officer of our own guild (they invite by themselves)")
+env.clock = env.clock + 10
+GuildOS.BanList = { IsBanned = function(_, n) return n == "Banido-Realm" end, AllianceBansFor = function() return nil end }
+famMsg("fwd", 1, 0, { "Banido-Realm", "2" }, "Chefe-Realm")
+check(AQ:Pending() == 0, "(8) a banned name: nothing, the bans still gate a forward")
+env.clock = env.clock + 10
+famMsg("fwd", 1, 0, { "Recruta-Realm", "2" }, "Chefe-Realm")
+local job8 = AQ:Peek()
+check(job8 and job8.name == "Recruta, asked by Chefe (" .. MAIN .. ")" and job8.force and #env.invited == 0,
+  "(8) a family officer's forward waits for this officer's key press, the main not full")
+check(printedHas("Chefe (" .. MAIN .. "), an officer of the family, sends you Recruta-Realm to invite to " .. BRANCH .. "."),
+  "(8) and says who sent it, not that the main is full")
+env.officers["Ofi-Realm"] = true
+famMsg("took", 2, 0, { "Recruta-Realm" }, "Ofi-Realm")
+check(AQ:Pending() == 0, "(8) another officer of ours took it: off this queue")
+GuildOS.BanList = nil
+
+-- The main's officer gets a forward from a branch officer (rank 2 maps to the main's 1).
+load("tbc", MAIN, 0)
+F = GuildOS.Family
+AQ = GuildOS.ActionQueue
+env.block = { guild = MAIN, at = 1790999000, family = contract({ full = false, guilds = {
+  { name = MAIN, main = true, self = true, members = 700, cap = 1000 }, { name = BRANCH, members = 12, cap = 1000 } } }) }
+env.roster = { { "Ana", 0 } }
+fire("PLAYER_ENTERING_WORLD")
+runTimers(130)
+CH = F:ChannelName()
+famMsg("fwd", 2, 3, { "Volta-Realm", "1" }, "Neto-Realm")
+check(AQ:Pending() == 0, "(8) a branch member below the officers: nothing")
+env.clock = env.clock + 10
+famMsg("fwd", 2, 2, { "Volta-Realm", "1" }, "Neta-Realm")
+check(AQ:Peek() and AQ:Peek().name == "Volta, asked by Neta (" .. BRANCH .. ")", "(8) a branch officer may send one to the main")
+
+-- (8) on WoW: Forever: the channel takes no addon message (#466, Compat.ChannelAddonOK), so the job goes as a line of
+-- the channel inside the officer's key press or click, and the branch's officer reads it with the same checks.
+load("forever", MAIN, 0)
+F = GuildOS.Family
+env.block = { guild = MAIN, at = 1790999000, family = contract({ full = false, guilds = {
+  { name = MAIN, main = true, self = true, members = 700, cap = 1000 }, { name = BRANCH, members = 12, cap = 1000 } } }) }
+env.roster = { { "Ana", 0 } }
+fire("PLAYER_ENTERING_WORLD")
+runTimers(130)
+local function channelSent()
+  local out = {}
+  for _, m in ipairs(env.sent) do if m.chatType == "CHANNEL" then out[#out + 1] = m end end
+  return out
+end
+check(F:CanForward() and not GuildOS.Compat.ChannelAddonOK() and select(2, F:_SendReady()) == "addon",
+  "(8) WoW: Forever, no channel probe: no addon message may go on the channel, and _SendReady says so")
+local nA, nS = #env.addon, #channelSent()
+check(F:Forward("Recruta-Realm") == true, "(8) WoW: Forever: Forward says the job went")
+local fl = channelSent()[nS + 1]
+check(#env.addon == nA and fl and fl.target == 7 and fl.msg == "~1~fwd~3~1~0~Recruta-Realm~2~1",
+  "(8) WoW: Forever: as a line of the family channel from the key press, no addon message")
+check(F.LineJob(fl.msg) == F.EncodeMsg("fwd", 3, 1, 0, { "Recruta-Realm", 2, 1 }) and F.LineJob("gabc x") == nil,
+  "(8) the line carries the addon message's text; a /g line is none")
+check(printedHas("Sent Recruta-Realm to " .. BRANCH .. "'s officers on the family channel. This client cannot tell which of them are online"),
+  "(8) WoW: Forever: told it went, and honestly that who is online cannot be known (no hello travels)")
+check(not printedHas("could not be sent: the family channel is not open"), "(8) never the old line that blamed the channel")
+nS = #channelSent()
+check(F:Forward("Dois-Realm") == false and #channelSent() == nS
+  and printedHas("Dois-Realm could not be sent: the family channel is busy. Try again in a few seconds."),
+  "(8) WoW: Forever: a second name at once cannot wait for the sender's gap (no timer sends a line): told to try again")
+env.clock = env.clock + 10
+local lockdown = GuildOS.Compat.InChatLockdown
+GuildOS.Compat.InChatLockdown = function() return true end
+check(F:Forward("Tres-Realm") == false and #channelSent() == nS
+  and printedHas("Tres-Realm could not be sent: the game is holding chat messages right now (combat or an encounter)."),
+  "(8) chat held by the game: told so, nothing sent")
+GuildOS.Compat.InChatLockdown = lockdown
+F:_OnNotice("THROTTLED", "7. " .. F:ChannelName())
+check(F:Throttled() and F:Forward("Quatro-Realm") == false and #channelSent() == nS
+  and printedHas("Quatro-Realm could not be sent: the family channel is busy."), "(8) the server said too fast: told so")
+env.clock = env.clock + 10
+-- Daniel's probe on WoW: Forever: the command's message not sent, the timer's came back. The addon message goes,
+-- and only from a timer, never inside the command or click.
+GuildOSDB.probeChannel = { timer = true, click = false, heard = { timer = true, click = false }, build = GuildOS.Client.build }
+env.clock = env.clock + GuildOS.Compat.CHANNEL_HOLD_MAX   -- past the hold the throttle notice above set
+nA, nS = #env.addon, #channelSent()
+check(GuildOS.Compat.ChannelAddonOK() and F:Forward("Seis-Realm") == true and #env.addon == nA
+  and #channelSent() == nS + 1 and channelSent()[nS + 1].msg == "~1~fwd~3~1~0~Seis-Realm~2~1",
+  "(8) WoW: Forever, the probe heard a timer's (Daniel's): no addon message inside the command, but the line from it")
+runTimers(env.clock)
+check(env.addon[nA + 1] and env.addon[nA + 1].channel == "CHANNEL" and env.addon[nA + 1].text:find("\tfwd\t.*\tSeis%-Realm\t2\t1$")
+  and #channelSent() == nS + 1, "(8) and the addon message from the timer: both ways, for a receiver that misses one")
+GuildOSDB.probeChannel = nil
+env.clock = env.clock + 10
+nS = #channelSent()
+env.joined[F:ChannelName()] = nil
+check(F:Forward("Cinco-Realm") == false and #channelSent() == nS
+  and printedHas("Cinco-Realm could not be sent: this character is not in the family channel"), "(8) WoW: Forever, out of the channel")
+
+-- The branch's officer on WoW: Forever: the line, from a family officer only, onto the /ginvite line to copy.
+load("forever", BRANCH, 0)
+F = GuildOS.Family
+AQ = GuildOS.ActionQueue
+env.block = { guild = BRANCH, at = 1790999000, family = contract({ full = false }) }
+env.roster = { { "Ana", 0 }, { "Ofi", 0 } }
+fire("PLAYER_ENTERING_WORLD")
+runTimers(130)
+CH = F:ChannelName()
+local function famLine(kind, gi_, rank_, fields_, sender)
+  channelLine(CH, F.JobLine(F.EncodeMsg(kind, 3, gi_, rank_, fields_)), sender)
+end
+local drawn = #env.added + #env.replayed[1]
+famLine("fwd", 1, 5, { "Recruta-Realm", "2" }, "Raso-Realm")
+check(AQ:Pending() == 0 and AQ:NextTyped() == nil, "(8) WoW: Forever: a line from a member of the main who is no officer: nothing")
+famLine("fwd", 2, 0, { "Recruta-Realm", "2" }, "Ofi-Realm")
+check(AQ:NextTyped() == nil, "(8) nor from an officer of our own guild")
+famLine("fwd", 1, 0, { "Recruta-Realm", "1" }, "Chefe-Realm")
+check(AQ:NextTyped() == nil, "(8) nor one for another guild")
+env.clock = env.clock + 10
+famLine("hi", 1, 0, { "-" }, "Chefe2-Realm")
+check(F.heard.Chefe2 == nil, "(8) a line carries only \"fwd\": never another kind (a hello so said is not heard)")
+env.clock = env.clock + 10
+famLine("fwd", 1, 0, { "Recruta-Realm", "2" }, "Chefe-Realm")
+check(AQ:NextTyped() == "Recruta-Realm" and #env.invited == 0, "(8) WoW: Forever: a family officer's line: the /ginvite line to copy")
+check(#env.added + #env.replayed[1] == drawn, "(8) a job's line is never drawn as /g")
+
+-- (9) Reach (v2.9.21 hotfix): a sender whose probe heard its own timer message went by the addon message alone, and an
+-- officer of the other guild on the same version never got it. Now both ways, taken once; a forward needs no auto-invite;
+-- a main officer below the default threshold is believed by a branch when the job says the main's threshold.
+load("tbc", MAIN, 2)
+F = GuildOS.Family
+env.block = { guild = MAIN, at = 1790999000, family = contract({ full = false, guilds = {
+  { name = MAIN, main = true, self = true, members = 700, cap = 1000 }, { name = BRANCH, members = 12, cap = 1000 } } }) }
+env.roster = { { "Ana", 2 } }
+GuildOS.db.settings.officerMaxRank = 2
+fire("PLAYER_ENTERING_WORLD")
+runTimers(130)
+local function lines()
+  local out = {}
+  for _, m in ipairs(env.sent) do if m.chatType == "CHANNEL" then out[#out + 1] = m.msg end end
+  return out
+end
+local nA9, nL9 = #env.addon, #lines()
+check(F:CanForward() and F:Forward("Recruta-Realm") == true, "(9) a main officer of rank 2 under a threshold of 2 sends")
+check(lines()[nL9 + 1] == "~1~fwd~3~1~2~Recruta-Realm~2~2" and #env.addon == nA9,
+  "(9) the line from the click at once, carrying the main's threshold")
+runTimers(env.clock)
+check(env.addon[nA9 + 1] and env.addon[nA9 + 1].text == "1\tfwd\t3\t1\t2\tRecruta-Realm\t2\t2", "(9) and the addon message from a timer")
+-- The whisper: this character's switch, set where the send happens.
+check(not F:ForwardWhispers(), "(9) the whisper is off by default")
+env.clock = env.clock + 10
+local w9 = #env.sent
+F:HandleCommand("send Um-Realm netos da horda -w")
+local last = env.sent[#env.sent]
+check(last.chatType == "WHISPER" and last.target == "Um-Realm" and last.msg == "Hi! I've passed your request from " .. MAIN
+  .. " to " .. BRANCH .. ", a guild of the same family; an officer there will invite you." and #env.sent > w9,
+  "(9) /gos family send ... -w: the player whispered from the command itself, and the guild not read as part of the name")
+check(F:ForwardWhispers() and GuildOSDB.familyWhisper["Ana-Realm"] == true, "(9) and remembered for this character")
+F:SetWhisperTemplate("Oi! %s -> %s, 100% sure |cffff0000x")
+check(F:WhisperTemplate() == "Oi! %s -> %s, 100% sure cffff0000x", "(9) the officers' own text, no bar kept")
+env.clock = env.clock + 10
+F:HandleCommand("send Dois-Realm")
+check(env.sent[#env.sent].msg == "Oi! " .. MAIN .. " -> " .. BRANCH .. ", 100% sure cffff0000x", "(9) sent with its %s filled and other % kept")
+env.clock = env.clock + 10
+w9 = #env.sent
+F:HandleCommand("send Tres-Realm -nw")
+for i = w9 + 1, #env.sent do check(env.sent[i].chatType ~= "WHISPER", "(9) -nw: no whisper") end
+check(not F:ForwardWhispers() and GuildOSDB.familyWhisper["Ana-Realm"] == false, "(9) and off remembered")
+F:SetWhisperTemplate("")
+check(F:WhisperTemplate() == nil, "(9) an empty text is the default again")
+check(F.WhisperText("%s is full, %s next %d %%", "A", "B") == "A is full, B next %d %", "(9) WhisperText never breaks on a %")
+local fullFam = F:Get()
+fullFam.full, fullFam.recruitTo = true, BRANCH
+check(F:WhisperFor(BRANCH) == "Hi! " .. MAIN .. " is full, so I've passed your request to " .. BRANCH .. "; an officer there will invite you.",
+  "(9) the default says ours is full when it is")
+fullFam.full, fullFam.recruitTo = false, nil
+local spec = F:_PlayerMenu("Recruta-Outro")
+local chk = spec and spec.items[#spec.items]
+check(chk and chk.check and chk.text == "Whisper the player where they go" and not chk.check.get(), "(9) the right-click menu has the switch")
+chk.check.set(true)
+check(F:ForwardWhispers(), "(9) and it sets this character's switch")
+F:SetForwardWhispers(false)
+-- Surnames (WoW: Forever): the whisper goes to the name the game takes.
+GuildOS.Client.has.surnames = true
+UnitFullName = function() return "Ana", nil end
+F:SetForwardWhispers(true)
+env.clock = env.clock + 10
+F:Forward("Ana Lima", BRANCH)
+check(env.sent[#env.sent].chatType == "WHISPER" and env.sent[#env.sent].target == "Ana-Lima", "(9) a surname's whisper by WhisperTarget")
+GuildOS.Client.has.surnames = false
+UnitFullName = nil
+
+-- The branch's officer: the auto-invite OFF, a main officer of rank 2.
+load("tbc", BRANCH, 0)
+F = GuildOS.Family
+AQ = GuildOS.ActionQueue
+env.block = { guild = BRANCH, at = 1790999000, family = contract({ full = false }) }
+env.roster = { { "Ana", 0 } }
+GuildOS.db.recruitment.autoInvite.enabled = false
+fire("PLAYER_ENTERING_WORLD")
+runTimers(130)
+CH = F:ChannelName()
+famMsg("fwd", 1, 2, { "Recruta-Realm", "2" }, "Chefe-Realm")
+check(AQ:Pending() == 0, "(9) a main sender of rank 2 that says no threshold: refused (the branch knows only 1)")
+env.clock = env.clock + 10
+famMsg("fwd", 1, 2, { "Recruta-Realm", "2", "12" }, "Chefe-Realm")
+check(AQ:Pending() == 0, "(9) nor with a threshold out of range")
+env.clock = env.clock + 10
+famMsg("fwd", 1, 2, { "Recruta-Realm", "2", "2" }, "Chefe-Realm")
+check(AQ:Pending() == 1 and AQ:Peek().name == "Recruta, asked by Chefe (" .. MAIN .. ")",
+  "(9) with the main's threshold 2: taken, the auto-invite off (a forward is no auto-invite)")
+env.clock = env.clock + 1
+channelLine(CH, F.JobLine(F.EncodeMsg("fwd", 3, 1, 2, { "Recruta-Realm", "2", "2" })), "Chefe-Realm")
+env.clock = env.clock + 10
+channelLine(CH, F.JobLine(F.EncodeMsg("fwd", 3, 1, 2, { "Recruta-Realm", "2", "2" })), "Chefe-Realm")
+local told = 0
+for _, pl in ipairs(env.printed) do if pl:find("sends you Recruta-Realm", 1, true) then told = told + 1 end end
+check(AQ:Pending() == 1 and told == 1, "(9) the same job by the other way: taken once, told once")
+GuildOS.db.recruitment.autoInvite.enabled = false
+env.clock = env.clock + 10
+local fam9 = F:Get()
+fam9.full, fam9.recruitTo = true, BRANCH
+famMsg("inv", 1, 0, { "Auto-Realm" }, "Chefe2-Realm")
+check(AQ:Pending() == 1, "(9) the automatic hand-off still needs the auto-invite on")
+
+-- The branch's Guild Master (rank 0) on WoW: Forever, the auto-invite off (Daniel's receiver): the line of a main
+-- officer reaches the /ginvite line to copy; no check leaves rank 0 out.
+load("forever", BRANCH, 0)
+F = GuildOS.Family
+AQ = GuildOS.ActionQueue
+env.block = { guild = BRANCH, at = 1790999000, family = contract({ full = false }) }
+env.roster = { { "Ana", 0 } }
+GuildOS.db.recruitment.autoInvite.enabled = false
+fire("PLAYER_ENTERING_WORLD")
+runTimers(130)
+CH = F:ChannelName()
+check(select(3, GetGuildInfo("player")) == 0 and F:IsOfficer(BRANCH, 0) and F:CanForward(), "(9) the branch's GM is an officer of the family")
+channelLine(CH, F.JobLine(F.EncodeMsg("fwd", 3, 1, 0, { "Gm-Realm", "2", "1" })), "Daniel-Realm")
+check(AQ:NextTyped() == "Gm-Realm", "(9) the branch's GM, auto-invite off, WoW: Forever: the job from a main GM's line")
+env.clock = env.clock + 10
+addonLine(CH, F.EncodeMsg("fwd", 3, 1, 0, { "Gmdois-Realm", "2", "1" }), "Daniel-Realm")
+local typed = {}
+while AQ:NextTyped() do typed[#typed + 1] = AQ:NextTyped(); AQ:DoneTyped() end
+check(typed[1] == "Gm-Realm" and typed[2] == "Gmdois-Realm", "(9) and by the addon message too")
 print(("family: %d checks passed"):format(checks))

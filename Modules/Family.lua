@@ -29,6 +29,12 @@
 --     "<main> is full: you will be invited to <branch>", and the invite goes to the branch's officers as a job on
 --     the channel ("inv"): one of them invites (the queue's key press, or WoW: Forever's /ginvite line to copy);
 --     the main's officer is told whom to ask.
+--   * Sending by hand (Family:Forward, #449 follow-up): a family officer sends any player to any other guild of the
+--     family, full main or not ("fwd", the same job with its guild named; /gos family send, the right-click menu on a
+--     name, the join requests' Send). The receiving officers take it only from a family officer, behind their own key
+--     press or click, through the bans; the sender is told whether an officer of that guild was heard to take it.
+--     Where the channel takes no addon message (WoW: Forever, #466) the job goes as a line of the channel from that
+--     key press or click instead (Family:SayJob), the way the family's /g does, and is read with the same checks.
 --   * THE FAMILY CHANNEL, the alliance's technique (Modules/AllianceLink.lua, GreenWall's): a hidden channel with
 --     a password, "GOSF" .. twelve base-36 characters of the key's hash (Family.ChannelNameFor: 16 of the 31 the
 --     game keeps), its password sixteen more of other hashes of it (Family.ChannelPasswordFor), taken out of every chat frame. Every member carries their own /g there
@@ -41,7 +47,8 @@
 --     session, and once back to somebody new from an officer: the sender's rank, the main officers' threshold, which
 --     nothing reads (a claim never moves it), and, only with the player's consent in Settings › Privacy, the account's characters in the family),
 --     "inv" (the invite job: always behind the branch officer's key press or click, as the asker's request, with the
---     auto-invite on and its filters) and "took" (an officer took a job: the others drop it). The points pool will be another kind. A guild in an alliance too keeps both: one key press's
+--     auto-invite on and its filters), "fwd" (an officer's hand-off by hand: the name and the guild's index, taken only
+--     from a family officer) and "took" (an officer took a job: the others drop it). The points pool will be another kind. A guild in an alliance too keeps both: one key press's
 --     lines are shared between the two channels, and a line heard on both is drawn once (Family.Seen).
 --
 -- HONEST LIMITS: who runs no Guild OS neither sees nor is seen; the key is readable by every member of every
@@ -65,6 +72,8 @@ Family.ID_MAX     = 2147483647
 Family.PREFIX     = "GuildOSFam"   -- 10 bytes, under the game's 16
 Family.PROTO      = "1"
 Family.MSG_MAX    = 255
+Family.LINE_MARK  = "~"     -- a job carried as a line of the channel (Family.JobLine): never the first byte of a /g line
+Family.LINE_KINDS = { fwd = true }   -- the kinds a line may carry (Family:_OnAddon); Modules/FamilyHealth.lua adds "ping"
 Family.CHANNEL_HASH_LEN = 6
 Family.JOIN_GAP   = 15      -- seconds between two joins
 Family.JOIN_RETRY = 20      -- the watchdog
@@ -74,6 +83,7 @@ Family.HI_DELAY   = 25      -- and before saying hello on the channel
 Family.ANSWER_MAX = 4
 Family.ASK_GAP    = 30
 Family.GONE_TELL  = 30 * 86400
+Family.FWD_SAME   = 120     -- seconds a forward of one name from one sender is the same job (it comes two ways)
 Family.SENDER_GAP = 2       -- seconds between two addon messages of one kind from one sender
 Family.HEARD_MAX  = 1000
 Family.ALT_MAX    = 10      -- characters a "hi" names
@@ -86,6 +96,10 @@ Family.DUP_WINDOW = 10      -- seconds a /g line drawn from one channel keeps it
 Family.DUP_MAX    = 200
 Family.HI_REPLY_GAP = 30    -- seconds between two hellos sent back to somebody new
 Family.HI_REPLY_MAX = 5     -- seconds an officer waits, at random, before answering one
+Family.ASK_EVERY  = 600     -- seconds between two asks while no family is held (ADR-0049)
+Family.HAVE_MAX   = 6       -- seconds a member waits, at random, past the officers' ANSWER_MAX, before handing on its copy
+Family.PENDING_TTL = 600    -- seconds a copy that could not be checked yet (roster not in) waits for the roster
+Family.ONLINE_ASK = 20      -- seconds after an officer of ours comes online before asking (their addon loads first)
 Family.NOTICE_OK = { YOU_JOINED = true, YOU_CHANGED = true, YOU_LEFT = true, SUSPENDED = true, THROTTLED = true }
 Family.JOIN_REFUSED = { WRONG_PASSWORD = true, BANNED = true, INVALID_NAME = true, TOO_MANY_CHANNELS = true }
 
@@ -299,6 +313,19 @@ function Family.EncodeMsg(kind, version, gi, rank, fields)
     return out
 end
 
+-- Pure. A message as a line of the family channel, for where the channel takes no addon message (Family:SayJob): its
+-- text behind LINE_MARK, the tabs (a chat line carries none) as LINE_MARK too. No field holds one: a job carries a
+-- name of a character's shape (Family.InviteName) and numbers.
+function Family.JobLine(text)
+    return Family.LINE_MARK .. (tostring(text):gsub("\t", Family.LINE_MARK))
+end
+
+-- Pure. The message a channel line carries (Family.JobLine), or nil: a /g line ("g", "G") or anything else.
+function Family.LineJob(msg)
+    if type(msg) ~= "string" or msg:sub(1, 1) ~= Family.LINE_MARK then return nil end
+    return (msg:sub(2):gsub(Family.LINE_MARK, "\t"))
+end
+
 -- Pure. (kind, version, guild index, rank or nil, fields) of a message, or nil when it is none of ours.
 function Family.DecodeMsg(text)
     if type(text) ~= "string" or #text > Family.MSG_MAX then return nil end
@@ -334,11 +361,26 @@ end
 
 -- What this client's own block says now: (family) when it names one this guild is in, (false) when a block was read
 -- and names none, (nil) when there is no block, or its field is not the contract's (read as saying nothing).
+-- A block that names none ends the family only once a second block, of a later hour, names none too (ADR-0049): a site
+-- that failed to build the family for one poll sends the block without it, and one read of that ended the family for
+-- every member online. Until then it says nothing (nil).
 function Family:SiteFamily()
     local I = GuildOS.CompanionImport
     local block = I and I.GuildBlock and I:GuildBlock()
     if type(block) ~= "table" then return nil end
-    if block.family == nil then return false end
+    local db = GuildOS.db
+    if block.family == nil then
+        if type(db) ~= "table" then return nil end
+        local at, mine = GuildOS.Finite(block.at) or 0, myGuild()
+        local m = type(db.familyMissing) == "table" and db.familyMissing or nil
+        if not m or m.guild ~= mine or type(m.at) ~= "number" or at < m.at then
+            db.familyMissing = { guild = mine, at = at }
+            return nil
+        end
+        if at > m.at then return false end
+        return nil
+    end
+    if type(db) == "table" and db.familyMissing ~= nil then db.familyMissing = nil end
     if self._readOf ~= block.family or self._readGuild ~= myGuild() then
         self._readOf, self._readGuild = block.family, myGuild()
         self._read = Family.Read(block.family, self._readGuild)
@@ -476,6 +518,21 @@ function Family:Sender(sender, gi, rank)
     return g.name, rank
 end
 
+-- Whether a forward's sender is an officer of the family. The main's own threshold where we are the main; a branch
+-- knows none (MainOfficerMax's 1), so a sender of the main may say it (`said`, the job's third field): its rank is
+-- its own word already, and the job still waits for this officer's click. Without it a main officer of rank 2 under
+-- a threshold of 2 could send (CanForward) and every branch dropped the job.
+function Family:ForwardFromOfficer(sender, gi, rank, said)
+    local fam = self:Get()
+    local guild, r = self:Sender(sender, gi, rank)
+    if not (fam and guild) then return false end
+    local max = self:MainOfficerMax()
+    if not self:IsMain() and guild == fam.main then
+        max = math.max(max, int(tonumber(said), 0, Family.RANKS - 1) or 0)
+    end
+    return Family.IsOfficerRank(fam, guild, r, max)
+end
+
 -- Whether a family message's sender is an officer of the family, by the rank Family:Sender gave.
 function Family:IsOfficerByName(sender, gi, rank)
     local guild, r = self:Sender(sender, gi, rank)
@@ -515,10 +572,27 @@ local function goneOf(db)
 end
 Family.GoneOf = goneOf
 
--- Pure. Whether the end `gone` ({ version, key }) covers `fam`: the same key, at that version or older.
+-- Pure. Whether the end `gone` ({ version, key, at? }) covers `fam`: the same key, at that version or older, and, when
+-- both say their block's hour, from a block no newer than the end's (ADR-0049): the site naming the family again after
+-- an end (a poll that failed to build it) brings it back, an old copy of it never does.
 function Family.Ended(gone, fam)
-    return type(gone) == "table" and type(fam) == "table" and gone.key == fam.key
-        and type(fam.version) == "number" and fam.version <= (gone.version or 0)
+    if not (type(gone) == "table" and type(fam) == "table" and gone.key == fam.key
+            and type(fam.version) == "number" and fam.version <= (gone.version or 0)) then
+        return false
+    end
+    local ga, fa = tonumber(gone.at), tonumber(fam.at)
+    return not (ga and fa and fa > ga)
+end
+
+-- Pure. Whether copy `a` ({ key, version, at }) is newer than `b`, as a receiver takes it: with another key, from a
+-- newer block (the same hour: the higher version, the key turned within it); with the same key, a higher version, or
+-- the same one from a newer block. Nothing is newer than itself; anything is newer than no copy.
+function Family.Newer(a, b)
+    if type(a) ~= "table" or type(a.key) ~= "string" then return false end
+    if type(b) ~= "table" or type(b.key) ~= "string" then return true end
+    local av, bv, aa, ba = tonumber(a.version) or 0, tonumber(b.version) or 0, tonumber(a.at) or 0, tonumber(b.at) or 0
+    if a.key ~= b.key then return aa > ba or (aa == ba and av > bv) end
+    return av > bv or (av == bv and aa > ba)
 end
 
 -- Brings the family held up to this client's block. True when it changed.
@@ -529,18 +603,23 @@ function Family:SyncSite()
     if site == nil then return false end
     local held = db.familySite
     if site then
+        local by = GuildOS:IsOfficer() and GuildOS.Compat.PlayerName() or nil
         if type(held) == "table" and sameFamily(held, site) then
             if held.relayed then held.relayed = nil end
             held.at = site.at or held.at
+            held.by = by
             return false
         end
+        site.by = by
         db.familySite = site
         db.familyGone, db.familyGoneOwn, db.familyGoneAt = nil, nil, nil
     else
         if type(held) ~= "table" then return false end
         db.familySite = nil
         if not held.relayed then
-            db.familyGone, db.familyGoneOwn, db.familyGoneAt = { version = held.version, key = held.key }, true, now()
+            -- The end's hour is the first block that named none (SiteFamily): a copy from an older block stays out.
+            local m = type(db.familyMissing) == "table" and db.familyMissing or nil
+            db.familyGone, db.familyGoneOwn, db.familyGoneAt = { version = held.version, key = held.key, at = m and m.at }, true, now()
         end
     end
     self:_Changed()
@@ -563,19 +642,28 @@ function Family:PublishSite()
     if not (gone and db.familyGoneOwn) or now() - (tonumber(db.familyGoneAt) or 0) > Family.GONE_TELL then
         return false
     end
-    SS:Publish("family", "site", { gone = { version = gone.version, key = gone.key } }, { priority = "ALERT" })
+    SS:Publish("family", "site", { gone = { version = gone.version, key = gone.key, at = gone.at } }, { priority = "ALERT" })
     return true
 end
 
--- An officer's relay. Never over this client's own block; checked again (Read, with our guild). The key first: a
--- family with another key than the one held is another family, taken when its block is not older; with the same
--- key an older version, or the same one from an older block, never replaces what is held. An end ({ version, key })
--- ends only a relayed family of that key, at that version or older, and keeps only that key's versions out.
-function Family:_TakeSite(d, sender)
+-- A copy of the family from the guild: an officer's relay ("site", `issuer` nil: the sender is the officer), or a
+-- member handing on the one it holds ("have", ADR-0049: `issuer` is the officer the copy names, d.by). Either way it
+-- counts only when that officer is one on our roster; one that cannot be checked yet (the roster not in, the officers'
+-- threshold not heard yet) waits for the roster (Family:_RetryPending) instead of being lost. Never over this
+-- client's own block; checked again (Read, with our guild). Newer only (Family.Newer); an end ({ version, key, at })
+-- comes only from an officer, ends only a relayed family of that key, at that version or older, from a block no newer.
+function Family:_TakeSite(d, sender, issuer)
     self._siteHeard = clock()
     local db = GuildOS.db
     if type(d) ~= "table" or not db or not GuildOS:StillOnGuildDB() then return false end
-    if type(sender) ~= "string" or not GuildOS:IsOfficerByName(sender) then return false end
+    if type(sender) ~= "string" then return false end
+    local by = issuer or sender
+    if type(by) ~= "string" or by == "" then return false end
+    if issuer and d.gone ~= nil then return false end   -- an end is never handed on
+    if not GuildOS:IsOfficerByName(by) then
+        if d.f ~= nil then self:_Pend(d, sender, issuer) end
+        return false
+    end
     if self:SiteFamily() ~= nil then return false end
     local held = type(db.familySite) == "table" and db.familySite or nil
     if d.gone ~= nil then
@@ -583,7 +671,8 @@ function Family:_TakeSite(d, sender)
         local v = g and int(g.version, 1, Family.ID_MAX)
         local key = g and type(g.key) == "string" and #g.key == Family.KEY_LEN and g.key or nil
         if not (v and key) then return false end
-        local gone = { version = v, key = key }
+        -- An officer of a version before ADR-0049 says no hour: the end then covers the copy it ends, and older.
+        local gone = { version = v, key = key, at = GuildOS.Finite(g.at) or (held and held.at) }
         if not held or not held.relayed or not Family.Ended(gone, held) then return false end
         db.familySite, db.familyGone, db.familyGoneOwn = nil, gone, nil
         self:_Changed()
@@ -592,21 +681,55 @@ function Family:_TakeSite(d, sender)
     local fam = Family.Read(d.f, myGuild())
     if not fam then return false end
     fam.at = GuildOS.Finite(d.at)
-    if Family.Ended(goneOf(db), fam) then return false end
+    local gone = goneOf(db)
+    if Family.Ended(gone, fam) then return false end
     if held then
         if held.key ~= fam.key then
-            if (fam.at or 0) < (held.at or 0) then return false end
+            if not Family.Newer(fam, held) then return false end
         else
             if fam.version < held.version then return false end
             if fam.version == held.version and ((fam.at or 0) < (held.at or 0) or sameFamily(fam, held)) then
+                if sameFamily(fam, held) and not held.by then held.by = by end
                 return false
             end
         end
     end
-    fam.relayed = true
+    if gone and gone.key == fam.key and not db.familyGoneOwn then db.familyGone = nil end
+    fam.relayed, fam.by = true, by
     db.familySite = fam
     self:_Changed()
     return true
+end
+
+-- A copy whose officer could not be checked: kept for PENDING_TTL seconds, one per officer it names, a few at most.
+function Family:_Pend(d, sender, issuer)
+    local by = issuer or sender
+    self._pending = self._pending or {}
+    local list = self._pending
+    for i = #list, 1, -1 do
+        if list[i].by == by or clock() - list[i].t > Family.PENDING_TTL then table.remove(list, i) end
+    end
+    if #list >= 5 then table.remove(list, 1) end
+    list[#list + 1] = { d = d, sender = sender, issuer = issuer, by = by, t = clock() }
+end
+
+-- The roster came in (or changed): the copies waiting for it are checked again. True when one was taken.
+function Family:_RetryPending()
+    local list = self._pending
+    if not list or #list == 0 then return false end
+    self._pending = nil
+    local took = false
+    for _, p in ipairs(list) do
+        if clock() - p.t <= Family.PENDING_TTL then
+            if GuildOS:IsOfficerByName(p.by) then
+                took = self:_TakeSite(p.d, p.sender, p.issuer) or took
+            else
+                self._pending = self._pending or {}
+                table.insert(self._pending, p)
+            end
+        end
+    end
+    return took
 end
 
 -- A member asked at login with the version and block time it holds: an officer whose own block says otherwise
@@ -645,13 +768,75 @@ function Family:Ask()
     end
 end
 
+-- Any member holding a copy newer than the asker's hands it on ("have", ADR-0049), after the officers' moment and a
+-- random one of its own, unless somebody's copy came first. Only a copy that names its officer (`by`): the receiver
+-- checks that officer on its roster. An officer whose own block reads it answers as the site instead (_Answer). An
+-- asker holding a newer copy than ours makes us ask, so it hands its copy on.
+function Family:_Hand(version, at, key)
+    if not (GuildOS.SyncService and GuildOS:StillOnGuildDB()) then return end
+    if GuildOS:IsOfficer() and self:SiteFamily() ~= nil then return end
+    local held = self:Get()
+    local theirs = { key = key, version = tonumber(version) or 0, at = tonumber(at) or 0 }
+    if held and key and Family.Newer(theirs, held) then
+        self:Ask()
+        return
+    end
+    if not (held and type(held.by) == "string" and Family.Newer(held, theirs)) then return end
+    local asked = clock()
+    GuildOS.Compat.After(Family.ANSWER_MAX + math.random() * Family.HAVE_MAX, function()
+        if (self._siteHeard or -1) >= asked then return end
+        local cur = self:Get()
+        if not (cur and type(cur.by) == "string") then return end
+        GuildOS.SyncService:Publish("family", "have", { f = cur, at = cur.at, by = cur.by })
+    end)
+end
+
 function Family:OnSync(env, sender)
     local d = env and env.data
     if type(d) ~= "table" or not GuildOS:StillOnGuildDB() then return end
     if env.act == "site" then
         self:_TakeSite(d, sender)
+    elseif env.act == "have" then
+        if type(d.by) == "string" and d.by ~= "" and d.gone == nil then self:_TakeSite(d, sender, d.by) end
+        self._siteHeard = clock()
     elseif env.act == "ask" then
-        self:_Answer(d.version, d.at, type(d.key) == "string" and d.key or nil)
+        local key = type(d.key) == "string" and d.key or nil
+        self:_Answer(d.version, d.at, key)
+        self:_Hand(d.version, d.at, key)
+    end
+end
+
+-- Pure. The name in the game's "<name> has come online." (`fmt`, ERR_FRIEND_ONLINE_SS: the name may be in it twice, a
+-- link and its text), or nil.
+function Family.OnlineName(msg, fmt)
+    if type(msg) ~= "string" or type(fmt) ~= "string" or not fmt:find("%s", 1, true) then return nil end
+    local pat = "^" .. fmt:gsub("[%^%$%(%)%.%[%]%*%+%-%?]", "%%%0"):gsub("%%s", "(.-)") .. "$"
+    local ok, name = pcall(string.match, msg, pat)
+    return ok and type(name) == "string" and name ~= "" and name or nil
+end
+
+-- While no family is held: an officer of ours coming online is asked a moment later, once its addon has loaded.
+function Family:_OnOnline(msg)
+    if self:Active() or not GuildOS.db then return false end
+    local name = Family.OnlineName(msg, _G.ERR_FRIEND_ONLINE_SS)
+    if not (name and GuildOS:IsOfficerByName(name)) then return false end
+    GuildOS.Compat.After(Family.ONLINE_ASK, function()
+        if not Family:Active() then GuildOS:SafeCall(Family.Ask, Family) end
+    end)
+    return true
+end
+
+-- The roster came in or changed: copies waiting for it are checked; the first roster of the session, with no family
+-- held, asks again (the login's ask may have been answered before anybody read as an officer).
+function Family:_OnRoster()
+    if not GuildOS.db or (GetNumGuildMembers and GetNumGuildMembers() or 0) == 0 then return end
+    self:_RetryPending()
+    if not self._rosterSeen then
+        self._rosterSeen = true
+        if not self:Active() and self._askedAt then
+            self._askedAt = nil
+            self:Ask()
+        end
     end
 end
 
@@ -796,6 +981,11 @@ function Family:Throttled()
     return self._throttledAt ~= nil and clock() - self._throttledAt < Family.THROTTLE_HOLD
 end
 
+-- Read-only, for the Family tab (Modules/FamilyHealth.lua): the channel's refusal in force, { name, reason, t }, or nil.
+function Family:JoinError()
+    return self._joinError
+end
+
 -- The server's notices about our channel: a refusal is kept (and said once), "throttled" holds the sending.
 function Family:_OnNotice(notice, channel)
     local name = self:ChannelName()
@@ -915,6 +1105,8 @@ function Family:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseNa
     if GuildOS.Compat.IsSecret(msg, author) or type(msg) ~= "string" or type(author) ~= "string" then return end
     local Link = link()
     if Link.IsMe(author) then return end
+    local job = Family.LineJob(msg)
+    if job then return self:_OnAddon(job, author, true) end
     self.stats.heard = self.stats.heard + 1
     local kind, code, text, said = Link.Decode(msg)
     local guild = kind == "G" and self:LineGuild(code, said)
@@ -973,18 +1165,32 @@ function Family:OnMessage(kind, fn)
     if type(kind) == "string" and type(fn) == "function" then self.handlers[kind] = fn end
 end
 
+-- (family, our guild's name in it, the channel's index, its name) when a message may go on the channel now, else nil
+-- and why: "channel" (not in it), "throttled" (the server said too fast), "lockdown" (the game holds chat now),
+-- "addon" (this client's channel takes no addon message: WoW: Forever, Compat.ChannelAddonOK) or "held" (a refusal
+-- holds the timer sends, Compat.ChannelHeld). What Family:Send checks, asked before too by what must say honestly
+-- whether it went (Family:Forward).
+function Family:_SendReady()
+    local fam, mine = self:Get(), self:Mine()
+    local index = mine and self:ChannelIndex()
+    if not index then return nil, "channel" end
+    if self:Throttled() then return nil, "throttled" end
+    local Compat = GuildOS.Compat
+    if Compat.InChatLockdown and Compat.InChatLockdown() then return nil, "lockdown" end
+    local name = self:ChannelName()
+    if not Compat.ChannelAddonOK() then return nil, "addon" end
+    if Compat.ChannelHeld(name) then return nil, "held" end
+    return fam, mine, index, name
+end
+
 -- Says a message of `kind` on the channel (an addon message: it may go from a timer). Whether it went. Never on
--- WoW: Forever unless /gos debug probe channel measured it working (Compat.ChannelAddonOK), nor while a refusal of
+-- WoW: Forever unless the channel probe (by itself once a build, Probe:AutoChannel) measured it working (Compat.ChannelAddonOK), nor while a refusal of
 -- the channel holds it (Compat.ChannelHeld, #466). `prio`: BULK by default, a message the next tick says again and
 -- that is never retried; a one-shot job ("inv", "took") goes NORMAL, retried after a channel throttle.
 function Family:Send(kind, fields, prio)
-    local fam, mine = self:Get(), self:Mine()
-    local index = mine and self:ChannelIndex()
-    if not index or self:Throttled() then return false end
+    local fam, mine, index, name = self:_SendReady()
+    if not fam then return false end
     local Compat = GuildOS.Compat
-    local name = self:ChannelName()
-    if not Compat.ChannelAddonOK() or Compat.ChannelHeld(name) then return false end
-    if Compat.InChatLockdown and Compat.InChatLockdown() then return false end
     local _, gi = Family.GuildOf(fam, mine)
     local _, _, rank = GetGuildInfo("player")
     GuildOS.Compat.SendAddonMessage(Family.PREFIX, Family.EncodeMsg(kind, fam.version, gi, rank, fields),
@@ -993,11 +1199,27 @@ function Family:Send(kind, fields, prio)
     return true
 end
 
-function Family:_OnAddon(text, sender)
+-- A job said as a line of the channel from a key press (Family:SayJob), where the channel takes no addon message:
+-- only "fwd", then held to the same checks as the addon message.
+function Family:SayJob(kind, fields)
+    local fam, mine = self:Get(), self:Mine()
+    local index = mine and self:ChannelIndex()
+    if not (fam and index) then return false end
+    local _, gi = Family.GuildOf(fam, mine)
+    local _, _, rank = GetGuildInfo("player")
+    if not GuildOS.Compat.SendChannelMessage(Family.JobLine(Family.EncodeMsg(kind, fam.version, gi, rank, fields)), index) then
+        return false
+    end
+    self.stats.msgs = self.stats.msgs + 1
+    return true
+end
+
+-- `line`: the message came as a line of the channel (Family.LineJob), where only "fwd" is taken.
+function Family:_OnAddon(text, sender, line)
     if type(sender) ~= "string" or link().IsMe(sender) then return end
     local fam = self:Get()
     local kind, version, gi, rank, fields = Family.DecodeMsg(text)
-    if not fam or not kind or version ~= fam.version then
+    if not fam or not kind or version ~= fam.version or (line and not Family.LINE_KINDS[kind]) then
         self.stats.msgDropped = self.stats.msgDropped + 1
         return
     end
@@ -1279,22 +1501,48 @@ function Family:KnownMainOfficer(sender)
     return r ~= nil and self:IsOfficer(self._mineEntry, r)
 end
 
--- The job on a branch officer's client: only to the branch that takes newcomers now, from somebody of the main whose
--- rank (their word) is an officer's, a name of a character's shape, and only where this character may invite and the
--- auto-invite is on (Recruitment:FamilyInvite: its filters, never without this officer's key press or click). The
--- first officer who takes it tells the others ("took").
-function Family:_OnInvite(sender, guild, _rank, fields)
-    local branch, main = Family.Recruit(self:Get())
-    local name = Family.InviteName(fields[1])
-    if not branch or branch ~= self._mineEntry or guild ~= main or not name then return end
-    -- No rank test (#449 review): on a branch the main's officer threshold is not known (only 1 is assumed), and the
-    -- claim is anybody's word anyway; the job is a request the branch officer accepts with a key press or a click.
+-- The job on an officer's client of the guild it is for. Two kinds share it:
+--   * "inv", the automatic hand-off (Family:HandOff): only to the branch that takes newcomers now, from somebody of the
+--     full main whose rank (their word) is an officer's. No rank test (#449 review): on a branch the main's officer
+--     threshold is not known (only 1 is assumed), and the claim is anybody's word anyway.
+--   * "fwd", an officer's manual hand-off (Family:Forward): to the guild the job names, main or branch, whether the main
+--     is full or not, and only from a sender Family:IsOfficerByName calls an officer of the family (our roster's rank
+--     for one of ours, the main's rule through `ranks` for another guild's claim). Never from our own guild: an
+--     officer of ours invites by themselves. A kind of its own, so a client that knows only "inv" never reads a job
+--     meant for another guild as one for the branch that takes newcomers; it drops "fwd" as an unknown kind.
+-- Either way a name of a character's shape, and only where this character may invite and the auto-invite is on
+-- (Recruitment:FamilyInvite: its filters and the bans, the guild's own and the alliance's, never without this
+-- officer's key press or click). The first officer who takes it tells the others ("took").
+function Family:_OnInvite(sender, guild, rank, fields, gi, forward)
+    local fam = self:Get()
+    local name = Family.InviteName(fields and fields[1])
+    if not fam or not name then return end
+    local asker = link().Speaker(sender)
+    local from
+    if forward then
+        local target = fam.guilds[tonumber(fields[2]) or 0]
+        if not target or target.name ~= self._mineEntry or guild == self._mineEntry then return end
+        if not self:ForwardFromOfficer(sender, gi, rank, fields[3]) then return end
+        -- The same job comes twice, as an addon message and as a line (Family:Forward): taken once.
+        local t, slot = clock(), link().Speaker(sender) .. "\0" .. name:lower()
+        self._fwdSeen = self._fwdSeen or {}
+        if self._fwdSeen[slot] and t - self._fwdSeen[slot] < Family.FWD_SAME then return end
+        self._fwdSeenN = (self._fwdSeenN or 0) + 1
+        if self._fwdSeenN > Family.HEARD_MAX then self._fwdSeen, self._fwdSeenN = {}, 1 end
+        self._fwdSeen[slot] = t
+        from = guild
+        asker = asker .. " (" .. guild .. ")"
+    else
+        local branch, main = Family.Recruit(fam)
+        if not branch or branch ~= self._mineEntry or guild ~= main then return end
+        from = main
+        if self:KnownMainOfficer(sender) then asker = asker .. " (" .. main .. ")" end
+    end
     if not (CanGuildInvite and CanGuildInvite()) then return end
     local R = GuildOS.Recruitment
     if not (R and R.FamilyInvite) then return end
-    local asker = link().Speaker(sender)
-    if self:KnownMainOfficer(sender) then asker = asker .. " (" .. main .. ")" end
-    R:FamilyInvite(GuildOS:SenderName(name) or name, main, asker, function() Family:Send("took", { name }, "NORMAL") end)
+    R:FamilyInvite(GuildOS:SenderName(name) or name, from, asker, function() Family:Send("took", { name }, "NORMAL") end,
+        forward)
 end
 
 -- Another officer of ours took a job: off this client's queue. Only from our own roster (Family:Sender) at an
@@ -1304,6 +1552,236 @@ function Family:_OnTook(sender, guild, _, fields)
     if not name or guild ~= self._mineEntry or not GuildOS:IsOfficerByName(sender) then return end
     local R = GuildOS.Recruitment
     if R and R.FamilyTaken then R:FamilyTaken(GuildOS:SenderName(name) or name) end
+end
+
+----------------------------------------------------------------------
+-- Sending a player to another guild of the family, by hand
+----------------------------------------------------------------------
+-- The hand-off above happens by itself, and only while the main is full. A family officer may also send anybody to
+-- any other guild of the family (the main included), whenever: the player asked in the main and the branch has room,
+-- a friend wants to be with theirs in the branch, the join request reached the wrong guild. The same job travels the
+-- same way, as "fwd" (Family:_OnInvite), and the officers of that guild invite with their key press or click.
+-- Entry points: /gos family send <name> [guild], the game's right-click menu on a name (Compat.ModifyPlayerMenus,
+-- where the client has the menu system that takes it), and the join requests' Send button (UI/JoinRequests.lua).
+
+-- Whether this character may send a player to another guild of the family: a family is in force and our rank is an
+-- officer's of the family (Family:IsOfficer, the main's rule through `ranks`).
+function Family:CanForward()
+    local fam = self:Get()
+    if not fam then return false end
+    local _, _, rank = GetGuildInfo("player")
+    return self:IsOfficer(self._mineEntry, rank)
+end
+
+-- The family's guilds other than ours, in the list's order (the main first): names.
+function Family:OtherGuilds()
+    local out = {}
+    for _, g in ipairs(self:Guilds()) do
+        if g.name ~= self._mineEntry then out[#out + 1] = g.name end
+    end
+    return out
+end
+
+-- Pure. The guild a forward goes to: `want` when it names another guild of the family than `mine` (nil when it names
+-- none, or ours); with no `want`, the branch taking newcomers while the main is full (recruitTo), else the one the
+-- site marks as taking newcomers (`recruits`), else the branch with the most room (cap - members, both known, some
+-- left), else the first other guild of the list.
+function Family.ForwardTarget(fam, mine, want)
+    if type(fam) ~= "table" or type(fam.guilds) ~= "table" then return nil end
+    local function other(g) return g and g.name ~= mine and g.name or nil end
+    if want ~= nil then return other(Family.GuildOf(fam, want)) end
+    local to = other(Family.GuildOf(fam, Family.Recruit(fam)))
+    if to then return to end
+    local best, room, first
+    for _, g in ipairs(fam.guilds) do
+        if g.name ~= mine then
+            first = first or g.name
+            if g.recruits then return g.name end
+            local left = not g.main and g.members and g.cap and g.cap - g.members or nil
+            if left and left > 0 and (not room or left > room) then best, room = g.name, left end
+        end
+    end
+    return best or first
+end
+
+-- Pure. "/gos family send"'s words: (name, guild or nil). The guild is the longest run of last words that names a
+-- guild of the family (guild names have spaces, and so do WoW: Forever's characters, "Ana Lima"). With none, a name
+-- is one word (two on a client of surnames) and what follows is a guild the family does not have: returned as the
+-- guild, so Family:Forward says so instead of reading it as part of the name.
+function Family.ParseSend(fam, text, surnames)
+    local words = {}
+    for w in tostring(text or ""):gmatch("%S+") do words[#words + 1] = w end
+    if #words == 0 then return nil end
+    for k = 1, #words - 1 do
+        local guild = table.concat(words, " ", k + 1)
+        local g = Family.GuildOf(fam, guild)
+        if g then return table.concat(words, " ", 1, k), g.name end
+    end
+    local n = surnames and math.min(2, #words) or 1
+    local rest = #words > n and table.concat(words, " ", n + 1) or nil
+    return table.concat(words, " ", 1, n), rest
+end
+
+-- The officer's switch, this character's (GuildOSDB.familyWhisper[character]): whether a forward whispers the player
+-- where they go. Ticked where the send happens (the join requests' Send menu, the right-click menu, /gos family send
+-- -w | -nw) and in Settings › Chat. OFF by default: the officer may want to tell them in their own words. Before it was
+-- per character, the guild's switch (db.familyPrefs.forwardWhisper) said it: still read until this character sets its own.
+local function charKey() return GuildOS:GetPlayerKey(GuildOS.Compat.PlayerName(), GuildOS:RealmName()) end
+function Family:ForwardWhispers()
+    local per = type(GuildOSDB) == "table" and type(GuildOSDB.familyWhisper) == "table" and GuildOSDB.familyWhisper[charKey()]
+    if per ~= nil then return per == true end
+    local db = GuildOS.db
+    return db ~= nil and type(db.familyPrefs) == "table" and db.familyPrefs.forwardWhisper == true
+end
+
+function Family:SetForwardWhispers(on)
+    if type(GuildOSDB) ~= "table" then return end
+    GuildOSDB.familyWhisper = type(GuildOSDB.familyWhisper) == "table" and GuildOSDB.familyWhisper or {}
+    GuildOSDB.familyWhisper[charKey()] = on and true or false
+end
+
+-- The officers' own whisper text (Settings › Chat), the guild's: nil for the default. %s is our guild, then the guild
+-- the player goes to.
+Family.WHISPER_MAX = 200
+function Family:WhisperTemplate()
+    local db = GuildOS.db
+    local t = db and type(db.familyPrefs) == "table" and db.familyPrefs.whisperText
+    return type(t) == "string" and t ~= "" and t or nil
+end
+
+function Family:SetWhisperTemplate(text)
+    local db = GuildOS.db
+    if not db then return end
+    db.familyPrefs = type(db.familyPrefs) == "table" and db.familyPrefs or {}
+    text = type(text) == "string" and strtrim((text:gsub("[|%c]", ""))) or ""
+    db.familyPrefs.whisperText = text ~= "" and GuildOS:CutBytes(text, Family.WHISPER_MAX) or nil
+end
+
+-- Pure. The whisper from a template: each %s takes the next of (mine, target), %% is a percent sign, any other % stays
+-- as typed (an officer's text never breaks a format). Never a bar, nothing past the game's 255 bytes.
+function Family.WhisperText(tpl, mine, target)
+    local args, i = { tostring(mine or ""), tostring(target or "") }, 0
+    local out = tostring(tpl or ""):gsub("%%(.?)", function(c)
+        if c == "s" then i = i + 1; return args[i] or "" end
+        if c == "%" then return "%" end
+        return "%" .. c
+    end)
+    return GuildOS:CutBytes((out:gsub("[|%c]", "")), 255)
+end
+
+-- What a forward whispers the player: the officers' text, else the default (that ours is full, where it is).
+function Family:WhisperFor(target)
+    local fam, mine = self:Get(), self._mineEntry
+    local tpl = self:WhisperTemplate()
+    if not tpl then
+        tpl = (fam and fam.full and mine == fam.main and target ~= fam.main)
+            and L["Hi! %s is full, so I've passed your request to %s; an officer there will invite you."]
+            or L["Hi! I've passed your request from %s to %s, a guild of the same family; an officer there will invite you."]
+    end
+    return Family.WhisperText(tpl, mine, target)
+end
+
+-- Sends `name` to `toGuild`'s officers (Family.ForwardTarget's default when nil): a job on the family channel they
+-- accept with a key press or a click. Only a family officer, from a click or a typed command: where the channel takes
+-- no addon message (WoW: Forever) the job is a line of the channel inside that key press (Family:SayJob). The officer
+-- is told what happened, honestly: sent and who of that guild was heard, sent with nobody of it heard (then that who
+-- is online cannot be told, never that nobody is), or not sent and why
+-- (not in the channel, the channel too busy, chat held by the game). Whether the job went.
+-- `whisper`: true or false for this send (and remembered, Family:SetForwardWhispers), nil for the switch as it is.
+function Family:Forward(name, toGuild, whisper)
+    local fam = self:Get()
+    if not fam then
+        GuildOS:Print(L["This guild is in no family."])
+        return false
+    end
+    if not self:CanForward() then
+        GuildOS:Print(L["Only an officer of the family can send a player to another guild of it."])
+        return false
+    end
+    local full = Family.InviteName(type(name) == "string" and strtrim(name) or nil)
+    if not full then
+        GuildOS:Print(string.format(L["%s is not a character's name."], (tostring(name or ""):gsub("[|%c]", ""))))
+        return false
+    end
+    local target = Family.ForwardTarget(fam, self._mineEntry, toGuild)
+    if not target then
+        GuildOS:Print(string.format(L["No other guild of the family is called %s. The family: %s."], (tostring(toGuild or "?"):gsub("[|%c]", "")),
+            table.concat(self:OtherGuilds(), ", ")))
+        return false
+    end
+    local _, ti = Family.GuildOf(fam, target)
+    -- One message of a kind from one sender every SENDER_GAP, or the others drop it (Family:_OnAddon): a second name
+    -- sent at once waits its turn. Whether the channel takes it is known now; the wait cannot change that much.
+    local ready, why = self:_SendReady()
+    local t = clock()
+    local wait = math.max(0, (self._fwdNext or 0) - t)
+    local sent = false
+    -- The main's officer threshold as this client knows it: a branch's officers read it from the job (Family:_OnInvite).
+    local job = { full, ti, self:MainOfficerMax() }
+    if ready then
+        sent = true
+        self._fwdNext = t + wait + Family.SENDER_GAP + 0.5
+        -- Always from a timer, never inside the click or command: Compat.ChannelAddonOK vouches for a timer's addon
+        -- message on the channel, and on WoW: Forever /gos debug probe channel measured the command's not sent while
+        -- the timer's came back (GuildOSDB.probeChannel { click = false, heard = { timer = true } }).
+        GuildOS.Compat.After(wait, function() Family:Send("fwd", job, "NORMAL") end)
+        -- And the line from this key press too: the probe only heard the sender's OWN timer message come back, and in
+        -- game (v2.9.21) an officer of the other guild never got a job sent that way. The line reaches every client
+        -- the family's /g reaches; the receiver takes one of the two (Family:_OnInvite).
+        if wait == 0 then self:SayJob("fwd", job) end
+    elseif why == "addon" or why == "held" then
+        -- A line of the channel goes from this key press or click only: it cannot wait for the sender's gap.
+        if wait > 0 then
+            why = "throttled"
+        elseif self:SayJob("fwd", job) then
+            sent = true
+            self._fwdNext = t + Family.SENDER_GAP + 0.5
+        else
+            why = "lockdown"
+        end
+    end
+    local shown = GuildOS:SenderName(full) or full
+    local heard = self:OfficersHeard(target, 3)
+    if not sent and why == "throttled" then
+        GuildOS:Print(string.format(L["%s could not be sent: the family channel is busy. Try again in a few seconds."], shown))
+    elseif not sent and why == "lockdown" then
+        GuildOS:Print(string.format(L["%s could not be sent: the game is holding chat messages right now (combat or an encounter). Try again in a moment, or ask an officer of %s to invite them."],
+            shown, target))
+    elseif not sent then
+        GuildOS:Print(string.format(L["%s could not be sent: this character is not in the family channel (/gos family join). Ask an officer of %s to invite them."],
+            shown, target))
+    elseif #heard > 0 then
+        GuildOS:Print(string.format(L["Sent %s to %s's officers (%s)."], shown, target, table.concat(heard, ", ")))
+    else
+        -- Nobody of that guild heard is no proof nobody is on: their hellos go only where their own client's channel
+        -- takes addon messages (Compat.ChannelAddonOK, measured per client on WoW: Forever), and a sent job reached
+        -- the player before while this said "no officer online". So never "nobody online": only that it cannot be told.
+        GuildOS:Print(string.format(L["Sent %s to %s's officers on the family channel. This client cannot tell which of them are online: if nobody invites them, ask an officer of %s."],
+            shown, target, target))
+    end
+    if whisper ~= nil then self:SetForwardWhispers(whisper) end
+    -- From this click or key press, never a timer: WoW: Forever drops a chat line an addon sends from one (#61).
+    if sent and self:ForwardWhispers() then
+        local reply = self:WhisperFor(target)
+        local to = GuildOS:WhisperTarget(full)
+        local Q = GuildOS.WhisperQueue
+        if Q and Q.SendNow then Q:SendNow(to, reply) else GuildOS.Compat.SendWhisper(reply, to) end
+    end
+    return sent
+end
+
+-- The right-click menu's entry (Compat.ModifyPlayerMenus): "Send to family guild", one line a guild. Nothing for a
+-- member, with no family, or for a name a job could not carry.
+function Family:_PlayerMenu(name)
+    if not (name and self:Active() and self:CanForward() and Family.InviteName(name)) then return nil end
+    local items = {}
+    for _, g in ipairs(self:OtherGuilds()) do
+        items[#items + 1] = { text = g, func = function() Family:Forward(name, g) end }
+    end
+    items[#items + 1] = { text = L["Whisper the player where they go"],
+                          check = { get = function() return Family:ForwardWhispers() end,
+                                    set = function(on) Family:SetForwardWhispers(on) end } }
+    return { title = L["Send to family guild"], items = items }
 end
 
 ----------------------------------------------------------------------
@@ -1322,6 +1800,8 @@ function Family:StatusReport(at)
             what = "names another guild's"
         elseif site == false then
             what = "names none"
+        elseif type(block) == "table" and block.family == nil then
+            what = "names none once (the family ends only if a later block names none too)"
         elseif type(block) == "table" and block.family ~= nil then
             -- There and refused (Family.Read): say what the addon needs, never the key.
             local f = type(block.family) == "table" and block.family or nil
@@ -1342,15 +1822,16 @@ function Family:StatusReport(at)
             .. (g.members and string.format(" %d/%s", g.members, tostring(g.cap or "?")) or "")
     end
     out[#out + 1] = string.format("family: %s · source: %s · version %d%s", table.concat(names, " · "),
-        fam.relayed and "relay" or "site", fam.version,
+        fam.relayed and ("relay" .. (type(fam.by) == "string" and (" of " .. fam.by) or "")) or "site", fam.version,
         fam.full and (" · full, recruits to " .. tostring(fam.recruitTo or "-")) or "")
     local index, e = self:ChannelIndex(), self._joinError
     local held, left = GuildOS.Compat.ChannelHeld(self:ChannelName())
     out[#out + 1] = string.format("channel: %s · joined: %s%s%s", tostring(self:ChannelName()), index and ("yes (#"
         .. index .. ")") or "no", e and (" · refused: " .. e.reason) or "",
         held and string.format(" · messages held %ds", math.ceil(left)) or "")
-    local off = link() and link().ChannelOffNote and link().ChannelOffNote()
-    if off then out[#out + 1] = off end
+    -- The automatic channel check (Probe:AutoChannel): on, pending or off and why, always said (#535).
+    local check = link() and link().ChannelCheckText and link().ChannelCheckText()
+    if check then out[#out + 1] = check end
     local s = self.stats
     if link().SharedPress and link().SharedPress() then
         out[#out + 1] = "one channel line a key press (probed): each /g goes on the family's channel or the alliance's, in turn"
@@ -1382,21 +1863,45 @@ function Family:HandleCommand(args)
             self:Rejoin()
             GuildOS:Print(L["Joining the family channel..."])
         end
+    elseif verb == "send" then
+        -- /gos family send <name> [guild]: an officer's hand-off by hand (Family:Forward).
+        local whisper
+        rest = (" " .. (rest or "") .. " "):gsub("%s%-(n?)w%f[%s]", function(n) whisper = n == ""; return " " end)
+        local name, guild = Family.ParseSend(self:Get(), rest, GuildOS.Client.has.surnames)
+        if not name then
+            GuildOS:Print(L["Usage: /gos family send <name> [guild] [-w | -nw]"])
+        else
+            self:Forward(name, guild, whisper)
+        end
     elseif verb == "status" or verb == "" then
         for _, line in ipairs(self:StatusReport()) do GuildOS:Print(line) end
     else
-        GuildOS:Print(L["Usage: /gos family [status | join | gchat on|off]"])
+        GuildOS:Print(L["Usage: /gos family [status | join | gchat on|off | send <name> [guild]]"])
     end
 end
 
 ----------------------------------------------------------------------
 -- Lifecycle
 ----------------------------------------------------------------------
+-- The watchdog (every JOIN_RETRY seconds): the channel, the hello, and while no family is held an ask now and then.
+function Family:_Tick()
+    if not GuildOS.db then return end
+    GuildOS:SafeCall(Family.EnsureJoined, Family)
+    if not Family._hiSaid then GuildOS:SafeCall(Family.SayHi, Family) end
+    -- No family held: the guild is asked again now and then (ADR-0049).
+    if Family._askedAt and not Family:Active() and clock() - Family._askedAt >= Family.ASK_EVERY then
+        GuildOS:SafeCall(Family.Ask, Family)
+    end
+end
+
 function Family:Initialize()
     pcall(GuildOS.Compat.RegisterAddonPrefix, Family.PREFIX)
     self:OnMessage("hi", function(...) Family:_OnHi(...) end)
     self:OnMessage("inv", function(...) Family:_OnInvite(...) end)
+    self:OnMessage("fwd", function(sender, guild, rank, fields, gi) Family:_OnInvite(sender, guild, rank, fields, gi, true) end)
     self:OnMessage("took", function(...) Family:_OnTook(...) end)
+    -- "Send to family guild" on a player's name, where the client's menus take it (Compat.ModifyPlayerMenus).
+    GuildOS.Compat.ModifyPlayerMenus(function(name) return Family:_PlayerMenu(name) end)
     -- A notice may come with no base name (arg9 empty, #466): then the "5. Name" of arg4 says whose it is.
     local function hide(_, _, _, _, _, chanString, _, _, _, _, chanBaseName)
         if (chanBaseName == nil or chanBaseName == "") and type(chanString) == "string"
@@ -1411,7 +1916,8 @@ function Family:Initialize()
     end
     local f = CreateFrame("Frame")
     for _, event in ipairs({ "CHAT_MSG_CHANNEL", "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_LEAVE", "CHAT_MSG_ADDON",
-                              "CHAT_MSG_SYSTEM", "CHANNEL_UI_UPDATE", "PLAYER_ENTERING_WORLD", "PLAYER_GUILD_UPDATE" }) do
+                              "CHAT_MSG_SYSTEM", "CHANNEL_UI_UPDATE", "PLAYER_ENTERING_WORLD", "PLAYER_GUILD_UPDATE",
+                              "GUILD_ROSTER_UPDATE" }) do
         GuildOS.Compat.RegisterEvent(f, event)
     end
     f:SetScript("OnEvent", function(_, event, ...)
@@ -1440,7 +1946,11 @@ function Family:Initialize()
             GuildOS:SafeCall(function() Family:_OnNotice(notice, (base ~= nil and base ~= "") and base or channelString) end)
         elseif event == "CHAT_MSG_SYSTEM" then
             local msg = ...
-            if GuildOS.Compat.IsSecret(msg) or not Family._chan then return end
+            if GuildOS.Compat.IsSecret(msg) then return end
+            if not Family._chan or not Family:Active() then
+                GuildOS:SafeCall(function() Family:_OnOnline(msg) end)
+            end
+            if not Family._chan then return end
             GuildOS:SafeCall(function() Family:_OnSystem(msg) end)
         elseif event == "PLAYER_GUILD_UPDATE" then
             -- Another guild now (#471): the old one's family is not in force (Get), and its channel goes at once.
@@ -1448,6 +1958,8 @@ function Family:Initialize()
                 Family._mineOf, Family._chanFor = nil, nil
                 GuildOS:SafeCall(Family.LeaveStale, Family)
             end
+        elseif event == "GUILD_ROSTER_UPDATE" then
+            GuildOS:Coalesce("family.roster", Family.UI_GAP, function() GuildOS:SafeCall(Family._OnRoster, Family) end)
         elseif event == "CHANNEL_UI_UPDATE" then
             GuildOS:Coalesce("family.join", Family.UI_GAP, function() GuildOS:SafeCall(Family.EnsureJoined, Family) end)
         elseif not Family._started then
@@ -1462,12 +1974,7 @@ function Family:Initialize()
             GuildOS.Compat.After(Family.HI_DELAY, function() GuildOS:SafeCall(Family.SayHi, Family) end)
         end
     end)
-    GuildOS.Compat.NewTicker(Family.JOIN_RETRY, function()
-        if GuildOS.db then
-            GuildOS:SafeCall(Family.EnsureJoined, Family)
-            if not Family._hiSaid then GuildOS:SafeCall(Family.SayHi, Family) end
-        end
-    end)
+    GuildOS.Compat.NewTicker(Family.JOIN_RETRY, function() Family:_Tick() end)
     if GuildOS.SyncService then
         GuildOS.SyncService:On("family", function(env, sender) Family:OnSync(env, sender) end)
     end

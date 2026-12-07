@@ -2,6 +2,109 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.13.0] - 2026-12-07
+
+### Added
+- Officers can promote a core's guest to member; on a Discord-linked core the request goes to the site and applies after the next sync
+
+
+## [2.12.0] - 2026-12-07
+
+### Added
+- You can turn off the join, leave and alt popups per character in Settings > Profile > Popups or with /gos popups (#539)
+
+
+## [2.11.5] - 2026-12-07
+
+### Fixed
+- WoW: Forever: the raid countdown now ends at the real opening, 9 December at 23:00 UTC (the same moment in every region).
+- WoW: Forever: Onyxia's attunement is labelled Tier 1.
+- WoW: Forever: the attunement tracker also shows who holds the Brooch of the Wardens (Barrow Deeps), the Seal of Ascension (UBRS), the Skeleton Key (Scholomance), the Crescent Key (Dire Maul) and the Shadowforge Key (BRD).
+
+
+## [2.11.4] - 2026-12-07
+
+### Fixed
+- GuildOS's hidden channels no longer take /2 or /3 from Trade, LocalDefense or General after entering a city or a loading screen; they are moved after the game's channels automatically.
+- The channel probe no longer leaves a saved channel behind that could come back first at the next login.
+
+
+## [2.11.3] - 2026-12-07
+
+### Fixed
+- The welcome popup now closes when another officer's welcome appears in guild chat, typed or sent by the addon, on any client version.
+- On WoW: Forever the welcome popup waits a few seconds and does not appear if someone already welcomed the new member.
+
+
+## [2.11.2] - 2026-12-07
+
+### Fixed
+- Family and alliance channels on WoW: Forever: Guild OS checks by itself, once per game version, whether background messages can go, so officers no longer need to type a debug command to send their hello and invite requests.
+- /gos family status and the Family tab show the hidden channel check as on, pending or off, with the reason.
+
+
+## [2.11.1] - 2026-12-06
+
+### Fixed
+- Family chat channel: members now pass the family's channel on to each other, so a character joins it without an officer with the companion online.
+- Family chat channel: a brief site hiccup no longer makes everyone leave the channel, and characters that were stuck outside it rejoin.
+- Family chat channel: with no family known, Guild OS asks the guild again every 10 minutes and when an officer comes online.
+
+
+## [2.11.0] - 2026-12-06
+
+### Added
+- New Family tab: each family guild's members, officers, versions and alerts, at a glance.
+- Family tab: see the family channel status and rejoin it, and test which officers answer.
+- Family tab: log of forwarded recruits (sent, taken, invited, lost).
+
+
+## [2.10.2] - 2026-12-06
+
+### Fixed
+- Guild family: a player sent to another family guild now reaches its officers on WoW: Forever even when the sender's channel probe passed, when their auto-invite is off, or when the sender is a main officer below the default rank
+- Guild family: officers can whisper the player where they are sent (a checkbox at Send, in the right-click menu, or /gos family send -w), with their own text in Settings › Chat
+
+
+## [2.10.1] - 2026-12-06
+
+### Fixed
+- Calendar: players who were offline when others signed up now receive those signups when the event catches up at login.
+
+
+## [2.10.0] - 2026-12-06
+
+### Added
+- WoW: Forever bulk actions: Next (or F8) now promotes, demotes or removes several members per press
+- Bulk actions: choose the key for Next (F6 to F12, or off) in the Bulk actions panel
+- Bulk actions: if the game blocks a press, a copy box shows each member's line to copy and moves on by itself
+
+
+## [2.9.21] - 2026-12-06
+
+### Fixed
+- WoW: Forever: family officers can send a player to another guild of the family again (right-click, join requests' Send, /gos family send); the send now always goes from a timer, with a hidden-channel fallback where the channel takes no addon messages
+- Family send: failure messages say the real reason, and a successful send no longer claims no officer is online when the addon cannot know
+
+
+## [2.9.20] - 2026-12-05
+
+### Other
+- Fixed: the loot table's "Your roll" now shows a button for every answer of a custom loot rule, by its label, and a player under the minimum EP shows "PR —" instead of a huge negative number.
+
+
+## [2.9.19] - 2026-12-05
+
+### Other
+- Guild family: an officer can now send any player to another guild of the family, full main or not, from the right-click menu on their name (where the game client allows it), the Send button on a join request, or /gos family send <name> [guild]; that guild's officers get the invite to accept, and the officer is told whether any of them is online.
+
+
+## [2.9.18] - 2026-12-02
+
+### Other
+- Fixed: a calendar event now reaches guild members who were offline when it was created, the next time they log in.
+
+
 ## [2.9.17] - 2026-12-02
 
 ### Other
