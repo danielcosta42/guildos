@@ -662,8 +662,10 @@ function GuildOS:CreateCoresPanel(panel)
             nameFS:SetTextColor(cr, cg, cb)
             GuildOS:ApplyFont(nameFS, SP.BODY, "memberName")
             nameFS:SetPoint("TOPLEFT", 0, by - 4)
+            -- A promotion asked of the site (a Discord core of a linked guild) waits for the Discord import.
+            local asked = CM:GuestPromoteAsked(gk, coreName)
             local metaFS = MakeLabel(body, string.format("%s \194\183 %s", CM.ROLE_LABELS[g.role] or "?",
-                g.stay and L["stays"] or L["leaves when the raid ends"]), SP.META)
+                asked and L["requested, applies after sync"] or (g.stay and L["stays"] or L["leaves when the raid ends"])), SP.META)
             metaFS:SetPoint("TOPLEFT", 0, by - 22)
             local taken = 0
             if isRL then
@@ -675,6 +677,20 @@ function GuildOS:CreateCoresPanel(panel)
                 gStay:SetPoint("RIGHT", gRem, "LEFT", -6, 0)
                 gStay:SetScript("OnClick", function() CM:SetGuestStay(gk, coreName, not g.stay); BuildSettings(coreName) end)
                 taken = 64 + 6 + 84 + 8
+                -- Promote to member, after a confirmation (CoreManager:ConfirmPromoteGuest).
+                if not asked then
+                    local gProm = track(UI:CreateButton(body, L["Make member"], 96, SP.HIT))
+                    gProm:SetPoint("RIGHT", gStay, "LEFT", -6, 0)
+                    gProm:SetScript("OnClick", function()
+                        CM:ConfirmPromoteGuest(gk, coreName, function(done, why)
+                            if not done then SetStatus(why or L["Core not found."], C.red); return end
+                            SetStatus(done == "requested" and L["Promotion requested: it applies after the site's officers confirm it and the next sync."]
+                                or L["Promoted to member."], C.online)
+                            BuildSettings(coreName)
+                        end)
+                    end)
+                    taken = taken + 96 + 6
+                end
             end
             nameFS:SetWidth(math.max(20, inner - taken))
             nameFS:SetJustifyH("LEFT")

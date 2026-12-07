@@ -420,6 +420,74 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   check(na.members[K("Dora")] and not na.guests[K("Dora")], G("the earlier build's migrated guest is a member again"))
   check(na.guests[K("Eli")] and not na.members[K("Eli")], G("a guest added by hand to stay stays a guest"))
 
+  -- ── Promote to member: a member on the officers' core, a request to the site on a Discord one ──
+  CM = load(game)
+  K = function(name) return GuildOS:LocalMemberKey(name .. "-Firemaw") end
+  CM:Initialize()
+  CM:Create("Sexta")
+  local sexta = GuildOS.db.cores["Sexta"]
+  CM:AddGuest(K("Pug"), { name = "Pug", class = "PRIEST", role = "healer", note = "good" }, "Sexta", true)
+  sent = {}
+  check(CM:ConfirmPromoteGuest(K("Pug"), "Sexta") == "member", G("an unlinked core: promoted at once (no dialogs here)"))
+  local pm = sexta.members[K("Pug")]
+  check(pm and pm.class == "PRIEST" and pm.role == "healer" and pm.note == "good" and pm.name == "Pug"
+    and not (sexta.guests or {})[K("Pug")], G("a member, record and all, and no longer a guest"))
+  local goneMsg = published("guests")[1]
+  check(goneMsg and goneMsg.data.gone[1] == K("Pug") and not goneMsg.data.ended and #published("update") == 1,
+    G("the other officers hear the guest gone and the roster, as member changes travel"))
+  check(not CM:PromoteGuest(K("Nobody"), "Sexta"), G("only a guest of the core is promoted"))
+  CM:AddGuest(K("Low"), { name = "Low" }, "Sexta")
+  RANK = 5
+  local okLow, whyLow = CM:PromoteGuest(K("Low"), "Sexta")
+  check(not okLow and whyLow == "Only officers can do that." and sexta.guests[K("Low")] and not sexta.members[K("Low")],
+    G("whoever may not edit the core cannot promote"))
+  RANK = 1
+
+  CM = load(game)
+  K = function(name) return GuildOS:LocalMemberKey(name .. "-Firemaw") end
+  GuildOSInbox = { FIXTURE }
+  CM:Initialize()
+  local alfa = GuildOS.db.cores["Núcleo Alfa"]
+  CM:AddGuest(K("Vem"), { name = "Vem", class = "ROGUE", role = "mdps" }, "Núcleo Alfa")
+  sent = {}
+  check(CM:PromoteGuest(K("Vem"), "Núcleo Alfa") == "requested", G("a Discord core: a request, not a member"))
+  local vem = alfa.guests[K("Vem")]
+  check(vem and vem.promoteAt == NOW and vem.promoteBy and not alfa.members[K("Vem")] and CM:GuestPromoteAsked(K("Vem"), "Núcleo Alfa"),
+    G("the guest stays a guest, marked as asked, by whom and when"))
+  local ask = published("guests")[1]
+  check(ask and ask.data.put[K("Vem")].promoteAt == NOW and #published("update") == 0, G("the ask travels with the guest, no roster"))
+  NOW = NOW + 60
+  CM:PromoteGuest(K("Vem"), "Núcleo Alfa")
+  check(alfa.guests[K("Vem")].promoteAt == NOW - 60, G("asking again keeps the first ask"))
+  -- The site hears it in the receipt's guestInfo, beside the names.
+  local gi
+  for _, c in ipairs(GuildOS.Companion.CoreReceipt().cores) do if c.tag == alfa.discordTag then gi = c.guestInfo end end
+  local vemInfo
+  for _, x in ipairs(gi or {}) do if x.name == "Vem" then vemInfo = x end end
+  check(vemInfo and vemInfo.class == "ROGUE" and vemInfo.role == "mdps" and vemInfo.stay == false and vemInfo.promoteAt == NOW - 60
+    and type(vemInfo.promoteBy) == "string" and type(vemInfo.by) == "string" and vemInfo.at > 0, G("the receipt's guestInfo carries the ask"))
+  local json = GuildOS.Companion.EncodeJson(GuildOS.Companion.CoreReceipt())
+  check(json:find('"guestInfo":[{', 1, true) and json:find('"promoteAt":', 1, true), G("as JSON the site reads"))
+  -- The night ends: a guest whose promotion waits stays.
+  check(CM:EndNight("Núcleo Alfa", { endTime = NOW }) >= 0 and alfa.guests[K("Vem")], G("the night's end keeps a guest the site was asked about"))
+  -- Another officer hears the ask.
+  local carried = ask.data
+  CM = load(game)
+  K = function(name) return GuildOS:LocalMemberKey(name .. "-Firemaw") end
+  GuildOSInbox = { FIXTURE }
+  CM:Initialize()
+  handlers["core.roster"]({ act = "guests", data = carried }, "Officer-Firemaw")
+  alfa = GuildOS.db.cores["Núcleo Alfa"]
+  check(alfa.guests[K("Vem")] and alfa.guests[K("Vem")].promoteAt == carried.put[K("Vem")].promoteAt,
+    G("another officer's client shows it as asked"))
+  -- The Discord now has them: a member, the guest and its ask gone.
+  local list = {}
+  for key, rec in pairs(alfa.members) do if rec.src == "discord" then list[#list + 1] = { key = key, name = rec.name } end end
+  list[#list + 1] = { key = "Vem-Firemaw", name = "Vem", class = "ROGUE" }
+  CM:SyncDiscordCore("Núcleo Alfa", list, nil, alfa.discordTag)
+  check(alfa.members[K("Vem")] and alfa.guests[K("Vem")] == nil and not CM:GuestPromoteAsked(K("Vem"), "Núcleo Alfa"),
+    G("the next import makes them a member and the request is done"))
+
   -- ── The night's raid counts guests ───────────────────────────────────
   CM = load(game)
   K = function(name) return GuildOS:LocalMemberKey(name .. "-Firemaw") end

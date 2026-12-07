@@ -1258,6 +1258,11 @@ local function guestRecord(self, key, info, stay)
         migrated = info.migrated == true or nil,
         at = math.floor(GuildOS.Finite(info.at) or GetServerTime()),
         by = type(info.by) == "string" and info.by:sub(1, GUEST_KEY) or nil,
+        -- An officer asked the site to make them a member of the Discord core (PromoteGuest): when, and who.
+        -- The site's officers act on it on the core's page; the Discord import then makes them a member here.
+        promoteAt = GuildOS.Finite(info.promoteAt) and math.floor(GuildOS.Finite(info.promoteAt)) or nil,
+        promoteBy = GuildOS.Finite(info.promoteAt) and type(info.promoteBy) == "string"
+            and info.promoteBy:sub(1, GUEST_KEY) or nil,
     }
 end
 
@@ -1307,6 +1312,94 @@ function CoreManager:SetGuestStay(playerKey, coreName, stay)
     rec.stay = stay and true or nil
     publishGuests(self, name, { [playerKey] = rec }, nil)
     return true
+end
+
+-- "Promote to member" on a guest (issue #340's follow-up), for whoever may edit the core (IsRaidLeader).
+-- A core the officers own (not a Discord core of a linked guild): the guest becomes a member, record and
+-- all (name, class, role, note), leaves the guests, and both changes go to the other officers the way a
+-- member's and a guest's always do. A Discord core of a linked guild: the Discord says who is on it, so
+-- nothing is faked here; the guest is marked as asked (`promoteAt`, `promoteBy`), which travels to the other
+-- officers with the guest and to the site in the companion's upload (the receipt's `guestInfo`). The site's
+-- officers promote them on the core's page; the next Discord import makes them a member and takes the guest
+-- off. Returns "member" or "requested", or false and why.
+function CoreManager:PromoteGuest(playerKey, coreName)
+    local core, name = coreNamed(self, coreName)
+    local rec = core and type(core.guests) == "table" and core.guests[playerKey]
+    if type(rec) ~= "table" then return false, L["Core not found."] end
+    if not self:IsRaidLeader() then return false, L["Only officers can do that."] end
+    if self:TakesGuests(name) then
+        if not rec.promoteAt then
+            rec.promoteAt = GetServerTime()
+            rec.promoteBy = GuildOS.Compat.PlayerName()
+        end
+        publishGuests(self, name, { [playerKey] = rec }, nil)
+        return "requested"
+    end
+    if type(core.members) == "table" and core.members[playerKey] then
+        core.guests[playerKey] = nil
+        publishGuests(self, name, nil, { playerKey })
+        return "member"
+    end
+    local ok, why = self:AddMember(playerKey, { name = rec.name, class = rec.class, role = rec.role, note = rec.note or "" }, name)
+    if not ok then return false, why end
+    core.guests[playerKey] = nil
+    publishGuests(self, name, nil, { playerKey })
+    self:BroadcastRoster(name)
+    return "member"
+end
+
+-- Asks before PromoteGuest, in the words of what it will do: a member now, or a request to the site. The
+-- request's dialog also offers the site itself (its address in a box to copy), for an officer whose guild
+-- runs no companion: there an officer promotes them on the core's page. `done(result, why)` hears the answer
+-- once accepted. Without the dialogs (tests), promotes at once.
+local SITE_CORES_URL = "https://guildos.me"
+function CoreManager:ConfirmPromoteGuest(playerKey, coreName, done)
+    local core, name = coreNamed(self, coreName)
+    local rec = core and type(core.guests) == "table" and core.guests[playerKey]
+    local function go()
+        local result, why = self:PromoteGuest(playerKey, name)
+        if type(done) == "function" then done(result, why) end
+        return result, why
+    end
+    if type(rec) ~= "table" then
+        if type(done) == "function" then done(false, L["Core not found."]) end
+        return false
+    end
+    local which = self:TakesGuests(name) and "GUILDOS_GUEST_PROMOTE_SITE" or "GUILDOS_GUEST_PROMOTE"
+    if not (GuildOS.ShowDialog and GuildOS.Dialogs and GuildOS.Dialogs[which]) then return go() end
+    GuildOS:ShowDialog(which, rec.name or playerKey, name, go)
+    return true
+end
+
+if GuildOS.Dialogs and not GuildOS.Dialogs["GUILDOS_GUEST_PROMOTE"] then
+    GuildOS.Dialogs["GUILDOS_GUEST_PROMOTE"] = {
+        text = L["Make %s a member of %s? They leave the guests and count for the core's composition."],
+        button1 = L["Make member"], button2 = L["Cancel"],
+        OnAccept = function(dlg, data)
+            local go = data or (dlg and dlg.data)
+            if type(go) == "function" then go() end
+        end,
+        timeout = 0, whileDead = true, hideOnEscape = true,
+    }
+    GuildOS.Dialogs["GUILDOS_GUEST_PROMOTE_SITE"] = {
+        text = L["%s is a guest of %s, a Discord core: the Discord says who is on it. Ask the site to make them a member? The request goes up with the companion's next upload, an officer confirms it on the core's page on the site, and they become a member here at the next sync. No companion? Promote them on the site."],
+        button1 = L["Request"], button2 = L["Cancel"], button3 = L["Open the site"],
+        OnAccept = function(dlg, data)
+            local go = data or (dlg and dlg.data)
+            if type(go) == "function" then go() end
+        end,
+        OnAlt = function()
+            if GuildOS.ShowExportPopup then GuildOS:ShowExportPopup(L["Promote on the site"], SITE_CORES_URL) end
+        end,
+        timeout = 0, whileDead = true, hideOnEscape = true,
+    }
+end
+
+-- Whether a guest's promotion was asked of the site and waits for the Discord import (PromoteGuest).
+function CoreManager:GuestPromoteAsked(playerKey, coreName)
+    local core = coreNamed(self, coreName)
+    local rec = core and type(core.guests) == "table" and core.guests[playerKey]
+    return type(rec) == "table" and rec.promoteAt ~= nil
 end
 
 -- An officer's "add" in the core's roster (issue #340): a guest on a Discord core of a linked guild, a
@@ -1360,7 +1453,8 @@ function CoreManager:EndNight(coreName, session)
     if not (core and type(core.guests) == "table") then return 0 end
     local gone = {}
     for key, rec in pairs(core.guests) do
-        if type(rec) ~= "table" or not rec.stay then gone[#gone + 1] = key end
+        -- One whose promotion waits for the site stays until the Discord has them (PromoteGuest).
+        if type(rec) ~= "table" or not (rec.stay or rec.promoteAt) then gone[#gone + 1] = key end
     end
     table.sort(gone)
     for _, key in ipairs(gone) do core.guests[key] = nil end
