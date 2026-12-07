@@ -181,6 +181,8 @@ Removed: `Compat.NewTimer`.
 | `GuildOS:ShowWebString()` | `/gos web` and the Web tab's "Show the paste text": the popup, or how to turn the companion on |
 | `GuildOS:EraseGuildData()` | `/gos reset` and About → "Erase guild data" (behind a confirmation): this guild's GuildOSDB entry, then a reload |
 | `Mentions:PrintLog()` | `/gos mentions` and Settings → Mentions "Recent mentions": the last 15 mentions to chat |
+| `GuildOS:PopupOn(kind)` / `GuildOS:SetPopupOn(kind, on)` | (Core/Utils.lua, #539, ADR-0052) this character's join/leave/alt popup switch; off drops that kind's queued popups |
+| `GuildOS:PopupsCommand(args)` | `/gos popups` and Settings → Profile → Popups: list or set the switches |
 
 ## Core.lua — GuildOS global
 

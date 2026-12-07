@@ -442,6 +442,23 @@ PAGES.profile = function(F)
     F:Buttons({ { L["Show the digest now"], function() if GuildOS.Digest then GuildOS.Digest:Show() end end, w = 170 } },
         { indent = NOTE_INDENT })
 
+    -- The join, leave and alt popups (#539), each one switch for this character, on by default. The join and leave
+    -- ones only ever open for officers; the alt one for everybody.
+    F:Section(L["Popups"])
+    F:Note(L["A popup turned off stays closed on this character, with nothing in chat. Also /gos popups."], { gap = 4 })
+    local POPUP_DESC = {
+        join = L["The welcome to send with a click, and the notice when a former member returns. Other officers still send the welcome."],
+        leave = L["The window about the player's alts, a note and a ban. Former members still has it all."],
+        alt = L["The question at login about linking your own characters. Detect my alts on your sheet still asks."],
+    }
+    local function officerOnly() return GuildOS:IsOfficer() end
+    for _, kind in ipairs(GuildOS.POPUP_KINDS) do
+        F:Check(GuildOS.PopupKindLabel(kind), POPUP_DESC[kind],
+            function() return GuildOS:PopupOn(kind) end,
+            function(checked) GuildOS:SetPopupOn(kind, checked) end,
+            { shown = kind ~= "alt" and officerOnly or nil })
+    end
+
     -- WoW: Forever's guild feed on guildos.me (issue #205), and the live guild map (#449): the member's own choice.
     if GuildOS.Journal or GuildOS.GuildMap or GuildOS.Family then F:Section(L["Privacy"]) end
     -- The guild family (site spec 127): naming this account's characters to the family is the player's to choose.

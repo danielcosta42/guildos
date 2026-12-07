@@ -171,6 +171,7 @@ local function printHelp()
     helpLine("/gos sync",        L["Force a full data sync"])
     helpLine("/gos tour [member | officer | gm]", L["Take a guided tour of the window"])
     helpLine("/gos whatsnew",    L["What's new in this version"])
+    helpLine("/gos popups",      L["List or turn off the join, leave and alt popups"])
     if GuildOS.GuildMap then helpLine("/gos map", L["Open the live guild map"]) end
     helpLine("/gos craft <item>",  L["Who can craft an item"])
     helpLine("/gos order <item>",  L["Ask the guild's crafters to make an item"])
@@ -387,6 +388,9 @@ local function handleCommand(msg)
         if GuildOS.SelfTest then GuildOS.SelfTest:Run() end
     elseif msg == "myalts" then
         if GuildOS.AltAutoDetect then GuildOS.AltAutoDetect:PromptNow() end
+    elseif msg == "popups" or msg:match("^popups%s") then
+        -- /gos popups [join/leave/alt/all] [on/off]: this character's popup switches (#539), also in Settings.
+        GuildOS:PopupsCommand(msg:match("^popups%s+(.-)%s*$"))
     elseif msg == "myalts reset" then
         -- The account's answers to the login prompt forgotten (#449): it may ask about each character again.
         if GuildOS.AltAutoDetect then GuildOS.AltAutoDetect:ResetAnswers() end

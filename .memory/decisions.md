@@ -2302,3 +2302,36 @@ typed by hand) left the other popups up, and the click itself announced nothing.
 - (−) The chat color of a CHANNELn follows the number, not the channel. Not swapped, which leaves Trade with the
   color the player gave /2.
 - (−) A gap below the game's channels can still be taken for a moment by a join of ours before it moves.
+
+## ADR-0052 — Join, leave and alt popups: one switch per kind and per character, off means no window and no line (#539)
+
+### Context
+- Players on WoW: Forever complained about the popups that come with roster changes, and some disabled the addon over
+  them. Only the departure popup had a switch (`departurePopup`, the guild db's, so shared by every character of the
+  account in that guild); the welcome by click, the welcome back notice, the alt questions after a departure and the
+  login question about one's own alts had none.
+- The welcome on Forever is elected (#449, ADR-0050, #536): a client that claims it and then shows no popup would make
+  the other officers stand down and nobody welcomes.
+
+### Decision
+- Three kinds, `GuildOS.POPUP_KINDS` (Core/Utils.lua, next to the popup queue): `join` (welcome popup, welcome back
+  notice), `leave` (departure popup, main-left and orphan questions, alt-removed question), `alt` (AltAutoDetect's
+  login question). `GuildOS:PopupOn(kind)` / `GuildOS:SetPopupOn(kind, on)`, stored in
+  `db.settings.popups[playerKey][kind]` (false = off), on by default for officers and members alike. A character that
+  never chose reads the old `departurePopup == false` as `leave` off; `Departure:Enabled/SetEnabled` are now this.
+- Each module gates its own `ShowWhenClear` (and the queued fn re-checks for the alt question); `SetPopupOn(kind,
+  false)` drops that kind's queued items (`POPUP_KEYS`, ":" = prefix) and Departure's waiting list.
+- Off: no window and no chat line (the least noisy). Former members, the member sheet and `/gos myalts` still do it all.
+- Welcome off on a client that needs a click: `OnJoinWelcome` returns before the intent and the claim, and the timer
+  re-checks, so the client is out of the election and the other officers' `ClickDelay` timers claim and send as if it
+  were offline. `WELCOME_SENT` and /g mentions are still heard. Where the welcome goes out on its own, nothing changes.
+- UI: Settings › Profile › Popups (join and leave shown to officers only), the Officers' Room switch kept; `/gos popups
+  [join/leave/alt/all] [on/off]`. Test: tools/popup-toggles.lua.
+- Left out: the member recruit-ad popup (opt-in, its own Participate switch), join requests (applicants, retail), the
+  rename and note-date questions (officer actions, not roster noise).
+
+### Consequences
+- (+) A player can silence exactly the kind that bothers them without losing the addon; the welcome still goes out
+  from another officer.
+- (−) A guild whose only officer online turned `join` off on Forever gets no welcome for that join.
+- (−) The setting is per character: an account with several officers switches each one.
