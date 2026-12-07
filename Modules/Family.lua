@@ -1184,7 +1184,7 @@ function Family:_SendReady()
 end
 
 -- Says a message of `kind` on the channel (an addon message: it may go from a timer). Whether it went. Never on
--- WoW: Forever unless /gos debug probe channel measured it working (Compat.ChannelAddonOK), nor while a refusal of
+-- WoW: Forever unless the channel probe (by itself once a build, Probe:AutoChannel) measured it working (Compat.ChannelAddonOK), nor while a refusal of
 -- the channel holds it (Compat.ChannelHeld, #466). `prio`: BULK by default, a message the next tick says again and
 -- that is never retried; a one-shot job ("inv", "took") goes NORMAL, retried after a channel throttle.
 function Family:Send(kind, fields, prio)
@@ -1829,8 +1829,9 @@ function Family:StatusReport(at)
     out[#out + 1] = string.format("channel: %s · joined: %s%s%s", tostring(self:ChannelName()), index and ("yes (#"
         .. index .. ")") or "no", e and (" · refused: " .. e.reason) or "",
         held and string.format(" · messages held %ds", math.ceil(left)) or "")
-    local off = link() and link().ChannelOffNote and link().ChannelOffNote()
-    if off then out[#out + 1] = off end
+    -- The automatic channel check (Probe:AutoChannel): on, pending or off and why, always said (#535).
+    local check = link() and link().ChannelCheckText and link().ChannelCheckText()
+    if check then out[#out + 1] = check end
     local s = self.stats
     if link().SharedPress and link().SharedPress() then
         out[#out + 1] = "one channel line a key press (probed): each /g goes on the family's channel or the alliance's, in turn"

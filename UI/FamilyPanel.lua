@@ -136,9 +136,10 @@ local function channelText(ch, s)
     if ch.addonOK then
         lines[#lines + 1] = L["Addon messages: OK"]
     else
-        lines[#lines + 1] = paint(C.warn, L["Addon messages: limited on this client"]) .. "\n"
-            .. soft(ch.probed and L["The channel probe found them not carried: jobs go as chat lines, and officers and answers can't be heard."]
-                or L["Not measured: run /gos debug probe channel (Settings, Diagnostics). Until then jobs go as chat lines, and officers and answers can't be heard."])
+        -- The automatic check's state (pending, or off and why): nothing for the player to type (#535).
+        lines[#lines + 1] = paint(C.warn, L["Addon messages: limited on this client"])
+            .. (ch.check and ("\n" .. soft(ch.check)) or "") .. "\n"
+            .. soft(L["Until then invite requests go as chat lines; messages from the other guilds are still read."])
     end
     return table.concat(lines, "\n")
 end

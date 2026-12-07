@@ -1084,14 +1084,42 @@ function Link:_OnSystem(msg)
     if name and not self:ChannelIndex() and self._joinFor == name then self:_Refuse(name, "TOO_MANY_CHANNELS") end
 end
 
--- WoW: Forever without a probe that heard a timer's channel message come back (Compat.ChannelAddonOK): what is off,
--- and how to turn it on, one localized line; nil where the channel's background messages go (#466).
+-- Why the channel check has not measured yet, or measured them off: one localized phrase (Compat.ChannelAddonState,
+-- Probe:AutoChannelWhy).
+local function checkReason(why)
+    if why == "refused" then return L["the game refused the test message"]
+    elseif why == "silent" then return L["the test message did not come back"]
+    elseif why == "combat" then return L["in combat or an encounter"]
+    elseif why == "lockdown" then return L["the game is holding chat"]
+    elseif why == "channels" then return L["too many channels joined"]
+    elseif why == "nojoin" then return L["the test channel could not be joined"]
+    elseif why == "nonumber" then return L["the test channel had no number yet"]
+    end
+    return L["waiting for the game's channels"]   -- "wait", "busy"
+end
+
+-- Where the hidden channels' background messages (the allies' map, the family's hello and invite requests) stand,
+-- one localized line: on, off and why, or pending while the automatic check (Probe:AutoChannel) has not measured on
+-- this game build. Never asks the player to type anything: the check runs by itself (#535).
+function Link.ChannelCheckText()
+    local state, why = GuildOS.Compat.ChannelAddonState()
+    if state == "on" then return L["Hidden channel check: on. Background messages on the hidden channels go."] end
+    if state == "off" then
+        return string.format(L["Hidden channel check: off (%s). Background messages on the hidden channels (the allies' map, the family's hello and invite requests) stay off; this client still hears the others."],
+            checkReason(why))
+    end
+    local P = rawget(GuildOS, "Probe")
+    local wait, final
+    if P and P.AutoChannelWhy then wait, final = P:AutoChannelWhy() end
+    if not wait then return L["Hidden channel check: pending. It runs by itself a moment after login."] end
+    return string.format(final and L["Hidden channel check: pending (%s). It tries again at the next login."]
+        or L["Hidden channel check: pending (%s). It tries again in a minute."], checkReason(wait))
+end
+
+-- Link.ChannelCheckText where the channel's background messages do not go now, nil where they do (#466).
 function Link.ChannelOffNote()
     if GuildOS.Compat.ChannelAddonOK() then return nil end
-    if GuildOS.Client and (GuildOS.Client.isAnniversary or GuildOS.Client.isRetail) then
-        return L["Background messages on the hidden channels are off: /gos debug probe channel measured them refused."]
-    end
-    return L["Background messages on the hidden channels (the allies' map, the family's hello and invite requests) are off on WoW: Forever. To turn them on, type /gos debug probe channel: they go on if its timer message comes back."]
+    return Link.ChannelCheckText()
 end
 
 -- What a join error means to the player, and what fixes it: one localized line.
