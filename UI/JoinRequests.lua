@@ -126,6 +126,10 @@ local function Build()
         row.invite = UI:CreateButton(row, L["Invite"], 76, 24)
         row.invite:SetPoint("RIGHT", row.whisper, "LEFT", -6, 0)
         UI:SetButtonVariant(row.invite, "primary")
+        -- The guild family (Family:Forward): a family officer sends the person to another guild of it. Left of
+        -- Invite where Invite shows, else left of Whisper (Refresh places it); the note gives it room.
+        row.send = UI:CreateButton(row, L["Send"], 70, 24)
+        row.send:Hide()
         rows[i] = row
         return row
     end
@@ -183,6 +187,14 @@ local function Build()
             row.invite:SetEnabled(isOpen and JR():CanInvite(r.id))
             -- Both are the player's own click: the invite is the game's, started by this very button.
             row.invite:SetScript("OnClick", function() JR():Invite(r.id) end)
+            -- Send to another guild of the family: only an open request, only for a family officer.
+            local Fam = GuildOS.Family
+            local canSend = isOpen and Fam ~= nil and Fam:Active() and Fam:CanForward() and #Fam:OtherGuilds() > 0
+            row.send:SetShown(canSend)
+            row.send:ClearAllPoints()
+            row.send:SetPoint("RIGHT", row.invite:IsShown() and row.invite or row.whisper, "LEFT", -6, 0)
+            row.send:SetScript("OnClick", function(self) GuildOS:ShowFamilySendMenu(self, r.character) end)
+            row.note:SetWidth(canSend and 250 or 330); row.meta:SetWidth(canSend and 250 or 330)
             row.decline:SetScript("OnClick", function() JR():Decide(r.id, "declined") end)
             row.whisper:SetScript("OnClick", function() ChatFrame_OpenChat("/w " .. GuildOS:WhisperTarget(r.character) .. " ") end)
             row:Show()
@@ -195,6 +207,38 @@ local function Build()
         if f:IsShown() then f.Refresh() end
     end)
     return f
+end
+
+-- The family's other guilds under the Send button (Family:Forward), and the switch that whispers the player where they
+-- go (this character's, Family:ForwardWhispers): a menu even for one guild, so the switch is where the send is. Made on
+-- the first click, like the roster's menu (issue #493).
+local sendMenu
+function GuildOS:ShowFamilySendMenu(anchor, character)
+    local Fam = GuildOS.Family
+    local guilds = Fam and Fam:OtherGuilds() or {}
+    if #guilds == 0 then return end
+    if not UIDropDownMenu_Initialize then
+        if #guilds == 1 then Fam:Forward(character, guilds[1]) end
+        return
+    end
+    sendMenu = sendMenu or CreateFrame("Frame", "GuildOSFamilySendMenu", UIParent, "UIDropDownMenuTemplate")
+    UIDropDownMenu_Initialize(sendMenu, function(_, level)
+        local info = UIDropDownMenu_CreateInfo()
+        info.text, info.isTitle, info.notCheckable = L["Send to family guild"], true, true
+        UIDropDownMenu_AddButton(info, level)
+        for _, g in ipairs(guilds) do
+            info = UIDropDownMenu_CreateInfo()
+            info.text, info.notCheckable = g, true
+            info.func = function() Fam:Forward(character, g) end
+            UIDropDownMenu_AddButton(info, level)
+        end
+        info = UIDropDownMenu_CreateInfo()
+        info.text, info.isNotRadio, info.keepShownOnClick = L["Whisper the player where they go"], true, true
+        info.checked = Fam:ForwardWhispers()
+        info.func = function() Fam:SetForwardWhispers(not Fam:ForwardWhispers()) end
+        UIDropDownMenu_AddButton(info, level)
+    end, "MENU")
+    ToggleDropDownMenu(1, nil, sendMenu, anchor or "cursor", 0, 0)
 end
 
 function GuildOS:ShowJoinRequests()

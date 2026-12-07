@@ -181,6 +181,8 @@ Removed: `Compat.NewTimer`.
 | `GuildOS:ShowWebString()` | `/gos web` and the Web tab's "Show the paste text": the popup, or how to turn the companion on |
 | `GuildOS:EraseGuildData()` | `/gos reset` and About → "Erase guild data" (behind a confirmation): this guild's GuildOSDB entry, then a reload |
 | `Mentions:PrintLog()` | `/gos mentions` and Settings → Mentions "Recent mentions": the last 15 mentions to chat |
+| `GuildOS:PopupOn(kind)` / `GuildOS:SetPopupOn(kind, on)` | (Core/Utils.lua, #539, ADR-0053) this character's join/leave/alt popup switch; off drops that kind's queued popups |
+| `GuildOS:PopupsCommand(args)` | `/gos popups` and Settings → Profile → Popups: list or set the switches |
 
 ## Core.lua — GuildOS global
 
@@ -332,6 +334,7 @@ Removed: `Compat.NewTimer`.
 | `Recruitment:Toggle()` | Toggles enabled state |
 | `Recruitment:CreatePopupFrame()` | Creates click-to-send popup with glow, icon, dismiss button |
 | `Recruitment:ShowSendPopup()` | Shows popup; auto-hides after 30s |
+| `Recruitment:OnGuildLine(msg, author)` / `WatchJoin(name)` / `WelcomeHandled(name, by)` / `OnWelcomeSent(data, sender)` / `MentionsName(text, name)` / `ClickDelay(place)` | Welcome dedupe (ADR-0050): a /g line naming a member who joined within `WELCOME_WATCH` s (whole or first name, accents folded), or `WELCOME_SENT` ("WS") from any guildmate, marks them welcomed and closes this client's popup; the click popup waits 2–8 s (`ClickDelay`). Never sends anything |
 | `Recruitment:DoSendRecruitmentMessage()` | Sends to configured channels via SendChatMessage |
 | `Recruitment:HookChatInvite()` | No-op (dropdown hooks removed to avoid taint) |
 | `Recruitment:HandleCommand(args)` | Routes `/gos recruit` subcommands; with no `db.recruitment` (a member whose officers never started recruitment) it says so instead of raising (issue #59) |
@@ -426,6 +429,7 @@ Removed: `Compat.NewTimer`.
 | `LootMaster:PriosHidden()` / `:SayPrio(msg, channel, auto)` | Tonight's priorities are the site's and its holder core keeps them from its members (`priosHidden`, R21): then the drop-time prio lines, a tie's reason, a roll's prio place and the award's reason are printed for the loot master alone (`SayPrio`), and the raid hears the winner and who may roll. The game's priorities and open site ones are said as before (#385) |
 | `CoreManager:TakesGuests(core)` / `AddToRoster(key, info, core)` | An officer's "add" in the core roster: on a Discord core of a linked guild a guest of the night (`AddGuest`, sent as a change), anywhere else a member (`AddMember` + `BroadcastRoster`, as before); returns "guest"/"member" or false and why (ADR-0036, #340) |
 | `CoreManager:GetGuests(core)` / `AddGuest(key, info, core, stay)` / `AddGuestByName(text, role, core)` / `RemoveGuest(key, core)` / `SetGuestStay(key, core, stay)` | `core.guests[key] = { name, class, role, note, stay, at, by }`, apart from the members: never on a core that does not exist, never somebody already a member, at most 40; by name for a pug outside the guild ("Name" or "Name-Realm", no escapes). Each change goes to the officers as `core.roster`/`guests` `{ coreName, tag, put, gone }` (ADR-0036, #340) |
+| `CoreManager:PromoteGuest(key, core)` / `ConfirmPromoteGuest(key, core, done)` / `GuestPromoteAsked(key, core)` | "Make member" on a guest (IsRaidLeader): an officers' core makes them a member (record kept, guest gone, `guests` gone + `BroadcastRoster`); a Discord core of a linked guild marks the guest `promoteAt`/`promoteBy` (sent as a guest change and in the receipt's `guestInfo`) and the site's officers promote them; the next Discord import makes the member. Returns "member"/"requested" or false and why; the confirm asks first (ADR-0054) |
 | `CoreManager:RaidRoster(core)` / `EndNight(core)` | The night's raid: members and guests by key; `CoreForGroup` counts both. `EndNight` (from `RaidTracker:EndSession`, only for a session kept, not one discarded as too short) sends away every guest not marked to stay and tells the officers who left (ADR-0036, #340) |
 | `CoreManager:MigrateGuests(core?)` / `OnGuestsSync(d)` | Whoever is on a Discord core of a linked guild with no `src = "discord"` becomes a guest marked to stay (at `Initialize`, after every own import and every heard `discordList`); a guest the Discord's list then has becomes a member (`SyncDiscordCore`). `OnGuestsSync`: an officer's change lands on the core holding its tag, else of its name, makes no core, puts and takes off only whom it names, every field checked (key ≤ 64 bytes, name ≤ 48, note ≤ 120, known class, playable role, boolean stay, finite time), never past 40 (ADR-0036, #340) |
 | `CoreManager:BackfillDiscord()` | From `CommSystem:HandleRequest` (a member's login and the 10-min re-request), officers only, at most once every `BACKFILL_GAP` (120 s): sends each Discord core's whole list again as `discordList`, at the mark it was imported with (`db.discordAt`, nil sent as nil), so a member who logged in after the officer sees the site's cores and a client with a newer import drops it; releases are not resent; cores made in the game stay local (#293, #318) |
@@ -660,13 +664,18 @@ Removed: `Compat.NewTimer`.
 | `BulkActions:Allowed(action)` / `:Preview(raw, action)` | The rank's right (Compat.CanGuild*); who the rules pick now, and why not |
 | `BulkActions:Start(raw, action, confirmed)` / `:StartAndSay(...)` / `:Stop()` / `:Skip()` | The queue (session state); a removal only confirmed |
 | `BulkActions:Current()` / `:Counts()` / `:NextLabel()` / `:Queue()` | The next member, read again from the roster (who left or changed rank is skipped) |
-| `BulkActions:Arm(down)` / `:AfterClick(down)` | The secure Next button's PreClick (the one line this click runs) and PostClick |
-| `BulkActions:Typed()` / `:CommandNext()` / `:Command(rest)` | Whether the line is printed to type (Forever, or a blocked click); `/gos bulk` next, skip, stop |
+| `BulkActions:Arm(down)` / `:AfterClick(down)` | The secure Next button's PreClick (this press's lines: one member, or on Forever as many as fit in 255 characters, `_Batch`) and PostClick |
+| `BulkActions:HotkeySetting()` / `:SetHotkey(key)` / `:HotkeyWanted()` | The key for Next (`bulkHotkey`, F8 by default, `HOTKEYS` or `HOTKEY_OFF`); the key to bind now (a queue waiting, not typed, out of combat), bound by UI/BulkPanel.lua as an override |
+| `BulkActions:Typed()` / `:CommandNext()` / `:Command(rest)` | Whether the line goes to the copy box to type (a blocked click, or Compat.SecureGuildMacro false); `/gos bulk` next, skip, stop |
 | `BulkActions:Confirm()` / `:OnBlocked(event, arg1)` | GUILD_ROSTER_UPDATE: a change the roster shows is done and logged once; a block right after a click turns typed mode on |
 
 | `BulkActions.Toward(rank, action, target)` / `.GroupMatch(members, group, mainKey, action, target, ctx)` | Pure (#424): a step left toward the target rank; a group's alts (never the main) short of it that Eligible allows |
 | `BulkActions:StartGroup(key, action, target)` / `:StartGroupAndSay(...)` / `:CommandGroup(rest)` | A queue taking a member's alts to the main's rank (or `target`), one step per click, re-queued until there; `/gos altgroup` |
 | `BulkActions:StartList(action, list)` / `:StartListAndSay(...)` / `:ListFor(keys)` / `:Busy()` | (#426) A queue of exactly `list` (Collect's lines), each checked by Eligible; never replaces a queue still running ("busy"). The alts of a removed member, the banned still in the guild |
+| `BulkActions:OpenBox()` / `:BoxStep()` / `:HideBox()` / `:StopBox()` / `:BoxOpen()` | (ADR-0046) The copy box where the line is typed (Forever, a blocked click): one member's line at a time, marked sent as shown, on to the next when Confirm sees the change; `boxUI(step)` is UI/BulkCopyBox.lua's draw |
+| `BulkActions:Focus()` / `:Progress()` | The member acted on now (the box's while it waits, else Current's); its step and the total |
+| `BulkActions.MarkKind(item, focus)` / `:Marks()` / `.ByShort(marks)` / `.RowMark(marks, byShort, indexName, guildIndex, text)` | Pure (ADR-0046): the label beside a queued member in the game's guild panel ("next", "pending", "sent", "done") and which row it belongs to |
+| `BulkActions:GuildMarksOn()` / `:SetGuildMarks(on)` | The Bulk panel's opt-in (`bulkGuildMarks`) for UI/BulkGuildMarks.lua |
 
 ## AltDeparture.lua — GuildOS.AltDeparture (somebody with alts removed or gone, #426; ADR-0041)
 
@@ -733,8 +742,8 @@ Removed: `Compat.NewTimer`.
 AltAutoDetect (#424): `Overruled(p, entries)` (a newer officer tombstone or link elsewhere ends a claim), `UnlinkAnswered(p, entries)` (a member's own waiting unlink ends on a tombstone or a newer officer link), `Overlay(links)` (claims and waiting unlinks), `OnOfficerLinks()` (a claim goes only applied or overruled).
 
 UI: `UI/BulkPanel.lua` — `GuildOS:BuildBulkSub(panel)`, the secure `GuildOSBulkNext` button (docked out of combat only).
-Compat (#420): `CanGuildPromote/Demote/Remove`, `MyGuildRankIndex`, `GuildRankCommand(action, name)`, `SecureGuildMacro`,
-`SecureClicks(button)`, `SecureClickActs(down)`, `SetSecureMacro(button, text)`.
+Compat (#420): `CanGuildPromote/Demote/Remove`, `MyGuildRankIndex`, `GuildRankCommand(action, name)` (a Forever surname with its space), `SecureGuildMacro(action)` (false only for "invite" on Forever),
+`SecureGuildBatch()`, `MACRO_TEXT_MAX`, `SecureClicks(button)`, `SecureClickActs(down)`, `SetSecureMacro(button, text)`, `SetOverrideClick(owner, key, button)`, `ClearOverrides(owner)`.
 
 ---
 
@@ -759,7 +768,8 @@ UI: `UI/RemindPanel.lua` — `GuildOS:BuildRemindSub(panel)`. Store: `GuildOS.db
 
 | Function | Description |
 |---|---|
-| `AttunementTracker:GetGuildColumns()` | Raid attunements that require a quest chain (grid columns) |
+| `AttunementTracker:GetGuildColumns(withKeys)` | Raid attunements that require a quest chain (readiness targets); `withKeys` adds Forever's key rows (the grid's columns, ADR-0052) |
+| `AttunementTracker.CountsAsAttunement(att)` / `TierLabel(att)` | False for a Forever key row (`isKey`); the tier badge, "Key" localized (ADR-0052) |
 | `AttunementTracker:GetGuildMatrix()` | (cols, rows) guild attunement matrix, sorted attuned-first |
 | `GearAudit:GetGuildEnchantAudit()` | Rows of members with equipped-but-unenchanted slots |
 | `GearAudit:GetEnchantableSlots()` | Slot IDs that should be enchanted, this game's (`Client.enchantSlots`) |
@@ -1262,6 +1272,9 @@ Atlases are named by ELEMENT (`UI-Frame-Metal-CornerTopLeft`); Forever resolves 
 | `Compat.JoinChannel(name)` / `Compat.ChannelId(name)` / `Compat.LeaveChannel(name)` | A created channel by name and its number (0 when not joined or secret), each call guarded |
 | `Probe:RunChannel()` / `:FinishChannel(run)` | `/gos probe channel` (button in Audit > Sync): joins `GOSProbe<n>`, sends from the command and from a timer on `GuildOSProbe`, counts its own echo on `CHAT_MSG_ADDON`, leaves after `Probe.CHANNEL_WAIT` (15) seconds whatever happened (the verdict is scheduled before anything can raise), `GuildOSDB.probeChannel = { timer, click, timerSkipped, clickSkipped, heard = { timer, click }, joined, left, at }`: true, false, or nil with `<how>Skipped` saying why it was never tried. A second press while it runs retries a skipped click. Refuses in combat; hides the channel's own join and leave notices |
 | `Probe:Initialize()` / `:LeaveStaleChannel(stale, try)` | In `MODULE_START`: `STALE_WAIT` seconds after login leaves the channel a `/reload` left behind, whose name is in `GuildOSDB.probeChannelOpen`, and clears the name only once the channel is seen gone, `STALE_TRIES` leaves at most. `:RunChannel` and `:FinishChannel` go through it too; a running probe's own channel is no leftover |
+| `Probe:AutoChannel()` / `:AutoChannelWanted()` / `:AutoChannelWhy()` | The channel probe by itself, once a game build where `Compat.ChannelAddonState()` is "pending" (WoW: Forever): `AUTO_WAIT` s after start, again every `AUTO_RETRY` s, `AUTO_TRIES` looks; waits for the channel gate, skips combat, encounters, chat lockdown, a running probe, `AUTO_CHANNELS`+ channels. `RunChannel(true)`: silent, timer only, verdict on the echo; writes only a measure (`auto = true`). `:AutoChannelWhy()` = (why, no look left) while pending. `:_ChannelApplied()` re-says the family hello and repaints the Family tab |
+| `Compat.ChannelAddonState()` | "on"; "off", "refused"/"silent"; or "pending" (no measure of this build on WoW: Forever) |
+| `AllianceLink.ChannelCheckText()` | The localized "Hidden channel check: on / pending (why) / off (why)" line: `/gos family status`, the Family tab's channel card; `ChannelOffNote()` is it while not on |
 | `RB:IngestCR3(payload, sender, dist)` | A CR3 off the network, true when kept or renewed. The guild's own ad only over GUILD from an officer (`Gossip:IsOfficerSender`) |
 | `RB:SeedOwnAd()` | The guild's own ad out of `GOSGILD1` into its slot, whatever sat there |
 | `RB:Cache3()` / `:Prune3()` / `:Heard3()` / `:AdToPayload(ad)` | `db.recruitAds`, keyed by the name; the cap takes the soonest to expire, then the oldest version, and never the guild's own ad; the ads heard minus my guild's, as copies; an ad as a CR3 |
@@ -1433,3 +1446,19 @@ Atlases are named by ELEMENT (`UI-Frame-Metal-CornerTopLeft`); Forever resolves 
 | `Birthdays:CheckAnnounce(now)` | An officer's /g line (setting `birthdayAnnounce`, off): claim, wait, say unless said or a lower name claimed; `said` kept by every client in `db.birthdaySaid` |
 | `Birthdays:Backfill()` / `:PublishSelf()` / `:Departed(present)` | Officers re-send all, a member their own at login; whoever leaves takes theirs along |
 | `GameCalendar:PutNextBirthday()` / `Compat.CalendarCreateGuildAnnouncement(spec)` | WoW: Forever: the next birthday of the month into the game's calendar, one click each |
+
+## The Family tab — FamilyHealth.lua, UI/FamilyPanel.lua (ADR-0048)
+
+| Function | Notes |
+|---|---|
+| `FamilyHealth.Percent` / `.Outdated` / `.Version` / `.Nonce` / `.NewNonce` | Pure: percent of the cap; a version older than ours (nil: can't tell); an answer's version and a ping's nonce held to their shapes |
+| `FamilyHealth.PongFields` / `.ReadPong` | Pure: the "pong" fields (nonce, addon version, auto-invite, members, family key version) and their reading |
+| `FamilyHealth.CanEditFamily(fam, guild, rank)` | Pure: the permission gate, a guild master (rank 0) of a family guild; officers read-only |
+| `FamilyHealth.BuildRows(fam, d)` / `.Alerts(rows, o)` | Pure: one row a guild (members of cap and source, GM, officers heard, last officer heard, versions, auto-invite); the alerts (full, quiet, noinvite) |
+| `FamilyHealth.LogAdd` / `.LogSet` / `.LogExpire` / `.SameName` | Pure: the forwarded recruits' log, capped at LOG_MAX and LOG_TTL; a took names the entry; open past LOST_AFTER reads lost |
+| `FamilyHealth:Rows()` / `:CurrentAlerts(rows)` / `:Channel()` / `:Source()` / `:Shown()` / `:Routing()` / `:Target()` / `:CanEdit()` / `:Log()` / `:CanHear()` | What the tab reads; `Source` is /gos family status's first facts (site/relay, key version, ended at vN) |
+| `FamilyHealth:Pref(k)` / `:SetPref(k, v)` / `:AutoInvite()` / `:SetAutoInvite(on)` | The alert thresholds (`fullPct` 95, `quietDays` 3, clamped; db.familyHealth.prefs); this guild's auto-invite switch |
+| `FamilyHealth:TestPath()` / `:Ping()` / `:_OnPing` / `:_OnPong` | The test path from a click (timer addon message, else the "~" line), one a PING_GAP; officers answer by themselves from a timer |
+| `FamilyHealth:Snapshot()` / `:Initialize()` | Officers heard into db.familyHealth.seen; chains Family's "took", wraps Family:Forward and Recruitment:FamilyInvite for the log, adds "ping" to Family.LINE_KINDS |
+| `Family.LINE_KINDS` / `Family:JoinError()` | The kinds a channel line may carry (`fwd`, plus FamilyHealth's `ping`); the channel's refusal in force, read-only |
+| `GuildOS:CreateFamilyPanel(parent)` | The Salão's Family (feature `family`, `/gos family` alone): Guilds, Alerts, Family channel (Rejoin, Test path), Forwarded recruits, This character, Family-wide routing |

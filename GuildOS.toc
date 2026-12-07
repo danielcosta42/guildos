@@ -2,7 +2,7 @@
 ## Title: |cffFFD700GuildOS|r |cff888888Guild Manager|r
 ## Notes: Guild manager for WoW: Forever and Retail: roster, raid attendance, cores, recruitment and professions
 ## Author: Chehul (danielcosta42)
-## Version: 2.9.16
+## Version: 2.13.0
 ## SavedVariables: GuildOSDB
 ## DefaultState: enabled
 ## IconTexture: Interface\AddOns\GuildOS\Media\minimap-logo
@@ -63,6 +63,7 @@ Modules\AllianceChat.lua
 Modules\AllianceLink.lua
 # The guild family (site spec 127): its guilds, ranks, recruiting and hidden channel; after AllianceLink, whose wire it reuses
 Modules\Family.lua
+Modules\FamilyHealth.lua
 Modules\GuildChat.lua
 Modules\RosterLog.lua
 Modules\MemberHistory.lua
@@ -212,6 +213,8 @@ UI\AltDepartureDialog.lua
 UI\DeparturePopup.lua
 UI\ModAlerts.lua
 UI\BulkPanel.lua
+UI\BulkCopyBox.lua
+UI\BulkGuildMarks.lua
 UI\ActionQueue.lua
 UI\RemindPanel.lua
 UI\MarksPanel.lua
@@ -225,6 +228,7 @@ UI\TradeCouncil.lua
 UI\LootCouncil.lua
 UI\CommunityPanel.lua
 UI\AlliancePanel.lua
+UI\FamilyPanel.lua
 UI\RaidToolsPanel.lua
 UI\GuildMap.lua
 UI\Minimap.lua

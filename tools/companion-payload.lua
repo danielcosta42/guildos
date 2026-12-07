@@ -902,7 +902,8 @@ do
   GuildOS.db.coreLink = { importedAt = 1754390000 }
   local payload = GuildOS.Companion:BuildPayload()
   local json = GuildOS.Companion.EncodeJson(payload.coreReceipt)
-  assert(json == '{"at":1754400000,"cores":[{"fromDiscord":2,"guests":["Pugzão","Yan"],"importedAt":1754390000,"members":3,'
+  assert(json == '{"at":1754400000,"cores":[{"fromDiscord":2,"guestInfo":[{"at":0,"class":"WARRIOR","name":"Pugzão","role":"rdps",'
+    .. '"stay":false},{"at":0,"class":"WARRIOR","name":"Yan","role":"rdps","stay":true}],"guests":["Pugzão","Yan"],"importedAt":1754390000,"members":3,'
     .. '"name":"Núcleo Alfa","size":20,"tag":"nucleo-alfa"},{"fromDiscord":0,"guests":[],"importedAt":0,"members":1,'
     .. '"name":"So no jogo","size":10,"tag":""}],"linkedAt":1754390000}', "the receipt's documented shape: " .. json)
   assert(payload.v == 17, "additive: the payload's version does not move")

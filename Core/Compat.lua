@@ -1033,23 +1033,46 @@ local RANK_SLASH = {
 -- with a character that could start or carry a second command (; / \ |) or a line break.
 -- Retail names the member with the realm, as a guild there spans connected realms (#184); the other
 -- clients' guilds are one realm, and the short name is the one their commands take. Where the game spells
--- a surname with a space (WoW: Forever, "Chehul Druida"), the name goes as /w takes it, the hyphen for the
--- space (GuildOS:WhisperTarget): a space would end the name there. Unverified for /gpromote (specs/bulk-actions).
+-- a surname with a space (WoW: Forever, "Chehul Druida"), the name goes as the roster spells it, space kept:
+-- measured in game on Forever 1.60.1 (2026-12-06), `/gdemote First Last` from a secure button demoted the
+-- member; the hyphen spelling is ignored by the server there (other Forever addons say the same). A chat
+-- spelling ("Chehul-Druida", "Chehul Druida-Realm") is turned back into the roster's (GuildOS:SenderName).
 function Compat.GuildRankCommand(action, name)
     local slash = RANK_SLASH[action]
     if not slash or type(name) ~= "string" or name == "" or name:find("[;/\\|\r\n]") then return nil end
-    if not GuildOS.Client.isRetail then name = name:match("^([^-]+)") or name end
-    name = GuildOS:WhisperTarget(strtrim and strtrim(name) or name)
-    if name == "" or name:find("%s") then return nil end
+    local surnames = GuildOS.Client.has and GuildOS.Client.has.surnames
+    if surnames then
+        name = GuildOS:SenderName(strtrim and strtrim(name) or name)
+    elseif not GuildOS.Client.isRetail then
+        name = name:match("^([^-]+)") or name
+    end
+    name = strtrim and strtrim(name) or name
+    if name == "" then return nil end
+    -- One space at most, and only in a surname: anything else would end the name early or carry other words.
+    if name:find("%s") and not (surnames and name:match("^%S+ %S+$")) then return nil end
     local cmd = _G[slash[1]]
     if type(cmd) ~= "string" or not cmd:match("^/%S+$") then cmd = slash[2] end
     return cmd .. " " .. name
 end
 
--- Whether a secure button may run that line. WoW: Forever refused a /ginvite written by the addon on a
--- secure button (MACRO_ACTION_BLOCKED, 1.60.1.70790, #256): there the officer types the line instead.
-function Compat.SecureGuildMacro()
-    return GuildOS.Client.game ~= "FOREVER"
+-- The most a secure button's macrotext holds, in bytes (the game cuts it at 255 since 11.0.2; WoW: Forever too).
+Compat.MACRO_TEXT_MAX = 255
+
+-- Whether a secure button may run the game's line for `action` ("promote", "demote", "remove", "invite").
+-- WoW: Forever registers /gpromote, /gdemote and /gremove as secure slash commands, and a secure button ran
+-- them there (measured in game, 1.60.1, 2026-12-06: a /gdemote with a surname's space, the line set in PreClick,
+-- and two lines from one key press all demoted). /ginvite is not one: an addon-written /ginvite on a secure
+-- button was MACRO_ACTION_BLOCKED (1.60.1.70790, #256), so there the officer types it.
+function Compat.SecureGuildMacro(action)
+    if action == "invite" then return GuildOS.Client.game ~= "FOREVER" end
+    return true
+end
+
+-- Whether one press of a secure button may run several members' rank lines (one line each, up to
+-- MACRO_TEXT_MAX). Measured on WoW: Forever (2026-12-06: two /gdemote lines, one key press, both demoted);
+-- elsewhere one member per press, as ADR-0038 has it, until someone measures it there.
+function Compat.SecureGuildBatch()
+    return GuildOS.Client.game == "FOREVER"
 end
 
 -- The game's "cast on key down" option (ActionButtonUseKeyDown): true or false, or nil on a client without it.
@@ -1085,6 +1108,22 @@ end
 function Compat.ClickMacro(name)
     if keyDownOption() then return "/click " .. name .. " LeftButton 1" end
     return "/click " .. name
+end
+
+-- While `owner` holds it, `key` clicks the secure button `buttonName` (an override binding, priority: it wins
+-- over the player's own binding of that key until ClearOverrides). Never in combat, where the game refuses a
+-- binding change. Returns whether it was set.
+function Compat.SetOverrideClick(owner, key, buttonName)
+    if Compat.InCombat() or not (owner and SetOverrideBindingClick) or type(key) ~= "string" or key == "" then
+        return false
+    end
+    return (pcall(SetOverrideBindingClick, owner, true, key, buttonName, "LeftButton"))
+end
+
+-- Drop every override binding `owner` holds. Never in combat. Returns whether they were dropped.
+function Compat.ClearOverrides(owner)
+    if Compat.InCombat() or not (owner and ClearOverrideBindings) then return false end
+    return (pcall(ClearOverrideBindings, owner))
 end
 
 -- Set the line a secure action button runs. Out of combat only: the game refuses SetAttribute on a
@@ -2274,6 +2313,65 @@ function Compat.RemoveChatFilter(event, fn)
     if not remove then return false end
     remove(event, fn)
     return true
+end
+
+-- The game's right-click menu on a player's name: their unit frame (target, party, raid), a name clicked in chat
+-- (the FRIEND menu, whispers included) and the guild/community roster. An addon's entry goes in only through
+-- Menu.ModifyMenu (retail 11.0 and the Classic clients rebuilt on its menu system), which runs the addon's code
+-- when the menu opens and keeps it out of the menu's own secure buttons. The older menus (UnitPopup on
+-- UIDropDownMenu) take an entry only by hooking them, and that hook is what tainted the game's own invite and
+-- whisper buttons before (Recruitment:HookChatInvite's note): on a client without Menu.ModifyMenu nothing is added,
+-- and the same action stays on the addon's own buttons and its slash command.
+--
+-- `entryFor(name)` is asked each time one of these menus opens, with the player's whole name (WoW: Forever's
+-- "First Surname", "Name-Realm" for another realm elsewhere; never this character); it returns nil to add nothing,
+-- or { title = text, items = { { text = text, func = fn }, ... } }: one entry `title` with a submenu of `items`.
+-- True when the menus took it.
+Compat.PLAYER_MENUS = { "MENU_UNIT_PLAYER", "MENU_UNIT_FRIEND", "MENU_UNIT_PARTY", "MENU_UNIT_RAID_PLAYER",
+                        "MENU_UNIT_COMMUNITIES_WOW_MEMBER", "MENU_UNIT_COMMUNITIES_GUILD_MEMBER" }
+
+-- The whole name a menu's context names: its unit's (Compat.UnitWholeName) when it has one, else its name and
+-- server; nil when it is secret, missing, or this character.
+function Compat.MenuPlayerName(ctx)
+    if type(ctx) ~= "table" then return nil end
+    local name, realm
+    if type(ctx.unit) == "string" and not Compat.IsSecret(ctx.unit) then name, realm = Compat.UnitWholeName(ctx.unit) end
+    if not name then name, realm = ctx.name, ctx.server end
+    if type(name) ~= "string" or name == "" or Compat.IsSecret(name, realm) then return nil end
+    if GuildOS.Client.has.surnames then
+        name = GuildOS:SenderName(name) or name
+    elseif type(realm) == "string" and realm ~= "" and not name:find("-", 1, true)
+           and realm:gsub("[%s%-']", ""):lower() ~= tostring(GuildOS:GetClientRealm()):gsub("[%s%-']", ""):lower() then
+        -- Another realm's player: "Name-Realm", as the member key spells it (retail's realm without its spaces).
+        name = GuildOS:GetPlayerKey(name, realm) or name
+    end
+    if GuildOS:IsMySender(name) then return nil end
+    return name
+end
+
+function Compat.ModifyPlayerMenus(entryFor)
+    local M = rawget(_G, "Menu")
+    if type(entryFor) ~= "function" or type(M) ~= "table" or type(M.ModifyMenu) ~= "function" then return false end
+    local function modify(_, root, ctx)
+        local ok, spec = pcall(entryFor, Compat.MenuPlayerName(ctx))
+        if not ok or type(spec) ~= "table" or type(spec.items) ~= "table" or #spec.items == 0 then return end
+        root:CreateDivider()
+        local sub = root:CreateButton(spec.title)
+        for _, item in ipairs(spec.items) do
+            local func, check = item.func, item.check
+            if check and sub.CreateCheckbox then
+                sub:CreateCheckbox(item.text, function() return check.get() end,
+                    function() GuildOS:SafeCall(check.set, not check.get()) end)
+            elseif not check then
+                sub:CreateButton(item.text, function() GuildOS:SafeCall(func) end)
+            end
+        end
+    end
+    local took = false
+    for _, tag in ipairs(Compat.PLAYER_MENUS) do
+        if pcall(M.ModifyMenu, tag, modify) then took = true end
+    end
+    return took
 end
 
 -- Does a chat frame show a message group ("GUILD")? Retail moved the check to ChatFrameUtil; a client with
@@ -3471,6 +3569,22 @@ function Compat.ChannelAddonOK()
     return not (type(probe) == "table" and probe.timer == false)
 end
 
+-- Where the hidden channels' background messages stand, from the channel probe (run by itself once a build,
+-- Probe:AutoChannel): "on"; "off" and why ("refused": the game did not take the timer's message, "silent": it
+-- never came back); or "pending" (WoW: Forever with no measure on this build yet). Only sending waits on it: what
+-- others send on our channels is read either way.
+function Compat.ChannelAddonState()
+    if Compat.ChannelAddonOK() then return "on" end
+    local c = GuildOS.Client
+    local probe = type(GuildOSDB) == "table" and GuildOSDB.probeChannel
+    if c and (c.isAnniversary or c.isRetail) then return "off", "refused" end
+    if type(probe) ~= "table" or probe.build == nil or tostring(probe.build) ~= tostring(c and c.build)
+       or probe.timer == nil then
+        return "pending"
+    end
+    return "off", probe.timer == false and "refused" or "silent"
+end
+
 -- A refusal of one of our channels holds its timer sends: CHANNEL_HOLD_MIN seconds, doubled by each refusal that
 -- follows the end of a hold, up to CHANNEL_HOLD_MAX; CHANNEL_HOLD_RESET seconds past a hold with no refusal starts
 -- it again at CHANNEL_HOLD_MIN. A refusal heard while held changes nothing (one send, several notices). Keyed by
@@ -3586,6 +3700,30 @@ function Compat.JoinedChannels()
     end
     table.sort(out, function(a, b) return a.num < b.num end)
     return out
+end
+
+-- Moving a channel to another number (#537). The game's own reorder, the one the chat settings' up and down
+-- arrows call: C_ChatInfo.SwapChatChannelsByChannelIndex(a, b) on the retail-style UI (WoW: Forever 1.60.1 included,
+-- Gethe/wow-ui-source branch forever), the old global SwapChatChannelByLocalID on a client that kept it. Either number
+-- may be empty: the channel then simply takes it. Nothing where neither exists.
+local function swapChannelsFn()
+    if type(C_ChatInfo) == "table" and type(C_ChatInfo.SwapChatChannelsByChannelIndex) == "function" then
+        return C_ChatInfo.SwapChatChannelsByChannelIndex
+    end
+    if type(SwapChatChannelByLocalID) == "function" then return SwapChatChannelByLocalID end
+    return nil
+end
+
+function Compat.CanSwapChannels()
+    return swapChannelsFn() ~= nil
+end
+
+-- Swaps the channels numbered `a` and `b`. True when the call went.
+function Compat.SwapChannels(a, b)
+    local swap = swapChannelsFn()
+    a, b = tonumber(a), tonumber(b)
+    if not swap or not a or not b or a < 1 or b < 1 or a == b then return false end
+    return (pcall(swap, a, b))
 end
 
 -- Leaves `name`. True when the call went, whether or not the channel was joined.

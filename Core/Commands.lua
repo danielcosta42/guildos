@@ -171,6 +171,7 @@ local function printHelp()
     helpLine("/gos sync",        L["Force a full data sync"])
     helpLine("/gos tour [member | officer | gm]", L["Take a guided tour of the window"])
     helpLine("/gos whatsnew",    L["What's new in this version"])
+    helpLine("/gos popups",      L["List or turn off the join, leave and alt popups"])
     if GuildOS.GuildMap then helpLine("/gos map", L["Open the live guild map"]) end
     helpLine("/gos craft <item>",  L["Who can craft an item"])
     helpLine("/gos order <item>",  L["Ask the guild's crafters to make an item"])
@@ -387,6 +388,9 @@ local function handleCommand(msg)
         if GuildOS.SelfTest then GuildOS.SelfTest:Run() end
     elseif msg == "myalts" then
         if GuildOS.AltAutoDetect then GuildOS.AltAutoDetect:PromptNow() end
+    elseif msg == "popups" or msg:match("^popups%s") then
+        -- /gos popups [join/leave/alt/all] [on/off]: this character's popup switches (#539), also in Settings.
+        GuildOS:PopupsCommand(msg:match("^popups%s+(.-)%s*$"))
     elseif msg == "myalts reset" then
         -- The account's answers to the login prompt forgotten (#449): it may ask about each character again.
         if GuildOS.AltAutoDetect then GuildOS.AltAutoDetect:ResetAnswers() end
@@ -451,6 +455,9 @@ local function handleCommand(msg)
         else
             GuildOS:Print(L["Usage: /gos cta [worldboss|pvp|defend|event|rally] [message]"])
         end
+    elseif msg == "family" and GuildOS.FamilyHealth and GuildOS.FamilyHealth:Shown() and GuildOS.UI:GetFeature("family") then
+        -- /gos family alone opens the Family tab (ADR-0048); its words (status, join, gchat, send) stay below.
+        GuildOS.UI:OpenWindow("family")
     elseif msg == "family" or msg:match("^family%s") then
         -- The guild family (site spec 127): its status, its channel again, the shared /g's switch.
         if GuildOS.Family then
@@ -784,10 +791,12 @@ local function handleCommand(msg)
                         status = L["|cff00FF00Done|r"]
                     elseif att.progress and att.progress > 0 then
                         status = format("|cffFFD700%d%%|r", math.floor(att.progress * 100))
+                    elseif att.isKey then
+                        status = L["|cffFF4444No key|r"]   -- a Forever key: held or not, no chain
                     else
                         status = L["|cffFF4444Not started|r"]
                     end
-                    GuildOS:Print(format("  [%s] %s \226\128\148 %s", att.tier, att.name, status))
+                    GuildOS:Print(format("  [%s] %s \226\128\148 %s", GuildOS.AttunementTracker.TierLabel(att), att.name, status))
                 end
             end
         else

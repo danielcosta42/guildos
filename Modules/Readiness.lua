@@ -19,11 +19,15 @@ local MIN_ILVL_MAX = 1000
 local CONSUMES_MAX_AGE = 12 * 3600   -- seconds a consumables check counts for readiness (audit B15)
 local STAMP_FUTURE_SLACK = 300   -- seconds an officer's stamp may run ahead of this clock, as the rank's
 
--- The raids that open on 9 December 2026, 00:00 UTC until the hour is known (guildos.me #241).
+-- The raids that open on 9 December 2026 at 23:00 UTC, one instant in every region: Blizzard's blue post
+-- "on 9 December at 23:00 GMT globally" (EU forums, 2026-12-03, https://eu.forums.blizzard.com/en/wow/t/647961/1;
+-- 15:00 PST). It was 00:00 UTC until the hour was known (guildos.me #241). The keys are guildos.me's own
+-- (packages/wow/src/forever.ts), so a key never means TBC's Hyjal.
+local T1_OPENS = 1796857200   -- 2026-12-09 23:00:00 UTC
 Readiness.FOREVER_RAIDS = {
-    { key = "barrow-deeps", name = "Barrow Deeps", size = 10, opensAt = 1796774400 },
-    { key = "hyjal", name = "Hyjal Summit", size = 20, opensAt = 1796774400 },
-    { key = "onyxia", name = "Onyxia's Lair", size = 40, opensAt = 1796774400 },
+    { key = "barrow-deeps", name = "Barrow Deeps", size = 10, opensAt = T1_OPENS },
+    { key = "forever-hyjal", name = "Hyjal Summit", size = 20, opensAt = T1_OPENS },
+    { key = "forever-onyxia", name = "Onyxia's Lair", size = 40, opensAt = T1_OPENS },
 }
 
 local SHOWN_AFTER_OPEN = 7 * 86400   -- "the raids are open" stays a week, then the card goes
@@ -309,10 +313,14 @@ function Readiness:GetReport(targetShort)
             -- Attunement progress (account-wide effective).
             local attDone, attTotal, targetOk = 0, 0, nil
             if GuildOS.AttunementTracker then
-                local atts = GuildOS.AttunementTracker:GetEffectiveAttunements(key)
-                attTotal = #atts
+                local AT = GuildOS.AttunementTracker
+                local atts = AT:GetEffectiveAttunements(key)
                 for _, a in ipairs(atts) do
-                    if a.complete then attDone = attDone + 1 end
+                    -- Forever's keys are tracked beside the attunements, but are not one (no readiness gate).
+                    if AT.CountsAsAttunement(a) then
+                        attTotal = attTotal + 1
+                        if a.complete then attDone = attDone + 1 end
+                    end
                     if targetShort and a.short == targetShort then
                         targetOk = a.complete and true or false
                     end

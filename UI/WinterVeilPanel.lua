@@ -356,6 +356,10 @@ function GuildOS:CreateWinterVeilPanel(container)
     local joinBtn = UI:CreateButton(vJoin, L["Join the Secret Santa"], 200, 28)
     joinBtn:SetPoint("TOPLEFT", 12, -310)
     UI:SetButtonVariant(joinBtn, "primary")
+    -- The event's minimum rank (the site's join.rank), when it says one and this character is below it.
+    local joinRank = UI:CreateText(vJoin, L["Your guild rank cannot join this year's Secret Santa."], 12, C.textSoft.r, C.textSoft.g, C.textSoft.b)
+    joinRank:SetPoint("LEFT", joinBtn, "RIGHT", 12, 0)
+    joinRank:Hide()
 
     -- Joined, before the draw ------------------------------------------
     local vJoined = subview()
@@ -1009,6 +1013,9 @@ function GuildOS:CreateWinterVeilPanel(container)
                 s.when:SetText(texts[i][1])
                 s.what:SetText(texts[i][2])
             end
+            local allowed = WV:MyRankAllows(e)
+            joinBtn:SetEnabled(allowed)
+            joinRank:SetShown(not allowed)
             joinBtn:SetScript("OnClick", function()
                 WV:Join(volCheck.checkbox:GetChecked())
                 Fx.Sound("pick")
@@ -1163,7 +1170,8 @@ function GuildOS:CreateWinterVeilPanel(container)
             only(nil)
             mKicker:SetText(L["YOU DREW"])
             mLine:SetText(L["Your pair has not reached this client yet."])
-            mNote:SetText(L["It comes with the companion. You can also wrap on the site."] .. "  " .. siteLink())
+            mNote:SetText((WV:HasCompanion() and L["It comes with the companion. You can also wrap on the site."]
+                or L["Without the companion your pair does not reach the game: do it on guildos.me."]) .. "  " .. siteLink())
             return
         end
         local g = gives[1]
@@ -1208,13 +1216,24 @@ function GuildOS:CreateWinterVeilPanel(container)
             or phase == "wrapping" and string.format(L["Wrap until %s · opens in %d day(s)"], dayOf(e.wrapUntil), days)
             or phase == "joining" and string.format(L["Joining until %s"], dayOf(e.joinUntil))
             or string.format(L["Opens in %d day(s)"], days))
-        chipIn:SetValue(tostring(e.counts.entrants))
+        -- An event an officer shared (no companion here) carries the dates and the state, never the counts: those, the
+        -- Chimney and the wrapping are on the site.
+        if e.synced then
+            sub:SetText(sub:GetText() .. "  ·  " .. L["Shared by an officer. The counts, the Chimney, wrapping and opening: do it on guildos.me."])
+            chipIn:SetValue("—")
+            chipWrapped:SetValue("—")
+            chimney.frame:Hide()
+        else
+            chipIn:SetValue(tostring(e.counts.entrants))
+        end
 
         -- The Chimney.
         local cs = WV.ChimneyState(e, t)
-        chipWrapped:SetValue(cs.state == "off" and "—" or string.format("%d/%d", e.counts.wrapped, math.max(e.counts.pairs, e.counts.entrants)))
-        chimney:Set(cs, { wrapped = e.counts.wrapped, pairs = math.max(e.counts.pairs, e.counts.entrants), joinUntil = e.joinUntil, wrapUntil = e.wrapUntil })
-        if cs.state == "full" and not WV:Seen("chimneyFull") and scope:Live() then
+        if not e.synced then
+            chipWrapped:SetValue(cs.state == "off" and "—" or string.format("%d/%d", e.counts.wrapped, math.max(e.counts.pairs, e.counts.entrants)))
+            chimney:Set(cs, { wrapped = e.counts.wrapped, pairs = math.max(e.counts.pairs, e.counts.entrants), joinUntil = e.joinUntil, wrapUntil = e.wrapUntil })
+        end
+        if not e.synced and cs.state == "full" and not WV:Seen("chimneyFull") and scope:Live() then
             WV:MarkSeen("chimneyFull")
             chimney:Celebrate()
             sayToast("happy", L["The Chimney is full!"], L["Double odds of rare, epic and legendary at the opening."])

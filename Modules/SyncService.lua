@@ -54,6 +54,7 @@ SyncService.OFFICER_DOMAINS = {
     marks     = true,  -- the officers' safe list and nicknames (issue #429)
     trial     = true,  -- one trial and its evaluation notes, or a pruned trial's tombstone (audit N5)
     trialg    = true,  -- the same without its notes, over GUILD, where the client has no OFFICER channel (Forever)
+    veilev    = true,  -- Winter Veil's event, its public part, from an officer's inbox to members without the companion
 }
 
 -- Domains outside OFFICER_DOMAINS whose handlers trust IsOfficerByName(sender) themselves.
@@ -82,9 +83,11 @@ SyncService.OFFICER_CHANNEL_DOMAINS = {
 -- an action word that opened every domain let a member send the guild's officer threshold
 -- dressed as an RSVP, and so become an officer everywhere (issue #108).
 SyncService.MEMBER_ACTIONS = {
-    event = { rsvp = true },    -- event signup
+    event = { rsvp = true, ask = true },   -- event signup, and a member asking for the upcoming events at login
     allylink = { ask = true, have = true },   -- asking for the alliance code, and relaying an officer's
-    family = { ask = true },                  -- asking for the family an officer's block names
+    family = { ask = true, have = true },     -- asking for the family an officer's block names, and handing on a copy
+                                              -- that names its officer (Family:_TakeSite checks it, ADR-0049)
+    veilev = { ask = true },                  -- a member with no Winter Veil event asking for it
     poll  = { vote = true },    -- poll vote
     cta   = { going = true },   -- "On my way" to an officer's call to arms (issue #108)
     points = { probe = true },  -- a member's client asking what points entries it missed (no standings, launch blocker 1)
@@ -93,7 +96,8 @@ SyncService.MEMBER_ACTIONS = {
 -- Actions inside an officer domain that whoever the guild lets do them may send over GUILD (issue #283).
 -- The domain's handler holds the rest of the rule: a creator who is not an officer writes only their own events.
 SyncService.RANKED_ACTIONS = {
-    event = { create = true, update = true, cancel = true, delete = true },
+    -- `rsvps`: an event's answers in the catch-up; a creator who is not an officer, for their own events only.
+    event = { create = true, update = true, cancel = true, delete = true, rsvps = true },
 }
 
 SyncService.handlers    = {}   -- [domain] = function(env, sender)
