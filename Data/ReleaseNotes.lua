@@ -3,9 +3,9 @@
 -- What's new opens with them at the first login with this version (Modules/Onboarding.lua).
 ----------------------------------------------------------------------
 GuildOS.RELEASE_NOTES = {
-    version = "2.11.3",
+    version = "2.11.4",
     lines = {
-        "The welcome popup now closes when another officer's welcome appears in guild chat, typed or sent by the addon, on any client version.",
-        "On WoW: Forever the welcome popup waits a few seconds and does not appear if someone already welcomed the new member."
+        "GuildOS's hidden channels no longer take /2 or /3 from Trade, LocalDefense or General after entering a city or a loading screen; they are moved after the game's channels automatically.",
+        "The channel probe no longer leaves a saved channel behind that could come back first at the next login."
     },
 }
