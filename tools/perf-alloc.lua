@@ -289,6 +289,11 @@ end
 
 -- ── 6. /gos debug mem who ───────────────────────────────────────────────
 do
+  -- The collector is held still for the window: what MemWho reads is the heap's rise, a floor by design (Core/MemWho.lua),
+  -- and a collection step landing inside a measured call (when depends on the heap's layout, run to run) would read
+  -- a 30 KB ticker as 0 KB. Stopped, each row is exactly what its call made, every run.
+  collectgarbage("collect")
+  collectgarbage("stop")
   local MW = GuildOS.MemWho
   local blob
   local f = GuildOS.CountedCreateFrame("Frame")
@@ -317,6 +322,7 @@ do
   LD:DecompressDeflate("abc")
   advance(1)
   local seconds = MW:Stop()
+  collectgarbage("restart")
   check(not MW.active and f:GetScript("OnEvent") == onEvent and LD.DecompressDeflate == realDecompress,
     "who: closing it puts every script and call back")
 

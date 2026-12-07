@@ -46,7 +46,10 @@
 --   * WHO RECEIVES IT DRAWS IT AS /g. The line goes through the chat frame's
 --     own handler as CHAT_MSG_GUILD (Compat.ReplayChatEvent): same colour,
 --     same timestamp, same name link and class colour, the speaker's guild as
---     a tag in front.
+--     a tag in front. With a chat addon that draws its own window
+--     (Chattynator, Ellesmere Chat) it is printed plain where that addon
+--     reads the game's frames, or in the window the player picked
+--     (Link.DrawGuildLine, #540).
 --
 -- On the channel a line is "<kind><code> <guild># <text>" (protocol 2, #449): kind g for /g, a for the
 -- alliance room (Modules/AllianceChat.lua), code the speaker's guild's three characters (Code), then the
@@ -1374,19 +1377,7 @@ function Link:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName
         local _, c = GetPlayerInfoByGUID(guid)
         if type(c) == "string" and not GuildOS.Compat.IsSecret(c) then class = c end
     end
-    local tagged = "|cff" .. GuildOS.Alliance.GuildColorHex(guild) .. "[" .. guild .. "]|r " .. text
-    for i = 1, (NUM_CHAT_WINDOWS or 10) do
-        local f = _G["ChatFrame" .. i]
-        if f and GuildOS.Compat.ChatFrameShows(f, "GUILD") then
-            if not GuildOS.Compat.ReplayChatEvent(f, "CHAT_MSG_GUILD", tagged, author, lang, "", target, flags,
-                                                  0, 0, "", 0, lineID, guid) and f.AddMessage then
-                -- In the guild chat's own colour: AddMessage without one prints white (#449, the allied lines
-                -- showed white under green guild lines where the game's handler would not take the replay).
-                local r, g, b = Link.GuildChatColor()
-                f:AddMessage(Link.FormatPlain(guild, author, text, class), r, g, b)
-            end
-        end
-    end
+    Link.DrawGuildLine(guild, author, text, class, lang, target, flags, lineID, guid)
     if GuildOS.GuildChat and GuildOS.GuildChat.AddAllied then
         GuildOS.GuildChat:AddAllied(guild, { n = who, m = text, c = class })
     end
@@ -1406,6 +1397,107 @@ function Link:_OnPresence(event, author, chanBaseName)
         A:Heard(who, guild)
     end
     if GuildOS.AllianceChat then GuildOS.AllianceChat:_Notify() end
+end
+
+----------------------------------------------------------------------
+-- Where an allied /g line is drawn (#540).
+--
+-- The default chat: through each chat frame that shows /g, as the game draws CHAT_MSG_GUILD (Compat.ReplayChatEvent),
+-- the plain line (FormatPlain) where the frame's handler will not take it. A chat addon that draws its own window
+-- reads the game's frames its own way, and the replay is not one it shows:
+--   * Chattynator runs the game's chat events on its own frame, and of the game's frames takes only what an addon
+--     prints with DEFAULT_CHAT_FRAME:AddMessage, skipping anything said from inside a chat frame's event handler
+--     (a replay through ChatFrame1's OnEvent is). Its window never shows the other frames.
+--   * Ellesmere Chat (EllesmereUI) copies every OPEN chat frame's AddMessage into its windows: a frame the game
+--     has not opened has no window there.
+-- With one of them loaded the line goes in plain, by AddMessage, to the frames it shows: the default frame for
+-- Chattynator, the open frames that show /g for Ellesmere (the default frame when none does). The player can name
+-- the chat window instead (AllianceChat prefs.chatFrame, /gos ally gframe): only that one is drawn in.
+----------------------------------------------------------------------
+Link.CHAT_UIS = {
+    { addon = "Chattynator", name = "Chattynator", only = "default" },
+    { addon = "EllesmereUIChat", name = "Ellesmere Chat", only = "open" },
+}
+
+-- The chat addon loaded that draws its own window (an entry of CHAT_UIS), or nil for the game's chat.
+function Link.ChatUI()
+    for _, ui in ipairs(Link.CHAT_UIS) do
+        if GuildOS.Compat.IsAddOnLoaded(ui.addon) then return ui end
+    end
+    return nil
+end
+
+-- The chat window the player picked for the allied /g (1..NUM_CHAT_WINDOWS), or nil for automatic.
+function Link.PickedChatFrame()
+    local chat = GuildOS.AllianceChat
+    local n = chat and GuildOS.db and GuildOS.db.alliancePrefs and tonumber(chat:Prefs().chatFrame)
+    if n and n >= 1 and n <= (NUM_CHAT_WINDOWS or 10) and n == math.floor(n) then return n end
+    return nil
+end
+
+local function frameOpen(i)
+    if i == 1 or type(FCF_IsChatWindowIndexActive) ~= "function" then return true end
+    local ok, yes = pcall(FCF_IsChatWindowIndexActive, i)
+    return not ok or (yes and true or false)
+end
+
+local function drawIn(f, plain, guild, author, text, class, lang, target, flags, lineID, guid)
+    if not f then return false end
+    if not plain then
+        local tagged = "|cff" .. GuildOS.Alliance.GuildColorHex(guild) .. "[" .. guild .. "]|r " .. text
+        if GuildOS.Compat.ReplayChatEvent(f, "CHAT_MSG_GUILD", tagged, author, lang, "", target, flags,
+                                          0, 0, "", 0, lineID, guid) then
+            return true
+        end
+    end
+    if not f.AddMessage then return false end
+    -- In the guild chat's own colour: AddMessage without one prints white (#449, the allied lines showed white
+    -- under green guild lines where the game's handler would not take the replay).
+    local r, g, b = Link.GuildChatColor()
+    return (pcall(f.AddMessage, f, Link.FormatPlain(guild, author, text, class), r, g, b))
+end
+
+-- An allied /g line (the alliance's or the family's channel), into the chat as said above. How many frames took it.
+function Link.DrawGuildLine(guild, author, text, class, lang, target, flags, lineID, guid)
+    local ui = Link.ChatUI()
+    local plain = ui ~= nil
+    local default = DEFAULT_CHAT_FRAME or _G.ChatFrame1
+    if ui and ui.only == "default" then
+        return drawIn(default, true, guild, author, text, class, lang, target, flags, lineID, guid) and 1 or 0
+    end
+    local picked = Link.PickedChatFrame()
+    if picked then
+        return drawIn(_G["ChatFrame" .. picked], plain, guild, author, text, class, lang, target, flags, lineID, guid)
+            and 1 or 0
+    end
+    local n = 0
+    for i = 1, (NUM_CHAT_WINDOWS or 10) do
+        local f = _G["ChatFrame" .. i]
+        if f and GuildOS.Compat.ChatFrameShows(f, "GUILD") and (not ui or frameOpen(i))
+            and drawIn(f, plain, guild, author, text, class, lang, target, flags, lineID, guid) then
+            n = n + 1
+        end
+    end
+    if n == 0 and ui then
+        n = drawIn(default, true, guild, author, text, class, lang, target, flags, lineID, guid) and 1 or 0
+    end
+    return n
+end
+
+-- For /gos ally status and gframe: where the allied /g goes now.
+function Link.ChatOutputText()
+    local ui = Link.ChatUI()
+    local picked = Link.PickedChatFrame()
+    local where
+    if ui and ui.only == "default" then
+        where = "the default chat window"
+    elseif picked then
+        where = "chat window " .. picked
+    else
+        where = "every chat window that shows /g"
+    end
+    return string.format("allied /g drawn in: %s (%s)%s", where, ui and "plain lines" or "as /g",
+        ui and (" · chat addon: " .. ui.name) or "")
 end
 
 -- Where a frame has no handler to replay through: the line as /g reads.
@@ -1763,6 +1855,7 @@ function Link:StatusReport(at)
     out[#out + 1] = string.format("shared /g: %s · room: %s · sent %d · unsent %d · heard %d · shown %d · dropped %d",
         prefs.guildBridge and "shown" or "hidden", prefs.chat and "on" or "off",
         st.sent, st.unsent or 0, st.heard, st.shown, st.dropped)
+    out[#out + 1] = Link.ChatOutputText()
     local names, seen = {}, {}
     for name in pairs(self:Learned(cfg.tag)) do names[#names + 1] = name; seen[name] = true end
     for name in pairs(Link.last) do if not seen[name] then names[#names + 1] = name end end

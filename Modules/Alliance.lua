@@ -568,6 +568,15 @@ function Alliance:HandleCommand(args)
             .. " · " .. link:StatusLine())
         return
     end
+    if verb == "gframe" then
+        -- Which chat window the allied /g is drawn in (#540): auto, or a window's number.
+        local chat, link = GuildOS.AllianceChat, GuildOS.AllianceLink
+        if not chat then return end
+        if rest ~= "" then chat:SetChatFrame(rest:lower() == "auto" and 0 or rest) end
+        GuildOS:Print(chat:ChatFrameLabel())
+        if link and link.ChatOutputText then GuildOS:Print(link.ChatOutputText()) end
+        return
+    end
     if verb == "status" then
         -- What to send the maintainer when the alliance fails (#449): never the key.
         local link = GuildOS.AllianceLink

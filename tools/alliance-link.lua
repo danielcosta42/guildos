@@ -360,6 +360,57 @@ do
   check(got and got.r and got.g == 1.0, "and in the game's guild green without chat settings")
   ChatFrame_MessageEventHandler, ChatFrame1.AddMessage = keep, nil
 end
+-- A chat addon with its own window (#540): the line is printed where it reads the game's frames, never replayed.
+do
+  local loaded = {}
+  local keepLoaded, keepDefault = _G.IsAddOnLoaded, DEFAULT_CHAT_FRAME
+  IsAddOnLoaded = function(name) return loaded[name] == true end
+  local into = {}
+  local function sink(tag) return function(_, text) into[#into + 1] = { tag = tag, text = text } end end
+  DEFAULT_CHAT_FRAME = { AddMessage = sink("default") }
+  ChatFrame1.AddMessage, ChatFrame2.AddMessage = sink(1), sink(2)
+  loaded.Chattynator = true
+  reset(); into = {}
+  hear("G" .. Link.Code("Guilda B") .. " chatty", "Bob-Realm", nil, "Player-1-B")
+  check(#replayed[1] == 0 and #into == 1 and into[1].tag == "default" and into[1].text:find("chatty", 1, true)
+    and into[1].text:find("[Guilda B]", 1, true), "Chattynator: one plain line on the default chat frame, no replay")
+  Chat:SetChatFrame(2)
+  reset(); into = {}
+  hear("G" .. Link.Code("Guilda B") .. " chatty2", "Bob-Realm", nil, "Player-1-B")
+  check(#into == 1 and into[1].tag == "default", "Chattynator: the default frame whatever window is picked (it shows no other)")
+  Chat:SetChatFrame(0)
+  loaded.Chattynator, loaded.EllesmereUIChat = nil, true
+  reset(); into = {}
+  hear("G" .. Link.Code("Guilda B") .. " elle", "Bob-Realm", nil, "Player-1-B")
+  check(#replayed[1] == 0 and #into == 1 and into[1].tag == 1 and into[1].text:find("elle", 1, true),
+    "Ellesmere Chat: a plain line in each frame that shows /g, no replay")
+  FCF_IsChatWindowIndexActive = function() return false end
+  ChatFrame1.shows, ChatFrame2.shows = false, true
+  reset(); into = {}
+  hear("G" .. Link.Code("Guilda B") .. " fechado", "Bob-Realm", nil, "Player-1-B")
+  check(#into == 1 and into[1].tag == "default", "Ellesmere Chat: a closed window is skipped, the default frame takes it")
+  ChatFrame1.shows, ChatFrame2.shows, FCF_IsChatWindowIndexActive = true, false, nil
+  check(Link.ChatOutputText():find("Ellesmere Chat", 1, true), "/gos ally status names the chat addon")
+  loaded.EllesmereUIChat = nil
+  -- The game's chat with a window picked: replayed there only, even one that does not list /g.
+  Chat:SetChatFrame(2)
+  reset(); into = {}
+  hear("G" .. Link.Code("Guilda B") .. " janela", "Bob-Realm", nil, "Player-1-B")
+  check(#replayed[1] == 0 and #replayed[2] == 1 and replayed[2][1].event == "CHAT_MSG_GUILD" and #into == 0,
+    "a picked chat window: the line is drawn there only, as /g")
+  check(Chat:ChatFrameLabel() == "Allied /g window: chat 2", "the choice reads as its window")
+  check(Chat:SetChatFrame(99) == 0 and Chat:SetChatFrame("x") == 0 and Chat:SetChatFrame(1.5) == 0
+    and Chat:SetChatFrame(1) == 1,
+    "a window out of range or not a number is automatic")
+  Chat:SetChatFrame(NUM_CHAT_WINDOWS)
+  check(Chat:NextChatFrame() == 0 and Chat:NextChatFrame() == 1, "the button cycles: the last window, then automatic, then 1")
+  Chat:SetChatFrame(0)
+  reset()
+  hear("G" .. Link.Code("Guilda B") .. " auto", "Bob-Realm", nil, "Player-1-B")
+  check(#replayed[1] == 1 and #replayed[2] == 0, "automatic again: every frame that shows /g, as before")
+  IsAddOnLoaded, DEFAULT_CHAT_FRAME = keepLoaded, keepDefault
+  ChatFrame1.AddMessage, ChatFrame2.AddMessage = nil, nil
+end
 local entries = GC:Entries(nil)
 check(entries[#entries].g == "Guilda B" and entries[#entries].c == "MAGE", "the Guild tab has it, with its guild and class")
 

@@ -24,6 +24,7 @@ AllianceChat.DEFAULTS = {
     history     = true,   -- keep a rolling log in SavedVariables
     system      = true,   -- alliance events in the feed, not just conversation
     guildBridge = true,   -- the shared /g: the allied guilds' /g in our guild chat (issue #344)
+    chatFrame   = 0,      -- the chat window it is drawn in: 0 every one that shows /g, else that window (#540)
 }
 
 -- Capped on purpose: this is plain text on the player's disk, and an
@@ -86,6 +87,28 @@ function AllianceChat:Prefs()
         end
     end
     return GuildOS.db.alliancePrefs
+end
+
+-- The chat window the allied and family /g is drawn in (#540, AllianceLink.DrawGuildLine): 0 automatic, else 1 to
+-- NUM_CHAT_WINDOWS. Set to `n`; anything else (nil, "auto", out of range) is automatic.
+function AllianceChat:SetChatFrame(n)
+    n = tonumber(n)
+    if not n or n < 1 or n > (NUM_CHAT_WINDOWS or 10) or n ~= math.floor(n) then n = 0 end
+    self:Prefs().chatFrame = n
+    return n
+end
+
+-- The next choice after the one in force: automatic, then each window in turn, then automatic again.
+function AllianceChat:NextChatFrame()
+    local n = tonumber(self:Prefs().chatFrame) or 0
+    return self:SetChatFrame(n + 1)
+end
+
+-- What the choice reads as on a button and in /gos ally gframe.
+function AllianceChat:ChatFrameLabel()
+    local n = tonumber(self:Prefs().chatFrame) or 0
+    if n < 1 then return L["Allied /g window: automatic"] end
+    return string.format(L["Allied /g window: chat %d"], n)
 end
 
 -- Seconds between watchdog checks. GetChannelName is a trivial call, so this
