@@ -457,6 +457,25 @@ check(select(2, filter(nil, "CHAT_MSG_WHISPER", "x", "Stranger")) == nil, "a str
 GuildOS.db.chatTweaks.whisper, GuildOS.db.chatTweaks.altTag, GuildOS.db.altLinks = false, false, {}
 GuildOS.GetAltTag = savedTag
 CT:_RefreshCache()
+-- #538: an author the cache does not know, with the roster moved since, reads the roster at once at most every
+-- MISS_GAP (most are strangers: trade, a pug); a new member's first line still gets their prefix.
+do
+  local refreshes, realRefresh = 0, CT._RefreshCache
+  CT._RefreshCache = function(...) refreshes = refreshes + 1; return realRefresh(...) end
+  local keepCoalesce = GuildOS.Coalesce
+  GuildOS.Coalesce = function() end
+  CT._missAt = nil
+  for i = 1, 20 do CT._rosterDirty = true; filter(nil, "CHAT_MSG_PARTY", "x", "Stranger" .. i) end
+  check(refreshes == 1, "twenty strangers' lines with the roster moving: one roster read (" .. refreshes .. ")")
+  CLOCK = CLOCK + CT.MISS_GAP
+  roster[#roster + 1] = { "Newbie", 3, 70, true, 0, "", "" }
+  CT._rosterDirty = true
+  filter(nil, "CHAT_MSG_PARTY", "x", "Newbie")
+  check(refreshes == 2 and CT._cache[K("Newbie")] ~= nil, "past MISS_GAP a new member's first line reads it")
+  table.remove(roster)
+  CT._RefreshCache, GuildOS.Coalesce = realRefresh, keepCoalesce
+  CT:_RefreshCache()
+end
 MM:SetNick(K("Bob"), "Bobby")
 local tips = {}
 MM:TooltipLines({ AddLine = function(_, l) tips[#tips + 1] = l end }, K("Bob"), "alt [safe]", "")

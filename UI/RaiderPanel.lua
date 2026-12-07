@@ -168,23 +168,18 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
     local rankBtn = UI:SetButtonVariant(UI:CreateButton(card, L["Ranks: all"], 130, 22), "ghost")
     rankBtn:SetPoint("TOPRIGHT", -PAD, -8)
     f.rankBtn = rankBtn
-    local rankMenu = CreateFrame("Frame", "GuildOSRaiderRankMenu", UIParent, "UIDropDownMenuTemplate")
-    local function rankMenuInit(_, level)
-        local title = UIDropDownMenu_CreateInfo()
-        title.text, title.isTitle, title.notCheckable = L["Ranks that count as raiders"], true, true
-        UIDropDownMenu_AddButton(title, level)
+    -- Compat.ShowMenu: the game's Menu where the client has it, never the shared UIDropDownMenu lists then (#538).
+    local function rankMenu(add)
+        add({ text = L["Ranks that count as raiders"], title = true })
         for _, r in ipairs(RR():Ranks()) do
-            local info = UIDropDownMenu_CreateInfo()
-            info.text, info.checked, info.keepShownOnClick, info.isNotRadio = r.name, r.on, true, true
             local rn = r.name
-            info.func = function() RR():SetRankCounts(rn, not RR():RankCounts(rn)) end
-            UIDropDownMenu_AddButton(info, level)
+            add({ text = rn, keepOpen = true, checked = function() return RR():RankCounts(rn) end,
+                  func = function() RR():SetRankCounts(rn, not RR():RankCounts(rn)) end })
         end
     end
-    f.rankMenuInit = rankMenuInit
+    f.rankMenu = rankMenu
     rankBtn:SetScript("OnClick", function(self)
-        UIDropDownMenu_Initialize(rankMenu, rankMenuInit, "MENU")
-        ToggleDropDownMenu(1, nil, rankMenu, self, 0, 0)
+        GuildOS.Compat.ShowMenu("GuildOSRaiderRankMenu", self, rankMenu)
     end)
 
     -- The table's header row: the shared one, the paper's red Cinzel and a 1px rule under it (#371).
