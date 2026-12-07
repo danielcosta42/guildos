@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.12.0] - 2026-12-07
+
+### Added
+- You can turn off the join, leave and alt popups per character in Settings > Profile > Popups or with /gos popups (#539)
+
+
 ## [2.11.5] - 2026-12-07
 
 ### Fixed
