@@ -3,9 +3,9 @@
 -- What's new opens with them at the first login with this version (Modules/Onboarding.lua).
 ----------------------------------------------------------------------
 GuildOS.RELEASE_NOTES = {
-    version = "2.11.2",
+    version = "2.11.3",
     lines = {
-        "Family and alliance channels on WoW: Forever: Guild OS checks by itself, once per game version, whether background messages can go, so officers no longer need to type a debug command to send their hello and invite requests.",
-        "/gos family status and the Family tab show the hidden channel check as on, pending or off, with the reason."
+        "The welcome popup now closes when another officer's welcome appears in guild chat, typed or sent by the addon, on any client version.",
+        "On WoW: Forever the welcome popup waits a few seconds and does not appear if someone already welcomed the new member."
     },
 }
