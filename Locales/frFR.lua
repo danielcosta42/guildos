@@ -5477,6 +5477,12 @@ L["relayed by an officer"] = "relayée par un officier"
 L["from this client's guildos.me block"] = "du bloc guildos.me de ce client"
 L["key v%d"] = "clé v%d"
 L["Only clients on the same family key (v%d) can answer: a guild that never answers may hold another key version."] = "Seuls les clients sur la même clé de famille (v%d) peuvent répondre : une guilde qui ne répond jamais a peut-être une autre version de la clé."
+-- WoW: Forever keys in the attunement tracker (Brooch, UBRS, Scholomance, Dire Maul, BRD)
+L["Key"] = "Clé"
+L["HAS KEY"] = "CLÉ OBTENUE"
+L["NO KEY"] = "PAS DE CLÉ"
+L["|cffFF4444No key|r"] = "|cffFF4444Pas de clé|r"
+
 
 -- #539: the join, leave and alt popups' switches
 L["Someone joins"] = "Quelqu'un rejoint"

@@ -5357,6 +5357,12 @@ L["relayed by an officer"] = "由幹部轉發"
 L["from this client's guildos.me block"] = "來自本用戶端的 guildos.me 資料區塊"
 L["key v%d"] = "金鑰 v%d"
 L["Only clients on the same family key (v%d) can answer: a guild that never answers may hold another key version."] = "只有使用相同家族金鑰（v%d）的用戶端才能回覆：從不回覆的公會可能持有其他金鑰版本。"
+-- WoW: Forever keys in the attunement tracker (Brooch, UBRS, Scholomance, Dire Maul, BRD)
+L["Key"] = "鑰匙"
+L["HAS KEY"] = "已有鑰匙"
+L["NO KEY"] = "沒有鑰匙"
+L["|cffFF4444No key|r"] = "|cffFF4444沒有鑰匙|r"
+
 
 -- #539: the join, leave and alt popups' switches
 L["Someone joins"] = "有人加入"

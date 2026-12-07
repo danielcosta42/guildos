@@ -791,10 +791,12 @@ local function handleCommand(msg)
                         status = L["|cff00FF00Done|r"]
                     elseif att.progress and att.progress > 0 then
                         status = format("|cffFFD700%d%%|r", math.floor(att.progress * 100))
+                    elseif att.isKey then
+                        status = L["|cffFF4444No key|r"]   -- a Forever key: held or not, no chain
                     else
                         status = L["|cffFF4444Not started|r"]
                     end
-                    GuildOS:Print(format("  [%s] %s \226\128\148 %s", att.tier, att.name, status))
+                    GuildOS:Print(format("  [%s] %s \226\128\148 %s", GuildOS.AttunementTracker.TierLabel(att), att.name, status))
                 end
             end
         else

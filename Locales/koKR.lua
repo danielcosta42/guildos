@@ -5357,6 +5357,12 @@ L["relayed by an officer"] = "관리자가 전달함"
 L["from this client's guildos.me block"] = "이 클라이언트의 guildos.me 블록 기준"
 L["key v%d"] = "키 v%d"
 L["Only clients on the same family key (v%d) can answer: a guild that never answers may hold another key version."] = "같은 가족 키(v%d)를 가진 클라이언트만 응답할 수 있습니다: 전혀 응답하지 않는 길드는 다른 키 버전일 수 있습니다."
+-- WoW: Forever keys in the attunement tracker (Brooch, UBRS, Scholomance, Dire Maul, BRD)
+L["Key"] = "열쇠"
+L["HAS KEY"] = "열쇠 보유"
+L["NO KEY"] = "열쇠 없음"
+L["|cffFF4444No key|r"] = "|cffFF4444열쇠 없음|r"
+
 
 -- #539: the join, leave and alt popups' switches
 L["Someone joins"] = "누군가 가입함"

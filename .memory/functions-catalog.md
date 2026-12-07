@@ -181,7 +181,7 @@ Removed: `Compat.NewTimer`.
 | `GuildOS:ShowWebString()` | `/gos web` and the Web tab's "Show the paste text": the popup, or how to turn the companion on |
 | `GuildOS:EraseGuildData()` | `/gos reset` and About → "Erase guild data" (behind a confirmation): this guild's GuildOSDB entry, then a reload |
 | `Mentions:PrintLog()` | `/gos mentions` and Settings → Mentions "Recent mentions": the last 15 mentions to chat |
-| `GuildOS:PopupOn(kind)` / `GuildOS:SetPopupOn(kind, on)` | (Core/Utils.lua, #539, ADR-0052) this character's join/leave/alt popup switch; off drops that kind's queued popups |
+| `GuildOS:PopupOn(kind)` / `GuildOS:SetPopupOn(kind, on)` | (Core/Utils.lua, #539, ADR-0053) this character's join/leave/alt popup switch; off drops that kind's queued popups |
 | `GuildOS:PopupsCommand(args)` | `/gos popups` and Settings → Profile → Popups: list or set the switches |
 
 ## Core.lua — GuildOS global
@@ -767,7 +767,8 @@ UI: `UI/RemindPanel.lua` — `GuildOS:BuildRemindSub(panel)`. Store: `GuildOS.db
 
 | Function | Description |
 |---|---|
-| `AttunementTracker:GetGuildColumns()` | Raid attunements that require a quest chain (grid columns) |
+| `AttunementTracker:GetGuildColumns(withKeys)` | Raid attunements that require a quest chain (readiness targets); `withKeys` adds Forever's key rows (the grid's columns, ADR-0052) |
+| `AttunementTracker.CountsAsAttunement(att)` / `TierLabel(att)` | False for a Forever key row (`isKey`); the tier badge, "Key" localized (ADR-0052) |
 | `AttunementTracker:GetGuildMatrix()` | (cols, rows) guild attunement matrix, sorted attuned-first |
 | `GearAudit:GetGuildEnchantAudit()` | Rows of members with equipped-but-unenchanted slots |
 | `GearAudit:GetEnchantableSlots()` | Slot IDs that should be enchanted, this game's (`Client.enchantSlots`) |
