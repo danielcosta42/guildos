@@ -1,4 +1,4 @@
-## [2.12.0] - 2026-12-07
+## [2.13.0] - 2026-12-07
 
 ### Added
-- You can turn off the join, leave and alt popups per character in Settings > Profile > Popups or with /gos popups (#539)
+- Officers can promote a core's guest to member; on a Discord-linked core the request goes to the site and applies after the next sync
