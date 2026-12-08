@@ -433,6 +433,10 @@ LM.ShowRollPopup = realPopup
 isML = true
 
 -- ── 5. The loot master's client: answers by addon message ───────────
+-- This section is the old way, the loot master's addon drawing each roll (`mlDrawsRolls`, ADR-0058); the
+-- raider's own /roll, the default, is tools/loot-game-roll.lua's.
+GuildOS.db.lootMaster.mlDrawsRolls = true
+LM:LoadCfg()
 sid = announce()
 draws, drawn = { 57, 12, 99 }, 0
 quiet()
@@ -555,6 +559,8 @@ answer("Cy", sid, "MS")
 check(#sent == 1 and #said == 1, "and each item's")
 LM:CancelRolling()
 check(LR:Set(nil) == true, "back to the loot system's rule")
+GuildOS.db.lootMaster.mlDrawsRolls = false
+LM:LoadCfg()
 
 -- ── 6. Answers of the guild's own ───────────────────────────────────
 check(LR:Set(with({ { key = "BIS", label = "Best in slot" }, { key = "UPG", label = "Upgrade", cost = 0.5 },
@@ -640,7 +646,8 @@ check(#published == 1 and published[1].dom == "points" and published[1].act == "
 check(P:Get(K("Ana")) == GuildOS.db.points.standings[K("Ana")].current, "and it never touches the points")
 res = rollOff({ { "Ana", "MS", 99 }, { "Bo", "MS", 5 }, { "Cy", "OS", 100 } })
 check(res[1].name == "Bo" and res[2].name == "Ana" and res[3].name == "Cy", "next item: fewer +1 comes before a higher roll, and OS after")
-check(LM.activeLoot.decidedBy == "account" and said[#said]:find("[by the counter]", 1, true), "and the winner line says the counter decided")
+check(LM.activeLoot.decidedBy == "account" and said[#said - 1]:find("[by the counter]", 1, true), "and the winner line says the counter decided")
+check(said[#said] == "[+1] Bo wins (+1: 0) over Ana (+1: 1)", "and the +1 line under it names each one's +1 (ADR-0057): " .. said[#said])
 check(row("Ana").accts.plus1 == 1 and row("Bo").accts.plus1 == 0, "the Master Loot window's rows carry the counter")
 LM:AwardLoot("Bo")
 res = rollOff({ { "Ana", "OS", 5 }, { "Cy", "OS", 3 } })
@@ -1040,7 +1047,8 @@ GuildOS:SetLootSystem("rolls")
 sid = announce()
 draws, drawn = { 64 }, 0
 entered = LM:EnterAnswer("Cy", "OS")
-check(entered and row("Cy").roll == 64 and row("Cy").rollType == "OS" and drawn == 1, "an answer by a roll, typed in, gets its roll here too")
+check(entered and row("Cy").waiting and row("Cy").roll == nil and row("Cy").rollType == "OS" and drawn == 0,
+  "an answer by a roll, typed in, waits for the raider's own /roll (ADR-0058)")
 check(LM:WhyNot("raid") == "Only a raid member can answer." and LM:WhyNot("low", 26):find("26", 1, true), "every refusal has its words")
 LM:CancelRolling()
 
@@ -1184,10 +1192,28 @@ hear("ANNOUNCE|" .. LINK .. "|30|28770|0")
 check(#buttons == 3 and buttons[1].text == "MS" and buttons[2].text == "OS" and buttons[3].text == "Pass" and #boxes() == 0,
   "with nothing changed the popup is MS, OS and Pass")
 quiet()
-local rolled = 0
-function RandomRoll() rolled = rolled + 1 end
+local rolled, rolledTo = 0, nil
+function RandomRoll(_, high) rolled = rolled + 1; rolledTo = high end
 click("OS")
-check(sent[1] == "ANS|D2|OS|0" and rolled == 0, "and a click answers by the addon, with no /roll")
+check(sent[1] == "ANS|D2|OS|0" and rolled == 1 and rolledTo == 99,
+  "and a click is the raider's own /roll 1-99 in the same click, then the answer by the addon (ADR-0058)")
+-- In a chat lockdown the line would be hidden from everyone: the click says so and sends nothing.
+hear("ASK|D4|30,-,0,1;MS=r;OS=r")
+hear("ANNOUNCE|" .. LINK .. "|30|28770|0")
+quiet()
+local lockdown = GuildOS.Compat.InChatLockdown
+GuildOS.Compat.InChatLockdown = function() return true end
+click("MS")
+check(#sent == 0 and rolled == 1 and printed[#printed]:find("roll after it ends", 1, true), "in a chat lockdown nothing is rolled or sent")
+GuildOS.Compat.InChatLockdown = lockdown
+-- A loot master whose addon draws the rolls (the old way) says so first: the click rolls nothing.
+hear("DRAW|D5")
+hear("ASK|D5|30,-,0,1;MS=r;OS=r")
+hear("ANNOUNCE|" .. LINK .. "|30|28770|0")
+quiet()
+click("MS")
+check(sent[1] == "ANS|D5|MS|0" and rolled == 1, "with a loot master that draws, a click answers by the addon, with no /roll")
+rolled = 0
 hear("ASK|D3|30,-,0,1;MS=r;OS=r")
 hear("ANNOUNCE|" .. LINK .. "|30|28770|0")
 quiet()

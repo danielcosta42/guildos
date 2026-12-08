@@ -133,7 +133,16 @@ local function ruleLabels(rule)
         out[#out + 1] = L["Bid step:"]
         out[#out + 1] = L["The winner pays:"]
     end
-    for _, a in ipairs(LR:Counters(rule)) do out[#out + 1] = string.format(L["Counter %s starts over:"], a.name or a.key) end
+    for _, a in ipairs(LR:Counters(rule)) do
+        out[#out + 1] = string.format(L["Counter %s starts over:"], a.name or a.key)
+        if a.reset == "days" then out[#out + 1] = L["Every how many days:"] end
+    end
+    if LR:PlusOne(rule) then
+        out[#out + 1] = L["An uncontested main spec win adds +1:"]
+        out[#out + 1] = L["The +1 orders off spec too:"]
+        out[#out + 1] = L["A raid group shares its main core's +1:"]
+        out[#out + 1] = L["Adjust a +1:"]
+    end
     out[#out + 1] = L["Who decides:"]
     if GuildOS.LootCouncil and LR:Council(rule) then
         out[#out + 1] = L["Ranks that vote:"]
@@ -341,11 +350,24 @@ function GuildOS:BuildLootRuleEditor(content, yOff, coreName, redraw, col)
     for _, a in ipairs(LR:Counters(rule)) do
         formLabel(content, string.format(L["Counter %s starts over:"], a.name or a.key), yOff)
         local acct = a.key
-        pick(col, 160, {
+        local resets = {
             { k = "night", n = L["Each raid night"] }, { k = "lockout", n = L["Each lockout"] },
             { k = "never", n = L["Never"] },
-        }, a.reset or "never", function(k) changed(LR:SetCounterReset(acct, k, coreName)) end)
+        }
+        -- The Plus One's own (ADR-0057): every few days, or one less each week.
+        if a.type == "counter" then
+            resets[#resets + 1] = { k = "days", n = L["Every few days"] }
+            resets[#resets + 1] = { k = "decay", n = L["One less each week"] }
+        end
+        pick(col, 160, resets, a.reset or "never", function(k) changed(LR:SetCounterReset(acct, k, coreName)) end)
         yOff = yOff + FIELD_H
+        if a.reset == "days" then
+            formLabel(content, L["Every how many days:"], yOff)
+            local daysBox = ruleBox(40, true, 2, col, tostring(a.every or 7))
+            UI:AttachSaveButton(daysBox, function(box) changed(LR:SetCounterReset(acct, "days", coreName, box:GetText())) end)
+            hint(content, L["1 to 60, counted from the weekly raid reset"], daysBox.saveButton)
+            yOff = yOff + FIELD_H
+        end
         -- A roll bonus (SR+) counts by raid or by item (issue #433).
         if a.type == "bonus" then
             formLabel(content, string.format(L["%s counts by:"], a.name or a.key), yOff)
@@ -353,6 +375,63 @@ function GuildOS:BuildLootRuleEditor(content, yOff, coreName, redraw, col)
                 { k = "character", n = L["Raid attended"] }, { k = "item", n = L["Item reserved"] },
             }, a.scope or "character", function(k) changed(LR:SetBonusScope(acct, k, coreName)) end)
             yOff = yOff + FIELD_H
+        end
+    end
+
+    -- The Plus One (ADR-0057): its options, and an officer's adjustment of a raider's +1 with its reason.
+    local plusOne = LR:PlusOne(rule)
+    if plusOne then
+        local YES_NO = { { k = true, n = L["Yes"] }, { k = false, n = L["No"] } }
+        local function option(label, field, current)
+            formLabel(content, label, yOff)
+            choices(col, YES_NO, current, function(k) changed(LR:SetPlusOption(field, k, coreName)) end)
+            yOff = yOff + FIELD_H
+        end
+        option(L["An uncontested main spec win adds +1:"], "uncontested", not plusOne.effect.contested)
+        option(L["The +1 orders off spec too:"], "offspec", not plusOne.entry.plus)
+        option(L["A raid group shares its main core's +1:"], "shared", plusOne.acct.shared == true)
+        if GuildOS:IsOfficer() and GuildOS.Points then
+            local P = GuildOS.Points
+            formLabel(content, L["Adjust a +1:"], yOff)
+            -- Who, by how much, why, Apply: in a row that wraps at the window's narrow band, as the answers do.
+            local x = col
+            local function place(w, width)
+                if x > col and x + width > maxX then
+                    x = col
+                    yOff = yOff + 40
+                end
+                w:ClearAllPoints()
+                w:SetPoint("TOPLEFT", x, -yOff)
+                x = x + width + 6
+            end
+            local whoBox = ruleBox(110, false, 48, col)
+            place(whoBox, 110)
+            local byBox = ruleBox(40, false, 4, col)
+            place(byBox, 40)
+            local whyBox = ruleBox(120, false, 60, col)
+            place(whyBox, 120)
+            for _, h in ipairs({ { whoBox, L["Who"] }, { byBox, L["+/-"] }, { whyBox, L["Reason"] } }) do
+                local t = UI:CreateText(content, h[2], 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
+                t:SetPoint("BOTTOMLEFT", h[1], "TOPLEFT", 0, 2)
+            end
+            local apply = UI:CreateButton(content, L["Apply"], 70, 22)
+            place(apply, 70)
+            apply:SetScript("OnClick", function()
+                local key = P:TypedKey(whoBox:GetText())
+                local e = P:InCore(coreName or "", P.AdjustCounter, P, plusOne.acct, key,
+                    byBox:GetText(), whyBox:GetText())
+                if not e then GuildOS:Print(L["|cffFF4444Type who and a number other than 0.|r"]) end
+                redraw()
+            end)
+            yOff = yOff + FIELD_H + 4
+            -- Its last lines: who, by how much, why and by whom.
+            local log = P:InCore(coreName or "", P.CounterLog, P, plusOne.acct, 8)
+            for _, line in ipairs(log) do
+                local who = tostring(line.key or "?"):match("^([^-]+)") or "?"
+                yOff = paragraph(content, string.format(L["%s: %+d (%s), %s, by %s"], who, line.delta or 0,
+                    line.reason or "", GuildOS:DateText(line.ts or 0, " %H:%M"), line.author or "?"), yOff, col)
+            end
+            if #log == 0 then yOff = paragraph(content, L["No +1 moved yet."], yOff, col) end
         end
     end
 
@@ -720,6 +799,8 @@ local function drawLootSettings(content, y, scope, inForce, col)
     check("wishlistOnlyMode", L["Wishlist Auto-Council (check wishlist before rolling)"], cfg.wishlistOnlyMode and true or false)
     check("attTiebreaker", L["Attendance tiebreaker"], cfg.attTiebreaker ~= false)
     check("recvPenalty", L["Penalize Players Who Received Items This Lockout"], cfg.recvPenalty ~= false)
+    -- ADR-0058: the raider's own /roll by default; the old way for a client where /roll from a click fails.
+    check("mlDrawsRolls", L["The loot master's addon draws the rolls (old way: a click does not /roll)"], cfg.mlDrawsRolls == true)
     y = y + 4
     if inForce == "dkpbid" or inForce == "dkpsealed" then
         numberField("dkpMinBid", 60, 6, 0)

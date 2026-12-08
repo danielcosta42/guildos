@@ -219,6 +219,9 @@ local DEFAULT_LOOT = {
     bank             = "",       -- the character an exception sends items "to the bank" (issue #335)
     dkpMinBid        = 0,
     dkpBidTime       = 30,
+    -- How a roll answer gets its number (ADR-0058): false, the raider's own /roll, seen by the whole raid;
+    -- true, the old way, drawn by the master looter's addon (for a client where /roll from a click fails).
+    mlDrawsRolls     = false,
 }
 
 ----------------------------------------------------------------------
@@ -690,6 +693,7 @@ function CoreManager:GetLootConfig(coreName)
         bank             = lmField(core, "bank"),
         dkpMinBid        = lmField(core, "dkpMinBid"),
         dkpBidTime       = lmField(core, "dkpBidTime"),
+        mlDrawsRolls     = lmField(core, "mlDrawsRolls"),
         -- The core's own choice (issue #338), never the guild's: nil follows the guild.
         lootSystem       = core and core.lootMaster and GuildOS.LootSystemKey(core.lootMaster.lootSystem) or nil,
         rule             = core and core.lootMaster and core.lootMaster.rule or nil,
