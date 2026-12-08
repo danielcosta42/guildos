@@ -441,4 +441,65 @@ LM:EndRolling(true)
 check(LM.activeLoot.sortedResults[1].name == "Bo", "an answer with no /roll is after one with, its +1 notwithstanding")
 LM:CancelRolling()
 
+-- ── 8. Where the /roll line was not read (Forever, Daniel's test of plusone1) ──
+-- The settings' Test Roll Tracker opens an item with no announce: nothing listened, and the loot master's own
+-- click rolled into a chat nobody read ("no roll seen"). A line is read while an answer waits for it.
+GuildOS:SetLootSystem("rolls")
+LM:StopListeningForRolls()
+LM.testMode = true
+LM.activeLoot = { link = LINK, itemId = 30110, startTime = NOW, endTime = NOW + 30 }
+LM.rolls = { ["TestWarrior-Realm"] = { name = "TestWarrior", class = "WARRIOR", rollType = "MS", roll = 87 } }
+local myRolls = {}
+function RandomRoll(low, high) myRolls[#myRolls + 1] = high end
+check(LM:EnterAnswer("Lead", "MS") and row("Lead").waiting and myRolls[1] == 100, "the loot master's own MS is its own /roll 1-100")
+LM:OnSystemMessage("Lead rolls 35 (1-100).")
+check(row("Lead").roll == 35 and not row("Lead").waiting, "and its line is read though nothing announced the item")
+LM:OnSystemMessage("Lead rolls 99 (1-100).")
+check(row("Lead").roll == 35, "the first number stands")
+LM.activeLoot.ended = true
+LM:OnSystemMessage("Dee rolls 50 (1-100).")
+check(row("Dee") == nil, "and nothing is read once the item's answers are over")
+LM.testMode = false
+LM.activeLoot, LM.rolls = nil, {}
+
+-- A surnamed raider on Forever: the line names "First Surname", the answer comes from "First-Surname".
+local has = GuildOS.Client.has
+local hadSurnames = has.surnames
+has.surnames = true
+raid[#raid + 1] = "Chehul Lightdrizzle"
+local function chehul(n, high) LM:OnSystemMessage(string.format("Chehul Lightdrizzle rolls %d (1-%d).", n, high or 100)) end
+for item, case in ipairs({ { "ans", 77 }, { "line", 76 }, { "ans", 4, 99, "OS" }, { "line", 23 } }) do
+  local s = announce()
+  local key = case[4] or "MS"
+  if case[1] == "line" then chehul(case[2], case[3]) end
+  LM:OnAddonMessage(LM.PREFIX, string.format("ANS|%s|%s|0", s, key), "RAID", "Chehul-Lightdrizzle")
+  if case[1] == "ans" then chehul(case[2], case[3]) end
+  local r = LM.rolls[K("Chehul Lightdrizzle")]
+  check(r and r.name == "Chehul Lightdrizzle" and r.rollType == key and r.roll == case[2] and not r.waiting,
+    string.format("item %d: a surnamed raider's /roll is matched to the answer (%s first)", item, case[1]))
+  LM:EndRolling(true)
+  LM:CancelRolling()
+end
+raid[#raid] = nil
+has.surnames = hadSurnames
+
+-- A party or solo test (testMode, as the settings' tests set it, since a roll is announced only in a raid):
+-- the surnamed loot master's own /roll is read and matched, item after item.
+local realInRaid = IsInRaid
+IsInRaid = function() return false end
+LM.testMode = true
+has.surnames = true
+for item, n in ipairs({ 36, 35, 77 }) do
+  local sItem = announce()
+  check(sItem ~= nil, "a test item is announced outside a raid")
+  LM:TakeAnswer("Chehul Lightdrizzle", item == 1 and "OS" or "MS")
+  chehul(n, item == 1 and 99 or 100)
+  local r = LM.rolls[K("Chehul Lightdrizzle")]
+  check(r and r.roll == n and not r.waiting, string.format("test item %d: the tester's own /roll is matched", item))
+  LM:CancelRolling()
+end
+has.surnames = hadSurnames
+LM.testMode = false
+IsInRaid = realInRaid
+
 print(string.format("loot-plusone: %d checks passed", checks))

@@ -617,7 +617,12 @@ function LootMaster:OnSystemMessage(message)
         end
         return
     end
-    if not self.listeningForRolls or not self.activeLoot then return end
+    -- Read while the roll listens, and also while an answer of the open item waits for its /roll line
+    -- (ADR-0058): an item opened with no announce (the settings' Test Roll Tracker) never listened, and the
+    -- loot master's own click rolled into a chat nobody read, leaving "no roll seen".
+    local loot = self.activeLoot
+    if not loot or loot.ended or loot.delivered then return end
+    if not (self.listeningForRolls or self:WaitingRolls()) then return end
     self:ProcessSystemRoll(message)
 end
 
