@@ -2442,3 +2442,53 @@ under the leader's `raids` switch (site spec 123).
 ### Consequences
 - (+) The question is answered where it is asked, with no second share path to keep in step with the site's.
 - (−) A raid made here is not moved to the site: the officer opens it there again.
+
+---
+
+## ADR-0057 — The Plus One (+1) is a loot rule, kept in the counters that already sync
+
+### Context
+The guild asked for "+1" loot for WoW: Forever's T1: in main spec the lowest +1 wins and the roll breaks a tie, a
+contested main spec win adds one, off spec is a plain roll, and the +1 starts over weekly (or every N days, or decays
+by one a week). The loot rule (issue #333/#334) already had counter accounts, an `add` effect, an `account` criterion,
+per-core pools synced as `cdelta` entries, and an undo; the old "MS > OS +1" added on every main spec win and reset
+nightly.
+
+### Decision
+- No new decider: the Master Looter still clicks Award. The +1 is four small, additive pieces of the rule contract
+  (the site's `loot-rule.ts` holds the same): an account's `reset` gains `"days"` (with `every`, 1-60) and
+  `"decay"`; an account may be `shared` (a group's +1 kept in its elenco's pool); the `add` effect may be `contested`
+  (only a win over another candidate with the same answer adds); the `account` criterion may be `plus` (it orders
+  only answers that count; off spec ties on it and the roll decides).
+- A new ready-made system `plusone` ("Plus One (+1)") with those defaults; "MS > OS +1" stays as it was.
+- The entries name the reset (`rs`): `"d<N>"` for days, `"decay"` with each key's week of last move (`w`), so a
+  client from before refuses them instead of misreading them. A decaying figure is `max(0, v - weeks since)`.
+- An officer's adjustment and every award's +1 carry a reason; each client keeps the counter's history in
+  `pool.clog`, outside the snapshot.
+- A non-officer master looter's `WON` ends in `|C`/`|U` only for a rule whose add is `contested`.
+
+### Consequences
+- (+) The sync, the snapshot merge, the undo, the scope by core and the site's authoring all come for free.
+- (−) A rule with any of the new fields is refused whole by an addon from before; the guild updates first.
+
+---
+
+## ADR-0058 — A roll answer's number is the raider's own /roll
+
+### Context
+The addon drew each roll on the master looter's client (#334), which raiders could not see. The guild wants the
+game's /roll, which every raider sees.
+
+### Decision
+- The popup's roll button rolls `RandomRoll` (1-100 for the first answer, 1-99 for the second) in the click itself,
+  then sends `ANS`; in a chat lockdown it says so and sends nothing.
+- The master looter draws nothing: a roll answer waits for its /roll line, and the two meet in `KeepRoll` in either
+  order (the first number stands). When the time runs out with an answer still waiting, 3 seconds of grace for lines in
+  flight, taking no new answer. An answer whose line never came ranks last of its answer ("no roll seen").
+- The old way is the loot setting `mlDrawsRolls`; the loot master then sends `DRAW|sid` before `ASK` and the raiders'
+  clicks roll nothing. An answer past the second (no /roll range) is still drawn.
+
+### Consequences
+- (+) Everyone sees every roll; the +1 tie-break reads the recorded roll whatever its source.
+- (−) A raider on an addon from before answers with no /roll and ranks last unless they type /roll; on a client that
+  hides /roll lines the loot master turns `mlDrawsRolls` on.

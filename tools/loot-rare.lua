@@ -206,7 +206,7 @@ check(LM:TakeAnswer("Eve", "MS") and P:QueuePos("sk", K("Eve")) == 6 and LM.roll
 LM:TakeAnswer("Cy", "MS")
 LM:TakeAnswer("Bo", "MS")
 LM:TakeAnswer("Ana", "OS")
-check(LM.rolls[K("Cy")].roll == nil and LM.rolls[K("Ana")].roll ~= nil, "an answer that asks for no roll draws none")
+check(LM.rolls[K("Cy")].roll == nil and LM.rolls[K("Ana")].waiting == true and not LM.rolls[K("Cy")].waiting, "an answer that asks for no roll draws none and waits for none")
 check(order() == "Bo,Cy,Eve,Ana", "the place decides among main spec; off spec after, whatever its place: " .. order())
 check(LM.activeLoot.decidedBy == "account" and all(said):find("[by the counter]", 1, true), "and the raid is told the account decided")
 check(LM:AccountsText(LM.rolls[K("Cy")], LM:Rule()):find("#3", 1, true), "the roll frame shows the place")

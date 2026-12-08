@@ -65,7 +65,23 @@ local SLOT_GP = {
 local GP_ILVL_STEP = 26           -- item levels in which an item's GP doubles
 local NIGHT = 43200               -- seconds: two counter entries closer than this are the same raid night
 local COUNTER_MAX = 100           -- the most one entry moves a counter by
-local COUNTER_RESETS = { never = true, night = true, lockout = true }
+local COUNTER_RESETS = { never = true, night = true, lockout = true, decay = true }
+local DAY = 86400
+local COUNTER_LOG_MAX = 100       -- lines of a counter's own history (the Plus One's adjustments and awards)
+
+-- How a counter's entries name the way it resets (ADR-0057): the rule's `reset`, and "d<N>" for every N
+-- days. A client from before knows no "d7" nor "decay" and applies none of them, as it should not.
+local function resetOk(rs)
+    if COUNTER_RESETS[rs] then return true end
+    local n = type(rs) == "string" and tonumber(rs:match("^d(%d%d?)$"))
+    return n ~= nil and n >= 1 and n <= 60
+end
+local function resetOf(a)
+    if type(a) ~= "table" then return "never" end
+    if a.reset == "days" then return "d" .. math.max(1, math.min(60, math.floor(tonumber(a.every) or 7))) end
+    return COUNTER_RESETS[a.reset] and a.reset or "never"
+end
+Points.ResetOf = resetOf
 local QUEUE_MAX = 200             -- players one queue holds
 local QUEUE_KEY_MAX = 64          -- bytes of a player's key in a queue
 
@@ -1591,11 +1607,20 @@ end
 ----------------------------------------------------------------------
 -- The period `now` falls in: the raid session's start for a night (or the moment itself with no
 -- session on), the lockout week, and one period for ever.
+-- "decay" counts in lockout weeks, as "lockout" does; "d<N>" in spans of N days from the region's reset.
+local function weekOf(now)
+    local RT = GuildOS.RaidTracker
+    return (RT and RT.GetWeekNum) and RT:GetWeekNum(now) or math.floor(now / WEEK)
+end
 function Points:CounterPeriod(reset, now)
     now = now or GetServerTime()
-    if reset == "lockout" then
+    local days = type(reset) == "string" and tonumber(reset:match("^d(%d+)$"))
+    if reset == "lockout" or reset == "decay" then
+        return weekOf(now)
+    elseif days then
         local RT = GuildOS.RaidTracker
-        return (RT and RT.GetWeekNum) and RT:GetWeekNum(now) or math.floor(now / WEEK)
+        local origin = (RT and RT.ResetOrigin) and RT:ResetOrigin() or 0
+        return math.max(0, math.floor((now - origin) / (days * DAY)))
     elseif reset == "night" then
         local raid = GuildOS.RaidTracker and GuildOS.RaidTracker.currentRaid
         return (raid and tonumber(raid.startTime)) or now
@@ -1605,7 +1630,15 @@ end
 
 local function samePeriod(reset, a, b)
     if reset == "night" then return math.abs(a - b) < NIGHT end
+    -- A decaying counter never starts over: each key loses one a week from the week it last moved (`w`).
+    if reset == "decay" then return true end
     return a == b
+end
+
+-- A decaying figure `n`, last moved in the week `from`, as it stands in the week `week`: one less a
+-- week, never below nothing.
+local function decayed(n, from, week)
+    return math.max(0, (n or 0) - math.max(0, (week or 0) - (from or week or 0)))
 end
 
 -- What `key` holds on the counter `acct`: nothing once its period is over.
@@ -1614,6 +1647,7 @@ function Points:Counter(acct, key, pool)
     local a = pool.accounts and pool.accounts[acct]
     if not a then return 0 end
     local now = self:CounterPeriod(a.rs)
+    if a.rs == "decay" then return decayed(a.v[key], a.w and a.w[key], now) end
     if now > a.per and not samePeriod(a.rs, now, a.per) then return 0 end
     return a.v[key] or 0
 end
@@ -1622,7 +1656,7 @@ end
 local function counterEntry(e)
     return type(e) == "table" and type(e.key) == "string" and e.key ~= ""
         and type(e.acct) == "string" and #e.acct <= 8 and e.acct:find("^[a-z0-9]+$") ~= nil
-        and COUNTER_RESETS[e.rs] == true
+        and resetOk(e.rs)
         and type(e.per) == "number" and e.per >= 0 and e.per < math.huge
         and type(e.delta) == "number" and e.delta == math.floor(e.delta)
         and e.delta ~= 0 and math.abs(e.delta) <= COUNTER_MAX
@@ -1641,8 +1675,34 @@ function Points:ApplyCounterEntry(e, pool)
         if e.per < a.per then return false end
         a.per, a.v, a.t = e.per, {}, {}
     end
-    local n = (a.v[e.key] or 0) + e.delta
+    local n
+    if a.rs == "decay" then
+        -- The figure decayed to the entry's week, then moved; an entry older than the key's last move
+        -- (late from another officer, an undo) moves it where it stands, never below nothing.
+        a.w = a.w or {}
+        local from = a.w[e.key]
+        if from == nil or e.per >= from then
+            n = decayed(a.v[e.key], from, e.per) + e.delta
+            a.w[e.key] = e.per
+        else
+            n = (a.v[e.key] or 0) + e.delta
+        end
+        if n <= 0 then a.w[e.key] = nil end
+        a.per = math.max(a.per or 0, e.per)
+    else
+        n = (a.v[e.key] or 0) + e.delta
+    end
     a.v[e.key] = n > 0 and n or nil
+    -- Its history (the Plus One's adjustments and awards, ADR-0057): newest first, bounded, kept beside the
+    -- accounts (pool.clog) so a snapshot never carries it and a reset never wipes it.
+    if type(e.reason) == "string" and e.reason ~= "" then
+        pool.clog = type(pool.clog) == "table" and pool.clog or {}
+        local log = type(pool.clog[e.acct]) == "table" and pool.clog[e.acct] or {}
+        pool.clog[e.acct] = log
+        table.insert(log, 1, { ts = tonumber(e.ts) or 0, key = e.key, delta = e.delta,
+            reason = e.reason:sub(1, 80), author = type(e.author) == "string" and e.author:sub(1, 48) or nil })
+        while #log > COUNTER_LOG_MAX do table.remove(log) end
+    end
     -- When this key's figure last moved, for a snapshot to be merged by (MergeAccounts).
     local ts = tonumber(e.ts)
     if ts and ts > 0 and ts < math.huge then
@@ -1657,9 +1717,9 @@ end
 -- to the guild when an officer does. Returns the entry, for an undo.
 -- `op` names the entry after what caused it (an award, LootMaster), so every client that makes it for
 -- the same cause makes it once: nil when it was already made here.
-function Points:AddCounter(acct, key, delta, reset, per, op)
-    local e = self:MakeEntry(key, delta, "", "counter")
-    e.acct, e.rs = acct, COUNTER_RESETS[reset] and reset or "never"
+function Points:AddCounter(acct, key, delta, reset, per, op, reason)
+    local e = self:MakeEntry(key, delta, reason or "", "counter")
+    e.acct, e.rs = acct, resetOk(reset) and reset or "never"
     e.per = per or self:CounterPeriod(e.rs)
     if op then
         if self:Pool().appliedOps[op] then return nil end
@@ -1693,7 +1753,7 @@ function Points:EarnCounters(auto, keys, tag)
                     local value = earn.value
                     if a.cap then value = math.min(value, math.max(0, a.cap - self:Counter(a.key, key, pool))) end
                     local e = self:MakeEntry(key, value, "", "counter")
-                    e.acct, e.rs = a.key, COUNTER_RESETS[a.reset] and a.reset or "never"
+                    e.acct, e.rs = a.key, resetOf(a)
                     e.per = self:CounterPeriod(e.rs)
                     if tag then e.op = string.format("C%s-%s-%s-%s", tag, a.key, earn.key, key) end
                     if not pool.appliedOps[e.op] and self:ApplyCounterEntry(e, pool) then
@@ -1803,7 +1863,7 @@ function Points:EarnItemBonuses(session, keys, night)
             local d = math.max(-COUNTER_MAX, math.min(COUNTER_MAX, delta))
             step = step + 1
             local e = self:MakeEntry(key, d, "", "counter")
-            e.acct, e.rs = a.key, COUNTER_RESETS[a.reset] and a.reset or "never"
+            e.acct, e.rs = a.key, resetOf(a)
             e.per = self:CounterPeriod(e.rs)
             e.op = string.format("%s%s-%s-%s.%d", op, night or "", a.key, key, step)
             if pool.appliedOps[e.op] or not self:ApplyCounterEntry(e, pool) then return end
@@ -1842,6 +1902,54 @@ function Points:EarnItemBonuses(session, keys, night)
         self:Refresh()
     end
     return #entries
+end
+
+----------------------------------------------------------------------
+-- The Plus One (ADR-0057): a counter's scope, an officer's adjustment with its reason, and its history.
+----------------------------------------------------------------------
+-- The core whose pool the rule's counter `a` is kept in: nil (the pool in scope, the loot core's) unless
+-- the rule shares it (`shared`) and the core in scope is a group with an elenco: then the elenco's.
+function Points:CounterCore(a)
+    if not (type(a) == "table" and a.shared) then return nil end
+    local CM = GuildOS.CoreManager
+    local core = self:ActiveCore()
+    local parent = CM and CM.ParentOf and type(core) == "string" and core ~= "" and CM:ParentOf(core)
+    return parent or nil
+end
+
+-- What `key` holds on the rule's counter `a` (the account's table), in its scope.
+function Points:RuleCounter(a, key)
+    if type(a) ~= "table" then return 0 end
+    return self:InCore(self:CounterCore(a), self.Counter, self, a.key, key)
+end
+
+-- An officer moves `key`'s figure on the rule's counter `a` by `delta` (a whole number, never past a
+-- hundred, never below nothing), for `reason`, in its scope; the officers hear it as any counter entry and
+-- every client's history keeps the line. Returns the entry, or nil and why ("officer", "amount").
+function Points:AdjustCounter(a, key, delta, reason)
+    if not GuildOS:IsOfficer() then return nil, "officer" end
+    delta = math.floor(tonumber(delta) or 0)
+    if type(a) ~= "table" or type(key) ~= "string" or key == "" or delta == 0 then return nil, "amount" end
+    delta = math.max(-COUNTER_MAX, math.min(COUNTER_MAX, delta))
+    local held = self:RuleCounter(a, key)
+    if delta < 0 then delta = math.max(delta, -held) end
+    if delta == 0 then return nil, "amount" end
+    reason = strtrim(tostring(reason or ""))
+    if reason == "" then reason = L["Correction"] end
+    local e = self:InCore(self:CounterCore(a), self.AddCounter, self, a.key, key, delta, resetOf(a), nil, nil, reason)
+    if not e then return nil, "amount" end
+    return e
+end
+
+-- The history of the rule's counter `a`, newest first: { { ts, key, delta, reason, author }, ... }.
+function Points:CounterLog(a, limit)
+    if type(a) ~= "table" then return {} end
+    local pool = self:InCore(self:CounterCore(a), self.Pool, self)
+    local log = pool and type(pool.clog) == "table" and pool.clog[a.key] or {}
+    if not limit or limit >= #log then return log end
+    local out = {}
+    for i = 1, limit do out[i] = log[i] end
+    return out
 end
 
 -- Everyone on a counter or a bonus account with something on it: { { key, name, class, value }, ... },
@@ -2118,7 +2226,7 @@ local function localAccounts(accounts)
     local out = {}
     for acct, a in pairs(accounts) do
         if type(acct) == "string" and acct:find("^[a-z0-9]+$") and #acct <= 8 and type(a) == "table"
-            and COUNTER_RESETS[a.rs] and type(a.per) == "number" and type(a.v) == "table" then
+            and resetOk(a.rs) and type(a.per) == "number" and type(a.v) == "table" then
             local v = {}
             for key, n in pairs(a.v) do
                 if type(key) == "string" and type(n) == "number" and n > 0 and n < math.huge then
@@ -2133,7 +2241,17 @@ local function localAccounts(accounts)
                     t[key] = math.max(t[key] or 0, at)
                 end
             end
-            out[acct] = { rs = a.rs, per = a.per, v = v, t = t }
+            -- A decaying counter's weeks (ADR-0057): the week each key last moved.
+            local w
+            if a.rs == "decay" then
+                w = {}
+                for key, at in pairs(type(a.w) == "table" and a.w or {}) do
+                    if type(key) == "string" and type(at) == "number" and at >= 0 and at < math.huge then
+                        w[localCounterKey(key)] = math.floor(at)
+                    end
+                end
+            end
+            out[acct] = { rs = a.rs, per = a.per, v = v, t = t, w = w }
         end
     end
     return out
@@ -2160,12 +2278,19 @@ function Points:MergeAccounts(pool, accounts)
             for key in pairs(keys) do
                 local mineAt, theirsAt = mine.t[key] or 0, theirs.t[key] or 0
                 local has, got = mine.v[key] or 0, theirs.v[key] or 0
+                local takeTheirs
                 if mineAt > 0 and theirsAt > 0 and mineAt ~= theirsAt then
-                    if theirsAt > mineAt then has = got end
+                    takeTheirs = theirsAt > mineAt
                 else
-                    has = math.max(has, got)
+                    takeTheirs = got > has
                 end
+                if takeTheirs then has = got end
                 mine.v[key] = has > 0 and has or nil
+                -- A decaying figure goes with the week it was moved in.
+                if mine.rs == "decay" and takeTheirs then
+                    mine.w = mine.w or {}
+                    mine.w[key] = theirs.w and theirs.w[key] or nil
+                end
                 if math.max(mineAt, theirsAt) > 0 then mine.t[key] = math.max(mineAt, theirsAt) end
             end
         elseif theirs.per > mine.per then

@@ -2553,6 +2553,8 @@ end
 GuildOS.LOOT_SYSTEMS = {
     { key = "rolls",    label = "/roll (MS/OS)" },
     { key = "plus1",    label = "MS > OS +1", retail = false },
+    -- The Plus One (ADR-0057): in main spec the lowest +1 wins, a contested win adds one, weekly reset.
+    { key = "plusone",  label = "Plus One (+1)", retail = false },
     { key = "wishlist", label = "Wishlist" },
     { key = "dkp",      label = "DKP / Points" },
     { key = "dkpbid",   label = "DKP bidding", retail = false },
@@ -2624,6 +2626,7 @@ function GuildOS:LootSystemLabel(sys)
     if sys.key == "dkpsealed" then return L["DKP sealed second-price"] end
     if sys.key == "sk" then return L["Suicide Kings"] end
     if sys.key == "karma" then return L["Karma"] end
+    if sys.key == "plusone" then return L["Plus One (+1)"] end
     if sys.key == "council" then return L["Loot council"] end
     return sys.label
 end

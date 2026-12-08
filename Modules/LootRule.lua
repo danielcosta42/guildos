@@ -44,7 +44,10 @@ local KEY_MAX = 8             -- characters of a response's or an account's key
 local LABEL_MAX = 24          -- bytes of a button's label
 local COST_MAX = 10           -- a response never multiplies a price by more
 local ASKS = { roll = true, bid = true, none = true }
-local RESETS = { never = true, night = true, lockout = true }
+-- When a counter goes back to nothing: never, each raid night, each lockout (the weekly raid reset),
+-- every `every` days from the reset ("days"), or one less each lockout and never below nothing ("decay").
+local RESETS = { never = true, night = true, lockout = true, days = true, decay = true }
+local EVERY_MAX = 60          -- the most days a "days" counter runs before it starts over
 local PRICES = { table = true, fixed = true, bid = true, second = true, fraction = true, all = true }
 -- The points' own accounts (Points.lua): "dkp" is the pool's balance, "ep" and "gp" the two sides of
 -- EPGP. Every rule may name them; a rule from the site also declares them (type "balance").
@@ -121,7 +124,18 @@ local function held(c, acct, rule)
     return 0
 end
 
+-- Whether the candidate's answer is one that counts (`plus`): main spec, by default.
+local function counts(c, rule)
+    for _, r in ipairs(rule and rule.responses or DEFAULT_RESPONSES) do
+        if r.key == c.rollType then return r.plus == true end
+    end
+    return false
+end
+
+-- An account criterion with `plus` (the Plus One, ADR-0057) compares only answers that count: off spec
+-- ties on it, and the roll after it decides, as a plain roll would.
 local function accountOf(c, rule, entry)
+    if entry.plus and not counts(c, rule) then return 0 end
     return held(c, entry.acct, rule)
 end
 
@@ -190,7 +204,7 @@ LootRule.CRITERIA = {
 }
 -- The fields an entry of `order` may carry beside `k` and `band`, by criterion.
 local CRITERION_FIELDS = {
-    account = { acct = true, dir = true }, ratio = { num = true, den = true },
+    account = { acct = true, dir = true, plus = true }, ratio = { num = true, den = true },
     roll = { bonus = true }, score = { parts = true },
 }
 
@@ -285,9 +299,10 @@ local RULE_KEYS = { v = true, model = true, time = true, responses = true, bid =
     order = true, decide = true, effects = true, exceptions = true, accounts = true }
 local RESPONSE_KEYS = { key = true, label = true, ask = true, plus = true, cost = true, note = true }
 local FILTER_KEYS = { k = true, act = true, min = true, max = true, acct = true, from = true, to = true }
-local EFFECT_KEYS = { k = true, acct = true, price = true, value = true, refund = true }
+local EFFECT_KEYS = { k = true, acct = true, price = true, value = true, refund = true, contested = true }
 local ACCOUNT_KEYS = { key = true, type = true, name = true, start = true, cap = true, floor = true,
-    decay = true, reset = true, earn = true, frozen = true, newcomer = true, scope = true }
+    decay = true, reset = true, earn = true, frozen = true, newcomer = true, scope = true, every = true,
+    shared = true }
 local EARN_KEYS = { key = true, auto = true, name = true, value = true, weekly = true }
 
 -- How to ask (issue #334): up to ten answers, each a button.
@@ -338,6 +353,14 @@ local function validAccounts(list)
         if a.scope ~= nil and not (SCOPES[a.scope] and a.type == "bonus") then return nil, "accounts" end
         if a.name ~= nil and not isLabel(a.name, NAME_MAX) then return nil, "accounts" end
         if a.reset ~= nil and not RESETS[a.reset] then return nil, "accounts" end
+        -- The Plus One (ADR-0057): "days" names how many, and only it; `shared` keeps a group's counter
+        -- in its elenco's pool. Only a counter takes either.
+        if (a.reset == "days") ~= (a.every ~= nil) then return nil, "accounts" end
+        if a.every ~= nil and not wholeIn(a.every, 1, EVERY_MAX) then return nil, "accounts" end
+        if not flagOrNil(a.shared) then return nil, "accounts" end
+        if (a.reset == "days" or a.reset == "decay" or a.shared ~= nil) and a.type ~= "counter" then
+            return nil, "accounts"
+        end
         for _, f in ipairs({ "start", "cap", "floor" }) do
             if a[f] ~= nil and not numberIn(a[f], -AMOUNT_MAX, AMOUNT_MAX) then return nil, "accounts" end
         end
@@ -449,6 +472,7 @@ local function validOrder(order, accounts)
         if entry.k == "account" then
             if not (type(entry.acct) == "string" and accounts[entry.acct]) then return false, "unknown account" end
             if entry.dir ~= nil and entry.dir ~= "high" and entry.dir ~= "low" then return false, "dir" end
+            if not flagOrNil(entry.plus) then return false, "unknown criterion" end
             id = "account:" .. entry.acct
         elseif entry.k == "ratio" then
             if not (type(entry.num) == "string" and accounts[entry.num] and type(entry.den) == "string"
@@ -544,6 +568,7 @@ local function validEffects(list, accounts)
         if type(e) ~= "table" or not onlyKeys(e, EFFECT_KEYS) then return false, "effects" end
         local acct = accounts[e.acct]
         local counter = acct and (acct.type == "counter" or acct.type == "bonus")
+        if e.contested ~= nil and e.k ~= "add" then return false, "effects" end
         if e.k == "bottom" then
             if not (acct and acct.type == "queue") or charged["q:" .. e.acct] or e.value ~= nil or e.price ~= nil
                 or e.refund ~= nil then
@@ -557,6 +582,8 @@ local function validEffects(list, accounts)
             split = true
         elseif e.k == "add" then
             if not (counter and wholeIn(e.value, 1, 100)) or e.price ~= nil or e.refund ~= nil then return false, "effects" end
+            -- `contested` (the Plus One): only a win over another candidate with the same answer adds.
+            if not flagOrNil(e.contested) then return false, "effects" end
         elseif e.k == "reset" then
             if not counter or e.value ~= nil or e.price ~= nil or e.refund ~= nil then return false, "effects" end
         elseif e.k == "entry" then
@@ -1003,6 +1030,51 @@ function LootRule:Counter(key, rule)
     return nil
 end
 
+----------------------------------------------------------------------
+-- The Plus One (ADR-0057): the counter a rule adds to on a win and orders main spec by, lowest first.
+----------------------------------------------------------------------
+-- The counter the rule's "add" effect feeds and its order reads lowest first, with that effect and that
+-- criterion: { acct, effect, entry }, or nil when the rule keeps no +1.
+function LootRule:PlusOne(rule)
+    rule = rule or self:Active()
+    for _, e in ipairs(rule.effects or {}) do
+        local a = e.k == "add" and self:Counter(e.acct, rule)
+        if a and a.type == "counter" then
+            for _, entry in ipairs(rule.order or {}) do
+                if entry.k == "account" and entry.acct == e.acct and entry.dir == "low" then
+                    return { acct = a, effect = e, entry = entry }
+                end
+            end
+        end
+    end
+    return nil
+end
+
+-- Whether `winner` won against somebody: another candidate in `rows` gave the same answer (a pass and an
+-- answer the filters shut out are no answer).
+function LootRule:Contested(winner, rows)
+    if not (winner and winner.rollType and winner.rollType ~= "PASS") then return false end
+    for _, r in pairs(rows or {}) do
+        if r ~= winner and r.rollType == winner.rollType and r.name ~= winner.name and not r.blocked then return true end
+    end
+    return false
+end
+
+-- Whether the "add" effect `effect` adds for a win that was (or was not) `contested`.
+function LootRule:AddsFor(effect, contested)
+    return not (effect and effect.contested) or contested == true
+end
+
+-- The +1 of a candidate (its row's figure), for the winner line and the loot window: nil when the rule
+-- keeps none or the candidate's answer is one the +1 does not order.
+function LootRule:PlusOf(c, rule)
+    rule = rule or self:Active()
+    local p = self:PlusOne(rule)
+    if not (p and c) then return nil end
+    if p.entry.plus and not counts(c, rule) then return nil end
+    return (c.accts and c.accts[p.acct.key]) or 0
+end
+
 -- The effect that says what the winner pays in points, or nil: the item's price, as before.
 function LootRule:ChargeEffect(rule)
     rule = rule or self:Active()
@@ -1245,6 +1317,16 @@ function LootRule:FromLegacy(system, cfg)
         rule.accounts = { { key = "plus1", type = "counter", name = "+1", reset = "night" } }
         rule.order = { { k = "response" }, { k = "account", acct = "plus1", dir = "low" }, { k = "roll" } }
         rule.effects = { { k = "add", acct = "plus1", value = 1 } }
+        return rule
+    end
+    -- The Plus One (ADR-0057): in main spec the lowest +1 wins and the roll breaks a tie; off spec is the
+    -- plain roll. Only a contested main spec win (another main spec answer beside it) adds one, and the
+    -- +1 starts over at the weekly raid reset. Each of these is an option of the rule (SetPlusOption).
+    if system == "plusone" then
+        rule.accounts = { { key = "plus1", type = "counter", name = "+1", reset = "lockout" } }
+        rule.order = { { k = "response" }, { k = "account", acct = "plus1", dir = "low", plus = true }, { k = "roll" } }
+        rule.effects = { { k = "add", acct = "plus1", value = 1, contested = true } }
+        rule.model = "plus1"
         return rule
     end
     -- Suicide Kings (issue #337): main spec goes to whoever is highest on the list, with no roll, and
@@ -1642,6 +1724,11 @@ end
 -- Whether `a` comes before `b`, and the criterion that said so (nil when every one tied and the name
 -- settled it, so that two clients always read the same order).
 function LootRule:Before(a, b, rule)
+    -- Of the same answer, one whose /roll was never seen (`waiting`, ADR-0058) comes after every one whose
+    -- was: no number was drawn for it, and none is made up.
+    if a.rollType == b.rollType and (a.waiting and true or false) ~= (b.waiting and true or false) then
+        return b.waiting == true, "roll"
+    end
     for _, entry in ipairs(rule.order) do
         local ra, rb = rankOf(entry, a, rule), rankOf(entry, b, rule)
         if ra ~= rb then return ra < rb, entry.k end
@@ -1842,6 +1929,7 @@ local function orderLine(entry, rule)
         return L["The higher roll"]
     elseif k == "account" then
         local name = accountName(rule, entry.acct)
+        if entry.dir == "low" and entry.plus then return string.format(L["In main spec, who holds less %s"], name) end
         if entry.dir == "low" then return string.format(L["Who holds less %s"], name) end
         return string.format(L["Who holds more %s"], name)
     elseif k == "score" then return L["The higher score"]
@@ -2188,11 +2276,40 @@ function LootRule:SetPrice(how, coreName)
     return self:Set(rule, coreName)
 end
 
--- When a counter goes back to nothing: "night", "lockout" or "never".
-function LootRule:SetCounterReset(acct, reset, coreName)
+-- When a counter goes back to nothing: "night", "lockout", "never", "days" (every `every` days, a week
+-- when none is given) or "decay" (one less each lockout).
+function LootRule:SetCounterReset(acct, reset, coreName, every)
     local rule = self:Draft(coreName)
     for _, a in ipairs(rule.accounts or {}) do
-        if a.key == acct then a.reset = reset end
+        if a.key == acct then
+            a.reset = reset
+            if reset == "days" then
+                a.every = math.floor(tonumber(every) or tonumber(a.every) or 7)
+            else
+                a.every = nil
+            end
+        end
+    end
+    return self:Set(rule, coreName)
+end
+
+-- The Plus One's options (ADR-0057), for the rule editor, each yes or no:
+--   "uncontested": a main spec win nobody contested adds one too;
+--   "offspec": the +1 orders off spec too (else off spec is the plain roll);
+--   "shared": a group's +1 is its elenco's (else each core and group keeps its own).
+function LootRule:SetPlusOption(field, value, coreName)
+    local rule = self:Draft(coreName)
+    local p = self:PlusOne(rule)
+    if not p then return false, "accounts" end
+    value = value and true or false
+    if field == "uncontested" then
+        p.effect.contested = (not value) or nil
+    elseif field == "offspec" then
+        p.entry.plus = (not value) or nil
+    elseif field == "shared" then
+        p.acct.shared = value or nil
+    else
+        return false, "accounts"
     end
     return self:Set(rule, coreName)
 end

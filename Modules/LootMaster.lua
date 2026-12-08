@@ -18,6 +18,10 @@
 --   BID|sid|name|KEY|bid                 loot master -> raid: an open bid it took
 --   ACK|sid|name|KEY                     loot master -> raid: an answer with nothing else to show
 --   NO|sid|name|why|number               loot master -> raid: an answer it refused
+--   DRAW|sid                             loot master -> raid, before ASK, only when its addon draws the
+--                                        rolls (the old way, `mlDrawsRolls`): the raiders' buttons then
+--                                        send no /roll (ADR-0058). Without it a roll answer's click is the
+--                                        raider's own /roll, which every raider sees.
 --   WON|sid|itemId|KEY|name|fp           loot master who is no officer -> raid, after an award that
 --                                        moved a counter: the officers' clients make the same entries,
 --                                        by the rule whose fingerprint is `fp` (LootRule:Fingerprint,
@@ -69,6 +73,7 @@ local ASK_WINDOW = 5          -- seconds an ASK waits for the ANNOUNCE it came w
 local NOTE_MAX = 60           -- bytes of a note an answer carries
 local ROLL_TOP, ROLL_TOP_SECOND = 100, 99   -- /roll 1-100 is the first answer, /roll 1-99 the second
 local ROLLS_LINE_MAX = 200    -- bytes of the line that tells the raid the rolls drawn for it
+local ROLL_GRACE = 3          -- seconds after the time runs out for /roll lines still on their way (ADR-0058)
 local ANSWER_BUDGET = 30      -- answers one raider's client may send for one item; the rest are not read
 local ANSWER_REPEAT = 5       -- seconds within which the same answer sent again is dropped unanswered
 local AWARD_AT_WINDOW = 10    -- seconds an AWARDAT waits for its AWARD, or an AWARD for its AWARDAT
@@ -153,6 +158,13 @@ function LootMaster:LoadCfg()
     self.WISHLIST_ONLY_MODE = cfg.wishlistOnlyMode or false
     self.disenchanter       = cfg.disenchanter or ""
     self.LOOT_THRESHOLD     = cfg.lootThreshold or 3
+    self.ML_DRAWS           = cfg.mlDrawsRolls == true
+end
+
+-- Whether this loot master's addon draws the number of a roll answer (the old way), or the raider's own
+-- /roll gives it (ADR-0058, the default): the game's line every raider sees.
+function LootMaster:MlDraws()
+    return self.ML_DRAWS == true
 end
 
 function LootMaster:SaveCfgKey(key, value)
@@ -169,7 +181,8 @@ end
 -- threshold is a quality from uncommon to legendary, the switches are yes or no and the names are
 -- trimmed. The active core's figures the loot master caches are read again. Returns the value kept,
 -- or nil and why ("range" for a figure out of bounds, "key" for a setting that is none).
-local SETTING_SWITCHES = { autoAnnounce = true, wishlistOnlyMode = true, attTiebreaker = true, recvPenalty = true }
+local SETTING_SWITCHES = { autoAnnounce = true, wishlistOnlyMode = true, attTiebreaker = true, recvPenalty = true,
+    mlDrawsRolls = true }
 local SETTING_NAMES = { disenchanter = true, bank = true }
 function LootMaster:SetLootSetting(key, value, scope)
     if SETTING_SWITCHES[key] then
@@ -604,7 +617,12 @@ function LootMaster:OnSystemMessage(message)
         end
         return
     end
-    if not self.listeningForRolls or not self.activeLoot then return end
+    -- Read while the roll listens, and also while an answer of the open item waits for its /roll line
+    -- (ADR-0058): an item opened with no announce (the settings' Test Roll Tracker) never listened, and the
+    -- loot master's own click rolled into a chat nobody read, leaving "no roll seen".
+    local loot = self.activeLoot
+    if not loot or loot.ended or loot.delivered then return end
+    if not (self.listeningForRolls or self:WaitingRolls()) then return end
     self:ProcessSystemRoll(message)
 end
 
@@ -668,7 +686,10 @@ function LootMaster:ProcessSystemRoll(message)
     -- One roll a player and an item: the first one read or drawn stands. A /roll after it changes the
     -- answer, never the number.
     local kept = self:KeepRoll(cleanName, roll, false)
-    self:RegisterRoll(cleanName, response.key, kept.roll, { drawn = kept.drawn or nil })
+    -- The note the raider's answer carried stays with the row (the roll line and the answer meet here in
+    -- whatever order they come, ADR-0058).
+    local note = held and held.rollType == response.key and held.note or nil
+    self:RegisterRoll(cleanName, response.key, kept.roll, { drawn = kept.drawn or nil, note = note })
 end
 
 ----------------------------------------------------------------------
@@ -960,8 +981,30 @@ function LootMaster:StartRollTimer(duration)
     local sid = self.activeLoot and self.activeLoot.sid
     self.rollTimer = C_Timer.NewTimer(duration, function()
         local loot = LootMaster.activeLoot
-        if loot and loot.sid == sid and not loot.ended then LootMaster:EndRolling() end
+        if not (loot and loot.sid == sid and not loot.ended) then return end
+        -- An answer still waiting for its /roll line (ADR-0058): a few seconds more for lines in flight.
+        if LootMaster:WaitingRolls() and not loot.grace then
+            loot.grace = true
+            LootMaster.rollTimer = C_Timer.NewTimer(ROLL_GRACE, function()
+                local now = LootMaster.activeLoot
+                if now and now.sid == sid and not now.ended then LootMaster:EndRolling() end
+            end)
+            return
+        end
+        LootMaster:EndRolling()
     end)
+end
+
+-- The answers that wait for their /roll line (ADR-0058): their names, in no order; nil with none.
+function LootMaster:WaitingRolls()
+    local out
+    for _, r in pairs(self.rolls or {}) do
+        if r.waiting and r.rollType ~= "PASS" then
+            out = out or {}
+            out[#out + 1] = r.name
+        end
+    end
+    return out
 end
 
 function LootMaster:StopRollTimer()
@@ -1261,6 +1304,8 @@ function LootMaster:SendAsk(duration)
     local loot = self.activeLoot
     if not loot then return end
     loot.sid = loot.sid or self:NewSessionId()
+    loot.mlDraws = self:MlDraws()
+    if loot.mlDraws then self:SafeSendAddon(LootMaster.PREFIX, "DRAW|" .. loot.sid, "RAID") end
     self:SafeSendAddon(LootMaster.PREFIX, "ASK|" .. loot.sid .. "|" .. GuildOS.LootRule:Encode(self:Rule(), duration), "RAID")
 end
 
@@ -1544,6 +1589,12 @@ function LootMaster:OnAddonMessage(prefix, msg, channel, sender)
             self.pendingAsk = spec and { sender = sender, sid = sid, spec = spec, at = GetTime() } or nil
         end
 
+    elseif cmd == "DRAW" then
+        -- The roll that follows is drawn by the master looter's addon (ADR-0058): no /roll from a click.
+        if not self:IsMasterLooter() and self:IsFromMasterLooter(sender) and rest:find("^%x+$") and #rest <= 8 then
+            self.pendingDraw = rest
+        end
+
     elseif cmd == "ANS" then
         self:OnAnswerMessage(rest, sender)
 
@@ -1586,7 +1637,11 @@ function LootMaster:OnAddonMessage(prefix, msg, channel, sender)
                 end
             end
 
-            if ask then self.heard = { sender = sender, sid = ask.sid, spec = ask.spec, link = link } end
+            if ask then
+                self.heard = { sender = sender, sid = ask.sid, spec = ask.spec, link = link,
+                    mlDraws = self.pendingDraw == ask.sid }
+            end
+            self.pendingDraw = nil
             self:ShowRollPopup(link, duration, itemId, ask and ask.spec)
         end
 
@@ -1737,7 +1792,8 @@ function LootMaster:RegisterRollNow(name, rollType, roll, extra)
         for _, a in ipairs(GuildOS.LootRule:Counters(rule)) do
             accts = accts or {}
             -- A bonus kept per item (issue #433) is read on the item being rolled for.
-            accts[a.key] = P:Counter(a.key, GuildOS.LootRule:CounterKey(a, key, self.activeLoot and self.activeLoot.itemId))
+            -- A counter the rule shares with the elenco is read in the elenco's pool (ADR-0057).
+            accts[a.key] = P:RuleCounter(a, GuildOS.LootRule:CounterKey(a, key, self.activeLoot and self.activeLoot.itemId))
         end
         for _, q in ipairs(GuildOS.LootRule:Queues(rule)) do
             accts = accts or {}
@@ -1827,6 +1883,7 @@ function LootMaster:RegisterRollNow(name, rollType, roll, extra)
         roll       = roll,
         rolled     = roll ~= nil and rollType ~= "PASS" or (extra.drawn and true) or nil,
         drawn      = extra.drawn or nil,
+        waiting    = (extra.waiting and roll == nil) or nil,   -- a roll answer whose /roll is not seen yet (ADR-0058)
         bid        = extra.bid,
         note       = (extra.note and extra.note ~= "") and extra.note or nil,
         accts      = accts,
@@ -1907,6 +1964,7 @@ function LootMaster:WhyNot(why, n)
     if why == "held" then return L["Your bid stands: an open bid can be raised, never withdrawn or changed."] end
     if why == "raid" then return L["Only a raid member can answer."] end
     if why == "ml" then return L["You are not the Master Looter."] end
+    if why == "lockdown" then return L["Chat is locked during the encounter: roll after it ends."] end
     return L["Not in this roll."]
 end
 
@@ -1922,6 +1980,8 @@ end
 function LootMaster:TakeAnswer(name, key, bid, note)
     local loot = self.activeLoot
     if not loot or loot.ended or loot.delivered then return nil, "closed" end
+    -- The seconds after the time ran out are for /roll lines still on their way, not for new answers.
+    if loot.grace then return nil, "closed" end
     return self:InLootCore(self.TakeAnswerNow, self, name, key, bid, note)
 end
 
@@ -1977,9 +2037,18 @@ function LootMaster:TakeAnswerNow(name, key, bid, note)
     elseif ask == "roll" then
         -- One roll a player and an item: answering again keeps the number, whatever was answered
         -- in between and whoever entered it.
+        -- The number is the raider's own /roll (ADR-0058): its line and this answer meet in KeepRoll in
+        -- whatever order they come. Until it is seen the answer waits for it. The addon draws it only the
+        -- old way (`mlDrawsRolls`), or for an answer past the second, which no /roll range names.
         local kept = self:KeepRoll(name)
-            or self:KeepRoll(name, math.random(1, place == 2 and ROLL_TOP_SECOND or ROLL_TOP), true)
-        row = self:RegisterRoll(name, key, kept.roll, { drawn = kept.drawn or nil, note = note })
+        if not kept and (self.activeLoot.mlDraws or place > 2) then
+            kept = self:KeepRoll(name, math.random(1, place == 2 and ROLL_TOP_SECOND or ROLL_TOP), true)
+        end
+        if kept then
+            row = self:RegisterRoll(name, key, kept.roll, { drawn = kept.drawn or nil, note = note })
+        else
+            row = self:RegisterRoll(name, key, nil, { note = note, waiting = true })
+        end
     else
         row = self:RegisterRoll(name, key, nil, { note = note })
     end
@@ -2094,10 +2163,31 @@ function LootMaster:EnterAnswer(typed, key, bid, note)
     -- What the raider's own client sent last is no longer what stands: the same answer from it counts again.
     local heardFrom = self.activeLoot and self.activeLoot.heardFrom and self.activeLoot.heardFrom[name]
     if heardFrom then heardFrom.last = nil end
+    -- The loot master's own roll answer is its own /roll, in this click, as a raider's is (ADR-0058).
+    if self.activeLoot and name == self:RaidRollerName(GuildOS.Compat.PlayerName()) then
+        local r, place = GuildOS.LootRule:Response(key, self:Rule())
+        local range = self:RollRange(r, place, self.activeLoot.mlDraws)
+        if range and not self:KeepRoll(name) then
+            if GuildOS.Compat.InChatLockdown and GuildOS.Compat.InChatLockdown() then
+                return nil, "lockdown"
+            end
+            GuildOS.Compat.RandomRoll(1, range)
+        end
+    end
     local row, why, n = self:TakeAnswer(name, key, bid, note)
     self:EchoAnswer(name, row, why, n, true)
     if row and self.rollFrame and self.rollFrame:IsShown() then self:RefreshRollFrame() end
     return row, why, n
+end
+
+-- The /roll range a click on the answer `r` (the `place`-th of the rule) rolls, or nil when it rolls none
+-- (ADR-0058): a roll answer, first or second, while the loot master's addon does not draw the rolls.
+function LootMaster:RollRange(r, place, mlDraws)
+    if mlDraws == nil then mlDraws = self.heard and self.heard.mlDraws end
+    if mlDraws or not r or (r.ask or "roll") ~= "roll" then return nil end
+    if place == 1 then return ROLL_TOP end
+    if place == 2 then return ROLL_TOP_SECOND end
+    return nil
 end
 
 -- A raider's side: the button clicked in the roll popup. The answer goes to the loot master who
@@ -2185,7 +2275,7 @@ function LootMaster:RereadAccounts(rule)
         if r.live then
             r.accts = r.accts or {}
             local itemId = self.activeLoot and self.activeLoot.itemId
-            for _, a in ipairs(counters) do r.accts[a.key] = P:Counter(a.key, LR:CounterKey(a, key, itemId)) end
+            for _, a in ipairs(counters) do r.accts[a.key] = P:RuleCounter(a, LR:CounterKey(a, key, itemId)) end
             for _, q in ipairs(queues) do r.accts[q.key] = P:QueuePos(q.key, key) end
         end
     end
@@ -2230,6 +2320,13 @@ function LootMaster:EndRolling(byClick)
         if r.drawn and r.roll then
             drawn[#drawn + 1] = string.format("%s %s %d", r.name, r.rollType, r.roll)
         end
+    end
+    -- The answers whose /roll never came (ADR-0058): last of their answer, and the loot master is told who.
+    local unseen = self:WaitingRolls()
+    if unseen then
+        table.sort(unseen)
+        GuildOS:Print("|cffFF9900[Loot]|r " .. string.format(L["No roll seen from: %s. They rank last of their answer."],
+            table.concat(unseen, ", ")))
     end
     if #drawn > 0 then
         local line = table.concat(drawn, ", ")
@@ -2289,6 +2386,9 @@ function LootMaster:EndRolling(byClick)
             say(self, string.format(L["[WINNER] %s - %s%s - %s"],
                 winner.name, label, wishStr, self.activeLoot.link), "RAID_WARNING")
         end
+        -- The Plus One (ADR-0057): each one's +1 beside the winner and the runner-up of the same answer.
+        local plusLine = self:PlusLine(winner, sorted, rule)
+        if plusLine then say(self, plusLine, "RAID") end
     else
         say(self, L["[Roll] No roll received for "] .. self.activeLoot.link, "RAID_WARNING")
         -- Nobody asked (issue #335): a rule with an exception for that sends the item where it says.
@@ -2304,6 +2404,22 @@ function LootMaster:EndRolling(byClick)
     if self.rollFrame and self.rollFrame:IsShown() then
         self:RefreshRollFrame()
     end
+end
+
+-- The Plus One's line for the raid (ADR-0057): "[+1] X wins (+1: 0) over Y (+1: 2)", the runner-up being the
+-- next candidate with the winner's answer. nil when the rule keeps no +1, the winner's answer is one it does
+-- not order, or nobody contested it.
+function LootMaster:PlusLine(winner, sorted, rule)
+    local LR = GuildOS.LootRule
+    local mine = LR:PlusOf(winner, rule)
+    if not mine then return nil end
+    for _, r in ipairs(sorted or {}) do
+        if r ~= winner and r.rollType == winner.rollType then
+            return string.format(L["[+1] %s wins (+1: %d) over %s (+1: %d)"], winner.name, mine, r.name,
+                LR:PlusOf(r, rule) or 0)
+        end
+    end
+    return nil
 end
 
 ----------------------------------------------------------------------
@@ -2577,15 +2693,23 @@ function LootMaster:RecordAward(playerName, silent, free, awarded, other, byEven
     if pointsReady and response then
         local pKey = GuildOS:GetPlayerKey(playerName)
         local opBase = self:AwardOp(self.activeLoot.sid, itemId, pKey)
-        self:CounterEffects(rule, response, pKey, opBase, award, itemId)
+        -- Won against another candidate with the same answer (the Plus One's contested win, ADR-0057).
+        local contested = LR:Contested(row, self.rolls)
+        award.contested = contested
+        self:CounterEffects(rule, response, pKey, opBase, award, itemId, contested,
+            GuildOS.Compat.GetItemInfo(itemLink) or itemLink)
         -- A master looter who is no officer cannot tell the guild's accounts anything: the entries above
         -- stay on this client. The raid's officers hear who won with which answer and make the same
         -- entries themselves, under the same names, once (OnWonMessage).
         -- With the fingerprint of the rule the item was given by (audit L9): the officers apply that rule, not
         -- their own in force.
         if award.plus and opBase and not GuildOS:IsOfficer() then
-            self:SafeSendAddon(LootMaster.PREFIX, string.format("WON|%s|%d|%s|%s|%s", self.activeLoot.sid, itemId,
-                row.rollType, playerName, LR:Fingerprint(rule)), "RAID")
+            -- A rule whose +1 counts only a contested win says which this was ("|C" or "|U", ADR-0057). Only such a
+            -- rule's WON carries it: a client from before reads no such rule, and drops nothing else.
+            local plus = LR:PlusOne(rule)
+            local tail = (plus and plus.effect.contested) and (contested and "|C" or "|U") or ""
+            self:SafeSendAddon(LootMaster.PREFIX, string.format("WON|%s|%d|%s|%s|%s%s", self.activeLoot.sid, itemId,
+                row.rollType, playerName, LR:Fingerprint(rule), tail), "RAID")
         end
     end
 
@@ -2621,25 +2745,30 @@ function LootMaster:AwardOp(sid, itemId, pKey)
     return string.format("W%s-%d-%s", sid, itemId or 0, pKey)
 end
 
-function LootMaster:CounterEffects(rule, response, pKey, opBase, award, itemId)
+-- `contested`: whether another candidate gave the winner's answer (the Plus One's "add" with `contested`
+-- adds only then, ADR-0057). `reason` names the item on the counter's history line.
+function LootMaster:CounterEffects(rule, response, pKey, opBase, award, itemId, contested, reason)
     local LR, P = GuildOS.LootRule, GuildOS.Points
     local made, moves = 0, 0
     -- Where the winner's figure on `acct` is kept: on the item itself for a bonus kept per item.
     local function keyOf(acct) return LR:CounterKey(acct, pKey, itemId, rule) end
+    -- What the winner holds on `acct`, in the counter's own scope (a shared +1 is the elenco's).
+    local function has(acct) return P:RuleCounter(LR:Counter(acct, rule), keyOf(acct)) end
     -- One entry moves a counter by a hundred at most (Points): a larger move takes several.
     local function move(acct, delta)
         local counter = LR:Counter(acct, rule)
-        local reset = counter and counter.reset or "never"
+        local reset = P.ResetOf(counter)
+        local core = P:CounterCore(counter)
         local key = keyOf(acct)
         while delta ~= 0 do
             local step = math.max(-100, math.min(100, delta))
             moves = moves + 1
-            local e = P:AddCounter(acct, key, step, reset, nil, opBase and (opBase .. "." .. moves) or nil)
+            local e = P:InCore(core, P.AddCounter, P, acct, key, step, reset, nil, opBase and (opBase .. "." .. moves) or nil, reason)
             if not e then return end
             made = made + 1
             if award then
                 award.plus = award.plus or {}
-                award.plus[#award.plus + 1] = { acct = e.acct, key = key, value = step, reset = e.rs, per = e.per }
+                award.plus[#award.plus + 1] = { acct = e.acct, key = key, value = step, reset = e.rs, per = e.per, core = core }
             end
             delta = delta - step
         end
@@ -2647,18 +2776,18 @@ function LootMaster:CounterEffects(rule, response, pKey, opBase, award, itemId)
     for _, effect in ipairs(rule.effects or {}) do
         local counter = LR:Counter(effect.acct, rule)
         local bonus = counter and counter.type == "bonus"
-        if effect.k == "add" and response.plus then
+        if effect.k == "add" and response.plus and LR:AddsFor(effect, contested) then
             -- An account with a cap (a bonus, issue #337) never grows past it.
             local value = effect.value
             if counter and counter.cap then
-                value = math.min(value, math.max(0, counter.cap - P:Counter(effect.acct, keyOf(effect.acct))))
+                value = math.min(value, math.max(0, counter.cap - has(effect.acct)))
             end
             move(effect.acct, value)
         elseif effect.k == "reset" and counter then
-            move(effect.acct, -P:Counter(effect.acct, keyOf(effect.acct)))
+            move(effect.acct, -has(effect.acct))
         elseif effect.k == "charge" and counter and (response.plus or not bonus) then
             -- A bonus account is charged only when the winning answer used it (karma: lose half).
-            move(effect.acct, -LR:CounterCharge(effect, P:Counter(effect.acct, keyOf(effect.acct)), response))
+            move(effect.acct, -LR:CounterCharge(effect, has(effect.acct), response))
         elseif effect.k == "bottom" and response.plus and award then
             -- When the answer is one that counts: an off spec roll moves nobody.
             local queue = LR:Queue(effect.acct, rule)
@@ -2837,7 +2966,8 @@ function LootMaster:OnWonMessage(rest, sender)
     if not (P and P.GetDB and P:GetDB()) or #rest > 130 then return end
     -- The rule's fingerprint comes last (audit L9); a WON from a master looter on a version from before has
     -- none and is read as before, by this client's rule in force.
-    local sid, itemId, key, player, fp = rest:match("^(%x+)|(%d+)|([A-Z0-9]+)|([^|]+)|(%x%x%x%x%x%x%x%x)$")
+    local sid, itemId, key, player, fp, how = rest:match("^(%x+)|(%d+)|([A-Z0-9]+)|([^|]+)|(%x%x%x%x%x%x%x%x)|([CU])$")
+    if not sid then sid, itemId, key, player, fp = rest:match("^(%x+)|(%d+)|([A-Z0-9]+)|([^|]+)|(%x%x%x%x%x%x%x%x)$") end
     if not sid then sid, itemId, key, player = rest:match("^(%x+)|(%d+)|([A-Z0-9]+)|([^|]+)$") end
     if not sid or #sid > 8 or #itemId > 9 or #key > 8 then return end
     -- Only for the roll this client heard that master looter announce, and once: a WON for a roll
@@ -2862,7 +2992,11 @@ function LootMaster:OnWonMessage(rest, sender)
     local response = GuildOS.LootRule:Response(key, rule)
     if not response then return end
     local pKey = GuildOS:GetPlayerKey(name)
-    self:CounterEffects(rule, response, pKey, self:AwardOp(sid, tonumber(itemId), pKey), nil, tonumber(itemId))
+    -- A contested win as the master looter saw it; with no word of it (a WON of before), a win is taken as
+    -- contested, as every win counted before the Plus One.
+    local link = heard.link
+    self:CounterEffects(rule, response, pKey, self:AwardOp(sid, tonumber(itemId), pKey), nil, tonumber(itemId), how ~= "U",
+        (link and GuildOS.Compat.GetItemInfo(link)) or link)
 end
 
 ----------------------------------------------------------------------
@@ -2968,7 +3102,8 @@ function LootMaster:UndoLastAward()
         end
         -- And the +1 it counted (issue #334), off the night it was added in.
         for _, plus in ipairs(GuildOS.Points and award.plus or {}) do
-            GuildOS.Points:AddCounter(plus.acct, plus.key, -plus.value, plus.reset, plus.per)
+            GuildOS.Points:InCore(plus.core, GuildOS.Points.AddCounter, GuildOS.Points, plus.acct, plus.key, -plus.value,
+                plus.reset, plus.per, nil, L["Undo: "] .. (GuildOS.Compat.GetItemInfo(award.link) or award.link or ""))
         end
         -- And what it shared among the raid (zero-sum) and the place it took in a queue (issue #337).
         if GuildOS.Points and award.split then GuildOS.Points:UndoSplit(award.split, undoLabel) end
@@ -3199,7 +3334,7 @@ function LootMaster:BuildAnswerControls(f, ask, itemLink, width, foot, holder)
         return t
     end
 
-    local function answer(r)
+    local function answer(r, place)
         local bid = 0
         if r.ask == "bid" then
             bid = bidBox and tonumber(bidBox:GetText())
@@ -3212,6 +3347,17 @@ function LootMaster:BuildAnswerControls(f, ask, itemLink, width, foot, holder)
         if r.note and note == "" then
             GuildOS:Print(L["That answer needs a note."])
             return
+        end
+        -- A roll answer rolls the game's /roll in this very click (ADR-0058), so the whole raid sees the
+        -- number: 1-100 for the first answer, 1-99 for the second. Not in a chat lockdown, where the line
+        -- would be hidden from everyone: the raider rolls once the encounter ends.
+        local range = LootMaster:RollRange(r, place)
+        if range then
+            if GuildOS.Compat.InChatLockdown and GuildOS.Compat.InChatLockdown() then
+                GuildOS:Print(L["Chat is locked during the encounter: roll after it ends."])
+                return
+            end
+            GuildOS.Compat.RandomRoll(1, range)
         end
         LootMaster:SendAnswer(r.key, bid, note)
         if r.ask == "bid" then
@@ -3228,7 +3374,7 @@ function LootMaster:BuildAnswerControls(f, ask, itemLink, width, foot, holder)
     for i, r in ipairs(ask.responses) do
         local b = UI:CreateButton(holder, r.label, 90, 26)
         if i == 1 then UI:SetButtonVariant(b, "primary") end   -- the rule's first answer, as the design leads with it
-        b:SetScript("OnClick", function() answer(r) end)
+        b:SetScript("OnClick", function() answer(r, i) end)
         buttons[#buttons + 1] = b
     end
     local passBtn = UI:CreateButton(holder, L["Pass"], 90, 26)
@@ -3428,7 +3574,10 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
     if st.reserved then chips[#chips + 1] = st.hard and L["Hard reserved the item"] or L["Reserved the item"] end
     if st.prio then chips[#chips + 1] = string.format(L["Officer prio #%d"], st.prio) end
     if st.wishlist then chips[#chips + 1] = string.format(L["Wishlist #%d"], st.wishlist) end
-    for _, c in ipairs(st.counters) do chips[#chips + 1] = string.format(L["%s tonight: %d"], c.name, c.value or 0) end
+    for _, c in ipairs(st.counters) do
+        -- "tonight" only where the counter starts over each night; a weekly +1 is "yours" (ADR-0057).
+        chips[#chips + 1] = string.format(c.reset == "night" and L["%s tonight: %d"] or L["Your %s: %d"], c.name, c.value or 0)
+    end
     if #chips == 0 then chips[1] = L["Not on your lists"] end
     local widths = {}
     for i, chip in ipairs(chips) do
@@ -3512,7 +3661,9 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
     local extra = set.extra
     local CM = GuildOS.CoreManager
     local core = CM and CM:GetActiveName() or ""
-    local note = ask and string.format(L["Rule of %s: %s. The roll is drawn by the master looter's addon and shows here."],
+    local mlDraws = self.heard and self.heard.mlDraws
+    local note = ask and string.format(mlDraws and L["Rule of %s: %s. The roll is drawn by the master looter's addon and shows here."]
+        or L["Rule of %s: %s. Your click rolls /roll in chat, for the whole raid to see."],
         core ~= "" and core or L["the guild"], GuildOS.LootRule:ModelName(rule))
         or L["Rolls by /roll: 1-100 for the first answer, 1-99 for the second."]
     local noteText = text("rule", note, 9, C.labelDim)
@@ -4332,6 +4483,7 @@ end
 ----------------------------------------------------------------------
 -- The roll, and beside it what a bonus account added and what the two come to.
 function LootMaster:RollText(r, rule)
+    if r.waiting then return L["no roll seen"] end
     if not r.roll then return "-" end
     local bonus = GuildOS.LootRule:BonusOf(r, rule)
     if bonus > 0 then return string.format("%d |cffFF9900+%d|r = %d", r.roll, bonus, r.roll + bonus) end
@@ -4556,7 +4708,8 @@ function LootMaster:Standing(itemId, rule)
     local P = GuildOS.Points
     if P and P.GetDB and GuildOS.db and GuildOS.db.points then
         for _, a in ipairs(GuildOS.LootRule:Counters(rule)) do
-            out.counters[#out.counters + 1] = { name = a.name or a.key, value = P:Counter(a.key, GuildOS.LootRule:CounterKey(a, key, itemId)) }
+            out.counters[#out.counters + 1] = { name = a.name or a.key, reset = a.reset,
+                value = P:RuleCounter(a, GuildOS.LootRule:CounterKey(a, key, itemId)) }
         end
         if GuildOS.LootRule:UsesPoints(rule) then
             out.points = P:Get(key)

@@ -908,7 +908,7 @@ local function popup()
     "where they stand: the reserve, the wishlist place, the counter: " .. table.concat(f.standing, ", "))
   check(#buttons(f, "Main spec") == 1 and #buttons(f, "Off spec") == 1 and #buttons(f, "Transmog") == 1 and #buttons(f, "Pass") == 1,
     "the rule's buttons, and Pass")
-  check(f.ruleText.text == "Rule of the guild: MS > OS +1. The roll is drawn by the master looter's addon and shows here.",
+  check(f.ruleText.text == "Rule of the guild: MS > OS +1. Your click rolls /roll in chat, for the whole raid to see.",
     "and the line that names the rule: " .. tostring(f.ruleText.text))
   check(f.clock.text == "0:30", "the clock counts what is left")
   click(f, "Off spec")

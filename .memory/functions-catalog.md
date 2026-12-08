@@ -1466,3 +1466,15 @@ Atlases are named by ELEMENT (`UI-Frame-Metal-CornerTopLeft`); Forever resolves 
 | `FamilyHealth:Snapshot()` / `:Initialize()` | Officers heard into db.familyHealth.seen; chains Family's "took", wraps Family:Forward and Recruitment:FamilyInvite for the log, adds "ping" to Family.LINE_KINDS |
 | `Family.LINE_KINDS` / `Family:JoinError()` | The kinds a channel line may carry (`fwd`, plus FamilyHealth's `ping`); the channel's refusal in force, read-only |
 | `GuildOS:CreateFamilyPanel(parent)` | The Salão's Family (feature `family`, `/gos family` alone): Guilds, Alerts, Family channel (Rejoin, Test path), Forwarded recruits, This character, Family-wide routing |
+
+## The Plus One and the raider's own /roll — LootRule.lua, Points.lua, LootMaster.lua (ADR-0057, ADR-0058)
+
+| Function | Notes |
+|---|---|
+| `LootRule:PlusOne(rule)` | The rule's +1: the counter an `add` effect feeds and an `account` criterion reads lowest first, `{ acct, effect, entry }`, or nil. The ready-made `plusone` system (model `plus1`): weekly reset, `contested = true` on the add, `plus = true` on the criterion |
+| `LootRule:Contested(winner, rows)` / `:AddsFor(effect, contested)` / `:PlusOf(c, rule)` | Another candidate gave the winner's answer; whether the add counts for that win; a candidate's +1 for the winner line and window (nil when its answer is not ordered by it) |
+| `LootRule:SetPlusOption(field, value, coreName)` / `:SetCounterReset(acct, reset, coreName, every)` | The editor's options (`uncontested`, `offspec`, `shared`) and resets (`night`, `lockout`, `never`, `days` with `every` 1-60, `decay`) |
+| `Points.ResetOf(a)` / `Points:CounterCore(a)` / `:RuleCounter(a, key)` | How a counter's entries name its reset (`"d<N>"` for days); the elenco a shared +1 is kept in (nil: the pool in scope); the figure in that scope (decay applied) |
+| `Points:AdjustCounter(a, key, delta, reason)` / `:CounterLog(a, limit)` | An officer's +1 adjustment (never below 0, ±100), told as a `cdelta` with its reason; the counter's history (`pool.clog`, never in a snapshot) |
+| `LootMaster:PlusLine(winner, sorted, rule)` | `[+1] X wins (+1: 0) over Y (+1: 2)` under the winner line |
+| `LootMaster:MlDraws()` / `:RollRange(r, place, mlDraws)` / `:WaitingRolls()` | The `mlDrawsRolls` loot setting (old way, `DRAW|sid` before ASK); the /roll range a click rolls (1-100, 1-99, nil); answers still waiting for their /roll line (3 s grace after the time, ranked last of their answer, "no roll seen") |

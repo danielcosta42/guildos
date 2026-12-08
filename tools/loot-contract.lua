@@ -600,7 +600,7 @@ announce()
 check(table.concat(P:Queue("sk"), ",") == table.concat({ K("Ana"), K("Bo"), K("Cy"), K("Dee"), K("Lead") }, ","),
   "sk: the raid joins the list when the first item is announced: " .. table.concat(P:Queue("sk"), ","))
 check(LM:TakeAnswer("Cy", "MS") and LM:TakeAnswer("Bo", "MS") and LM:TakeAnswer("Dee", "OS"), "sk: answers are in")
-check(LM.rolls[K("Cy")].roll == nil and LM.rolls[K("Dee")].roll ~= nil, "sk: main spec asks for no roll, off spec for one")
+check(LM.rolls[K("Cy")].roll == nil and LM.rolls[K("Dee")].waiting == true, "sk: main spec asks for no roll, off spec waits for its /roll (ADR-0058)")
 check(order() == "Bo,Cy,Dee", "sk: higher on the list first, main spec before off spec: " .. order())
 check(LM.activeLoot.decidedBy == "account", "sk: and the list is what decided")
 LM:AwardLoot("Bo")
