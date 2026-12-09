@@ -385,6 +385,10 @@ function Compat.NewTicker(interval, fn, iterations)
     if C_Timer and C_Timer.NewTicker then
         local W = GuildOS.MemWho
         if W then fn = W:WrapTicker(fn) end
+        local S = GuildOS.Spikes
+        if S and S.active and type(fn) == "function" then
+            fn = S.Timed("ticker " .. ((GuildOS._CallerLabel and GuildOS._CallerLabel(2)) or "?"), fn)
+        end
         return C_Timer.NewTicker(interval, fn, iterations)
     end
     return nil

@@ -50,6 +50,32 @@ function GuildOS.CountedCreateFrame(...)
 end
 local CreateFrame = GuildOS.CountedCreateFrame
 
+-- The game's C_Timer as GuildOS files take it, by a local at their top (2.16.0-perf3):
+--   local C_Timer = GuildOS.Timer or C_Timer
+-- While /gos debug spikes records, a callback given to After, NewTimer or NewTicker is timed under the file that
+-- started it; otherwise the game's own function is called with the callback as given. The global is never replaced
+-- (the game's secure code calls it too), and the game's table is read at each call (tests swap it). A function the
+-- game's table lacks reads nil here too, so `C_Timer.After and ...` tests still work.
+do
+    local function timed(name)
+        return function(delay, fn, ...)
+            local S = rawget(GuildOS, "Spikes")
+            if S and S.active and type(fn) == "function" then
+                fn = S.Timed("timer " .. (GuildOS._CallerLabel(2) or "?"), fn)
+            end
+            return _G.C_Timer[name](delay, fn, ...)
+        end
+    end
+    local wrapped = { After = timed("After"), NewTimer = timed("NewTimer"), NewTicker = timed("NewTicker") }
+    GuildOS.Timer = setmetatable({}, { __index = function(_, k)
+        local real = _G.C_Timer
+        local f = type(real) == "table" and real[k] or nil
+        if type(f) == "function" and wrapped[k] then return wrapped[k] end
+        return f
+    end })
+end
+local C_Timer = GuildOS.Timer
+
 local L = GuildOS.L
 
 ----------------------------------------------------------------------
@@ -165,19 +191,33 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
             local first, last = rawget(GuildOS, "_loadStart"), rawget(GuildOS, "_loadEnd")
             if first and last then GuildOS.Perf:BootSpan("boot files", last - first) end
             if last and t then GuildOS.Perf:BootSpan("boot SavedVariables", t - last) end
+            -- The load's steps with the Lua heap at each (/gos debug spikes): the files, the SavedVariables, the events.
+            local S = GuildOS.Spikes
+            if S then
+                S:Mark("start", first, rawget(GuildOS, "_loadStartKB"))
+                S:Mark("files", last, rawget(GuildOS, "_loadEndKB"))
+                S:Mark("SavedVariables", t)
+                S:OnAddonLoaded()
+            end
             GuildOS:Initialize()
             GuildOS.Perf:Boot("boot ADDON_LOADED", t)
         end
     elseif event == "PLAYER_LOGIN" then
         local t = GuildOS.Perf:Start()
+        if GuildOS.Spikes then GuildOS.Spikes:Mark("to PLAYER_LOGIN (every addon)") end
         GuildOS:OnLogin()
         GuildOS.Perf:Boot("boot PLAYER_LOGIN", t)
+        if GuildOS.Spikes then GuildOS.Spikes:Mark("PLAYER_LOGIN") end
     elseif event == "PLAYER_ENTERING_WORLD" then
         local isInitialLogin, isReloadingUi = ...
         if isInitialLogin or isReloadingUi then refreshHairlines() end
         local t = (isInitialLogin or isReloadingUi) and GuildOS.Perf:Start()
+        if t and GuildOS.Spikes then GuildOS.Spikes:Mark("to PLAYER_ENTERING_WORLD") end
         GuildOS:OnEnterWorld(isInitialLogin, isReloadingUi)
-        if t then GuildOS.Perf:Boot("boot PLAYER_ENTERING_WORLD", t) end
+        if t then
+            GuildOS.Perf:Boot("boot PLAYER_ENTERING_WORLD", t)
+            if GuildOS.Spikes then GuildOS.Spikes:Mark("PLAYER_ENTERING_WORLD") end
+        end
     elseif event == "GUILD_ROSTER_UPDATE" then
         GuildOS:OnGuildRosterUpdate()
     elseif event == "PLAYER_GUILD_UPDATE" then
@@ -1376,7 +1416,7 @@ stageStep = function()
 end
 function GuildOS:RosterStage(fn)
     local after = GuildOS.Compat and GuildOS.Compat.After
-    if not after or not C_Timer then return runStaged(fn) end
+    if not after or not C_Timer.After then return runStaged(fn) end
     stage.tail = stage.tail + 1
     stage.q[stage.tail] = fn
     if not stage.armed then

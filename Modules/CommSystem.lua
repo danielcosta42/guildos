@@ -2,6 +2,7 @@
 -- Guild OS - Communication System
 -- Handles addon-to-addon communication for syncing member data
 ----------------------------------------------------------------------
+local C_Timer = GuildOS.Timer or C_Timer   -- timed by /gos debug spikes (Core/Core.lua)
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local CommSystem = {}
 GuildOS.CommSystem = CommSystem
@@ -367,7 +368,7 @@ function CommSystem:SendMessage(msgType, data, target, priority, kind, channel)
 
     -- Big, or behind one that is: compressed over frames, in the order sent.
     local after = GuildOS.Compat and GuildOS.Compat.After
-    if after and C_Timer and (#payload > self.ASYNC_BYTES or outQ.head <= outQ.tail) then
+    if after and C_Timer.After and (#payload > self.ASYNC_BYTES or outQ.head <= outQ.tail) then
         outQ.tail = outQ.tail + 1
         outQ[outQ.tail] = { payload = payload, target = target, priority = priority, kind = kind, channel = channel,
             msgType = msgType }

@@ -13,6 +13,7 @@
 -- WoW: Forever and retail keep no copy at all: the same readers (RecipesOf, EachList, the crafter
 -- indexes) read db.professions through the catalog (Modules/Professions.lua).
 ----------------------------------------------------------------------
+local C_Timer = GuildOS.Timer or C_Timer   -- timed by /gos debug spikes (Core/Core.lua)
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local RecipeTracker = {}
 GuildOS.RecipeTracker = RecipeTracker

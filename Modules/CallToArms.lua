@@ -9,6 +9,7 @@
 -- (OFFICER_DOMAINS); the answer, "going", is a member action. The call is a live alert, not
 -- a record: nothing is saved but an officer's own templates and each player's settings.
 ----------------------------------------------------------------------
+local C_Timer = GuildOS.Timer or C_Timer   -- timed by /gos debug spikes (Core/Core.lua)
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local CTA = {}
 GuildOS.CallToArms = CTA

@@ -8,16 +8,37 @@
 -- again it prints them, with the login's own steps (/gos debug perf's "boot" rows, always kept) and how long the last
 -- logout or /reload took to write the companion export (CompanionExport, always kept: no addon runs after it).
 --
--- Off until typed: nothing is wrapped, nothing is timed. On, a call costs two clock readings and a comparison; a new
--- slowest call costs a string. Not timed: timers started by C_Timer directly, and protected frames (never touched).
+-- Off until typed: nothing is wrapped, nothing is timed. On, a call costs two clock readings, two heap readings and a
+-- comparison; a new slowest call costs a string. Not timed: protected frames (never touched).
+--
+-- The /reload itself (2.16.0-perf3): an addon profiler's one frame of seconds at a /reload is the loading screen's,
+-- which runs the files, the SavedVariables, ADDON_LOADED, PLAYER_LOGIN and PLAYER_ENTERING_WORLD of every addon in one
+-- go, and the recorder, typed in the session before, was off again after it. Now, once typed, it stays armed for the
+-- next loads (GuildOSDB.__spikesArm, until /gos debug spikes off): it starts at ADDON_LOADED, so every handler, timer
+-- (the C_Timer every GuildOS file takes from GuildOS.Timer, Core/Core.lua) and OnUpdate of the load is timed, and for
+-- WATCH_SECONDS it notes each frame longer than LONG_MS (how long, how much of it was GuildOS's own timed calls, what
+-- the Lua heap did). The heap (collectgarbage("count"), every addon's) is read at each step of the load, always: a
+-- drop between two readings is a garbage collection, which the client charges to whoever allocated when it ran.
 ----------------------------------------------------------------------
-local Spikes = { active = false, KEEP = 5, MIN_MS = 1 }
+local Spikes = { active = false, KEEP = 5, MIN_MS = 1, LONG_MS = 250, WATCH_SECONDS = 60, MIN_KB = 256 }
 GuildOS.Spikes = Spikes
 
 local L = GuildOS.L
 local top = {}   -- { { ms, label, at } }, slowest first, at most KEEP
+local allocTop = {}   -- { { kb, label, at } }, the calls that allocated the most, at most KEEP
+local longFrames = {} -- { { ms, own, kb, at } }, the longest frames while watching, at most 3
+local marks = {}      -- { { label, ms, kb } }: the load's steps, in order (always kept)
+local own = 0         -- ms of GuildOS's timed calls since the watcher's last frame
 
 local clock = debugprofilestop   -- the client's milliseconds (Core/Core.lua's Perf reads it the same way)
+local heap = collectgarbage      -- heap("count"): the Lua heap in KB, every addon's
+
+-- A step of the load: when (the client's ms) and how big the Lua heap was. Kept whatever the recorder does.
+function Spikes:Mark(label, ms, kb)
+    if #marks >= 16 then return end
+    marks[#marks + 1] = { label, ms or (clock and clock()), kb or (heap and heap("count")) }
+end
+function Spikes:Marks() return marks end
 
 -- A call of `ms` under `label` (a string, or a function that makes it: only a call that makes the list pays for it).
 function Spikes:Note(label, ms, arg)
@@ -32,19 +53,38 @@ function Spikes:Note(label, ms, arg)
     for k = self.KEEP + 1, #top do top[k] = nil end
 end
 
--- The list, slowest first (tests).
+-- A call that allocated `kb` (the heap grew by that much over it; a collection inside it hides part, never adds).
+function Spikes:NoteAlloc(label, kb, arg)
+    if kb < self.MIN_KB then return end
+    local n = #allocTop
+    if n >= self.KEEP and kb <= allocTop[n][1] then return end
+    if type(label) == "function" then label = label(arg) end
+    local row = { kb, tostring(label), GetTime and GetTime() or 0 }
+    local i = n + 1
+    while i > 1 and allocTop[i - 1][1] < kb do allocTop[i] = allocTop[i - 1]; i = i - 1 end
+    allocTop[i] = row
+    for k = self.KEEP + 1, #allocTop do allocTop[k] = nil end
+end
+
+-- The lists, slowest (or most allocating) first (tests).
 function Spikes:Top() return top end
+function Spikes:AllocTop() return allocTop end
+function Spikes:LongFrames() return longFrames end
 
 -- `fn` timed under `label` while the recorder is on; as it was otherwise.
-local function finish(label, t0, arg, ...)
-    Spikes:Note(label, clock() - t0, arg)
+local function finish(label, t0, kb0, arg, ...)
+    local ms = clock() - t0
+    own = own + ms
+    Spikes:Note(label, ms, arg)
+    if kb0 then Spikes:NoteAlloc(label, heap("count") - kb0, arg) end
     return ...
 end
+local function heapNow() return heap and heap("count") or nil end
 function Spikes.Timed(label, fn)
     if type(fn) ~= "function" then return fn end
     return function(...)
         if not (Spikes.active and clock) then return fn(...) end
-        return finish(label, clock(), nil, fn(...))
+        return finish(label, clock(), heapNow(), nil, fn(...))
     end
 end
 
@@ -55,7 +95,7 @@ local function timedEvent(file, fn)
     return function(self, event, ...)
         if not (Spikes.active and clock) then return fn(self, event, ...) end
         arg[2] = event
-        return finish(eventLabel, clock(), arg, fn(self, event, ...))
+        return finish(eventLabel, clock(), heapNow(), arg, fn(self, event, ...))
     end
 end
 
@@ -88,18 +128,67 @@ function Spikes:_Watch(f, file)
     end
 end
 
+-- The frame watcher (a load's first WATCH_SECONDS only): each frame over LONG_MS, with GuildOS's own timed ms in it and
+-- the heap's change. Its first frame is the one after the loading screen: from ADDON_LOADED to it, every addon's load.
+local watcher
+local function noteFrame(ms, ownMs, kb)
+    local n = #longFrames
+    if n >= 3 and ms <= longFrames[n][1] then return end
+    local row = { ms, ownMs, kb, GetTime and GetTime() or 0 }
+    local i = n + 1
+    while i > 1 and longFrames[i - 1][1] < ms do longFrames[i] = longFrames[i - 1]; i = i - 1 end
+    longFrames[i] = row
+    for k = 4, #longFrames do longFrames[k] = nil end
+end
+local function watchStep(self)
+    local now, kb = clock(), heapNow()
+    local w = self.spikes
+    if not w.first then
+        w.first = true
+        Spikes:Mark("first frame drawn", now, kb)
+    elseif now - w.last > Spikes.LONG_MS then
+        noteFrame(now - w.last, own, kb and w.kb and (kb - w.kb) or 0)
+    end
+    w.last, w.kb, own = now, kb, 0
+    if now - w.started > Spikes.WATCH_SECONDS * 1000 or not Spikes.active then
+        self:SetScript("OnUpdate", nil)
+        self:Hide()
+    end
+end
+function Spikes:Watch()
+    local make = _G.CreateFrame
+    if not (clock and make) then return end
+    -- The game's CreateFrame, not GuildOS's counted one: the recorder never times itself.
+    watcher = watcher or make("Frame")
+    watcher.spikes = { started = clock(), last = clock(), kb = heapNow() }
+    watcher:SetScript("OnUpdate", watchStep)
+    watcher:Show()
+end
+
 -- Turns it on (true when it was off): the frames Guild OS made so far are watched, and those made from now on.
-function Spikes:Start()
+-- `atLoad`: armed from the session before (ADDON_LOADED), so the load's frames are watched too.
+function Spikes:Start(atLoad)
     if self.active then return false end
     if not clock then return false end
     self.active = true
     self.startedAt = GetTime and GetTime() or 0
+    self.atLoad = atLoad and true or nil
     for f, file in pairs(GuildOS._FramesBy or {}) do self:_Watch(f, file or "?") end
+    if atLoad then self:Watch() end
     return true
 end
 
 function Spikes:Stop() self.active = false end
-function Spikes:Reset() for k in pairs(top) do top[k] = nil end end
+function Spikes:Reset()
+    for k in pairs(top) do top[k] = nil end
+    for k in pairs(allocTop) do allocTop[k] = nil end
+    for k in pairs(longFrames) do longFrames[k] = nil end
+end
+
+-- ADDON_LOADED (Core/Core.lua): the SavedVariables are read; armed by the session before, it starts now.
+function Spikes:OnAddonLoaded()
+    if type(GuildOSDB) == "table" and GuildOSDB.__spikesArm then self:Start(true) end
+end
 
 -- A frame just made by CountedCreateFrame (Core/Core.lua): watched while the recorder is on.
 function Spikes:OnFrameMade(f, file)
@@ -111,6 +200,7 @@ function Spikes:Command(arg)
     arg = arg and arg:lower() or ""
     if arg == "off" then
         self:Stop()
+        if type(GuildOSDB) == "table" then GuildOSDB.__spikesArm = nil end
         GuildOS:Print(L["Spike recorder off."])
         return
     elseif arg == "reset" then
@@ -122,6 +212,9 @@ function Spikes:Command(arg)
             return
         end
         GuildOS:Print(L["Spike recorder on for this session: type /gos debug spikes again to see GuildOS's 5 slowest calls."])
+        -- And for the next loads, from ADDON_LOADED: a /reload's own frame is what the profilers name.
+        if type(GuildOSDB) == "table" then GuildOSDB.__spikesArm = true end
+        GuildOS:Print("  It also starts at the next /reload or login (the load's frame), until /gos debug spikes off.")
         return
     end
     self:Print()
@@ -135,6 +228,27 @@ function Spikes:Lines()
     -- The login's steps (always kept) and the last logout's export (no addon runs after it, so it is saved).
     local boot = GuildOS.Perf and GuildOS.Perf.BootRows and GuildOS.Perf:BootRows() or {}
     for _, b in ipairs(boot) do out[#out + 1] = string.format("  %.1f  %s", b.ms, b.label) end
+    -- The load, step by step: ms since the first of GuildOS's files, and the Lua heap (every addon's): a drop is a
+    -- garbage collection, charged by the client to whoever allocated when it ran.
+    if #marks > 1 then
+        local parts = {}
+        for i = 2, #marks do
+            local m, p = marks[i], marks[i - 1]
+            local ms = (m[2] and p[2]) and (m[2] - p[2]) or 0
+            local kb = (m[3] and p[3]) and (m[3] - p[3]) or 0
+            parts[#parts + 1] = string.format("%s %.0f ms %s%.1f MB", m[1], ms, kb < 0 and "GC " or "+", kb / 1024)
+        end
+        out[#out + 1] = string.format("  load (Lua heap %.0f MB at the start): ", (marks[1][3] or 0) / 1024)
+            .. table.concat(parts, "; ")
+    end
+    for _, r in ipairs(allocTop) do
+        out[#out + 1] = string.format("  %.0f KB allocated  %s  (%ds)", r[1], r[2], math.floor(now - r[3]))
+    end
+    for _, r in ipairs(longFrames) do
+        out[#out + 1] = string.format("  long frame %.0f ms: GuildOS's timed calls %.0f ms, heap %+.1f MB  (%ds)",
+            r[1], r[2], r[3] / 1024, math.floor(now - r[4]))
+    end
+    if self.atLoad then out[#out + 1] = "  (armed since the load: /gos debug spikes off to stop)" end
     local last = type(GuildOSDB) == "table" and tonumber(GuildOSDB.__lastLogoutMs)
     if last then
         -- Which way it went (CompanionExport's writer): reused (a finished warm-up's string), kept (the last

@@ -10,6 +10,7 @@
 -- the whole (small) table is broadcast on edit / on request, merged
 -- per-player by updatedAt (newest wins) so concurrent edits don't clobber.
 ----------------------------------------------------------------------
+local C_Timer = GuildOS.Timer or C_Timer   -- timed by /gos debug spikes (Core/Core.lua)
 local RaiderRoster = {}
 GuildOS.RaiderRoster = RaiderRoster
 local LibSerialize = LibStub("GuildOS-LibSerialize")

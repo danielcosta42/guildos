@@ -39,6 +39,7 @@
 -- Pure of frames: the window is UI/LootCouncil.lua, and reads `View`.
 ----------------------------------------------------------------------
 -- Not on retail, which has no master looter (ADR-0026): there the item's holder or an officer awards.
+local C_Timer = GuildOS.Timer or C_Timer   -- timed by /gos debug spikes (Core/Core.lua)
 if GuildOS.Client.isRetail then return end
 
 local Council = {}

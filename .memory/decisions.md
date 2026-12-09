@@ -2621,3 +2621,29 @@ The harness's heap is a few tens of MB and its machine fast: its ms are a floor,
 - (−) What changed just before a logout (a minute for raids and loot, up to 15 for members' data) reaches the
   site with the next session's logout; a session that ends before its first warm-up finishes writes nothing new.
 - (−) Warm-up strings at level 5 are up to ~15% larger than level 9.
+
+## ADR-0063 — The /reload's own frame: the recorder armed across loads, the heap at each step, `/gos debug svsize`
+
+**Context.** 2.16.0-perf2 on the maintainer's client (a guild of ~960, WoW: Forever): one GuildOS frame of ~2.5 s at a
+/reload in the addon profiler, while `/gos debug spikes` had every handler under 19 ms, "boot files" 178.5 ms, "boot
+SavedVariables" 45.2 ms, the logout's export 0 ms; the SavedVariables file 4.25 MB. Measured (`tools/sv-size.lua`, a
+guild of 1000 with months of data, written as the client writes it): 6.3 MB, ~34,000 tables, read back in ~50 ms
+(luajit) / ~64 ms (lua5.1). Reading the file is the 45 ms row, not the 2.5 s; the biggest keys are live data at their
+caps (members' gear 2.2 MB, raid nights 1.0 MB, points 0.8 MB, calendar 0.4 MB); the companion export is written once
+(__companion, and its guild's entry in __companionByGuild that the newer companion reads), its pieces 3 KB of
+fingerprints. The recorder, typed in the session before, was off again in the load it was meant to see, and timers
+started from C_Timer directly were never timed.
+
+**Decision.** `/gos debug spikes` stays armed across loads once typed (`GuildOSDB.__spikesArm`, cleared by `off`) and
+starts at ADDON_LOADED; the load's steps are marked with `collectgarbage("count")` (a drop is a collection, charged by
+the client to whoever allocated then) and a frame watcher notes the first drawn frame and frames over 250 ms for 60 s.
+Every GuildOS file takes `C_Timer` from `GuildOS.Timer` (the global is never replaced). Each timed call also notes what
+it allocated. `/gos debug svsize` measures the file a key a frame. No saved data is cut: nothing found is a rebuildable
+cache or a duplicate.
+
+**Consequences.** + The next profile of a /reload says how long the loading frame was, how much of it GuildOS's own
+timed work, and what the heap did. − While armed, every GuildOS call reads the clock and the heap twice. The other
+languages' locale files are still compiled at every load and dropped (~14 MB of garbage, ~27 ms under lua5.1 of the
+~148 ms of compiling every file): loading only the active one needs the TOC's `[TextLocale]` on every client, not
+verified here.
+
