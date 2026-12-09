@@ -133,6 +133,40 @@ local function isArray(t)
     return t[1] ~= nil or next(t) == nil
 end
 
+-- Written into one buffer and joined once (the 2.15.1 reload spike: the logout frame encodes the whole export, and
+-- the strings each level of a nested table made and joined again were about half of it).
+local concat = table.concat
+local function encodeInto(buf, n, v)
+    local t = type(v)
+    if v == nil then n = n + 1; buf[n] = "null"; return n end
+    if t == "boolean" then n = n + 1; buf[n] = v and "true" or "false"; return n end
+    if t == "number" then n = n + 1; buf[n] = jsonNumber(v); return n end
+    if t == "string" then n = n + 1; buf[n] = jsonString(v); return n end
+    if t ~= "table" then n = n + 1; buf[n] = jsonString(tostring(v)); return n end
+    if isArray(v) then
+        n = n + 1; buf[n] = "["
+        for i = 1, #v do
+            if i > 1 then n = n + 1; buf[n] = "," end
+            n = encodeInto(buf, n, v[i])
+        end
+        n = n + 1; buf[n] = "]"
+        return n
+    end
+    -- Sorted keys so the same roster always produces the same string, which
+    -- makes "did anything actually change?" answerable by comparison.
+    local keys = sortedKeys(v)
+    n = n + 1; buf[n] = "{"
+    for i = 1, #keys do
+        local k = keys[i]
+        if i > 1 then n = n + 1; buf[n] = "," end
+        n = n + 1; buf[n] = jsonString(k)
+        n = n + 1; buf[n] = ":"
+        n = encodeInto(buf, n, v[k])
+    end
+    n = n + 1; buf[n] = "}"
+    return n
+end
+
 encode = function(v)
     local t = type(v)
     if v == nil then return "null" end
@@ -140,19 +174,9 @@ encode = function(v)
     if t == "number" then return jsonNumber(v) end
     if t == "string" then return jsonString(v) end
     if t ~= "table" then return jsonString(tostring(v)) end
-
-    local parts = {}
-    if isArray(v) then
-        for i = 1, #v do parts[#parts + 1] = encode(v[i]) end
-        return "[" .. table.concat(parts, ",") .. "]"
-    end
-    -- Sorted keys so the same roster always produces the same string, which
-    -- makes "did anything actually change?" answerable by comparison.
-    local keys = sortedKeys(v)
-    for _, k in ipairs(keys) do
-        parts[#parts + 1] = jsonString(k) .. ":" .. encode(v[k])
-    end
-    return "{" .. table.concat(parts, ",") .. "}"
+    local buf = {}
+    local n = encodeInto(buf, 0, v)
+    return concat(buf, "", 1, n)
 end
 
 Companion.EncodeJson = encode
@@ -321,6 +345,7 @@ end
 -- The officers' word (#449): AltSync's view without a member's own claims still waiting (AltAutoDetect:Overlay), so
 -- the site sees the links every officer's client has, whoever exports. Taken once per payload (BuildPayload).
 local exportLinks
+local exportTotals   -- [core] = its count of nights, for one payload (RaidTracker:GetAttendance25ManPercent's `totals`)
 local function officersLinks()
     if GuildOS.AltSync and GuildOS.AltSync.BaseView then return GuildOS.AltSync:BaseView() end
     return GuildOS.db.altLinks
@@ -614,8 +639,10 @@ local function memberLine(key, short, classFile, level, rankName, rankIndex)
     -- Nothing published means no record at all, so everything below reads
     -- through an empty table rather than guarding each field.
     local data = GuildOS.db.members[key] or {}
+    -- Each core's count of nights, kept across the payload's lines (counting walks every session: a guild of a
+    -- thousand asked it a thousand times, a quarter of the /reload's logout frame).
     local att = GuildOS.RaidTracker
-        and GuildOS.RaidTracker:GetAttendance25ManPercent(key) or 0
+        and GuildOS.RaidTracker:GetAttendance25ManPercent(key, nil, exportTotals) or 0
     -- Absent, not [], for a client that published without a skill-line API (issue #10).
     -- A row that never published, and every Anniversary record, keeps its list.
     local professions = professionsFor(data)
@@ -1122,7 +1149,8 @@ function Companion:BuildPayload()
     exportLinks = officersLinks()
     exportCarriers = GuildOS.AltRoster and GuildOS.AltRoster:AddonCarriers(
         type(exportLinks) == "table" and exportLinks or {}, GuildOS.db.members or {}) or nil
-    local links, carriers = exportLinks, exportCarriers
+    exportTotals = {}
+    local links, carriers, totals = exportLinks, exportCarriers, exportTotals
     local n = GetNumGuildMembers() or 0
     for i = 1, n do
         local fullName, rankName, rankIndex, level, _, _, _, _, _, _, classFile =
@@ -1136,11 +1164,11 @@ function Companion:BuildPayload()
             if spend then
                 -- The warm-up's pause between two lines: another build in between left these unset.
                 work(Companion.MEMBER_UNITS)
-                exportLinks, exportCarriers = links, carriers
+                exportLinks, exportCarriers, exportTotals = links, carriers, totals
             end
         end
     end
-    exportLinks, exportCarriers = nil, nil
+    exportLinks, exportCarriers, exportTotals = nil, nil, nil
 
     local loot, whys = {}, 0
     if GuildOS.LootTracker then
@@ -1289,11 +1317,17 @@ Companion.DICT_MAX = 32768         -- bytes of the piece before, a piece's dicti
 Companion.WARM_UNITS = 2           -- units a frame (about 6 ms of the client's Lua)
 Companion.WARM_DELAY = 30          -- seconds after login
 Companion.WARM_EVERY = 1800        -- seconds between two warm-ups, at least (and none while nothing changed)
-Companion.MEMBER_UNITS = 1 / 32    -- a member's line
+Companion.MEMBER_UNITS = 1 / 8     -- a member's line (its gear, professions and attendance: about 0.4 ms of Lua 5.1)
 Companion.ENCODE_BYTES = 16 * 1024 -- JSON written, a unit
 Companion.HASH_BYTES = 64 * 1024   -- JSON fingerprinted, a unit
 Companion.PRINT_BYTES = 4 * 1024   -- compressed bytes encoded for print, a unit
 Companion.DICT_BYTES = 12 * 1024   -- dictionary bytes read (the piece before), a unit
+-- Deflate levels (the 2.15.1 reload spike, a guild of ~960): the logout frame cannot be spread, and what changed since
+-- the warm-up was compressed there at level 9, most of a second in a guild of a thousand. Level 1 is about 7 times
+-- faster for about a third more bytes on what it compresses; the warm-up's level 5 about 3 times faster for 3%.
+Companion.WARM_LEVEL = 5
+Companion.LOGOUT_LEVEL = 1
+Companion.LOGOUT_FULL = 0          -- JSON bytes the logout still compresses at level 9 first (none: one piece is ~100 ms)
 -- compressedBytes: JSON bytes compressed outside the warm-up, all along; logoutBytes: of them, the last logout's;
 -- warmMaxUnits: the most units of warm-up work in one frame; warmRuns: warm-ups finished; pieces: the last export's.
 Companion.stats = { compressedBytes = 0, logoutBytes = 0, warmMaxUnits = 0, warmRuns = 0, pieces = 0 }
@@ -1301,6 +1335,9 @@ Companion.stats = { compressedBytes = 0, logoutBytes = 0, warmMaxUnits = 0, warm
 -- [fingerprint] = { prev = the fingerprint before it ("" for the first), piece = encoded for print }: the last
 -- export's pieces; `building`, those of the export a warm-up is making (a logout before it ends uses them).
 local pieces, building = {}, nil
+local textFps = {}      -- [a piece's JSON] = its fingerprint, the last export's pieces (Companion.Wire)
+local pieceLevel        -- the deflate level of the pieces made now (the logout's), nil for the default
+local logoutLeft = 0    -- of them, the bytes still compressed at level 9
 local seeded = false   -- the SavedVariables' pieces read in (once a session)
 local lastWire         -- the last export made: { text, fps, lens }, what the logout writes down
 local PIECES_V = "1"   -- __companionPieces' format; a change to how pieces are cut or compressed changes it
@@ -1315,6 +1352,32 @@ local function cutsAfter(e, size)
         + (byte(e, math.floor(n * 2 / 3)) or 0) * 5
     return sig % Companion.CUT_ONE_IN == 0
 end
+
+-- Two values the same as JSON would write them (tables compared by content, every key of each in the other).
+local function sameValue(a, b)
+    if a == b then return true end
+    if type(a) ~= "table" or type(b) ~= "table" then return false end
+    local n = 0
+    for k, x in pairs(a) do
+        if not sameValue(x, b[k]) then return false end
+        n = n + 1
+    end
+    for _ in pairs(b) do
+        n = n - 1
+        if n < 0 then return false end
+    end
+    return n == 0
+end
+Companion.SameValue = sameValue
+local function copyValue(v)
+    if type(v) ~= "table" then return v end
+    local o = {}
+    for k, x in pairs(v) do o[k] = copyValue(x) end
+    return o
+end
+
+-- [list's path] = { [element's key] = { v = the element, json = its JSON } }: the last export's keyed list elements.
+local jsonMemo = {}
 
 -- `payload`'s JSON as encode writes it, in pieces: table.concat of the result is encode(payload).
 function Companion.CutJson(payload)
@@ -1335,14 +1398,33 @@ function Companion.CutJson(payload)
         work(#e / Companion.ENCODE_BYTES)
         return e
     end
+    -- An element of a list with a `key` (a member's line) that is the same as in the last export: its JSON again,
+    -- compared rather than written (the /reload's logout frame encoded the whole guild each time).
+    local memoNext = {}
+    local function element(path, x)
+        local k = type(x) == "table" and x.key
+        if type(k) ~= "string" then return atom(x) end
+        local last = jsonMemo[path]
+        local m = last and last[k]
+        if m and sameValue(m.v, x) then
+            work(#m.json / Companion.ENCODE_BYTES / 4)
+        else
+            -- A copy of its own: a line can hold the saved tables themselves, changed in place later.
+            m = { v = copyValue(x), json = atom(x) }
+        end
+        local into = memoNext[path]
+        if not into then into = {}; memoNext[path] = into end
+        into[k] = m
+        return m.json
+    end
     local walk
-    walk = function(v, depth)
+    walk = function(v, depth, path)
         if type(v) ~= "table" then return put(atom(v)) end
         if isArray(v) then
             if depth > 2 then return put(atom(v)) end
             put("[")
             for i = 1, #v do
-                local e = atom(v[i])
+                local e = element(path, v[i])
                 if i > 1 then put(",") end
                 put(e)
                 if type(v[i]) == "table" and cutsAfter(e, size) then cut() end
@@ -1355,13 +1437,14 @@ function Companion.CutJson(payload)
         for i, k in ipairs(keys) do
             if i > 1 then put(",") end
             put(jsonString(k) .. ":")
-            walk(v[k], depth + 1)
+            walk(v[k], depth + 1, (path and (path .. ".") or "") .. tostring(k))
             if depth == 0 then cut() end
         end
         put("}")
     end
-    walk(payload, 0)
+    walk(payload, 0, nil)
     cut()
+    jsonMemo = memoNext
     return out
 end
 
@@ -1421,7 +1504,12 @@ local function pieceOf(LibDeflate, text, fp, prevText, prevFp, keep)
             dict = LibDeflate:CreateDictionary(tail, #tail, LibDeflate:Adler32(tail))
             work(#tail / Companion.DICT_BYTES)
         end
-        local c = LibDeflate:CompressDeflateOpen(text, { level = 9 }, dict)
+        local level = spend and Companion.WARM_LEVEL or 9
+        if pieceLevel and not spend then
+            -- The logout: the first LOGOUT_FULL bytes at the usual level, the rest fast.
+            if logoutLeft >= #text then logoutLeft = logoutLeft - #text else level = pieceLevel end
+        end
+        local c = LibDeflate:CompressDeflateOpen(text, { level = level }, dict)
         c = c .. string.rep(LibDeflate.DEFLATE_EMPTY, #c % 3)
         work(#c / Companion.PRINT_BYTES)
         kept = { prev = prevFp, piece = LibDeflate:EncodeForPrint(c) }
@@ -1438,12 +1526,16 @@ function Companion.Wire(payload)
     local texts = Companion.CutJson(payload)
     local keep, out, fps, lens = {}, {}, {}, {}
     if spend then building = keep end
+    local known = {}
     for i, text in ipairs(texts) do
-        fps[i] = Companion.Fingerprint(text)
+        -- A piece of JSON this session already made has its fingerprint kept by its text (one string in Lua: the
+        -- lookup costs nothing); hashing the whole export again was a third of the /reload's logout frame.
+        fps[i] = textFps[text] or Companion.Fingerprint(text)
+        known[text] = fps[i]
         out[i] = pieceOf(LibDeflate, text, fps[i], texts[i - 1], fps[i - 1] or "", keep)
         lens[i] = #out[i]
     end
-    pieces, building = keep, nil
+    pieces, building, textFps = keep, nil, known
     Companion.stats.pieces = #texts
     local text = WIRE_PREFIX .. table.concat(out) .. LibDeflate:EncodeForPrint(LibDeflate.DEFLATE_END)
     lastWire = { text = text, fps = fps, lens = lens }
@@ -1516,7 +1608,9 @@ warmStep = function()
 end
 Companion._StartWarm = startWarm
 -- The tests: a new session (nothing in memory, the SavedVariables read again at the next export).
-function Companion._ForgetPieces() pieces, building, seeded, lastWire = {}, nil, false, nil end
+function Companion._ForgetPieces()
+    pieces, building, seeded, lastWire, textFps, jsonMemo = {}, nil, false, nil, {}, {}
+end
 
 ----------------------------------------------------------------------
 -- The character's own pack (the site's specs/070)
@@ -1632,7 +1726,9 @@ end
 
 local function writeExport()
     Companion.stats.logoutBytes = Companion.stats.compressedBytes
+    pieceLevel, logoutLeft = Companion.LOGOUT_LEVEL, Companion.LOGOUT_FULL
     local ok, text, _, payload = pcall(Companion.Build, Companion)
+    pieceLevel = nil
     Companion.stats.logoutBytes = Companion.stats.compressedBytes - Companion.stats.logoutBytes
     -- Build answers nil for the ordinary cases as well — logged out on a
     -- guildless alt, nobody has published anything yet. Keeping the previous
@@ -1685,5 +1781,9 @@ writer:SetScript("OnEvent", function(_, event)
     -- The queue of a character with no guild: its own string, for the companion to take to the site.
     -- Its own pcall, and first: nothing about it may keep the export from being written.
     if GuildOS.JoinRequests and GuildOS.JoinRequests.WriteWire then pcall(GuildOS.JoinRequests.WriteWire, GuildOS.JoinRequests) end
+    local clock = debugprofilestop
+    local t0 = clock and clock()
     if Companion:IsEnabled() then writeExport() else writePack() end
+    -- How long this frame took, for /gos debug spikes after the /reload (no addon runs after the logout to time it).
+    if t0 then GuildOSDB.__lastLogoutMs = math.floor((clock() - t0) * 10 + 0.5) / 10 end
 end)

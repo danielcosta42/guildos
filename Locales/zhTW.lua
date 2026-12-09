@@ -5414,3 +5414,11 @@ L["|cffFF4444Type who and a number other than 0.|r"] = "|cffFF4444請輸入玩�
 L["%s: %+d (%s), %s, by %s"] = "%s：%+d（%s），%s，由 %s"
 L["No +1 moved yet."] = "尚未調整過 +1。"
 L["The loot master's addon draws the rolls (old way: a click does not /roll)"] = "拾取者的插件擲骰（舊方式：點擊不會 /roll）"
+
+-- Core/Spikes.lua (/gos debug spikes)
+L["Spike recorder off."] = "峰值記錄已關閉。"
+L["The game does not give this client a precise clock: no spike recorder here."] = "遊戲沒有給此用戶端精確的時鐘：這裡無法使用峰值記錄。"
+L["Spike recorder on for this session: type /gos debug spikes again to see GuildOS's 5 slowest calls."] = "本次登入峰值記錄已開啟：再次輸入 /gos debug spikes 查看 GuildOS 最慢的 5 次呼叫。"
+L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "記錄開始以來 GuildOS 最慢的呼叫（毫秒，內容，多少秒前）："
+L["Nothing over 1 ms yet."] = "還沒有超過 1 毫秒的呼叫。"
+L["Last logout or /reload: the companion export took %.0f ms."] = "上次登出或 /reload：companion 匯出耗時 %.0f 毫秒。"

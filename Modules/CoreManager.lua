@@ -385,6 +385,7 @@ local function moveCore(oldName, newName)
         for _, session in pairs(rtDB.sessions or {}) do
             if session.groupTag == oldName then
                 session.groupTag = newName
+                if GuildOS.RaidTracker and GuildOS.RaidTracker.TotalsChanged then GuildOS.RaidTracker:TotalsChanged() end
             end
         end
         -- Move the attendance bucket. One may already be under the new name: another officer's client

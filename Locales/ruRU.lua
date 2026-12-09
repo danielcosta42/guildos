@@ -5414,3 +5414,11 @@ L["|cffFF4444Type who and a number other than 0.|r"] = "|cffFF4444Укажите
 L["%s: %+d (%s), %s, by %s"] = "%s: %+d (%s), %s, автор %s"
 L["No +1 moved yet."] = "+1 ещё не менялся."
 L["The loot master's addon draws the rolls (old way: a click does not /roll)"] = "Аддон ответственного за добычу бросает сам (старый способ: клик не делает /roll)"
+
+-- Core/Spikes.lua (/gos debug spikes)
+L["Spike recorder off."] = "Запись пиков выключена."
+L["The game does not give this client a precise clock: no spike recorder here."] = "Игра не даёт этому клиенту точных часов: записи пиков здесь нет."
+L["Spike recorder on for this session: type /gos debug spikes again to see GuildOS's 5 slowest calls."] = "Запись пиков включена на этот сеанс: введите /gos debug spikes ещё раз, чтобы увидеть 5 самых медленных вызовов GuildOS."
+L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "Самые медленные вызовы GuildOS с начала записи (мс, что, секунд назад):"
+L["Nothing over 1 ms yet."] = "Пока ничего дольше 1 мс."
+L["Last logout or /reload: the companion export took %.0f ms."] = "Последний выход или /reload: экспорт companion занял %.0f мс."

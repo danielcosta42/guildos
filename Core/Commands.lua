@@ -406,6 +406,9 @@ local function handleCommand(msg)
         GuildOS:PrintMemoryRate()
     elseif msg == "debug mem who" then
         GuildOS:PrintMemoryRate(nil, true)
+    elseif msg == "debug spikes" or msg:match("^debug spikes%s") then
+        -- The five slowest GuildOS calls this session (Core/Spikes.lua): on when typed, listed when typed again.
+        if GuildOS.Spikes then GuildOS.Spikes:Command(msg:match("^debug spikes%s+(%S+)")) end
     elseif msg == "debug perf reset" then
         GuildOS.Perf:Reset()
         GuildOS:Print(L["Performance counters zeroed."])

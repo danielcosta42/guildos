@@ -3399,3 +3399,11 @@ L["|cffFF4444Type who and a number other than 0.|r"] = "|cffFF4444Type who and a
 L["%s: %+d (%s), %s, by %s"] = "%s: %+d (%s), %s, by %s"
 L["No +1 moved yet."] = "No +1 moved yet."
 L["The loot master's addon draws the rolls (old way: a click does not /roll)"] = "The loot master's addon draws the rolls (old way: a click does not /roll)"
+
+-- Core/Spikes.lua (/gos debug spikes)
+L["Spike recorder off."] = "Spike recorder off."
+L["The game does not give this client a precise clock: no spike recorder here."] = "The game does not give this client a precise clock: no spike recorder here."
+L["Spike recorder on for this session: type /gos debug spikes again to see GuildOS's 5 slowest calls."] = "Spike recorder on for this session: type /gos debug spikes again to see GuildOS's 5 slowest calls."
+L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"
+L["Nothing over 1 ms yet."] = "Nothing over 1 ms yet."
+L["Last logout or /reload: the companion export took %.0f ms."] = "Last logout or /reload: the companion export took %.0f ms."

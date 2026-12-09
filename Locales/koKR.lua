@@ -5414,3 +5414,11 @@ L["|cffFF4444Type who and a number other than 0.|r"] = "|cffFF4444대상과 0이
 L["%s: %+d (%s), %s, by %s"] = "%s: %+d (%s), %s, 작성자 %s"
 L["No +1 moved yet."] = "아직 변경된 +1이 없습니다."
 L["The loot master's addon draws the rolls (old way: a click does not /roll)"] = "전리품 담당자 애드온이 주사위를 굴림 (이전 방식: 클릭해도 /roll 안 함)"
+
+-- Core/Spikes.lua (/gos debug spikes)
+L["Spike recorder off."] = "스파이크 기록기 꺼짐."
+L["The game does not give this client a precise clock: no spike recorder here."] = "이 클라이언트에는 정밀한 시계가 없습니다: 여기서는 스파이크 기록기를 쓸 수 없습니다."
+L["Spike recorder on for this session: type /gos debug spikes again to see GuildOS's 5 slowest calls."] = "이번 세션 동안 스파이크 기록기 켜짐: GuildOS의 가장 느린 호출 5개를 보려면 /gos debug spikes 를 다시 입력하세요."
+L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "기록기 시작 이후 GuildOS의 가장 느린 호출 (ms, 무엇, 몇 초 전):"
+L["Nothing over 1 ms yet."] = "아직 1 ms를 넘은 것이 없습니다."
+L["Last logout or /reload: the companion export took %.0f ms."] = "마지막 로그아웃 또는 /reload: companion 내보내기에 %.0f ms 걸렸습니다."
