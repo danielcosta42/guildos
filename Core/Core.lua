@@ -61,7 +61,7 @@ do
         return function(delay, fn, ...)
             local S = rawget(GuildOS, "Spikes")
             if S and S.active and type(fn) == "function" then
-                fn = S.Timed("timer " .. (GuildOS._CallerLabel(2) or "?"), fn)
+                fn = S.Timed("timer " .. S:Caller(2), fn)
             end
             return _G.C_Timer[name](delay, fn, ...)
         end

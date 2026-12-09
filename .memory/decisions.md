@@ -2647,3 +2647,17 @@ languages' locale files are still compiled at every load and dropped (~14 MB of 
 ~148 ms of compiling every file): loading only the active one needs the TOC's `[TextLocale]` on every client, not
 verified here.
 
+
+### Addendum (2.16.1-perf4): the 2.6 s frame was the companion export's warm-up
+
+Daniel's armed recorder on 2.16.0-perf3: one call of 2,575 ms and 146 MB, "timer Core/Spikes", ~35 s after login. The
+recorder ran no timer of its own: the label was a tail call. `warmStep` reschedules itself with
+`return GuildOS.Compat.After(0, warmStep)`, Lua drops its frame, and the stack named the recorder's wrapper. So it was
+a step of the export's warm-up (first run WARM_DELAY = 30 s after login; there since 2.9.17, hence the same frame in
+2.15.1's profiles). Units are an estimate: a step only ended at a `work()` call, and big parts had none (everything
+after the members in BuildPayload, one JSON value written whole, the print encoding and fingerprint of a big piece).
+Now: a step also ends after `Companion.WARM_MS` (8 ms); `partAt(name)` between the export's parts; a unit per raid
+night; JSON writing, fingerprinting and print encoding (in 48 KiB chunks, the same string) let a step end as they go.
+Each step is noted in /gos debug spikes by the parts it made ("export warm-up step: loot book > JSON"), and a timer
+started by a tail call is named by the running timed call's file (`Spikes:Caller`). Left unpaced: each optional
+section's own builder (it runs under pcall, where Lua 5.1 cannot yield); the step's label names one if it is the next.

@@ -71,8 +71,26 @@ function Spikes:Top() return top end
 function Spikes:AllocTop() return allocTop end
 function Spikes:LongFrames() return longFrames end
 
+-- The label of the timed call running now (a string, or a function of `currentArg`), for a timer it starts by a tail
+-- call (`return C_Timer.After(0, step)`): Lua drops the caller's frame, and the stack names this file instead.
+local current, currentArg
+function Spikes:Running()
+    if type(current) == "function" then return current(currentArg) end
+    return current
+end
+-- The file at stack `level` of the caller (GuildOS._CallerLabel's), or the running timed call's when that is this file.
+function Spikes:Caller(level)
+    local who = GuildOS._CallerLabel and GuildOS._CallerLabel((level or 1) + 1)
+    if who == "Core/Spikes" or who == nil then
+        local run = self:Running()
+        if run then return (run:gsub("^timer ", ""):gsub("^ticker ", "")) end
+    end
+    return who or "?"
+end
+
 -- `fn` timed under `label` while the recorder is on; as it was otherwise.
-local function finish(label, t0, kb0, arg, ...)
+local function finish(label, t0, kb0, arg, prev, prevArg, ...)
+    current, currentArg = prev, prevArg
     local ms = clock() - t0
     own = own + ms
     Spikes:Note(label, ms, arg)
@@ -84,7 +102,9 @@ function Spikes.Timed(label, fn)
     if type(fn) ~= "function" then return fn end
     return function(...)
         if not (Spikes.active and clock) then return fn(...) end
-        return finish(label, clock(), heapNow(), nil, fn(...))
+        local prev, prevArg = current, currentArg
+        current, currentArg = label, nil
+        return finish(label, clock(), heapNow(), nil, prev, prevArg, fn(...))
     end
 end
 
@@ -95,7 +115,9 @@ local function timedEvent(file, fn)
     return function(self, event, ...)
         if not (Spikes.active and clock) then return fn(self, event, ...) end
         arg[2] = event
-        return finish(eventLabel, clock(), heapNow(), arg, fn(self, event, ...))
+        local prev, prevArg = current, currentArg
+        current, currentArg = eventLabel, arg
+        return finish(eventLabel, clock(), heapNow(), arg, prev, prevArg, fn(self, event, ...))
     end
 end
 

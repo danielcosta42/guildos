@@ -186,7 +186,9 @@ os.exit = function(code)
   GuildOS.Timer.After(0, function()
     local t0 = os.clock()
     keep = {}
-    for i = 1, 40000 do keep[i] = { i } end
+    collectgarbage("stop")   -- a collection inside the call hides what it allocated (Spikes says so); none here
+    for i = 1, 200000 do keep[i] = { i } end
+    collectgarbage("restart")
     while os.clock() - t0 < 0.03 do end
   end)
   H.simSecond(H.SC.idle)
@@ -195,6 +197,45 @@ os.exit = function(code)
   for _, r in ipairs(S:AllocTop()) do if r[2] == "timer tools/sv-size" then alloc = true end end
   check(keep and timed, "a direct C_Timer callback is timed under the file that started it")
   check(alloc, "the calls that allocated most are kept, with what they allocated")
+  -- A timer started by a tail call from a timed one (`return C_Timer.After(0, step)`, the export's warm-up does):
+  -- named by the file of the call that started it, never this recorder's.
+  local tailRan
+  GuildOS.Timer.After(0, function()
+    return GuildOS.Timer.After(0, function()
+      local t0 = os.clock()
+      while os.clock() - t0 < 0.04 do end
+      tailRan = true
+    end)
+  end)
+  H.simSecond(H.SC.idle)
+  local tailName
+  for _, r in ipairs(S:Top()) do if r[1] >= 39 and r[2]:match("^timer ") then tailName = r[2] end end
+  check(tailRan and tailName == "timer tools/sv-size", "a timer started by a tail call is named by its file: " .. tostring(tailName))
+  -- The export's warm-up (2.16.1-perf4: a step of 2.6 s and 146 MB on the maintainer's client): with a part of the
+  -- export far bigger than the build's data (a field of 200,000 values), no step over WARM_MS by much.
+  local CE = GuildOS.Companion
+  local big = {}
+  for i = 1, 2000 do
+    local row = {}
+    for j = 1, 100 do row["f" .. j] = i * j end
+    big["k" .. i] = row
+  end
+  local rules = GuildOS.GuildRules
+  local forExport = rules.ForExport
+  rules.ForExport = function() return { text = big, at = 1 } end
+  CE.stats.warmMaxMs, CE.stats.warmMaxAt = 0, nil
+  CE._ForgetPieces()
+  CE:MarkChanged()
+  CE._StartWarm()
+  local runs, frames = CE.stats.warmRuns, 0
+  while frames < 20000 and CE.stats.warmRuns == runs do H.stepFrame(); frames = frames + 1 end
+  print("sv-size: the warm-up took " .. frames .. " frames")
+  rules.ForExport = forExport
+  print(string.format("sv-size: the export's warm-up with a field of 200,000 values: longest step %.1f ms (%s)",
+    CE.stats.warmMaxMs, tostring(CE.stats.warmMaxAt)))
+  check(not CE._Warming(), "the warm-up finished")
+  check(CE.stats.warmMaxMs < 100, string.format("no warm-up step over 100 ms: %.1f (%s)", CE.stats.warmMaxMs,
+    tostring(CE.stats.warmMaxAt)))
   local lines = S:Lines()
   local hasLoad = false
   for _, l in ipairs(lines) do if l:find("load (Lua heap", 1, true) then hasLoad = true end end

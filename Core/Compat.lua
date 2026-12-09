@@ -367,7 +367,7 @@ function Compat.After(delay, fn)
         -- /gos debug spikes: named by the file that started it, only while the recorder is on.
         local S = GuildOS.Spikes
         if S and S.active and type(fn) == "function" then
-            fn = S.Timed("timer " .. ((GuildOS._CallerLabel and GuildOS._CallerLabel(2)) or "?"), fn)
+            fn = S.Timed("timer " .. S:Caller(2), fn)
         end
         C_Timer.After(delay, fn)
     end
@@ -387,7 +387,7 @@ function Compat.NewTicker(interval, fn, iterations)
         if W then fn = W:WrapTicker(fn) end
         local S = GuildOS.Spikes
         if S and S.active and type(fn) == "function" then
-            fn = S.Timed("ticker " .. ((GuildOS._CallerLabel and GuildOS._CallerLabel(2)) or "?"), fn)
+            fn = S.Timed("ticker " .. S:Caller(2), fn)
         end
         return C_Timer.NewTicker(interval, fn, iterations)
     end
