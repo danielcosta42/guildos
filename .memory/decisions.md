@@ -2661,3 +2661,36 @@ night; JSON writing, fingerprinting and print encoding (in 48 KiB chunks, the sa
 Each step is noted in /gos debug spikes by the parts it made ("export warm-up step: loot book > JSON"), and a timer
 started by a tail call is named by the running timed call's file (`Spikes:Caller`). Left unpaced: each optional
 section's own builder (it runs under pcall, where Lua 5.1 cannot yield); the step's label names one if it is the next.
+
+## ADR-0064 — The game's password box never shows for a hidden channel of ours (#564)
+
+### Context
+A player on 2.16.2 got the game's "enter the channel's password" box for the first time. The client fires
+CHANNEL_PASSWORD_REQUEST when a join meets a password that is not the channel's, and its own handler
+(Blizzard_Game/Shared/EventImplementation.lua, `HandleChannelPasswordRequest`, on WoW: Forever as on retail) shows
+StaticPopup "CHAT_CHANNEL_PASSWORD"; its OK joins the channel with `JoinPermanentChannel`, saved for every login. Our
+hidden channels (the family's GOSF…, the alliance's GOSA…, a probe's) are joined with a password derived from a key
+that can be out of date here: a rotated family key, an officer's relay (#534) older than the channel, a changed
+alliance code, a name another player took with a password. The WRONG_PASSWORD notice was already a refusal (no join
+loop, said once), but the box still showed.
+
+### Decision
+- Core: `GuildOS:WatchChannelPasswords()` (from ArmChannelGate) listens for CHANNEL_PASSWORD_REQUEST. For a channel
+  of ours (`GuildOS:IsHiddenChannelName`: IsOwnHiddenChannel, or Family/AllianceLink `IsChannelShape`) the box is
+  closed at once and again a frame later (the game's handler may run before or after ours). A player's own
+  channel's box is never touched, nor any box for another channel.
+- The module whose channel in force it is takes it as WRONG_PASSWORD (`_Refuse`: said once, no rejoin until the key
+  changes or the player asks) and asks the guild for a fresh key (`Ask`, gap-limited).
+- Taint: `Compat.HideChannelPasswordBox(name)` only reads the box (`StaticPopup_Visible`, `.data`) and closes it with
+  the game's `StaticPopup_Hide(which, data)`; nothing of the shared popup frames or StaticPopupDialogs is written
+  (#315). The hide runs StaticPopup_OnHide in our context: CHAT_CHANNEL_PASSWORD has no OnHide, the edit box is
+  cleared through its C method, and the shown-dialogs list it trims is reallocated by the game's secure delegate once
+  empty (StaticPopup_CollapseTable, written by Blizzard for addon-closed dialogs). The password is never read or printed.
+- Joins stay temporary: every hidden channel goes through `Compat.JoinPrivateChannel` (JoinTemporaryChannel first),
+  never JoinPermanentChannel; tools/channel-password.lua checks the sources.
+
+### Consequences
+- (+) No password box for a channel the player cannot see; the refusal path explains and fetches a newer key.
+- (−) A player who named their own channel exactly like ours (GOSF + 12 base-36 with a digit) loses the box for it.
+- (−) `ChannelGateState().passwordBoxes` counts closes for /gos debug; nothing is shown to the player beyond the
+  module's one refusal line.

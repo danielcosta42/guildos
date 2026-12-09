@@ -2505,6 +2505,22 @@ function Compat.JoinPrivateChannel(name, password)
     return (pcall(join, name, password))
 end
 
+-- The game's own password box (CHAT_CHANNEL_PASSWORD) when it asks for channel `name`, closed. Never another channel's
+-- box: a player's own channel keeps it. Only reads the box (which one it is, its channel) and closes it with the game's
+-- StaticPopup_Hide; nothing of the shared popup frames is written here (#315). True when one was closed.
+function Compat.HideChannelPasswordBox(name)
+    if type(name) ~= "string" or name == "" or type(StaticPopup_Visible) ~= "function"
+        or type(StaticPopup_Hide) ~= "function" then
+        return false
+    end
+    local ok, frameName, dialog = pcall(StaticPopup_Visible, "CHAT_CHANNEL_PASSWORD")
+    if not ok or not frameName then return false end
+    if type(dialog) ~= "table" then dialog = type(frameName) == "string" and _G[frameName] or nil end
+    local data = type(dialog) == "table" and dialog.data
+    if type(data) ~= "string" or Compat.IsSecret(data) or data:lower() ~= name:lower() then return false end
+    return (pcall(StaticPopup_Hide, "CHAT_CHANNEL_PASSWORD", data))
+end
+
 -- Take a channel out of every chat frame that lists it, so its lines never print there (issue #348).
 function Compat.RemoveChannelFromFrames(name)
     local remove = (ChatFrameUtil and ChatFrameUtil.RemoveChannel) or ChatFrame_RemoveChannel
