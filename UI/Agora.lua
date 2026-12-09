@@ -149,7 +149,7 @@ function Agora:NeedsMe()
         end
 
         local gm = GuildOS.GuildManager
-        local days = gm and gm.DEFAULT_INACTIVE_DAYS or 30
+        local days = gm and gm.InactiveDays and gm:InactiveDays() or 30
         local inactive, promote = Agora:RosterCounts(gm, days)
         if inactive > 0 then
             add(normal, string.format(L["%d inactive over %dd"], inactive, days), "management", "inactive", nil, inactive)

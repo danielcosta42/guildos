@@ -336,6 +336,7 @@ Removed: `Compat.NewTimer`.
 | `Recruitment:CreatePopupFrame()` | Creates click-to-send popup with glow, icon, dismiss button |
 | `Recruitment:ShowSendPopup()` | Shows popup; auto-hides after 30s |
 | `Recruitment:OnGuildLine(msg, author)` / `WatchJoin(name)` / `WelcomeHandled(name, by)` / `OnWelcomeSent(data, sender)` / `MentionsName(text, name)` / `ClickDelay(place)` | Welcome dedupe (ADR-0050): a /g line naming a member who joined within `WELCOME_WATCH` s (whole or first name, accents folded), or `WELCOME_SENT` ("WS") from any guildmate, marks them welcomed and closes this client's popup; the click popup waits 2–8 s (`ClickDelay`). Never sends anything |
+| `Recruitment.RosterAway(status)` / `SelfAway()` / `_WelcomeFallback(name, place)` | ADR-0059: an AFK/DND officer is out of the election's count and waits `AWAY_DELAY`; a claim with no welcome in /g for `WELCOME_FALLBACK` s brings the next officer's popup |
 | `Recruitment:DoSendRecruitmentMessage()` | Sends to configured channels via SendChatMessage |
 | `Recruitment:HookChatInvite()` | No-op (dropdown hooks removed to avoid taint) |
 | `Recruitment:HandleCommand(args)` | Routes `/gos recruit` subcommands; with no `db.recruitment` (a member whose officers never started recruitment) it says so instead of raising (issue #59) |
@@ -644,7 +645,8 @@ Removed: `Compat.NewTimer`.
 | `GuildManager:SetMOTD(text)` / `:SetGuildInfo(text)` | Sets MOTD / Guild Info, permission-gated, logged (not protected) |
 | `GuildManager:GetMOTD()` / `:GetGuildInfo()` | Reads client-cached MOTD / Guild Info text |
 | `GuildManager:GetDaysOffline(rosterIndex)` | Days since last online via GetGuildRosterLastOnline (nil if online) |
-| `GuildManager:GetInactiveMembers(days)` | Roster members offline ≥ days, sorted most-inactive first |
+| `GuildManager:GetInactiveMembers(days)` | Roster members offline ≥ days (nil: `InactiveDays()`), sorted most-inactive first |
+| `GuildManager:InactiveDays()` / `SetInactiveDays(n)` | The Inactivity screen's saved threshold (db.settings.inactiveDays, default 30, 1–3650); the digest and the Hall read it too (ADR-0059) |
 | `GuildManager:GetSuggestions()` | `{trialsReady, promoteCandidates}` from trial + attendance data |
 | `GuildManager:LogAction(action, target, detail)` | Appends to capped action log (LOG_MAX 200) |
 | `GuildManager:GetLog()` / `:ClearLog()` | Returns log newest-first / wipes it |

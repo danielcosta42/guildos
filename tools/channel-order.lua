@@ -408,7 +408,7 @@ local function withSwap()
   C_ChatInfo = {
     InChatMessagingLockdown = function() return lockdown end,
     SwapChatChannelsByChannelIndex = function(a, b)
-      swapsSent[#swapsSent + 1] = { a, b, combat = combat, lockdown = lockdown }
+      swapsSent[#swapsSent + 1] = { a, b, combat = combat, lockdown = lockdown, at = clock }
       local function apply()
         if not swapNoop then slots[a], slots[b] = slots[b], slots[a] end
         fire("CHANNEL_UI_UPDATE")
@@ -572,6 +572,35 @@ do
   advance(clock + 20)
   check(numberOf("General - Stormwind City") == 1 and numberOf("Trade - City") == 2 and numberOf("GOSProbe4321") == 3,
     "the leftover probe channel moves after the game's: " .. order())
+  C_ChatInfo = nil
+end
+
+-- Paced (v2.15.0 hitch: StutterAlert named GuildOS for 842 ms): ours back on /1 and /2 at login and eight of the
+-- game's channels after them is a fix of 16 swaps. Each swap makes the client redraw its channel lists and fire
+-- CHANNEL_UI_UPDATE to every chat addon: never two in one frame (one clock reading here), and it still ends in order.
+do
+  local G = load()
+  withSwap()
+  registerOurs(G)
+  slots[1] = { name = ALLY, password = ALLY_KEY }
+  slots[2] = { name = FAM, password = FAM_PW }
+  G:ArmChannelGate()
+  modulesAsk(G)
+  fire("PLAYER_ENTERING_WORLD", true, false)
+  gameJoins(clock + 1, { "General - Stormwind City", "Trade - City", "LocalDefense - Stormwind City",
+    "LookingForGroup", "WorldDefense", "GuildRecruitment - City", "MyRaidChat", "MyTrades" })
+  advance(clock + 120)
+  check(order() == "General - Stormwind City,Trade - City,LocalDefense - Stormwind City,LookingForGroup,WorldDefense,"
+    .. "GuildRecruitment - City,MyRaidChat,MyTrades," .. ALLY .. "," .. FAM, "16 swaps' worth ends in order: " .. order())
+  local perFrame, most = {}, 0
+  for _, sw in ipairs(swapsSent) do
+    local at = sw.at
+    perFrame[at] = (perFrame[at] or 0) + 1
+    if perFrame[at] > most then most = perFrame[at] end
+  end
+  check(#swapsSent >= 8, "the fix took several swaps: " .. #swapsSent)
+  check(most == 1, "never two swaps in one frame (one dispatch): " .. most)
+  check(not G:ChannelReorderPending(), "and nothing left pending")
   C_ChatInfo = nil
 end
 
