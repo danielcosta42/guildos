@@ -483,6 +483,7 @@ local function BuildGroups(panel, content)
             if not g2 or g2 == g then return end
             draft[g][i], draft[g2][i2] = draft[g2][i2], draft[g][i]
             edited = true
+            RT():RememberGroups(draft)
             return
         end
         if g == toGroup then return end
@@ -492,6 +493,7 @@ local function BuildGroups(panel, content)
             return
         end
         table.insert(draft[toGroup], table.remove(draft[g], i))
+        RT():RememberGroups(draft)
     end
 
     return function(snap, W)
@@ -582,10 +584,12 @@ local function BuildGroups(panel, content)
             for _, list in ipairs(draft) do for _, person in ipairs(list) do everyone[#everyone + 1] = person end end
             draft = R.SuggestGroups(everyone, math.max(1, math.ceil(#everyone / 5)))
             picked, edited = nil, true
+            R:RememberGroups(draft)
             status = { text = L["A suggestion: shamans and paladins spread, tanks together. Apply it, or move names first."], color = C.textSoft }
             panel.Refresh()
         end)
         local apply = Button(s, "apply", L["Apply"], "primary", function()
+            R:RememberGroups(draft)
             local n, err = R:ApplyGroups(draft)
             if not err then edited = false end
             status = { text = err or string.format(L["%d move(s) sent to the raid."], n), color = err and C.warn or C.ok }

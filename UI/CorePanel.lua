@@ -81,6 +81,62 @@ end
 
 -- A card as the standard draws it (#449): the shared card, its title 15px at 16 in, `isCard` for the
 -- test that nothing drawn on it leaves it.
+----------------------------------------------------------------------
+-- "Invite all"'s key (Modules/CoreInvite.lua): the key the Bulk actions chose for their Next (F8 until changed),
+-- bound to a button of ours while a core's invite night has a step to take and the bulk queue does not want the
+-- key, out of combat only (the game refuses a binding change in combat); dropped as combat starts and when the
+-- night is through. A key press is a hardware event into the button's click, as a mouse click is.
+----------------------------------------------------------------------
+local inviteBtn, inviteOwner, inviteKey
+local function inviteKeyWanted()
+    local CI, BA = GuildOS.CoreInvite, GuildOS.BulkActions
+    if not (CI and BA and BA.HotkeySetting) or GuildOS.Compat.InCombat() then return nil end
+    local key = BA:HotkeySetting()
+    if key == BA.HOTKEY_OFF or (BA.HotkeyWanted and BA:HotkeyWanted()) then return nil end
+    local active, core = CI:Active()
+    if not active then return nil end
+    local kind = CI:Next(core).kind
+    if kind == "invite" or kind == "convert" or kind == "arrange" then return key end
+    return nil
+end
+local function syncInviteKey()
+    local want = inviteKeyWanted()
+    if want == inviteKey or GuildOS.Compat.InCombat() then return end
+    if inviteKey and inviteOwner and GuildOS.Compat.ClearOverrides(inviteOwner) then inviteKey = nil end
+    if inviteKey or not want then return end
+    if not inviteBtn then
+        inviteBtn = CreateFrame("Button", "GuildOSCoreInviteNext", UIParent)
+        inviteBtn:Hide()
+        inviteBtn:SetScript("OnClick", function()
+            local CI = GuildOS.CoreInvite
+            local active, core = CI:Active()
+            if active and not GuildOS.Compat.InCombat() then CI:Click(core) end
+            syncInviteKey()
+        end)
+    end
+    inviteOwner = inviteOwner or CreateFrame("Frame")
+    if GuildOS.Compat.SetOverrideClick(inviteOwner, want, "GuildOSCoreInviteNext") then inviteKey = want end
+end
+GuildOS.CoreInviteKey = function() return inviteKey end
+do
+    local combat = CreateFrame("Frame")
+    GuildOS.Compat.RegisterEvent(combat, "PLAYER_REGEN_DISABLED")
+    GuildOS.Compat.RegisterEvent(combat, "PLAYER_REGEN_ENABLED")
+    combat:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_REGEN_DISABLED" then
+            if inviteKey and inviteOwner and GuildOS.Compat.ClearOverrides(inviteOwner) then inviteKey = nil end
+        else
+            GuildOS:SafeCall(syncInviteKey)
+        end
+    end)
+    if GuildOS.CoreInvite then
+        GuildOS.CoreInvite.onChange = function()
+            syncInviteKey()
+            if GuildOS.coresPanelRefresh then GuildOS.coresPanelRefresh() end
+        end
+    end
+end
+
 local function newCard(parent, title, dark)
     local c = UI:CreateCard(parent, title or "", { dark = dark and true or nil })
     c.isCard = true
@@ -727,6 +783,64 @@ function GuildOS:CreateCoresPanel(panel)
         return card:Fit(-by)
     end
 
+    -- "Invite all" (Modules/CoreInvite.lua): the night's raid from the core, a step a click (or a press of the
+    -- key bound while there is more to do): invite, convert to raid, put people into their groups. Under the
+    -- button what the night stands at: who is in, asked, offline, declined, in another group.
+    local function InviteAllCard(coreName, x, y, w, track)
+        local CI = GuildOS.CoreInvite
+        local card, body = cardAt(L["Invite all"], x, y, w, track)
+        local inner = w - 2 * SP.PAD
+        local by = 0
+        local step = CI:Next(coreName)
+        local s = step.survey
+        local btn = track(UI:SetButtonVariant(UI:CreateButton(body, CI.Label(step), inner, SP.FIELD), "primary"))
+        btn:SetPoint("TOPLEFT", 0, by)
+        btn:SetWidth(inner)
+        if step.kind == "blocked" or step.kind == "done" then
+            btn:Disable()
+            UI:SetDisabledReason(btn, step.reason or L["Raid ready"])
+        end
+        btn:SetScript("OnClick", function()
+            CI:Click(coreName)   -- its onChange binds the key and builds the card again
+        end)
+        by = by - SP.FIELD - SP.FIELD_GAP
+        local function line(text, r, g, b)
+            local fs = MakeLabel(body, text, SP.META, r, g, b)
+            if r then fs:SetTextColor(r, g, b) end
+            fs:SetPoint("TOPLEFT", 0, by)
+            fs:SetWidth(inner)
+            fs:SetJustifyH("LEFT")
+            if fs.SetWordWrap then fs:SetWordWrap(true) end
+            by = by - math.max(14, math.ceil(fs:GetStringHeight() or 14)) - 4
+        end
+        if step.kind == "blocked" and step.reason then line(step.reason, C.red.r, C.red.g, C.red.b) end
+        local last = CI:LastLine(coreName)
+        if last then line(last) end
+        local key = GuildOS.CoreInviteKey and GuildOS.CoreInviteKey()
+        if key then line(string.format(L["Or press %s for the next step."], key)) end
+        local _, from = CI:WantedGroups()
+        line(from == "tools" and L["Groups: as set in Raid Tools."]
+            or (from == "site" and L["Groups: the site's planned groups."]
+            or L["No groups set in Raid Tools: people stay in the order they join."]))
+        local function names(list)
+            local out = {}
+            for i, p in ipairs(list) do
+                if i > 12 then out[#out + 1] = "\226\128\166"; break end
+                out[#out + 1] = GuildOS:ShortName(p.name) or p.name
+            end
+            return table.concat(out, ", ")
+        end
+        local done, total = CI.Progress(s)
+        line(string.format(L["In the group or asked: %d of %d"], done, total))
+        if #s.invite > 0 then line(string.format(L["To invite: %d"], #s.invite)) end
+        if #s.waiting > 0 then line(string.format(L["Waiting for an answer: %s"], names(s.waiting))) end
+        if #s.offline > 0 then line(string.format(L["Offline: %s"], names(s.offline)), C.labelDim.r, C.labelDim.g, C.labelDim.b) end
+        if #s.declined > 0 then line(string.format(L["Declined: %s"], names(s.declined)), C.red.r, C.red.g, C.red.b) end
+        if #s.elsewhere > 0 then line(string.format(L["In another group: %s"], names(s.elsewhere)), C.red.r, C.red.g, C.red.b) end
+        if #s.notfound > 0 then line(string.format(L["Not found: %s"], names(s.notfound)), C.red.r, C.red.g, C.red.b) end
+        return card:Fit(-by)
+    end
+
     -- Add from the guild: a member, or on a Discord core of a linked guild a guest of the night (#340).
     local function InviteCard(coreName, x, y, w, track)
         local CM = GuildOS.CoreManager
@@ -864,6 +978,9 @@ function GuildOS:CreateCoresPanel(panel)
         -- The column beside it (under it when narrow): guests, who to invite, buffs, the Discord's note.
         local sx, sy = split and (mainW + SP.GAP) or 0, split and y or nil
         local side = {}
+        if isRL and GuildOS.CoreInvite then
+            side[#side + 1] = function(at) return InviteAllCard(coreName, sx, at, sideW, track) end
+        end
         if CM:TakesGuests(coreName) or next(CM:GetGuests(coreName)) then
             side[#side + 1] = function(at) return GuestsCard(coreName, sx, at, sideW, track) end
         end
@@ -1345,6 +1462,8 @@ function GuildOS:CreateCoresPanel(panel)
         ser(GuildOS.db.cores and GuildOS.db.cores[coreName], out, 0)
         if CM and CM.GetSignups then ser(CM:GetSignups(coreName), out, 0) end
         if CM and CM.IsRaidLeader then out[#out + 1] = tostring(CM:IsRaidLeader(coreName)) end
+        local CI = GuildOS.CoreInvite
+        if CI and CI.Sig and activeRightTab == "roster" then out[#out + 1] = CI:Sig(coreName) end
         return table.concat(out, "\1")
     end
     local function buildIfChanged(coreName)
