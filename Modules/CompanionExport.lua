@@ -1302,11 +1302,13 @@ end
 --   * a piece is kept by its fingerprint (length and two 32-bit hashes of its text) and the one before it, and the
 --     fingerprints of the last export written go with it in the SavedVariables (__companionPieces), its pieces being
 --     substrings of __companion: the next session starts with them;
---   * the logout builds the JSON (the data as it is then) and compresses only the pieces that are not kept: what
---     changed since the export was last made, and the piece after each change;
 --   * a warm-up makes the export over frames (WARM_UNITS units a frame, a unit about a KiB compressed at level 9:
---     LibDeflate._pace's call), never in a fight: WARM_DELAY after login, then every WARM_EVERY while members' data
---     changed, so a long session leaves the logout little to do.
+--     LibDeflate._pace's call), never in a fight: WARM_DELAY after login, then again whenever the data changed (a raid
+--     night, loot, the roster: WARM_SOON; members' own data: WARM_EVERY after the last), compressing only the pieces
+--     that are not kept;
+--   * the logout builds nothing (2.15.2: on a real client, with every addon's heap behind it, building there still
+--     took 2.6 s in a guild of ~960): it writes the last export a warm-up finished ("reused"), or leaves the string
+--     the last session wrote ("kept"). What changed after that warm-up goes with the next one.
 -- A kept piece is only ever used for a text with its fingerprint after the same piece: a warm-up that saw other data
 -- costs time, never correctness.
 ----------------------------------------------------------------------
@@ -1316,28 +1318,23 @@ Companion.CUT_ONE_IN = 8           -- of the elements past PIECE_MIN, about one 
 Companion.DICT_MAX = 32768         -- bytes of the piece before, a piece's dictionary
 Companion.WARM_UNITS = 2           -- units a frame (about 6 ms of the client's Lua)
 Companion.WARM_DELAY = 30          -- seconds after login
-Companion.WARM_EVERY = 1800        -- seconds between two warm-ups, at least (and none while nothing changed)
+Companion.WARM_EVERY = 900         -- seconds between two warm-ups for members' own data (the most frequent change)
+Companion.WARM_SOON = 60           -- for a raid night, a loot record, the roster, the journal, a core, an event
 Companion.MEMBER_UNITS = 1 / 8     -- a member's line (its gear, professions and attendance: about 0.4 ms of Lua 5.1)
 Companion.ENCODE_BYTES = 16 * 1024 -- JSON written, a unit
 Companion.HASH_BYTES = 64 * 1024   -- JSON fingerprinted, a unit
 Companion.PRINT_BYTES = 4 * 1024   -- compressed bytes encoded for print, a unit
 Companion.DICT_BYTES = 12 * 1024   -- dictionary bytes read (the piece before), a unit
--- Deflate levels (the 2.15.1 reload spike, a guild of ~960): the logout frame cannot be spread, and what changed since
--- the warm-up was compressed there at level 9, most of a second in a guild of a thousand. Level 1 is about 7 times
--- faster for about a third more bytes on what it compresses; the warm-up's level 5 about 3 times faster for 3%.
+-- The warm-up's deflate level (2.15.1): about 3 times faster than 9, for up to ~15% more bytes on a big export.
 Companion.WARM_LEVEL = 5
-Companion.LOGOUT_LEVEL = 1
-Companion.LOGOUT_FULL = 0          -- JSON bytes the logout still compresses at level 9 first (none: one piece is ~100 ms)
 -- compressedBytes: JSON bytes compressed outside the warm-up, all along; logoutBytes: of them, the last logout's;
 -- warmMaxUnits: the most units of warm-up work in one frame; warmRuns: warm-ups finished; pieces: the last export's.
-Companion.stats = { compressedBytes = 0, logoutBytes = 0, warmMaxUnits = 0, warmRuns = 0, pieces = 0 }
+Companion.stats = { compressedBytes = 0, logoutBytes = 0, warmMaxUnits = 0, warmRuns = 0, pieces = 0, warmBytes = 0 }
 
 -- [fingerprint] = { prev = the fingerprint before it ("" for the first), piece = encoded for print }: the last
 -- export's pieces; `building`, those of the export a warm-up is making (a logout before it ends uses them).
 local pieces, building = {}, nil
 local textFps = {}      -- [a piece's JSON] = its fingerprint, the last export's pieces (Companion.Wire)
-local pieceLevel        -- the deflate level of the pieces made now (the logout's), nil for the default
-local logoutLeft = 0    -- of them, the bytes still compressed at level 9
 local seeded = false   -- the SavedVariables' pieces read in (once a session)
 local lastWire         -- the last export made: { text, fps, lens }, what the logout writes down
 local PIECES_V = "1"   -- __companionPieces' format; a change to how pieces are cut or compressed changes it
@@ -1496,7 +1493,8 @@ local function pieceOf(LibDeflate, text, fp, prevText, prevFp, keep)
     local kept = pieces[fp]
     if not (kept and kept.prev == prevFp) then kept = building and building[fp] end
     if not (kept and kept.prev == prevFp) then
-        if not spend then Companion.stats.compressedBytes = Companion.stats.compressedBytes + #text end
+        if not spend then Companion.stats.compressedBytes = Companion.stats.compressedBytes + #text
+        else Companion.stats.warmBytes = Companion.stats.warmBytes + #text end
         local dict
         if prevText then
             local tail = #prevText > Companion.DICT_MAX and prevText:sub(-Companion.DICT_MAX) or prevText
@@ -1505,10 +1503,6 @@ local function pieceOf(LibDeflate, text, fp, prevText, prevFp, keep)
             work(#tail / Companion.DICT_BYTES)
         end
         local level = spend and Companion.WARM_LEVEL or 9
-        if pieceLevel and not spend then
-            -- The logout: the first LOGOUT_FULL bytes at the usual level, the rest fast.
-            if logoutLeft >= #text then logoutLeft = logoutLeft - #text else level = pieceLevel end
-        end
         local c = LibDeflate:CompressDeflateOpen(text, { level = level }, dict)
         c = c .. string.rep(LibDeflate.DEFLATE_EMPTY, #c % 3)
         work(#c / Companion.PRINT_BYTES)
@@ -1566,25 +1560,61 @@ local function paceWarm()
 end
 -- Whether a member's data came in since the last warm-up began (the export's most frequent change), or the roster
 -- or the journal grew or shrank: no table made, a walk over the members' rows.
+-- What else the export carries that changes in a session, in a few numbers: the raid nights (how many, the newest
+-- end), the loot history (how many, the newest), the cores, the calendar's events. A walk over the members' rows and
+-- the sessions; no table made.
+local function dataSig()
+    local db = GuildOS.db
+    local rt = db.raidTracker and db.raidTracker.sessions
+    local n, last = 0, 0
+    for _, s in pairs(rt or {}) do
+        n = n + 1
+        local e = type(s) == "table" and (tonumber(s.endTime) or tonumber(s.startTime)) or 0
+        if e > last then last = e end
+    end
+    local loot = db.lootHistory or {}
+    local first = loot[1]
+    local cores, events = 0, 0
+    for _ in pairs(db.cores or {}) do cores = cores + 1 end
+    for _ in pairs(db.calendar and db.calendar.events or {}) do events = events + 1 end
+    return string.format("%d:%d:%d:%s:%d:%d", n, last, #loot, tostring(type(first) == "table" and first.timestamp),
+        cores, events)
+end
+-- Whether a warm-up is due: at once after WARM_SOON for what the site most wants soon (the roster, the journal, the
+-- signature above), and after WARM_EVERY for members' own data, which comes in all session long (each warm-up makes
+-- its share of garbage).
 local function changedSince()
     local db = GuildOS.db
     if not (warm.at and db) then return true end
     if (GetNumGuildMembers() or 0) ~= warm.roster then return true end
     if #((db.journal and db.journal.entries) or {}) ~= warm.journal then return true end
+    if dataSig() ~= warm.sig then return true end
+    if time() - warm.at < Companion.WARM_EVERY then return false end
     for _, row in pairs(db.members or {}) do
         if type(row) == "table" and (tonumber(row.lastUpdate) or 0) > warm.at then return true end
     end
     return false
 end
+-- Data changed since the last warm-up began (Companion:MarkChanged, from whatever the signature above misses):
+-- the next look starts one.
+function Companion:MarkChanged() warm.dirty = true end
 local warmStep
 local function startWarm()
     if warm.co then return end
-    if not (Companion:IsEnabled() and GuildOS.db) or not changedSince() then
-        return GuildOS.Compat.After(Companion.WARM_EVERY, startWarm)
+    if not (Companion:IsEnabled() and GuildOS.db) or not (warm.dirty or changedSince()) then
+        return GuildOS.Compat.After(Companion.WARM_SOON, startWarm)
     end
-    warm.at, warm.roster = time(), GetNumGuildMembers() or 0
+    warm.at, warm.roster, warm.dirty = time(), GetNumGuildMembers() or 0, nil
     warm.journal = #((GuildOS.db.journal and GuildOS.db.journal.entries) or {})
-    warm.co = coroutine.create(function() return Companion:Build() end)
+    warm.sig = dataSig()
+    warm.co = coroutine.create(function()
+        local text, _, payload = Companion:Build()
+        if type(text) ~= "string" then return end
+        -- What the logout writes as it is: the string, its pieces list (hashing it is paced here) and the guild.
+        local list = piecesOf(text)
+        warm.done = { text = text, pieces = list, at = time(),
+            guild = type(payload) == "table" and { guildKey = payload.guildKey, guildName = payload.guildName } or nil }
+    end)
     GuildOS.Compat.After(0, warmStep)
 end
 warmStep = function()
@@ -1604,12 +1634,21 @@ warmStep = function()
     if ok and coroutine.status(co) ~= "dead" then return GuildOS.Compat.After(0, warmStep) end
     warm.co = nil
     if ok then Companion.stats.warmRuns = Companion.stats.warmRuns + 1 end
-    GuildOS.Compat.After(Companion.WARM_EVERY, startWarm)
+    GuildOS.Compat.After(Companion.WARM_SOON, startWarm)
 end
 Companion._StartWarm = startWarm
+-- Whether a warm-up is under way (tests).
+function Companion._Warming() return warm.co ~= nil end
+-- A warm-up run to its end at once (tests): what the next logout writes.
+function Companion._WarmNow()
+    warm.dirty, warm.co = true, nil
+    startWarm()
+    while warm.co and not GuildOS:InCombat() do warmStep() end
+end
 -- The tests: a new session (nothing in memory, the SavedVariables read again at the next export).
 function Companion._ForgetPieces()
     pieces, building, seeded, lastWire, textFps, jsonMemo = {}, nil, false, nil, {}, {}
+    warm.done, warm.co, warm.at = nil, nil, nil
 end
 
 ----------------------------------------------------------------------
@@ -1724,28 +1763,25 @@ function Companion.StoreByGuild(db, text, payload, isSelf, now)
     return true
 end
 
+-- The logout's export (2.15.2): never built here. The last finished warm-up's string as it is ("reused"); with none
+-- this session, the string the last session wrote stays ("kept"), unless that is a pack from before the switch went
+-- on, which is no good payload ("none"). Says which.
 local function writeExport()
-    Companion.stats.logoutBytes = Companion.stats.compressedBytes
-    pieceLevel, logoutLeft = Companion.LOGOUT_LEVEL, Companion.LOGOUT_FULL
-    local ok, text, _, payload = pcall(Companion.Build, Companion)
-    pieceLevel = nil
-    Companion.stats.logoutBytes = Companion.stats.compressedBytes - Companion.stats.logoutBytes
-    -- Build answers nil for the ordinary cases as well — logged out on a
-    -- guildless alt, nobody has published anything yet. Keeping the previous
-    -- string beats replacing a good payload with nothing.
-    if ok and type(text) == "string" then
-        GuildOSDB.__companion = text
+    Companion.stats.logoutBytes = 0
+    local done = warm.done
+    if done and type(done.text) == "string" then
+        GuildOSDB.__companion = done.text
         -- When the addon WROTE it. Not when it was delivered: the companion
         -- does that and never reports back, so the Web panel can only ever
         -- say "last written".
-        GuildOSDB.__companionAt = time()
+        GuildOSDB.__companionAt = done.at or time()
         GuildOSDB.__companionSelf = nil
         -- Its pieces, for the next session's export (see "The export kept ready").
-        GuildOSDB.__companionPieces = piecesOf(text)
-        pcall(Companion.StoreByGuild, GuildOSDB, text, payload, false)
+        GuildOSDB.__companionPieces = done.pieces
+        if done.guild then pcall(Companion.StoreByGuild, GuildOSDB, done.text, done.guild, false, done.at) end
+        return "reused"
     elseif GuildOSDB.__companionSelf then
-        -- Unless the previous string is a pack from before the switch went on, which is
-        -- no good payload: it is what an officer's upload must never pick.
+        -- The previous string is a pack from before the switch went on: what an officer's upload must never pick.
         GuildOSDB.__companion, GuildOSDB.__companionSelf, GuildOSDB.__companionPieces = nil, nil, nil
         -- And this guild's pack in the map, for the same reason.
         local map, guild = GuildOSDB.__companionByGuild, GetGuildInfo and GetGuildInfo("player")
@@ -1755,7 +1791,9 @@ local function writeExport()
                    and e.guildName:lower() == guild:lower() then map[k] = nil end
             end
         end
+        return "none"
     end
+    return "kept"
 end
 
 local function writePack()
@@ -1783,7 +1821,10 @@ writer:SetScript("OnEvent", function(_, event)
     if GuildOS.JoinRequests and GuildOS.JoinRequests.WriteWire then pcall(GuildOS.JoinRequests.WriteWire, GuildOS.JoinRequests) end
     local clock = debugprofilestop
     local t0 = clock and clock()
-    if Companion:IsEnabled() then writeExport() else writePack() end
-    -- How long this frame took, for /gos debug spikes after the /reload (no addon runs after the logout to time it).
+    local path
+    if Companion:IsEnabled() then path = writeExport() else writePack(); path = "pack" end
+    -- How long this frame took and what it wrote, for /gos debug spikes after the /reload (no addon runs after the
+    -- logout to time it).
+    GuildOSDB.__lastLogoutPath = path
     if t0 then GuildOSDB.__lastLogoutMs = math.floor((clock() - t0) * 10 + 0.5) / 10 end
 end)

@@ -24,7 +24,7 @@
 --   LOGIN_LOGOUT=0: no PLAYER_LOGOUT at the end (the /reload's last frame, timed; LOGIN_LOGOUT_PROFILE=1 samples it)
 --   LOGIN_API=1: the client calls of the dispatches that made the most; LOGIN_TABS=1 [LOGIN_TABPROF=<tab>]: each
 --     tab's first opening (a global TABPROF(fn) samples the one named)
---   LOGIN_STRICT=1: the clock gates too: no dispatch over LOGIN_SPIKE_MS (50), the logout under LOGIN_LOGOUT_MS (250)
+--   LOGIN_STRICT=1: the clock gates too: no dispatch over LOGIN_SPIKE_MS (50), the logout under LOGIN_LOGOUT_MS (20)
 -- And, in work units: the logout's export and the Raids tab count each core's raid nights once a frame (2.15.1).
 --
 -- Exits 1 on the first failed check.
@@ -388,7 +388,11 @@ function ALLOC_HARNESS(H)
     if os.getenv("LOGIN_LOGOUT_PROFILE") == "1" then SAMPLES = {}; startProfile() end
     local RT = GuildOS.RaidTracker
     local walks0 = RT.totalsWalks
+    collectgarbage("stop")
+    local kb0 = collectgarbage("count")
     H.FIRE("PLAYER_LOGOUT")
+    LOGOUT_KB = collectgarbage("count") - kb0
+    collectgarbage("restart")
     LOGOUT_WALKS = RT.totalsWalks - walks0
     if os.getenv("LOGIN_LOGOUT_PROFILE") == "1" then
       debug.sethook()
@@ -405,13 +409,14 @@ function ALLOC_HARNESS(H)
     local l, total = {}, 0
     for k2, r in pairs(ALLOC_TIME) do l[#l + 1] = { k2, r.max * 1000 }; total = total + r.total * 1000 end
     table.sort(l, function(a, b) return a[2] > b[2] end)
-    print(string.format("login-spike: PLAYER_LOGOUT (the /reload's last frame) %.1f ms in all:", total))
+    print(string.format("login-spike: PLAYER_LOGOUT (the /reload's last frame) %.1f ms in all, %.0f KB allocated, wrote %s:",
+      total, LOGOUT_KB, tostring(GuildOSDB.__lastLogoutPath)))
     for i = 1, math.min(REPORT and 8 or 3, #l) do print(string.format("  %-58s %8.1f ms", l[i][1], l[i][2])) end
     LOGOUT_MS = total
   end
   -- The guards of the 2.15.1 reload spike, in work (the same on every machine): the export at logout counted each
   -- core's nights once (it walked every session for every member: a quarter of the frame), its JSON at level 9 only
-  -- up to Companion.LOGOUT_FULL; the Raids tab, opened, counts them once a core (it did per member, in its sort).
+  -- none since 2.15.2 (it writes the warm-up's string); the Raids tab, opened, counts them once a core (it did per member, in its sort).
   -- With LOGIN_STRICT=1 the clock too: no login dispatch over LOGIN_SPIKE_MS (50), the logout under LOGIN_LOGOUT_MS.
   if LOGOUT_WALKS then
     print(string.format("login-spike: the logout walked the raid sessions %d times", LOGOUT_WALKS))
@@ -430,7 +435,7 @@ function ALLOC_HARNESS(H)
   if os.getenv("LOGIN_STRICT") == "1" then
     local SPIKE = tonumber(os.getenv("LOGIN_SPIKE_MS") or "") or 50
     for _, r in ipairs(rows) do check(r.max < SPIKE, string.format("%s took %.1f ms in one dispatch, over %d", r.key, r.max, SPIKE)) end
-    local LIMIT = tonumber(os.getenv("LOGIN_LOGOUT_MS") or "") or 250
+    local LIMIT = tonumber(os.getenv("LOGIN_LOGOUT_MS") or "") or 20
     check(not LOGOUT_MS or LOGOUT_MS < LIMIT, string.format("the logout took %.1f ms, over %d", LOGOUT_MS or 0, LIMIT))
   end
   local CS, st = GuildOS.CommSystem, GuildOS.CommSystem.outStats

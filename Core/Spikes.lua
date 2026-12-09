@@ -136,7 +136,12 @@ function Spikes:Lines()
     local boot = GuildOS.Perf and GuildOS.Perf.BootRows and GuildOS.Perf:BootRows() or {}
     for _, b in ipairs(boot) do out[#out + 1] = string.format("  %.1f  %s", b.ms, b.label) end
     local last = type(GuildOSDB) == "table" and tonumber(GuildOSDB.__lastLogoutMs)
-    if last then out[#out + 1] = string.format(L["Last logout or /reload: the companion export took %.0f ms."], last) end
+    if last then
+        -- Which way it went (CompanionExport's writer): reused (a finished warm-up's string), kept (the last
+        -- session's), none, pack (a member's own); "full" only from a version that built at logout.
+        local path = type(GuildOSDB.__lastLogoutPath) == "string" and GuildOSDB.__lastLogoutPath or "full"
+        out[#out + 1] = string.format(L["Last logout or /reload: the companion export took %.0f ms."], last) .. " [" .. path .. "]"
+    end
     return out
 end
 

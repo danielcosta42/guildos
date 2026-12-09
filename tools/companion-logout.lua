@@ -1,18 +1,21 @@
--- The companion export at logout (the 2.9.17 reload spike). The maintainer's profile of 2.9.17, 83 s after a /reload:
--- one GuildOS frame of 2,366 ms. On his SavedVariables (a guild of 996, 236 members' own data, 988 profession records,
--- 852 journal entries, 725 founders) that frame was the PLAYER_LOGOUT of the /reload: the export's JSON (1.1 MB) built
--- and compressed at level 9 in one go, 2.3 s of Lua 5.1. This runs the whole addon under tools/alloc-budget.lua's
--- stubbed WoW: Forever client, with a synthetic guild of the same shape and size (generated here, nothing of anybody's),
--- and holds, in work units (the same on every machine, not the clock):
+-- The companion export at logout (the 2.9.17 reload spike, and 2.15.2's). The maintainer's profile of 2.9.17, 83 s
+-- after a /reload: one GuildOS frame of 2,366 ms. On his SavedVariables (a guild of 996, 236 members' own data, 988
+-- profession records, 852 journal entries, 725 founders) that frame was the PLAYER_LOGOUT of the /reload: the export's
+-- JSON (1.1 MB) built and compressed in one go. 2.15.1 built it there faster and still took 2.6 s on his client; since
+-- 2.15.2 the logout builds nothing. This runs the whole addon under tools/alloc-budget.lua's stubbed WoW: Forever
+-- client, with a synthetic guild of the same shape and size (generated here, nothing of anybody's), and holds, in work
+-- units (the same on every machine, not the clock):
 --   * the warm-up builds the export over frames, no frame over 2 * Companion.WARM_UNITS units, and finishes;
---   * a logout after it, one member changed, compresses at most a tenth of the JSON (before: all of it);
---   * a logout with nothing changed compresses at most 4 KiB (the export's own time and the like);
---   * so does the next session's (a /reload: the pieces read back from the SavedVariables), and one member changed
---     there, at most a tenth; a pieces list that does not add up, of another format or beside a string another
---     version wrote over, is not read;
---   * the string decodes (LibDeflate's inflater) to exactly the JSON of that moment, the per-guild copy too, and the
---     same pieces made cold decode to the same JSON, within 5% of the size of the JSON compressed at once;
---   * a logout that has much to compress does it at Companion.LOGOUT_LEVEL past LOGOUT_FULL bytes.
+--   * a logout compresses nothing and builds nothing: it writes the warm-up's string as it is ("reused"), its pieces
+--     list and the guild's own copy with it; with no warm-up finished this session it leaves the last one ("kept");
+--   * a change makes the next warm-up (WARM_EVERY later), which compresses at most a tenth of the JSON for one member;
+--     with nothing changed none runs; so does the next session's (a /reload: the pieces read back from the
+--     SavedVariables); a pieces list that does not add up, of another format or beside a string another version
+--     wrote over, is not read;
+--   * the string decodes (LibDeflate's inflater) to exactly the JSON of the warm-up's moment, the per-guild copy too,
+--     and the same pieces made cold decode to the same JSON, within 5% of the size of the JSON compressed at once
+--     (the warm-up's, at WARM_LEVEL, within 20%);
+--   * LOGOUT_STRICT=1: the logout under LOGOUT_MS (default 20) ms.
 --
 --   luajit -e 'ADDON="."' tools/companion-logout.lua
 --   LOGOUT_REPORT=1 lua5.1 -e 'ADDON="."' tools/companion-logout.lua      (the client's Lua, for the ms)
@@ -121,6 +124,8 @@ function ALLOC_HARNESS(H)
   check(C:IsEnabled(), "the companion export is on")
   local function jsonNow() return C.EncodeJson(C:BuildPayload()) end
   local function decoded(text) return LD:DecompressDeflate(LD:DecodeForPrint(text:sub(#"GOSCOMP1:" + 1))) end
+  -- The JSON without the moment it was made (exportedAt, the core receipt's `at`): a warm-up's string is of its own moment.
+  local function timeless(j) return type(j) == "string" and (j:gsub('"at":%d+', '"at":0'):gsub('"exportedAt":%d+', '"exportedAt":0')) or j end
 
   -- The warm-up, over frames
   local frames = 0
@@ -135,47 +140,87 @@ function ALLOC_HARNESS(H)
     N, members, journal, #json, C.stats.pieces, C.stats.warmMaxUnits))
   check(#json > 800 * 1024, "the export is the size of a big guild's: " .. #json)
 
-  -- A logout after a change: what it compresses, and the string it leaves
+  -- A warm-up from now on (its WARM_EVERY waited out by asking at once): how much it compressed, and whether it ran.
+  local function warmNow()
+    local runs, bytes = C.stats.warmRuns, C.stats.warmBytes
+    C._StartWarm()
+    if not C._Warming() then return false, 0 end   -- nothing changed: it did not start
+    local n = 0
+    -- frames only (no chat, no roster): the data stays as it was when the warm-up began
+    while C.stats.warmRuns == runs and n < 60000 do H.stepFrame(); n = n + 1 end
+    return C.stats.warmRuns > runs, C.stats.warmBytes - bytes
+  end
+  local function logout()
+    local t0 = os.clock()
+    H.FIRE("PLAYER_LOGOUT")
+    return (os.clock() - t0) * 1000, GuildOSDB.__lastLogoutPath
+  end
+  local LIMIT = tonumber(os.getenv("LOGOUT_MS") or "") or 20
+  -- Members' own data makes a warm-up only WARM_EVERY after the last one: none to wait here, but where it is checked.
+  local EVERY = C.WARM_EVERY
+  C.WARM_EVERY = 0
+  local strict = os.getenv("LOGOUT_STRICT") == "1"
+
+  -- A logout after a change: the warm-up's string as it is, nothing built or compressed. A warm-up first with the
+  -- data held still, so its JSON is known.
+  GuildOS.db.members[GuildOS:GetPlayerKey("Member101")].lastUpdate = time()
+  warmNow()
+  local warmJson = jsonNow()
   local changed = GuildOS.db.members[GuildOS:GetPlayerKey("Member100")]
   changed.avgIlvl = changed.avgIlvl + 1
-  local t0 = os.clock()
-  H.FIRE("PLAYER_LOGOUT")
-  local ms = (os.clock() - t0) * 1000
+  changed.lastUpdate = time()
+  local compressed0 = C.stats.compressedBytes
+  local ms, path = logout()
   local text = GuildOSDB.__companion
+  print(string.format("companion-logout: logout after a change: %s, %.1f ms", tostring(path), ms))
+  check(path == "reused", "the logout wrote the warm-up's string: " .. tostring(path))
+  check(C.stats.compressedBytes == compressed0, "the logout compressed nothing")
   check(type(text) == "string" and text:sub(1, 9) == "GOSCOMP1:", "the logout wrote the export")
-  local now = jsonNow()
-  check(decoded(text) == now, "the export decodes to the JSON of its moment")
+  check(timeless(decoded(text)) == timeless(warmJson), "the export decodes to the JSON of the warm-up's moment")
   local entry
   for _, e in pairs(GuildOSDB.__companionByGuild or {}) do entry = e end
-  check(entry and LD:DecompressDeflate(LD:DecodeForPrint(entry.body)) == now, "the guild's own copy decodes to it too")
-  local before, after = #now, C.stats.logoutBytes
-  print(string.format("companion-logout: logout, one member changed: %d JSON bytes compressed (before: %d, all of it)%s",
-    after, before, REPORT and string.format(", %.0f ms", ms) or ""))
-  check(after * 10 <= before, string.format("a logout compresses at most a tenth of the JSON: %d of %d", after, before))
+  check(entry and timeless(LD:DecompressDeflate(LD:DecodeForPrint(entry.body))) == timeless(warmJson), "the guild's own copy decodes to it too")
+  check(type(GuildOSDB.__companionPieces) == "string", "the pieces list goes with it")
+  check(not strict or ms < LIMIT, string.format("the logout took %.1f ms, over %d", ms, LIMIT))
 
-  -- A logout with nothing changed
-  H.simSecond(H.SC.idle)
-  t0 = os.clock()
-  H.FIRE("PLAYER_LOGOUT")
-  ms = (os.clock() - t0) * 1000
-  print(string.format("companion-logout: logout, nothing changed: %d JSON bytes compressed%s", C.stats.logoutBytes,
-    REPORT and string.format(", %.0f ms", ms) or ""))
-  check(C.stats.logoutBytes <= 4096, "nothing changed, at most 4 KiB compressed: " .. C.stats.logoutBytes)
-  text = GuildOSDB.__companion
+  -- The change makes the next warm-up, which compresses little
+  local before = #json
+  local ran, bytes = warmNow()
+  local now = jsonNow()
+  print(string.format("companion-logout: warm-up after one change: %d JSON bytes compressed (of %d)", bytes, before))
+  check(ran and bytes * 10 <= before, string.format("a warm-up after one change compresses at most a tenth: %d of %d", bytes, before))
+  logout()
+  check(timeless(decoded(GuildOSDB.__companion)) == timeless(now), "the next logout writes the new warm-up's string")
+  -- Nothing changed: no warm-up runs
+  ran = warmNow()
+  check(not ran, "nothing changed, no warm-up")
+  -- With WARM_EVERY back, a member's data alone waits; what the signature sees (a loot record) does not
+  C.WARM_EVERY = EVERY
+  changed.lastUpdate = time() + 1
+  ran = warmNow()
+  check(not ran, "a member's own data waits WARM_EVERY")
+  table.insert(GuildOS.db.lootHistory, 1, { itemId = 19019, itemLink = "|cffff8000|Hitem:19019::::::::60|h[Thunderfury]|h|r",
+    player = "Member5", playerKey = GuildOS:GetPlayerKey("Member5"), timestamp = time() + 5, raidName = "Molten Core" })
+  ran = warmNow()
+  check(ran, "a new loot record makes a warm-up")
+  C.WARM_EVERY = 0
+  logout()
   now = jsonNow()
-  check(decoded(text) == now, "the export decodes to the JSON of its moment (again)")
+  check(timeless(decoded(GuildOSDB.__companion)) == timeless(now), "and the logout writes it")
 
   -- The next session (a /reload): nothing in memory, the pieces read back from the SavedVariables
   local function session(what, change)
     C._ForgetPieces()
     if change then change() end
-    H.FIRE("PLAYER_LOGOUT")
-    local json = jsonNow()
-    check(decoded(GuildOSDB.__companion) == json, what .. ": the export decodes to the JSON of its moment")
-    print(string.format("companion-logout: %s: %d JSON bytes compressed", what, C.stats.logoutBytes))
-    return C.stats.logoutBytes, json
+    local _, b = warmNow()
+    local p
+    _, p = logout()
+    local j = jsonNow()
+    check(p == "reused" and timeless(decoded(GuildOSDB.__companion)) == timeless(j), what .. ": the export decodes to the JSON of its moment")
+    print(string.format("companion-logout: %s: %d JSON bytes compressed", what, b))
+    return b, j
   end
-  local bytes = session("a /reload, nothing changed")
+  bytes = session("a /reload, nothing changed")
   check(bytes <= 4096, "a /reload with nothing changed compresses at most 4 KiB: " .. bytes)
   bytes = session("a /reload, one member changed", function() changed.level = (changed.level or 60) - 1; changed.avgIlvl = changed.avgIlvl + 1 end)
   check(bytes * 10 <= before, "a /reload after one change compresses at most a tenth: " .. bytes)
@@ -187,37 +232,44 @@ function ALLOC_HARNESS(H)
   bytes = session("a /reload, the pieces list of another format")
   check(bytes >= before * 0.9, "a list of another format is not read: " .. bytes)
   -- Another version wrote the string over and left the list: not read.
-  H.simSecond(H.SC.idle)
   local list = GuildOSDB.__companionPieces
   bytes = session("a /reload, the string written over by another version", function()
     GuildOSDB.__companion = "GOSCOMP1:" .. LD:EncodeForPrint(LD:CompressDeflate(jsonNow(), { level = 9 }))
     GuildOSDB.__companionPieces = list
   end)
   check(bytes >= before * 0.9, "a list beside another string is not read: " .. bytes)
-  -- A pack written over it (switch off) takes the list away.
+
+  -- A /reload before any warm-up finished: the last session's string stays, nothing built
+  local kept = GuildOSDB.__companion
+  C._ForgetPieces()
+  ms, path = logout()
+  print(string.format("companion-logout: a logout before the warm-up: %s, %.1f ms", tostring(path), ms))
+  check(path == "kept" and GuildOSDB.__companion == kept, "with no warm-up finished, the last string stays")
+  check(not strict or ms < LIMIT, string.format("that logout took %.1f ms, over %d", ms, LIMIT))
+  -- A pack written over it (switch off) takes the list away; switched on again with no warm-up, the pack goes.
   C:SetEnabled(false)
   H.FIRE("PLAYER_LOGOUT")
-  check(GuildOSDB.__companionPieces == nil, "a pack leaves no pieces list")
+  check(GuildOSDB.__companionPieces == nil and GuildOSDB.__companionSelf, "a pack leaves no pieces list")
   C:SetEnabled(true)
+  _, path = logout()
+  check(path == "none" and GuildOSDB.__companion == nil, "a pack is never left as the guild's export")
 
   -- The same string made cold, and its size against the JSON compressed at once
-  H.FIRE("PLAYER_LOGOUT")
+  warmNow()
+  logout()
   text = GuildOSDB.__companion
   C._ForgetPieces()
   GuildOSDB.__companionPieces = nil
   local payload = C:BuildPayload()
   now = C.EncodeJson(payload)
   local cold = C.Wire(payload)
-  -- The warm-up compresses at Companion.WARM_LEVEL and a big logout at LOGOUT_LEVEL (the 2.15.1 reload spike): the
-  -- same JSON, not the same bytes.
-  check(decoded(cold) == now and decoded(text) == now, "pieces made cold decode to the same JSON")
+  check(decoded(cold) == now and timeless(decoded(text)) == timeless(now), "pieces made cold decode to the same JSON")
   local once = "GOSCOMP1:" .. LD:EncodeForPrint(LD:CompressDeflate(now, { level = 9 }))
   print(string.format("companion-logout: %d characters, compressed at once %d (%+.1f%%)", #text, #once,
     100 * (#text - #once) / #once))
   check(#cold <= #once * 1.05, "made cold, within 5% of the size of the JSON compressed at once")
-  -- That logout had the whole JSON to compress (the list beside another string was not read): level 1 past
-  -- LOGOUT_FULL, about a third more bytes, in a frame several times shorter.
-  check(#text <= #once * 1.45, "a logout that compressed it all, within 45% of that size")
+  -- The warm-up's pieces are at Companion.WARM_LEVEL (5): a few times faster, some bytes more.
+  check(#text <= #once * 1.2, "the warm-up's, within 20% of that size")
 
   local errs = H.errors()
   check(#errs == 0, "no handler error: " .. tostring(errs[1]))
