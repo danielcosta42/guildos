@@ -323,6 +323,24 @@ check(gone.seen and gone.seen.name == "Main" and gone.seen.main and RM.SeenText(
 RM:SetCountAlts(false)
 check(inactive(30) == "Gone,Alt,Gone2,Solo" and GuildOS.db.settings.inactiveCountAlts == false, "the screen's setting")
 RM:SetCountAlts(true)
+-- The Inactivity screen's days are saved (v2.15.0 report: 90 went back to 30 after every /reload).
+check(GM:InactiveDays() == 30 and GM.DEFAULT_INACTIVE_DAYS == 30, "30 days until an officer sets them")
+check(GM:SetInactiveDays("90") == 90 and GuildOS.db.settings.inactiveDays == 90, "90 kept in the saved settings")
+GM:SetInactiveDays(42)
+check(inactive() == "Gone,Gone2", "the list with no days given reads them: " .. inactive())
+GM:SetInactiveDays(90)
+do   -- a /reload: the module's file runs again over the same saved variables
+  local saved = GuildOS.db
+  dofile(ADDON .. "/Modules/GuildManager.lua")
+  GM = GuildOS.GuildManager
+  GuildOS.db = saved
+  check(GM:InactiveDays() == 90, "still 90 after a /reload")
+end
+check(GM:SetInactiveDays(0) == 1 and GM:SetInactiveDays(99999) == GM.INACTIVE_DAYS_MAX and GM:SetInactiveDays(45.7) == 45,
+  "1 to the max, whole days")
+GuildOS.db.settings.inactiveDays = "junk"
+check(GM:InactiveDays() == 30, "a bad saved value reads as the default")
+GuildOS.db.settings.inactiveDays = nil
 -- A safe mark with an end: it keeps the member out of the review (and the bulk removal) only until then.
 check(MM:SetSafe(K("Solo"), true, NOW + 5 * DAY), "Solo safe for five days")
 check(inactive(30, nil, true) == "Gone,Gone2", "the review count leaves the safe out: " .. inactive(30, nil, true))

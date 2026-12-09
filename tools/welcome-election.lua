@@ -64,7 +64,7 @@ end
 function GetNumGuildMembers() return #ROSTER end
 function GetGuildRosterInfo(i)
   local r = ROSTER[i]
-  if r then return r.name, "Rank" .. r.rank, r.rank, 70, "Mage", "", "", "", r.online ~= false, 0, "MAGE" end
+  if r then return r.name, "Rank" .. r.rank, r.rank, 70, "Mage", "", "", "", r.online ~= false, r.status or 0, "MAGE" end
 end
 
 local registry, store, n = {}, {}, 0
@@ -101,18 +101,31 @@ R.ShowWelcomePopup = function() end
 local clients = {}
 local welcomes = {}   -- { from, text, at }
 local SESSION = { "_welcomedRecently", "_welcomeIntents", "_pendingWelcomes", "_drawnWelcome", "_drawnBack", "_usedBack",
-                  "_welcomePublishSoon", "_lastWelcomeDelay" }
+                  "_welcomePublishSoon", "_lastWelcomeDelay", "_joinWatch", "_welcomeDone", "_claimsHeard" }
 function UnitFullName()
   local first, surname = cur.name:match("^(%S+) (%S+)$")
   if first then return first, surname end
   return cur.name, nil
 end
 function UnitName() return (cur.name:match("^(%S+)")) end
+function UnitIsAFK() return cur and cur.afk or false end
 function GetGuildInfo() local rk = cur and cur.rank or 1; return "Guild", "Rank" .. rk, rk end
-function SendChatMessage(msg, chan) if chan == "GUILD" then welcomes[#welcomes + 1] = { from = cur.name, text = msg, at = T } end end
+local schedule2
+-- A line in /g: every other client running the election reads it (CHAT_MSG_GUILD, Recruitment:OnGuildLine).
+function SendChatMessage(msg, chan)
+  if chan ~= "GUILD" then return end
+  welcomes[#welcomes + 1] = { from = cur.name, text = msg, at = T }
+  local from = cur
+  for _, c in ipairs(clients) do
+    if c ~= from and c.online and not c.old then
+      schedule2(T + from.latency, c, function() R:OnGuildLine(msg, (from.name:gsub(" ", "-"))) end)
+    end
+  end
+end
 local needsClick = GuildOS.Compat.NeedsClick
 GuildOS.Compat.NeedsClick = function() return cur and cur.click or false end
 
+schedule2 = function(...) return schedule(...) end
 local function newClient(name, opts)
   opts = opts or {}
   local c = { name = name, click = opts.click, latency = opts.latency or 0.3, old = opts.old, online = true, rank = opts.rank,
@@ -380,6 +393,67 @@ local evil = { act = "welcome", rev = BASE + 9999, data = { on = true, msgs = { 
 R:OnWelcomeConfigSync(evil, "Bruno")
 check(bruno.db.recruitment.welcomeMessage == "Carla's welcome {name}" and #bruno.db.recruitment.welcomeBackMessages == 0,
   "a text the game refuses is never taken")
+
+
+-- ── 9. The first officer away (v2.15.0 report: "the welcome popup does not work") ──
+-- Every officer on WoW: Forever, default settings. The first in the election claims when its popup opens and the
+-- others stand down: when that officer was AFK, or left the popup alone, nobody else ever saw one.
+for _, c in ipairs({ clients[1], bruno, carla }) do
+  c.click, c.online, c.afk = true, true, false
+  c.db.recruitment.welcomeEnabled = true
+  use(c); R._welcomedRecently, R._pendingWelcomes, R._joinWatch, R._welcomeDone, R._claimsHeard = {}, {}, nil, nil, nil
+end
+member.online = false
+local function clickBy(c)
+  use(c)
+  if R._pendingWelcomes and #R._pendingWelcomes > 0 then R:SendPendingWelcome() end
+end
+local function hasPending(c, who)
+  use(c)
+  for _, m in ipairs(R._pendingWelcomes or {}) do if m == who then return true end end
+  return false
+end
+check(R.RosterAway(1) and R.RosterAway(2) and R.RosterAway("<AFK>") and not R.RosterAway(0) and not R.RosterAway(nil),
+  "the roster's away statuses")
+-- 9a. Ana is AFK (her client knows, the roster shows it): Bruno gets the popup, she does not.
+clients[1].afk = true
+local list = rosterOf()
+for _, e in ipairs(list) do if e.name == "Ana Lima" then e.status = 1 end end
+setRoster(list)
+local t0 = T
+joins("Ivo Nove", { 0, 0, 0 })
+run(t0 + 15)
+check(hasPending(bruno, "Ivo Nove") and not hasPending(clients[1], "Ivo Nove") and not hasPending(carla, "Ivo Nove"),
+  "Ana away: Bruno's popup, only his")
+clickBy(bruno)
+run(t0 + 120)
+w = welcomesFor("Ivo Nove")
+check(#w == 1 and w[1].from == "Bruno", "one welcome, Bruno's (" .. #w .. ")")
+check(not hasPending(clients[1], "Ivo Nove") and not hasPending(carla, "Ivo Nove"), "and no popup left anywhere")
+clients[1].afk = false
+setRoster(rosterOf())
+-- 9b. Ana is there but leaves her popup alone: after WELCOME_FALLBACK the next officer gets one, only one.
+t0 = T
+joins("Jao Dez", { 0, 0, 0 })
+run(t0 + 30)
+check(hasPending(clients[1], "Jao Dez") and not hasPending(bruno, "Jao Dez") and not hasPending(carla, "Jao Dez"),
+  "first Ana's popup alone")
+run(t0 + R.WELCOME_FALLBACK + 15)
+check(hasPending(bruno, "Jao Dez") and not hasPending(carla, "Jao Dez"), "no welcome in /g: Bruno's popup comes, Carla's not")
+clickBy(bruno)
+run(t0 + 200)
+w = welcomesFor("Jao Dez")
+check(#w == 1 and w[1].from == "Bruno", "one welcome (" .. #w .. ")")
+check(not hasPending(clients[1], "Jao Dez"), "Bruno's welcome in /g closes Ana's popup")
+-- 9c. Ana clicks in time: nobody else is ever asked.
+t0 = T
+joins("Kai Onze", { 0, 0, 0 })
+run(t0 + 10)
+clickBy(clients[1])
+run(t0 + 200)
+w = welcomesFor("Kai Onze")
+check(#w == 1 and w[1].from == "Ana Lima", "Ana's welcome alone (" .. #w .. ")")
+check(not hasPending(bruno, "Kai Onze") and not hasPending(carla, "Kai Onze"), "and no fallback popup")
 
 needsClick = needsClick   -- kept for luacheck
 print(("welcome-election: %d checks passed"):format(checks))

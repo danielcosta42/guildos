@@ -13,6 +13,25 @@ local LOG_MAX = 200
 -- Default inactivity threshold (days) for the purge report.
 local DEFAULT_INACTIVE_DAYS = 30
 GuildManager.DEFAULT_INACTIVE_DAYS = DEFAULT_INACTIVE_DAYS
+GuildManager.INACTIVE_DAYS_MAX = 3650   -- ten years: the box takes 4 digits
+
+-- The Inactivity screen's threshold, saved (db.settings.inactiveDays): it was the screen's own field and went back
+-- to 30 on every /reload. The digest and the home counts read the same days. A bad saved value reads as the default.
+function GuildManager:InactiveDays()
+    local n = GuildOS.Finite and GuildOS.Finite(GuildOS:GetSetting("inactiveDays")) or tonumber(GuildOS:GetSetting("inactiveDays"))
+    if not n or n < 1 or n > GuildManager.INACTIVE_DAYS_MAX then return DEFAULT_INACTIVE_DAYS end
+    return math.floor(n)
+end
+
+-- 1 to INACTIVE_DAYS_MAX whole days (a fraction is floored); what is kept.
+function GuildManager:SetInactiveDays(n)
+    n = tonumber(n)
+    if not n or n ~= n then return self:InactiveDays() end
+    n = math.floor(n)
+    if n < 1 then n = 1 elseif n > GuildManager.INACTIVE_DAYS_MAX then n = GuildManager.INACTIVE_DAYS_MAX end
+    GuildOS:SetSetting("inactiveDays", n)
+    return n
+end
 -- Attendance % at/above which a non-officer member is flagged a promotion candidate in the suggestions view:
 -- the "Promote regulars" preset's own threshold (#448 B8), so Suggestions and Presets never disagree.
 local PROMO_ATTENDANCE_MIN = 80
@@ -230,7 +249,7 @@ local scratchLines, scratchRows = {}, {}   -- GetInactiveMembers' own, filled ag
 -- safe list now (MemberMarks:IsSafe: a mark past its end no longer counts). `skipSafe`: those are left out (the
 -- digest's "to review" count: the officers already said to keep them).
 function GuildManager:GetInactiveMembers(days, countAlts, skipSafe)
-    days = days or DEFAULT_INACTIVE_DAYS
+    days = days or self:InactiveDays()
     local RM = GuildOS.RosterMaint
     local MM = GuildOS.MemberMarks
     local noteOf = RM and RM.NoteText or function(v) return type(v) == "string" and v or "" end

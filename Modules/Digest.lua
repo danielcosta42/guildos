@@ -227,7 +227,7 @@ function Digest:Collect(since, opts)
         -- Trials ready to review are not repeated here: the panel's badge and the login line say it (audit B10).
         local GM = GuildOS.GuildManager
         if GM and GM.GetInactiveMembers then
-            local inactive = GM:GetInactiveMembers(GM.DEFAULT_INACTIVE_DAYS)
+            local inactive = GM:GetInactiveMembers(GM:InactiveDays())
             toReview = 0
             if inactive and #inactive > 0 then
                 mem.inactive = #inactive
@@ -296,7 +296,7 @@ function Digest:Recommendations(toReview)
     if not (GuildOS:IsOfficer() and GM) then return out end
     if GM:CanKick() then
         if toReview == nil and GM.GetInactiveMembers then
-            toReview = #GM:GetInactiveMembers(GM.DEFAULT_INACTIVE_DAYS, nil, true)
+            toReview = #GM:GetInactiveMembers(GM:InactiveDays(), nil, true)
         end
         if (toReview or 0) > 0 then
             out[#out + 1] = { id = "inactive", n = toReview, open = { "management", "inactive" },

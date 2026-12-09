@@ -1627,6 +1627,19 @@ function Compat.InCombat()
     return (InCombatLockdown and InCombatLockdown()) and true or false
 end
 
+-- Whether this character is AFK or DND now (the welcome's election leaves an away officer last). False where the
+-- client has neither call, or answers something unreadable.
+function Compat.PlayerAway()
+    for _, fname in ipairs({ "UnitIsAFK", "UnitIsDND" }) do
+        local fn = rawget(_G, fname)
+        if type(fn) == "function" then
+            local ok, v = pcall(fn, "player")
+            if ok and v == true then return true end
+        end
+    end
+    return false
+end
+
 -- Whether a PLAYER_INTERACTION_MANAGER_FRAME_SHOW/HIDE is the guild banker's.
 function Compat.IsGuildBankerInteraction(kind)
     local want = Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.GuildBanker

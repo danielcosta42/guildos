@@ -2492,3 +2492,32 @@ game's /roll, which every raider sees.
 - (+) Everyone sees every roll; the +1 tie-break reads the recorded roll whatever its source.
 - (−) A raider on an addon from before answers with no /roll and ranks last unless they type /roll; on a client that
   hides /roll lines the loot master turns `mlDrawsRolls` on.
+
+## ADR-0059 — Hotfix after v2.15.0: paced channel reorder, welcome fallback, saved inactivity days
+
+### Context
+A player on WoW: Forever reported an 842 ms hitch that StutterAlert put on GuildOS, the welcome popup not appearing,
+and the Inactivity screen's 90 days going back to 30 after every /reload.
+- The reorder (#537) sent its whole plan in one look: ours on /1 and /2 back at login with eight of the game's channels
+  after them was 16 `SwapChatChannelsByChannelIndex` calls in one frame, each one making the client redraw its channel
+  lists and fire `CHANNEL_UI_UPDATE` to every chat addon at once. The Lua side (tools/session-perf.lua) has no dispatch
+  near 50 ms: the cost is the client's, inside GuildOS's call.
+- The welcome's election (#449, #536) lets the first officer online claim the member when its popup opens; the others
+  stand down. An AFK first officer, or one who leaves the popup alone, meant nobody else ever saw one.
+- The Inactivity screen's threshold was a field of the panel, never saved; the digest and the Hall used the constant.
+
+### Decision
+- One swap a look, CHANNEL_REORDER_STEP (0.5 s) apart, each look planning again from the client's list; the session's
+  cap and the "same plan" strikes stay. tools/channel-order.lua fails on two swaps in one dispatch.
+- An officer the roster shows AFK/DND does not count in anyone's place; its own client (Compat.PlayerAway) waits
+  AWAY_DELAY (20 s) before it would claim. A claim heard with no welcome in /g (no WELCOME_SENT, no line naming the
+  member) for WELCOME_FALLBACK (45 s) brings the next officer's popup, CLICK_STEP apart by place; a newer claim (another
+  officer covering first) or the welcome itself stops it. WoW: Forever (NeedsClick) only.
+- `GuildManager:InactiveDays()` / `SetInactiveDays(n)` (db.settings.inactiveDays, 1 to 3650): the screen, the digest
+  and the Hall's count read it.
+
+### Consequences
+- (+) No frame carries more than one channel swap; a fix of n swaps takes about n/2 seconds.
+- (+) A new member is welcomed even when the first officer is away; one fallback popup at a time.
+- (−) If the first officer clicks after the fallback popup opened, two welcomes can go out (each closes the other's
+  popup once its welcome is in /g).

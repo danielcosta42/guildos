@@ -957,6 +957,10 @@ end
 function Recruitment:OnWelcomeClaim(member, sender)
     -- Welcomed, guild-wide: this client never sends it within WELCOME_ONCE (#449).
     if GuildOS.db and GuildOS.db.recruitment then self:MarkWelcomed(member) end
+    -- Counted: a fallback popup (WELCOME_FALLBACK) stands down for a claim newer than the one it is covering for.
+    self._claimsHeard = self._claimsHeard or {}
+    local k = Recruitment.StableName(member)
+    self._claimsHeard[k] = (self._claimsHeard[k] or 0) + 1
     local list = self._pendingWelcomes
     if not list then return end
     -- The same order as the election (StableName): the realm plays no part; Forever's surnames are the roster's.
@@ -1126,6 +1130,27 @@ function Recruitment.ClickDelay(place, rnd)
     return math.min(d, Recruitment.CLICK_MAX)
 end
 
+-- An officer away from the keyboard (v2.15.0 report: "the welcome popup does not work"): the first officer in the
+-- election claims the welcome when its popup opens, and every other officer stands down. When that officer was AFK
+-- the popup sat on an empty screen and nobody else ever saw one. Now an away officer is left out of everyone's count
+-- (the roster's status), its own client waits AWAY_DELAY before it would claim, and when a claim is heard but no
+-- welcome follows in /g (no WELCOME_SENT, no line naming the member) within WELCOME_FALLBACK seconds, the other
+-- officers get the popup, one after another by their place.
+Recruitment.AWAY_DELAY = 20
+Recruitment.WELCOME_FALLBACK = 45
+
+-- Whether a roster status says away: 1 (AFK) or 2 (DND) on the modern roster, "<AFK>"/"<DND>" on an older one. Pure.
+function Recruitment.RosterAway(status)
+    if type(status) == "number" then return status == 1 or status == 2 end
+    if type(status) == "string" then return status ~= "" and status ~= "0" end
+    return false
+end
+
+-- Whether this character is AFK or DND now.
+function Recruitment.SelfAway()
+    return GuildOS.Compat.PlayerAway and GuildOS.Compat.PlayerAway() or false
+end
+
 -- How a name is compared: the roster's name without the realm, lower case; the realm after it, apart.
 function Recruitment.StableName(name)
     if type(name) ~= "string" or name == "" then return "" end
@@ -1144,9 +1169,11 @@ function Recruitment:WelcomePlace()
     local maxRank = (GuildOS.db and GuildOS.db.settings and GuildOS.db.settings.officerMaxRank) or 1
     local before, seen = 0, {}
     for i = 1, GetNumGuildMembers() or 0 do
-        local full, _, rankIndex, _, _, _, _, _, online = GetGuildRosterInfo(i)
+        local full, _, rankIndex, _, _, _, _, _, online, status = GetGuildRosterInfo(i)
         local n = full and Recruitment.StableName(full)
-        if n and n ~= "" and online and rankIndex and rankIndex <= maxRank and n ~= me and not seen[n] then
+        -- An officer the roster shows away (AFK, DND) is not before anybody: their client stays out (SelfAway).
+        if n and n ~= "" and online and rankIndex and rankIndex <= maxRank and n ~= me and not seen[n]
+            and not Recruitment.RosterAway(status) then
             seen[n] = true
             if n < me then before = before + 1 end
         end
@@ -1256,6 +1283,8 @@ function Recruitment:WelcomeHandled(name, by)
     self._welcomedRecently = self._welcomedRecently or {}
     self._welcomedRecently[name] = true
     self._welcomedRecently[name .. "_sent"] = true
+    self._welcomeDone = self._welcomeDone or {}
+    self._welcomeDone[Recruitment.StableName(name)] = true   -- the welcome is in /g: no fallback popup
     if self._joinWatch then self._joinWatch[Recruitment.StableName(name)] = nil end
     if self:_DropPending(name) and by and GuildOS.Print then
         GuildOS:Print(string.format(L["%s was already welcomed by %s."], name, by))
@@ -2787,18 +2816,25 @@ function Recruitment:OnJoinWelcome(newMember)
         GuildOS.CommSystem:SendMessage(GuildOS.CommSystem.MSG_TYPES.WELCOME_INTENT, newMember, nil, "ALERT")
     end
     local delay
+    local place = self:WelcomePlace()
+    self._welcomeDone = self._welcomeDone or {}
+    self._welcomeDone[Recruitment.StableName(newMember)] = nil
     if GuildOS.Compat.NeedsClick() then
         -- The popup comes after a short, scattered wait (2 to 8 s, the first in the election soonest): the first
-        -- officer's claim, or the welcome itself in /g, usually lands before the others would see one.
-        delay = Recruitment.ClickDelay(self:WelcomePlace())
+        -- officer's claim, or the welcome itself in /g, usually lands before the others would see one. Away from the
+        -- keyboard: last, so an officer who is there claims it first.
+        delay = Recruitment.SelfAway() and Recruitment.AWAY_DELAY or Recruitment.ClickDelay(place)
     else
         delay = self.WELCOME_FIRST + self:WelcomePlace() * self.WELCOME_STEP
     end
     self._lastWelcomeDelay = delay   -- the tests read it
     C_Timer.After(delay, function()
-        -- Another officer's claim came first (it marks the member welcomed here too).
-        if Recruitment._welcomedRecently[newMember .. "_sent"] then return end
-        if Recruitment:RecentlyWelcomed(newMember) then return end
+        -- Another officer's claim came first (it marks the member welcomed here too): this client covers for it
+        -- if no welcome follows (WELCOME_FALLBACK).
+        if Recruitment._welcomedRecently[newMember .. "_sent"] or Recruitment:RecentlyWelcomed(newMember) then
+            Recruitment:_WelcomeFallback(newMember, place)
+            return
+        end
         -- Turned off while it waited (#539): still out of the election.
         if GuildOS.Compat.NeedsClick() and not GuildOS:PopupOn("join") then return end
         Recruitment._welcomedRecently[newMember .. "_sent"] = true
@@ -2819,6 +2855,29 @@ function Recruitment:OnJoinWelcome(newMember)
                 Recruitment:SendWelcomeText(welcomeMsg, newMember, back)
             end
         end
+    end)
+    return true
+end
+
+-- Another officer claimed `newMember`'s welcome (their popup opened), and this client stood down: when nothing of the
+-- welcome shows in /g within WELCOME_FALLBACK seconds (that officer away, or the popup ignored), this officer's popup
+-- comes, CLICK_STEP seconds after the one before it in the election. Where the welcome needs no click it went out
+-- with the claim: nothing to cover. A newer claim (another officer covering first) or the welcome itself stops it.
+function Recruitment:_WelcomeFallback(newMember, place)
+    if not GuildOS.Compat.NeedsClick() then return false end
+    local key = Recruitment.StableName(newMember)
+    if key == "" or (self._welcomeDone and self._welcomeDone[key]) then return false end
+    local heard = self._claimsHeard and self._claimsHeard[key] or 0
+    C_Timer.After(Recruitment.WELCOME_FALLBACK + math.max(0, tonumber(place) or 0) * Recruitment.CLICK_STEP, function()
+        if Recruitment._welcomeDone and Recruitment._welcomeDone[key] then return end
+        local claims = Recruitment._claimsHeard and Recruitment._claimsHeard[key] or 0
+        if claims > heard then return end   -- someone else covered first: their popup is up
+        if not GuildOS:IsOfficer() or not GuildOS:PopupOn("join") then return end
+        Recruitment:MarkWelcomed(newMember)
+        if GuildOS.CommSystem then
+            GuildOS.CommSystem:SendMessage(GuildOS.CommSystem.MSG_TYPES.WELCOME_CLAIM, newMember, nil, "ALERT")
+        end
+        Recruitment:QueueWelcome(newMember)
     end)
     return true
 end

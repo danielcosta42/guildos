@@ -627,6 +627,7 @@ GuildOS.CHANNEL_REORDER_DELAY = 1     -- seconds after a change to the channel l
 GuildOS.CHANNEL_REORDER_RETRY = 5     -- seconds until a look a chat lockdown put off is tried again
 GuildOS.CHANNEL_REORDER_STRIKES = 3   -- looks that find the fix just sent still to do: the client is not moving them
 GuildOS.CHANNEL_REORDER_MAX = 40      -- swaps at most a session, whatever happens
+GuildOS.CHANNEL_REORDER_STEP = 0.5    -- seconds between two swaps of one fix: one swap a look, never a batch a frame
 
 -- Whether channel `name` is one of GuildOS's hidden channels: one a module claims now (the alliance's, the family's),
 -- one recorded as joined (GuildOS:NoteHiddenChannel), one joined through GuildOS:JoinChannelLate this session (the
@@ -729,16 +730,18 @@ reorderNow = function()
         return
     end
     chan.lastPlan, chan.strikes = key, 0
-    for _, s in ipairs(swaps) do
-        if (chan.swaps or 0) >= GuildOS.CHANNEL_REORDER_MAX then
-            chan.reorderOff = true
-            return
-        end
-        chan.swaps = (chan.swaps or 0) + 1
-        if not Compat.SwapChannels(s[1], s[2]) then break end
+    if (chan.swaps or 0) >= GuildOS.CHANNEL_REORDER_MAX then
+        chan.reorderOff = true
+        return
     end
+    -- One swap a look, never the whole plan in one frame (v2.15.0 hitch, StutterAlert 842 ms on GuildOS): each swap
+    -- makes the client redraw its channel lists and fire CHANNEL_UI_UPDATE to every chat addon at once, and a login
+    -- with ours on /1 and /2 before eight of the game's channels planned 16 of them. The next look plans again from
+    -- the client's own list, CHANNEL_REORDER_STEP seconds later.
+    chan.swaps = (chan.swaps or 0) + 1
+    Compat.SwapChannels(swaps[1][1], swaps[1][2])
     -- The client's list may answer only on its next CHANNEL_UI_UPDATE; a look after the delay sees the result.
-    reorderLater()
+    reorderLater(#swaps > 1 and GuildOS.CHANNEL_REORDER_STEP or nil)
 end
 
 local REORDER_NOTICES = { YOU_JOINED = true, YOU_CHANGED = true }

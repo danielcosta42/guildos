@@ -331,7 +331,7 @@ end
 -- INACTIVITY sub-panel — purge candidates
 ----------------------------------------------------------------------
 local function BuildInactiveSub(panel)
-    panel.threshold = GuildOS.GuildManager.DEFAULT_INACTIVE_DAYS
+    panel.threshold = GuildOS.GuildManager:InactiveDays()
 
     local board = UI:CreateBoard(panel, { name = "GuildOSMgmtInactiveBoard" })
     local card = board:Card(L["Inactive members"], { fill = true })
@@ -403,6 +403,8 @@ local function BuildInactiveSub(panel)
         local GM = GuildOS.GuildManager
         canKick = GM:CanKick() and true or false
         if altsCB then altsCB.checkbox:SetChecked(RM:CountAlts()) end
+        panel.threshold = GM:InactiveDays()
+        if not daysBox:HasFocus() then daysBox:SetText(tostring(panel.threshold)) end
         local list = GM:GetInactiveMembers(panel.threshold)
         summary:SetText(format(L["%d member(s)"], #list))
         empty:SetShown(#list == 0)
@@ -410,9 +412,12 @@ local function BuildInactiveSub(panel)
     end
 
     local function apply()
-        local v = tonumber(daysBox:GetText()) or GuildOS.GuildManager.DEFAULT_INACTIVE_DAYS
-        if v < 1 then v = 1 end
+        -- Saved: the days stay after a /reload; the digest and the home counts read them too.
+        local GM = GuildOS.GuildManager
+        local v = GM:SetInactiveDays(tonumber(daysBox:GetText()) or GM:InactiveDays())
         panel.threshold = v
+        daysBox:SetText(tostring(v))
+        if UI.Agora and UI.Agora.ResetRosterCounts then UI.Agora:ResetRosterCounts() end
         daysBox:ClearFocus()
         refresh()
     end
