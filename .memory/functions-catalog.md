@@ -1486,3 +1486,4 @@ Atlases are named by ELEMENT (`UI-Frame-Metal-CornerTopLeft`); Forever resolves 
 | `Spikes:Command(arg)` / `:Top()` / `:Lines()` / `.Timed(label, fn)` | `/gos debug spikes [off|reset]`: on for the session when typed, the five slowest GuildOS calls (frames' OnEvent/OnUpdate, Compat timers and tickers) when typed again, with the boot rows and the last logout's export ms |
 | `RaidTracker:TotalsChanged()` | Drops the frame's kept lockout counts (GetTotalSessions / GetTotal25ManSessions / GetMissedStreak's recent nights); called wherever the sessions change |
 | `Perf:BootRows(n)` | The n slowest boot rows as `{ label, ms }` |
+| `Companion:MarkChanged()` | The export's data changed in a way the warm-up's signature misses: the next look (WARM_EVERY) starts a warm-up; the logout only ever writes the last finished one |

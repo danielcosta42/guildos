@@ -668,8 +668,9 @@ do
   GuildOS.db.members["Chehul Costa-Firemaw"] = nil
   GuildOS.Client.isAnniversary, GuildOS.Client.has.surnames, UnitFullName = true, surnames, nil
 
-  -- On: the export replaces the pack, and the pack is gone.
+  -- On: the export replaces the pack, and the pack is gone. Since 2.15.2 the logout writes what a warm-up made.
   switch(true)
+  Companion._WarmNow()
   logout()
   files = onDisk(GuildOSDB)
   local whole = opened(files[1])
@@ -707,6 +708,7 @@ do
   local build = Companion.Build
   local function boom() error("no such thing on this client") end
   switch(true)
+  Companion._ForgetPieces()   -- a new session: no warm-up finished yet
   Companion.Build = boom
   logout()
   assert(#onDisk(GuildOSDB) == 0, "switch on, no export: the pack does not stay")
@@ -714,6 +716,7 @@ do
     assert(not (e.self and e.guildName == "Raid Guild"), "nor does its entry in the map")
   end
   Companion.Build = build
+  Companion._WarmNow()
   logout()
   local good = GuildOSDB.__companion
   assert(opened(good).self == nil, "the export is back")
