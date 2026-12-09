@@ -5389,7 +5389,8 @@ L["The window about the player's alts, a note and a ban. Former members still ha
 L["The question at login about linking your own characters. Detect my alts on your sheet still asks."] = "登入時詢問是否連結你自己的角色。你資料頁上的偵測我的分身仍會詢問。"
 L["Allied /g window: automatic"] = "盟會 /g 視窗：自動"
 L["Allied /g window: chat %d"] = "盟會 /g 視窗：聊天視窗 %d"
-L["Automatic: every chat window that shows guild chat. With Chattynator or Ellesmere Chat the lines are printed where those addons show them. Also /gos ally gframe."] = "自動：每個顯示公會聊天的聊天視窗。使用 Chattynator 或 Ellesmere Chat 時，訊息會顯示在這些插件顯示的位置。也可用 /gos ally gframe。"
+L["Automatic: every chat window that shows guild chat. With Chattynator a number is its window: the lines go to the tabs there that show guild chat. With Ellesmere Chat they are printed where it shows them. Also /gos ally gframe."] = "自動：每個顯示公會聊天的聊天視窗。使用 Chattynator 時，編號即其視窗：訊息會顯示在該視窗中顯示公會聊天的分頁。使用 Ellesmere Chat 時，訊息會顯示在它顯示的位置。也可用 /gos ally gframe。"
+L["Chattynator: its %s tab hides addon lines. Tick GuildOS in that tab's filter to see allied /g there."] = "Chattynator：%s 分頁隱藏了插件訊息。在該分頁的過濾器中勾選 GuildOS 即可在其中看到盟友 /g。"
 
 -- The Plus One (ADR-0057) and the raider's own /roll (ADR-0058).
 L["Plus One (+1)"] = "Plus One (+1)"

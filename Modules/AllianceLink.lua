@@ -101,6 +101,7 @@
 -- see the other guilds; the key is readable by every member of every guild in
 -- it; a line sent by a macro does not cross, since no key was pressed.
 ----------------------------------------------------------------------
+local ADDON_FOLDER = type((...)) == "string" and (...) or nil   -- the addon's folder, as the game loads it
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local Link = {}
 GuildOS.AllianceLink = Link
@@ -1410,9 +1411,16 @@ end
 --     (a replay through ChatFrame1's OnEvent is). Its window never shows the other frames.
 --   * Ellesmere Chat (EllesmereUI) copies every OPEN chat frame's AddMessage into its windows: a frame the game
 --     has not opened has no window there.
--- With one of them loaded the line goes in plain, by AddMessage, to the frames it shows: the default frame for
--- Chattynator, the open frames that show /g for Ellesmere (the default frame when none does). The player can name
--- the chat window instead (AllianceChat prefs.chatFrame, /gos ally gframe): only that one is drawn in.
+-- With one of them loaded the line goes in plain: for Ellesmere by AddMessage to the open frames that show /g (the
+-- default frame when none does). The player can name the chat window instead (AllianceChat prefs.chatFrame,
+-- /gos ally gframe): only that one is drawn in.
+--   * Chattynator has windows and tabs of its own, and a line printed on the default frame shows in every tab that
+--     takes addon lines (gmtron: only the first window, whatever was picked). Its API adds a line to one tab
+--     (Chattynator.API.AddMessageToWindowAndTab), and its saved settings (CHATTYNATOR_CONFIG, read only) say
+--     what each tab shows: the line goes to the tabs that show guild chat, in the window picked (a number is
+--     Chattynator's window) or in every window. A tab only takes the lines of an addon its filter lets in, so a
+--     tab of guild chat alone (Chattynator's own Guild tab) refuses ours until the player ticks GuildOS in its
+--     filter: then the line goes to a tab of that window that takes it, and the setting says so (ChattyWarning).
 ----------------------------------------------------------------------
 Link.CHAT_UIS = {
     { addon = "Chattynator", name = "Chattynator", only = "default" },
@@ -1457,12 +1465,121 @@ local function drawIn(f, plain, guild, author, text, class, lang, target, flags,
     return (pcall(f.AddMessage, f, Link.FormatPlain(guild, author, text, class), r, g, b))
 end
 
+----------------------------------------------------------------------
+-- Chattynator's windows and tabs (Chattynator/API/Main.lua, Display/Tabs.lua GetFilter).
+----------------------------------------------------------------------
+-- The source Chattynator files our lines under: the folder of the file that calls its API.
+Link.ADDON_FOLDER = ADDON_FOLDER or "GuildOS"
+
+-- Its windows, each a list of tabs ({ name, groups, addons, invert }), from the profile in use; nil unreadable.
+function Link.ChattyWindows()
+    local cfg = _G.CHATTYNATOR_CONFIG
+    if type(cfg) ~= "table" then return nil end
+    local profiles = type(cfg.Profiles) == "table" and cfg.Profiles or nil
+    local prof = profiles and (profiles[_G.CHATTYNATOR_CURRENT_PROFILE or "DEFAULT"] or profiles.DEFAULT) or cfg
+    local windows = type(prof) == "table" and prof.windows
+    if type(windows) ~= "table" or #windows == 0 then return nil end
+    return windows
+end
+
+-- A tab shows guild chat: listed, or not left out of one that shows everything but what it names (invert).
+function Link.ChattyShowsGuild(tab)
+    local groups = type(tab) == "table" and type(tab.groups) == "table" and tab.groups or {}
+    if type(tab) ~= "table" then return false end
+    if tab.invert then return groups.GUILD ~= false end
+    return groups.GUILD == true
+end
+
+-- A tab takes a line an addon adds to it: all addons' lines, or ours by name (Chattynator's ADDON filter).
+function Link.ChattyTakesOurs(tab)
+    if type(tab) ~= "table" then return false end
+    local groups = type(tab.groups) == "table" and tab.groups or {}
+    local addons = type(tab.addons) == "table" and tab.addons or {}
+    if tab.invert then return groups.ADDON ~= false or addons[Link.ADDON_FOLDER] ~= false end
+    return groups.ADDON == true or addons[Link.ADDON_FOLDER] == true
+end
+
+local function tabName(tab)
+    local n = type(tab) == "table" and tab.name
+    if type(n) ~= "string" then return "?" end
+    local g = _G[n]
+    return type(g) == "string" and g or n
+end
+
+-- Pure. Where the allied /g goes in Chattynator: { {window, tab}, ... }, and the name of a tab of guild chat
+-- that refuses addon lines (nil when none was passed over). `picked` names a window; nil is every window.
+-- An empty list means: no window shows guild chat, or none takes the line (the caller prints it plain).
+function Link.ChattyTargets(windows, picked)
+    local out, refused = {}, nil
+    if type(windows) ~= "table" then return out, nil end
+    local list = {}
+    if picked and type(windows[picked]) == "table" then list[1] = picked
+    else for w = 1, #windows do list[#list + 1] = w end end
+    for _, w in ipairs(list) do
+        local tabs = type(windows[w].tabs) == "table" and windows[w].tabs or {}
+        local found, passed = false, false
+        for t, tab in ipairs(tabs) do
+            if Link.ChattyShowsGuild(tab) then
+                if Link.ChattyTakesOurs(tab) then
+                    out[#out + 1] = { w, t }
+                    found = true
+                else
+                    passed = true
+                    refused = refused or tabName(tab)
+                end
+            end
+        end
+        -- Guild chat is read here (or the player named this window), in a tab that will not take the line: the
+        -- first tab of the window that does.
+        if not found and (passed or picked == w) then
+            for t, tab in ipairs(tabs) do
+                if Link.ChattyTakesOurs(tab) then
+                    out[#out + 1] = { w, t }
+                    break
+                end
+            end
+        end
+    end
+    return out, refused
+end
+
+-- Called straight from this file: Chattynator names the line's addon by its caller's folder (debugstack).
+local function chattyAdd(api, w, t, msg, r, g, b)
+    api.AddMessageToWindowAndTab(w, t, msg, r, g, b)
+end
+
+-- The allied line into Chattynator's tabs; how many took it, nil when its API or settings are not readable.
+local function drawChatty(guild, author, text, class)
+    local C = _G.Chattynator
+    local api = type(C) == "table" and type(C.API) == "table" and C.API
+    if not api or type(api.AddMessageToWindowAndTab) ~= "function" then return nil end
+    local targets = Link.ChattyTargets(Link.ChattyWindows(), Link.PickedChatFrame())
+    if #targets == 0 then return nil end
+    local line = Link.FormatPlain(guild, author, text, class)
+    local r, g, b = Link.GuildChatColor()
+    local n = 0
+    for _, wt in ipairs(targets) do
+        if pcall(chattyAdd, api, wt[1], wt[2], line, r, g, b) then n = n + 1 end
+    end
+    return n > 0 and n or nil
+end
+
+-- What the setting says for Chattynator: the guild tab that hides our lines, or nil.
+function Link.ChattyWarning()
+    local ui = Link.ChatUI()
+    if not ui or ui.addon ~= "Chattynator" then return nil end
+    local _, refused = Link.ChattyTargets(Link.ChattyWindows(), Link.PickedChatFrame())
+    return refused
+end
+
 -- An allied /g line (the alliance's or the family's channel), into the chat as said above. How many frames took it.
 function Link.DrawGuildLine(guild, author, text, class, lang, target, flags, lineID, guid)
     local ui = Link.ChatUI()
     local plain = ui ~= nil
     local default = DEFAULT_CHAT_FRAME or _G.ChatFrame1
     if ui and ui.only == "default" then
+        local n = drawChatty(guild, author, text, class)
+        if n then return n end
         return drawIn(default, true, guild, author, text, class, lang, target, flags, lineID, guid) and 1 or 0
     end
     local picked = Link.PickedChatFrame()
@@ -1490,7 +1607,18 @@ function Link.ChatOutputText()
     local picked = Link.PickedChatFrame()
     local where
     if ui and ui.only == "default" then
-        where = "the default chat window"
+        local targets, refused = Link.ChattyTargets(Link.ChattyWindows(), picked)
+        if #targets > 0 then
+            local parts = {}
+            for _, wt in ipairs(targets) do parts[#parts + 1] = string.format("window %d tab %d", wt[1], wt[2]) end
+            where = "Chattynator " .. table.concat(parts, ", ")
+        else
+            where = "the default chat window"
+        end
+        if refused then
+            where = where .. string.format(" (its %s tab hides addon lines: tick %s in that tab's filter)", refused,
+                Link.ADDON_FOLDER)
+        end
     elseif picked then
         where = "chat window " .. picked
     else

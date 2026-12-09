@@ -377,7 +377,68 @@ do
   Chat:SetChatFrame(2)
   reset(); into = {}
   hear("G" .. Link.Code("Guilda B") .. " chatty2", "Bob-Realm", nil, "Player-1-B")
-  check(#into == 1 and into[1].tag == "default", "Chattynator: the default frame whatever window is picked (it shows no other)")
+  check(#into == 1 and into[1].tag == "default", "Chattynator without its API or settings: the default frame, as before")
+  Chat:SetChatFrame(0)
+  -- Chattynator's windows and tabs (gmtron, v2.14.0: only the first window, whatever was picked): through its API,
+  -- to the tabs that show guild chat, as its saved settings say, in the window picked or in every window.
+  local added = {}
+  Chattynator = { API = { AddMessageToWindowAndTab = function(w, t, msg, r, g, b)
+    added[#added + 1] = { w = w, t = t, msg = msg, g = g }
+  end } }
+  local GENERAL = { name = "GENERAL", invert = true, groups = { TRADESKILLS = false }, addons = {} }
+  local GUILD = { name = "GUILD", groups = { GUILD = true, OFFICER = true }, addons = {} }
+  local W2GUILD = { name = "Guilda", groups = { GUILD = true, ADDON = true }, addons = {} }
+  local LOOT = { name = "Loot", groups = { LOOT = true }, addons = {} }
+  CHATTYNATOR_CURRENT_PROFILE = "Main"
+  CHATTYNATOR_CONFIG = { Profiles = { DEFAULT = {}, Main = { windows = {
+    { tabs = { GENERAL, GUILD } },
+    { tabs = { LOOT, W2GUILD } },
+    { tabs = { LOOT } },
+  } } } }
+  reset(); into = {}; added = {}
+  hear("G" .. Link.Code("Guilda B") .. " abas", "Bob-Realm", nil, "Player-1-B")
+  check(#into == 0 and #added == 2 and added[1].w == 1 and added[1].t == 1 and added[2].w == 2 and added[2].t == 2
+    and added[1].msg:find("abas", 1, true) and added[1].msg:find("[Guilda B]", 1, true),
+    "Chattynator, automatic: every tab that shows guild chat and takes addon lines, in every window; nothing on the default frame")
+  check(Link.ChattyWarning() == "GUILD", "its own Guild tab, which takes no addon lines, is named for the setting")
+  Chat:SetChatFrame(2)
+  reset(); added = {}
+  hear("G" .. Link.Code("Guilda B") .. " janela2", "Bob-Realm", nil, "Player-1-B")
+  check(#added == 1 and added[1].w == 2 and added[1].t == 2, "Chattynator, a window picked: its tab of guild chat only")
+  check(Link.ChatOutputText():find("Chattynator window 2 tab 2", 1, true), "/gos ally gframe says where")
+  Chat:SetChatFrame(1)
+  reset(); added = {}
+  hear("G" .. Link.Code("Guilda B") .. " janela1", "Bob-Realm", nil, "Player-1-B")
+  check(#added == 1 and added[1].w == 1 and added[1].t == 1, "window 1: GENERAL shows guild chat and takes the line")
+  GUILD.addons.GuildOS = true
+  reset(); added = {}
+  hear("G" .. Link.Code("Guilda B") .. " marcado", "Bob-Realm", nil, "Player-1-B")
+  check(#added == 2 and added[2].t == 2 and Link.ChattyWarning() == nil,
+    "with GuildOS ticked in its Guild tab's filter, that tab takes it too, and nothing is warned of")
+  GUILD.addons.GuildOS = nil
+  GENERAL.groups.GUILD = false
+  reset(); added = {}
+  hear("G" .. Link.Code("Guilda B") .. " recusa", "Bob-Realm", nil, "Player-1-B")
+  check(#added == 1 and added[1].w == 1 and added[1].t == 1 and Link.ChatOutputText():find("hides addon lines", 1, true),
+    "a window whose only guild tab refuses addon lines: the first tab there that takes them, and the status says why")
+  GENERAL.groups.GUILD = nil
+  local keepNum = NUM_CHAT_WINDOWS
+  NUM_CHAT_WINDOWS = 10
+  Chat:SetChatFrame(3)
+  reset(); added = {}; into = {}
+  hear("G" .. Link.Code("Guilda B") .. " semaba", "Bob-Realm", nil, "Player-1-B")
+  check(#added == 0 and #into == 1 and into[1].tag == "default",
+    "a picked window with no tab that takes addon lines: the default frame, as before")
+  Chat:SetChatFrame(9)
+  reset(); added = {}
+  hear("G" .. Link.Code("Guilda B") .. " semjanela", "Bob-Realm", nil, "Player-1-B")
+  check(#added == 2, "a picked window Chattynator does not have: every window, as automatic")
+  NUM_CHAT_WINDOWS = keepNum
+  Chattynator.API.AddMessageToWindowAndTab = function() error("broken") end
+  reset(); into = {}
+  hear("G" .. Link.Code("Guilda B") .. " quebrou", "Bob-Realm", nil, "Player-1-B")
+  check(#into == 1 and into[1].tag == "default", "its API failing: the default frame")
+  Chattynator, CHATTYNATOR_CONFIG, CHATTYNATOR_CURRENT_PROFILE = nil, nil, nil
   Chat:SetChatFrame(0)
   loaded.Chattynator, loaded.EllesmereUIChat = nil, true
   reset(); into = {}

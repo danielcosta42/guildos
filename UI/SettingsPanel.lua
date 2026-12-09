@@ -744,8 +744,20 @@ PAGES.chat = function(F, isOfficer)
             F:Refresh()
         end, w = 260 } }, { shown = alliedShown })
         F:Sync(function() out[1].label:SetText(GuildOS.AllianceChat:ChatFrameLabel()) end)
-        F:Note(L["Automatic: every chat window that shows guild chat. With Chattynator or Ellesmere Chat the lines are printed where those addons show them. Also /gos ally gframe."],
+        F:Note(L["Automatic: every chat window that shows guild chat. With Chattynator a number is its window: the lines go to the tabs there that show guild chat. With Ellesmere Chat they are printed where it shows them. Also /gos ally gframe."],
             { shown = alliedShown })
+        -- Chattynator's tab of guild chat alone takes no addon lines until GuildOS is ticked in its filter.
+        local function chattyWarning()
+            local link = GuildOS.AllianceLink
+            return link and link.ChattyWarning and link.ChattyWarning() or nil
+        end
+        local warn = F:Note("", { shown = function() return alliedShown() and chattyWarning() ~= nil end })
+        F:Sync(function()
+            local tab = chattyWarning()
+            if tab and warn and warn.SetText then
+                warn:SetText(string.format(L["Chattynator: its %s tab hides addon lines. Tick GuildOS in that tab's filter to see allied /g there."], tab))
+            end
+        end)
     end
 
     -- Mentions (issue #59): what /gos mentions sets. Personal, never synced.

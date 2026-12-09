@@ -5509,7 +5509,8 @@ L["The window about the player's alts, a note and a ban. Former members still ha
 L["The question at login about linking your own characters. Detect my alts on your sheet still asks."] = "La question à la connexion pour lier vos propres personnages. Détecter mes rerolls sur votre fiche demande toujours."
 L["Allied /g window: automatic"] = "Fenêtre du /g allié : automatique"
 L["Allied /g window: chat %d"] = "Fenêtre du /g allié : discussion %d"
-L["Automatic: every chat window that shows guild chat. With Chattynator or Ellesmere Chat the lines are printed where those addons show them. Also /gos ally gframe."] = "Automatique : chaque fenêtre de discussion qui affiche le chat de guilde. Avec Chattynator ou Ellesmere Chat, les lignes sont écrites là où ces addons les affichent. Aussi /gos ally gframe."
+L["Automatic: every chat window that shows guild chat. With Chattynator a number is its window: the lines go to the tabs there that show guild chat. With Ellesmere Chat they are printed where it shows them. Also /gos ally gframe."] = "Automatique : chaque fenêtre de discussion qui affiche le chat de guilde. Avec Chattynator, le numéro est sa fenêtre : les lignes vont dans ses onglets qui affichent le chat de guilde. Avec Ellesmere Chat, elles sont écrites là où il les affiche. Aussi /gos ally gframe."
+L["Chattynator: its %s tab hides addon lines. Tick GuildOS in that tab's filter to see allied /g there."] = "Chattynator : l'onglet %s masque les lignes des addons. Cochez GuildOS dans le filtre de cet onglet pour y voir le /g allié."
 
 -- The Plus One (ADR-0057) and the raider's own /roll (ADR-0058).
 L["Plus One (+1)"] = "Plus One (+1)"
