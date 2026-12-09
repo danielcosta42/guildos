@@ -3,8 +3,9 @@
 -- What's new opens with them at the first login with this version (Modules/Onboarding.lua).
 ----------------------------------------------------------------------
 GuildOS.RELEASE_NOTES = {
-    version = "2.16.0",
+    version = "2.16.1",
     lines = {
-        "Cores: an \"Invite all\" button on a core's roster invites its online members and the night's guests, converts to a raid and puts everyone into the groups set in Raid Tools (or the site's plan)"
+        "/reload and logout no longer freeze in big guilds: the companion export is prepared in the background and the logout only saves it",
+        "/gos debug spikes also says how the last logout saved the companion export (reused, kept)"
     },
 }
