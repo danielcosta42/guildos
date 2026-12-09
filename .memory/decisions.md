@@ -2595,3 +2595,29 @@ An officer of a guild of ~960 on WoW: Forever profiled 45 s around a /reload (Nu
   export keeps a copy of the last payload's member lines (a few MB for a guild of a thousand, officers with the
   companion on only).
 - (−) Timers started by C_Timer directly are not in /gos debug spikes.
+
+## ADR-0062 — The logout builds no export: it writes the last finished warm-up's
+
+### Context
+On 2.15.1-perf1 the maintainer's /gos debug spikes said: "Last logout or /reload: the companion export took 2628 ms"
+(a guild of ~960). tools/login-spike.lua had measured that frame at ~130 ms of Lua 5.1, but only with a finished
+warm-up behind it (its JSON and fingerprints kept in memory). Built cold it is ~180 ms of Lua and allocates ~40 MB in
+one frame; on the real client the collector then walks the whole heap of every loaded addon, and the CPU is slower.
+The harness's heap is a few tens of MB and its machine fast: its ms are a floor, not the client's.
+
+### Decision
+- PLAYER_LOGOUT never builds, hashes or compresses the export: it writes the last string a warm-up finished this session
+  as it is, with its pieces list and the guild's copy ("reused"); with none, the last session's string stays ("kept"),
+  except a member's pack ("none"). The path and the ms are saved (__lastLogoutPath, __lastLogoutMs) and
+  /gos debug spikes says both.
+- The warm-up (paced, never in combat) looks every WARM_SOON (60 s) and runs for a change of the roster or journal
+  counts or of a signature of the raid nights, loot history, cores and events; for members' own data only WARM_EVERY
+  (900 s) after the last (each run makes its garbage: tools/inbox-perf.lua's budgets). `Companion:MarkChanged()`
+  for anything else.
+- tools/companion-logout.lua and tools/login-spike.lua (LOGIN_STRICT) hold the logout under 20 ms.
+
+### Consequences
+- (+) The /reload's logout frame is ~0.1 ms of Lua and ~270 KB, whatever the guild's size.
+- (−) What changed just before a logout (a minute for raids and loot, up to 15 for members' data) reaches the
+  site with the next session's logout; a session that ends before its first warm-up finishes writes nothing new.
+- (−) Warm-up strings at level 5 are up to ~15% larger than level 9.
