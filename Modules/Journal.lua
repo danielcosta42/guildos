@@ -233,6 +233,21 @@ function Journal:ForExport()
     return out
 end
 
+-- My own dungeon clears, for the character's own pack (CompanionExport's BuildSelf): the site's member upload takes
+-- the clears about that member's own characters from it (guildos.me #938), and with nothing in the pack only an
+-- officer's export carried them, so a guild with the export off on members never saw a group run. Only mine and only
+-- clears: the levels and everybody else's lines stay the export's. Nil when there are none, never an empty list.
+function Journal:OwnClears()
+    local key, out = myKey(), {}
+    if not key then return nil end
+    for _, e in ipairs(entries()) do
+        if e.type == "dungeon.clear" and GuildOS:LocalMemberKey(e.subjectKey) == key then
+            out[#out + 1] = { id = e.id, subjectKey = e.subjectKey, at = e.at, type = e.type, data = e.data }
+        end
+    end
+    return #out > 0 and out or nil
+end
+
 ----------------------------------------------------------------------
 -- What the Journal tab shows (issue #211). Only numbers about the guild as a whole and firsts:
 -- no ranking of anybody by level, speed or count (guildos.me #242).

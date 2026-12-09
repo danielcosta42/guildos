@@ -1564,6 +1564,11 @@ function Companion:BuildSelf()
 
     local payload = envelope(guildName, 1, { line })
     payload.self = true
+    -- WoW: Forever: my own dungeon clears and nothing else of the journal (guildos.me #938): each client writes down
+    -- only its own, and the site's "First group run" needs three members' clears of one run. The site keeps only the
+    -- lines about this person's linked characters. Absent when there are none, and an error in it costs only itself.
+    payload.journal = GuildOS.Journal and GuildOS.Journal.OwnClears and GuildOS:IsFeatureEnabled("journal")
+        and optional("journal", GuildOS.Journal.OwnClears, GuildOS.Journal) or nil
     -- The one empty field here, and it cannot be absent: the decoder (packages/goscomp's
     -- assertPayload) refuses a payload with no list. Empty carries no loot, and costs no change there.
     payload.loot = {}

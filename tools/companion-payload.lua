@@ -646,6 +646,25 @@ do
     and forever.members[1].name == "Chehul Costa" and forever.exportedBy == "Chehul Costa-Firemaw",
     "on Forever the line is the whole name's: " .. forever.members[1].key)
   assert(forever.founding == nil and forever.journal == nil and forever.tabard == nil, "and Forever's guild fields stay out")
+  -- Except my own dungeon clears (guildos.me #938): the site's "First group run" reads a member's from their pack.
+  local clearLine = { id = "Chehul Costa-Firemaw:3", subjectKey = "Chehul Costa-Firemaw", at = NOW - 60, type = "dungeon.clear",
+    data = { dungeonId = "blackmaw-hold", dungeonName = "Blackmaw Hold", bosses = 7, fullClear = true, runId = "2974:1" } }
+  local isOn, journalModule = GuildOS.IsFeatureEnabled, GuildOS.Journal
+  GuildOS.Journal = { OwnClears = function() return { clearLine } end }
+  GuildOS.IsFeatureEnabled = function(_, id) return id == "journal" end
+  logout()
+  local withClears = opened(GuildOSDB.__companion)
+  assert(withClears.self == true and #withClears.journal == 1 and withClears.journal[1].data.dungeonId == "blackmaw-hold"
+    and withClears.journal[1].subjectKey == "Chehul Costa-Firemaw", "the pack carries my own clears")
+  assert(withClears.founding == nil and withClears.tabard == nil and #withClears.loot == 0, "and still nothing of the guild's")
+  GuildOS.IsFeatureEnabled = function() return false end
+  logout()
+  assert(opened(GuildOSDB.__companion).journal == nil, "the journal switched off: none")
+  GuildOS.IsFeatureEnabled = function(_, id) return id == "journal" end
+  GuildOS.Journal = { OwnClears = function() error("broken") end }
+  assert(pcall(logout) and opened(GuildOSDB.__companion).self == true and opened(GuildOSDB.__companion).journal == nil,
+    "a journal that fails costs only itself")
+  GuildOS.Journal, GuildOS.IsFeatureEnabled = journalModule, isOn
   GuildOS.db.members["Chehul Costa-Firemaw"] = nil
   GuildOS.Client.isAnniversary, GuildOS.Client.has.surnames, UnitFullName = true, surnames, nil
 
