@@ -9,7 +9,9 @@
 -- Where the server keeps the guild's chat (WoW: Forever, issue #126), the tab
 -- shows that instead: it also holds what was said while the player was away,
 -- and every channel of the guild, Officer and the ones it made, gets a tab.
--- Only /g is ever written to disk.
+-- Only /g is ever written to disk. The guild's Discord channel (Blizzard's
+-- guild Discord bridge) is one of those channels: what is said on Discord
+-- lands there, never in /g, and needs nothing of Guild OS's running.
 --
 -- A channel is { id, name, kind } from Compat.GuildChatStreams; nil means /g.
 --
@@ -172,9 +174,15 @@ local function classOf(guid)
     return class
 end
 
-function GuildChat:_OnMessage(msg, author, guid)
+function GuildChat:_OnMessage(msg, author, guid, discordInfo)
     -- Chat in lockdown on Forever: neither the line nor its speaker is readable.
     if GuildOS.Compat.IsSecret(msg, author) or not msg or not author then return end
+    -- A line said on the guild's linked Discord (Blizzard's bridge): named as the game names it.
+    local dName, dGuid = GuildOS.Compat.DiscordSpeaker(discordInfo)
+    if dName then
+        author, guid, msg = dName, dGuid, GuildOS.Compat.DiscordText(discordInfo, msg)
+    end
+    if author == "" then return end
     -- The data resolved at login for a guildless character is shared by every guildless
     -- character on the realm: a guild joined since then is not written into it.
     if not GuildOS.isGuilded then return end
@@ -184,6 +192,7 @@ function GuildChat:_OnMessage(msg, author, guid)
         n = (Ambiguate and Ambiguate(author, "guild")) or author,
         c = classOf(guid),
         m = (tostring(msg):gsub("%c", " ")),
+        d = dName and true or nil,
     }
     while #log > self.MAX_LOG do
         table.remove(log, 1)
@@ -234,8 +243,8 @@ function GuildChat:Initialize()
     f:SetScript("OnEvent", function(_, event, ...)
         if event == "CHAT_MSG_GUILD" then
             local msg, author = ...
-            local guid = select(12, ...)
-            GuildOS:SafeCall(GuildChat._OnMessage, GuildChat, msg, author, guid)
+            local guid, discordInfo = select(12, ...), select(18, ...)
+            GuildOS:SafeCall(GuildChat._OnMessage, GuildChat, msg, author, guid, discordInfo)
             return
         end
         local clubId = ...

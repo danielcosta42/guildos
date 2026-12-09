@@ -78,6 +78,16 @@ check(#log == 1 and log[1].n == "Bruna" and log[1].c == "PRIEST" and log[1].m ==
 check(GuildOS.db.guildChatLog == log, "in the guild's own saved data, so it is there after a reload")
 check(notified == 1, "and whoever shows the feed is told")
 say("oi", "Ana-Realm", "Player-1-A")
+-- A /g line from the guild's linked Discord carries its DiscordChatInfo last (arg 18): named as the game names it.
+for _, f in ipairs(frames) do
+  if f.events.CHAT_MSG_GUILD then
+    f.fn(f, "CHAT_MSG_GUILD", "da ponte", "", "", "", "", "", 0, 0, "", 0, 2, "", 0, false, false, false, false,
+      { fromDiscord = true, type = 0, lastOnlineName = "Bruna", lastOnlineGUID = "Player-1-B", globalName = "b" })
+  end
+end
+check(log[#log].n == "Bruna" and log[#log].c == "PRIEST" and log[#log].m == "da ponte" and log[#log].d == true,
+  "a live /g line said on Discord is kept, named by its author's character")
+table.remove(log)
 check(#log == 2 and log[2].n == "Ana" and log[2].c == "MAGE", "the player's own lines are kept too")
 
 local link = "|cffa335ee|Hitem:19019::::::::60:::::|h[Thunderfury]|h|r"
@@ -281,11 +291,48 @@ check(notified == 6, "a line or a channel in another club, or a secret one, does
 
 -- ── Every channel of the guild ──────────────────────────────────────────
 local streams = GC:Streams()
-check(streams and #streams == 3 and streams[1].kind == "guild" and streams[1].id == "7"
-  and streams[2].kind == "officer" and streams[2].id == "2"
-  and streams[3].kind == "other" and streams[3].id == "9" and streams[3].name == "Raid Team",
-  "Guild, Officer, then the channels the guild made; not General, Discord, or one whose name is secret")
-local officer, raidTeam = streams[2], streams[3]
+check(streams and #streams == 4 and streams[1].kind == "guild" and streams[1].id == "7"
+  and streams[2].kind == "discord" and streams[2].id == "5" and streams[2].name == "Ponte Discord"
+  and streams[3].kind == "officer" and streams[3].id == "2"
+  and streams[4].kind == "other" and streams[4].id == "9" and streams[4].name == "Raid Team",
+  "Guild, its Discord channel, Officer, then the channels the guild made; not General, or one whose name is secret")
+local discord, officer, raidTeam = streams[2], streams[3], streams[4]
+-- The guild's Discord bridge (max_morgan, Forever): a line said on Discord has no character name; the game names
+-- it from author.discordInfo. It was dropped for that, so only what was said in game showed.
+Enum = { DiscordDisplayNameType = { Default = 0, GlobalName = 1 } }
+local function fromDiscord(epoch, info, content)
+  local m = message(epoch, nil, nil, content)
+  info.fromDiscord = true
+  m.author.discordInfo = info
+  return m
+end
+club.other["5"] = {
+  message(E - 300e6, "Bruna Lima", 5, "do jogo"),
+  fromDiscord(E - 200e6, { type = 0, lastOnlineName = "Ana", lastOnlineGUID = "Player-1-A", globalName = "ana#1" }, "do discord"),
+  fromDiscord(E - 100e6, { type = 1, lastOnlineName = "Ana", lastOnlineGUID = "Player-1-A", globalName = "AnaGlobal" }, "nome global"),
+  fromDiscord(E - 50e6, { type = 0, lastOnlineName = "", globalName = "SoDiscord" }, "sem personagem"),
+}
+entries, server = GC:Entries(discord)
+check(server == true and #entries == 4 and entries[1].n == "Bruna Lima" and not entries[1].d,
+  "the Discord channel shows its lines, the ones said in game as they are")
+check(entries[2].n == "Ana" and entries[2].c == "MAGE" and entries[2].d == true and entries[2].m == "do discord",
+  "a line said on Discord: named by the character its author last played, in that class's colour")
+check(entries[3].n == "AnaGlobal" and entries[3].c == nil and entries[4].n == "SoDiscord",
+  "or by their Discord name when they chose it, or have no character")
+ChatFrameUtil = { FormatDiscordMessage = function(info, text) return info.hasAttachment and ("[anexo] " .. text) or text end }
+club.other["5"][2].author.discordInfo.hasAttachment = true
+check(GC:Entries(discord)[2].m == "[anexo] do discord", "with what the game adds to it (an attachment, a poll)")
+ChatFrameUtil = nil
+club.other["5"][2].author.discordInfo.lastOnlineName = secretName
+check(#GC:Entries(discord) == 3, "one whose name is secret is skipped")
+-- Discord lines that reach /g itself (a CHAT_MSG_GUILD with a DiscordChatInfo) are named the same.
+club.msgs[#club.msgs + 1] = fromDiscord(E + 999e6, { type = 1, globalName = "NaGuilda" }, "oi da ponte")
+entries = GC:Entries()
+check(entries[#entries].n == "NaGuilda" and entries[#entries].m == "oi da ponte", "and so are the ones in /g's own history")
+table.remove(club.msgs)
+check(GC:Send("pro discord", discord) == true and club.said[#club.said].s == "5" and club.said[#club.said].text == "pro discord",
+  "a line in the Discord tab goes to that channel, as the Communities window sends it")
+table.remove(club.said)
 club.other["2"] = { message(E - 120e6, "Chefe Lima", 8, "pauta da reuniao") }
 entries, server = GC:Entries(officer)
 check(server == true and #entries == 1 and entries[1].m == "pauta da reuniao", "each channel shows its own lines")

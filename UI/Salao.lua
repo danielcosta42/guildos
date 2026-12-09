@@ -213,9 +213,13 @@ function Salao:ChatLines(max, pool)
     max = max or CHAT_LINES
     -- The newest `max` of each: nothing older can be drawn (the server's history holds 200).
     add((GC:Entries(nil, max)))
-    if GuildOS:IsOfficer() and GC.Streams then
+    -- The guild's Discord channel (Blizzard's guild Discord bridge) is the guild's chat too: everyone reads it.
+    if GC.Streams then
+        local officer = GuildOS:IsOfficer()
         for _, st in ipairs(GC:Streams() or {}) do
-            if type(st) == "table" and st.kind == "officer" then add((GC:Entries(st, max)), true) end
+            if type(st) == "table" and (st.kind == "discord" or (officer and st.kind == "officer")) then
+                add((GC:Entries(st, max)), st.kind == "officer")
+            end
         end
     end
     table.sort(lines, byChatTime)

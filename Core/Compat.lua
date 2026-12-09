@@ -2994,15 +2994,17 @@ end
 
 -- The guild's channels as the game lists them to this player, as { id, name, kind }: "guild",
 -- then "officer" (listed only to who may read it), then the ones the guild made ("other"), in the
--- server's order. General and Discord streams are not the guild's to chat in here. Nil where the
--- client has no guild club; nil, "locked" in a chat lockdown.
+-- server's order. The guild's Discord channel (Blizzard's guild Discord bridge: what is said on the linked
+-- Discord server lands there, not in /g) comes right after /g as "discord". General is not the guild's to
+-- chat in here. Nil where the client has no guild club; nil, "locked" in a chat lockdown.
 function Compat.GuildChatStreams()
     local clubId = guildClub()
     if not clubId then return nil end
     if Compat.InChatLockdown() then return nil, "locked" end
     local T = Enum and Enum.ClubStreamType or {}
-    local kinds = { [T.Guild or 1] = "guild", [T.Officer or 2] = "officer", [T.Other or 4] = "other" }
-    local rank = { guild = 1, officer = 2, other = 3 }
+    local kinds = { [T.Guild or 1] = "guild", [T.Officer or 2] = "officer", [T.Discord or 3] = "discord",
+                    [T.Other or 4] = "other" }
+    local rank = { guild = 1, discord = 2, officer = 3, other = 4 }
     local out = {}
     for _, s in ipairs(C_Club.GetStreams(clubId) or {}) do
         local kind = not Compat.IsSecret(s.streamId, s.name, s.streamType) and kinds[s.streamType]
@@ -3046,9 +3048,41 @@ function Compat.IsGuildClub(clubId)
     return c ~= nil and c == clubId
 end
 
+-- Who said a line that came from Discord (the guild's Discord bridge), as the game names them: the character they
+-- last played unless they chose their Discord name, else that name. Such a line's author has no character name
+-- (Blizzard_Communities draws it from author.discordInfo), and was dropped for it. Nil, nil for any other line,
+-- or one whose names are secret. `info` is a DiscordChatInfo: a club message's author.discordInfo, or the last
+-- argument of a CHAT_MSG_GUILD line.
+function Compat.DiscordSpeaker(info)
+    if type(info) ~= "table" or Compat.IsSecret(info.fromDiscord, info.type, info.lastOnlineName, info.globalName) then
+        return nil
+    end
+    if not info.fromDiscord then return nil end
+    local DT = Enum and Enum.DiscordDisplayNameType
+    local global = DT and DT.GlobalName
+    if (global == nil or info.type ~= global) and type(info.lastOnlineName) == "string" and info.lastOnlineName ~= "" then
+        local guid = info.lastOnlineGUID
+        return info.lastOnlineName, (not Compat.IsSecret(guid) and type(guid) == "string" and guid ~= "") and guid or nil
+    end
+    if type(info.globalName) == "string" and info.globalName ~= "" then return info.globalName, nil end
+    return "Discord", nil
+end
+
+-- A Discord line's text as the game shows it (an attachment, a poll, a forwarded message flagged); the text alone
+-- where the client has no such helper.
+function Compat.DiscordText(info, text)
+    local util = rawget(_G, "ChatFrameUtil")
+    if type(util) == "table" and type(util.FormatDiscordMessage) == "function" then
+        local ok, out = pcall(util.FormatDiscordMessage, info, text)
+        if ok and type(out) == "string" and not Compat.IsSecret(out) then return out end
+    end
+    return text
+end
+
 -- The last `max` lines of a channel (the guild's own when none is named), oldest first, as
--- { t, n, c, m } like the addon's own log. Nil where the client has no guild club; nil, "locked"
--- in a chat lockdown. A deleted message, or one whose text, speaker or time is secret, is left out.
+-- { t, n, c, m } like the addon's own log (`d` true for a line said on Discord). Nil where the client
+-- has no guild club; nil, "locked" in a chat lockdown. A deleted message, or one whose text, speaker or
+-- time is secret, is left out.
 function Compat.GuildChatHistory(max, streamId)
     if not guildClub() then return nil end
     if Compat.InChatLockdown() then return nil, "locked" end
@@ -3060,14 +3094,28 @@ function Compat.GuildChatHistory(max, streamId)
     for _, msg in ipairs(C_Club.GetMessagesBefore(clubId, sid, r.newestMessageId, max) or {}) do
         local a, id = msg.author, msg.messageId
         if a and id and not Compat.IsSecret(msg.destroyed, id.epoch, msg.content, a.name, a.classID)
-            and not msg.destroyed and type(msg.content) == "string" and type(a.name) == "string" then
-            local class = a.classID and GetClassInfo and select(2, GetClassInfo(a.classID))
-            out[#out + 1] = {
-                t = math.floor(id.epoch / 1e6),
-                n = a.name,
-                c = class,
-                m = (msg.content:gsub("%c", " ")),
-            }
+            and not msg.destroyed and type(msg.content) == "string" then
+            local name, class, content, discord = a.name, nil, msg.content, nil
+            local dName, dGuid = Compat.DiscordSpeaker(a.discordInfo)
+            if dName then
+                -- Said on Discord: named as the game names it, its class from the character they last played.
+                name, discord, content = dName, true, Compat.DiscordText(a.discordInfo, content)
+                if dGuid and GetPlayerInfoByGUID then
+                    local _, c = GetPlayerInfoByGUID(dGuid)
+                    if type(c) == "string" and not Compat.IsSecret(c) then class = c end
+                end
+            elseif a.classID and GetClassInfo then
+                class = select(2, GetClassInfo(a.classID))
+            end
+            if type(name) == "string" and name ~= "" then
+                out[#out + 1] = {
+                    t = math.floor(id.epoch / 1e6),
+                    n = name,
+                    c = class,
+                    m = (content:gsub("%c", " ")),
+                    d = discord,
+                }
+            end
         end
     end
     return out
