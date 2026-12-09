@@ -2522,7 +2522,7 @@ and the Inactivity screen's 90 days going back to 30 after every /reload.
 - (−) If the first officer clicks after the fallback popup opened, two welcomes can go out (each closes the other's
   popup once its welcome is in /g).
 
-## ADR-0060 — Hotfix after v2.15.1: the /reload's logout frame, the Raids tab's counts, /gos debug spikes
+## ADR-0061 — Hotfix after v2.15.1: the /reload's logout frame, the Raids tab's counts, /gos debug spikes
 
 ### Context
 An officer of a guild of ~960 on WoW: Forever profiled 45 s around a /reload (Numy: Addon Profiler): GuildOS peak
