@@ -153,6 +153,7 @@ Data\ForeverDungeons.lua
 Modules\DungeonLog.lua
 Modules\Search.lua
 Modules\RaidTools.lua
+Modules\CoreInvite.lua
 Modules\RaidHUD.lua
 Data\ConsumablesRetail.lua
 Modules\ConsumableChecker.lua

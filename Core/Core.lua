@@ -855,6 +855,8 @@ local MODULE_START = {
     { "Wishlist", ui = "wishlist" },
     { "SoftRes" },
     { "CoreManager" },
+    -- A core's "Invite all" (Raids › Cores): the game's answers to its invites, the groups put right as people join.
+    { "CoreInvite" },
     { "RaidTracker", feature = "raidTracker", ui = "raids" },
     -- Always started (audit B17): every award is recorded; the "lootTracker" switch only hides its screens.
     { "LootTracker" },

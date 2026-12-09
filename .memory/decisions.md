@@ -2521,3 +2521,43 @@ and the Inactivity screen's 90 days going back to 30 after every /reload.
 - (+) A new member is welcomed even when the first officer is away; one fallback popup at a time.
 - (−) If the first officer clicks after the fallback popup opened, two welcomes can go out (each closes the other's
   popup once its welcome is in /g).
+
+## ADR-0060 — A core's "Invite all": the night from the core, a step a click, groups from Raid Tools or the site
+
+### Context
+For WoW: Forever's T1 opening the raid leader wanted the core screen (Raids › Cores, Roster) to build the night's
+raid itself: invite every online member and the night's guests, convert to a raid when needed and put people into the
+groups the raid leader set. The site's Start raid (RaidStart, #400) already walks a site roster through invite,
+convert, invite the rest and arrange, one click a step; Raid Tools' invite (InviteStep) sends one invite a click on
+Forever. Whether one click may send several invites there: Forever's `C_PartyInfo.InviteUnit` has no
+`HasRestrictions` and no `#hwevent` in its API documentation (branch `forever` of the game's UI source), the Start
+raid button has sent a party's worth from one click since #400, and what Forever drops is an invite from a timer or
+an event (Compat.NeedsClick, ADR-0010's "callable from clicks").
+
+### Decision
+- **`Modules/CoreInvite.lua`** (frame-free but for one event frame) decides; `UI/CorePanel.lua` shows an "Invite all"
+  card first in the roster's side column for raid leaders. Who: the core's members (starters by role, then the
+  night's guests, then reserves). Never me, nobody in the group, nobody the guild roster shows offline, nobody asked
+  less than a minute ago.
+- **A step a click**, decided from the group as it is: alone the first four; a party the night outgrows is converted
+  (only that, from the click); in a raid everyone left up to forty in one click. One click sends every invite the
+  group has room for. Should the game answer only the first of a click's invites (no "you have invited", refusal or
+  join for the others four seconds on), the session falls back to one invite a click and says so.
+- **The key**: the Bulk actions' Next key (F8 unless changed) is bound by override to a plain button of ours while an
+  invite night has a step to take and the bulk queue does not want it; out of combat only, dropped as combat starts.
+- **Groups**: the parties the raid leader touched on Raid Tools › Groups (`RaidTools:RememberGroups`, session only),
+  else the site's planned groups (`RaidTools:SitePlannedGroups`), else none: nobody is moved and the join order stays.
+  Applied with RaidTools.PlanMoves (a move where there is a seat, a swap where full) on each click in a raid and,
+  while the night is on (3 h after its last click), a second after each `GROUP_ROSTER_UPDATE`, out of combat, as
+  leader or assistant. `SetRaidSubgroup` / `SwapRaidSubgroup` carry no hardware-event restriction. Nobody is removed.
+- **Answers**: `CHAT_MSG_SYSTEM` against the game's `ERR_DECLINE_GROUP_S`, `ERR_ALREADY_IN_GROUP_S`,
+  `ERR_BAD_PLAYER_NAME_S` and `ERR_INVITE_PLAYER_S` (GuildOS:MatchFormat): declined, in another group and not found
+  are shown and left out of the clicks for five minutes.
+- On a client with surnames a raid line read whole never stands for somebody else sharing its first name; only a
+  line read without the surname falls back to the first name.
+
+### Consequences
+- (+) Two to four clicks build a 20/40-man night; the groups follow as people accept.
+- (+) If Forever turns out to take one invite a click, the button adapts on its own instead of losing invites.
+- (−) The Raid Tools groups are session only: a /reload forgets them until the leader touches the Groups part again.
+- (−) A system line in another language than the client's own formats is not read; those people simply stay "asked".

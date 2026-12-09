@@ -940,6 +940,44 @@ function RaidTools:ApplyGroups(parties)
     return done, nil
 end
 
+--- The parties the raid leader set on the Groups part (moved by hand, suggested or applied), as { [key] = group }:
+--- what a core's "Invite all" (Modules/CoreInvite.lua) puts the people it invites into. Session only, like the
+--- draft itself; nil until the leader touched the draft. `parties` nil forgets it.
+function RaidTools:RememberGroups(parties)
+    if type(parties) ~= "table" then self._configured = nil return end
+    local want, any = {}, false
+    for g, list in ipairs(parties) do
+        if g <= RAID_GROUPS and type(list) == "table" then
+            for _, p in ipairs(list) do
+                if type(p) == "table" and type(p.key) == "string" then want[p.key] = g; any = true end
+            end
+        end
+    end
+    self._configured = any and want or nil
+end
+
+function RaidTools:ConfiguredGroups()
+    return self._configured
+end
+
+--- The groups the site planned for its raid (the GOSROST1 roster's `group`), as { [key] = group }, or nil when it
+--- plans none. Keyed as the screen keys a site signup (keyOfSite).
+function RaidTools:SitePlannedGroups(roster)
+    roster = roster or self:SiteRoster()
+    if type(roster) ~= "table" then return nil end
+    local want, any = {}, false
+    local function put(e)
+        local g = type(e) == "table" and tonumber(e.group)
+        if g and g >= 1 and g <= RAID_GROUPS and type(e.name) == "string" and e.name ~= "" then
+            local key = keyOfSite(e)
+            if key and not want[key] then want[key] = g; any = true end
+        end
+    end
+    for _, m in ipairs(type(roster.members) == "table" and roster.members or {}) do put(m) end
+    for _, s in ipairs(type(roster.signups) == "table" and roster.signups or {}) do put(s) end
+    return any and want or nil
+end
+
 ----------------------------------------------------------------------
 -- Saying it in raid chat: one to three lines, never twice in a few seconds
 ----------------------------------------------------------------------
