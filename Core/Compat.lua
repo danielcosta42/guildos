@@ -364,6 +364,11 @@ function Compat.After(delay, fn)
     if C_Timer and C_Timer.After then
         local W = GuildOS.MemWho
         if W and W.active then fn = W:WrapTimer(fn) end
+        -- /gos debug spikes: named by the file that started it, only while the recorder is on.
+        local S = GuildOS.Spikes
+        if S and S.active and type(fn) == "function" then
+            fn = S.Timed("timer " .. ((GuildOS._CallerLabel and GuildOS._CallerLabel(2)) or "?"), fn)
+        end
         C_Timer.After(delay, fn)
     end
 end

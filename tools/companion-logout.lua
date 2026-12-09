@@ -11,7 +11,8 @@
 --     there, at most a tenth; a pieces list that does not add up, of another format or beside a string another
 --     version wrote over, is not read;
 --   * the string decodes (LibDeflate's inflater) to exactly the JSON of that moment, the per-guild copy too, and the
---     same pieces made cold give the same string, within 5% of the size of the JSON compressed at once.
+--     same pieces made cold decode to the same JSON, within 5% of the size of the JSON compressed at once;
+--   * a logout that has much to compress does it at Companion.LOGOUT_LEVEL past LOGOUT_FULL bytes.
 --
 --   luajit -e 'ADDON="."' tools/companion-logout.lua
 --   LOGOUT_REPORT=1 lua5.1 -e 'ADDON="."' tools/companion-logout.lua      (the client's Lua, for the ms)
@@ -207,11 +208,16 @@ function ALLOC_HARNESS(H)
   local payload = C:BuildPayload()
   now = C.EncodeJson(payload)
   local cold = C.Wire(payload)
-  check(cold == text, "pieces made cold give the same string")
+  -- The warm-up compresses at Companion.WARM_LEVEL and a big logout at LOGOUT_LEVEL (the 2.15.1 reload spike): the
+  -- same JSON, not the same bytes.
+  check(decoded(cold) == now and decoded(text) == now, "pieces made cold decode to the same JSON")
   local once = "GOSCOMP1:" .. LD:EncodeForPrint(LD:CompressDeflate(now, { level = 9 }))
   print(string.format("companion-logout: %d characters, compressed at once %d (%+.1f%%)", #text, #once,
     100 * (#text - #once) / #once))
-  check(#text <= #once * 1.05, "within 5% of the size of the JSON compressed at once")
+  check(#cold <= #once * 1.05, "made cold, within 5% of the size of the JSON compressed at once")
+  -- That logout had the whole JSON to compress (the list beside another string was not read): level 1 past
+  -- LOGOUT_FULL, about a third more bytes, in a frame several times shorter.
+  check(#text <= #once * 1.45, "a logout that compressed it all, within 45% of that size")
 
   local errs = H.errors()
   check(#errs == 0, "no handler error: " .. tostring(errs[1]))

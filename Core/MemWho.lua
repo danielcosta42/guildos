@@ -72,6 +72,9 @@ end
 function MemWho:WrapTicker(fn)
     if type(fn) ~= "function" then return fn end
     local label = "ticker " .. callerOf(3)
+    -- /gos debug spikes times it too, whenever its recorder is on (a ticker lives long: it is wrapped from the start).
+    local S = GuildOS.Spikes
+    if S and S.Timed then fn = S.Timed(label, fn) end
     return function(...)
         if not MemWho.active then return fn(...) end
         return finish(MemWho.frames, label, kb(), overhead, fn(...))

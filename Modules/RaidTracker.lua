@@ -616,6 +616,7 @@ function RaidTracker:EndSession(away, at)
     -- Save session
     local sessionID = self.currentRaid.startTime
     GuildOS.db.raidTracker.sessions[sessionID] = self.currentRaid
+    self:TotalsChanged()
 
     -- Only count attendance if this was a guild raid (≥50% guild members)
     if self:IsGuildRaid(self.currentRaid) then
@@ -905,12 +906,30 @@ function RaidTracker:GetAttendance(playerKey, groupTag)
     return { raids = 0, lastRaid = 0 }
 end
 
--- Count unique guild-raid lockouts for a group (or all groups if nil).
-function RaidTracker:GetTotalSessions(groupTag)
+-- The two counts below walk every session (a lockout key and a peak of each): the Raids tab sorted its members by
+-- them, and the companion export asked once per member, a few thousand walks in one frame for a guild of a thousand
+-- (the 2.15.1 reload spike). Kept for the frame they were counted in (GetTime is the frame's), and dropped whenever
+-- this file changes the sessions (TotalsChanged).
+local totalsCache = { at = nil, of = nil, all = {}, p25 = {} }
+function RaidTracker:TotalsChanged()
+    totalsCache.at = nil
+end
+local function cachedTotals()
+    local now = GetTime and GetTime() or 0
+    local sessions = savedSessions()
+    if totalsCache.at ~= now or totalsCache.of ~= sessions then
+        totalsCache.at, totalsCache.of, totalsCache.all, totalsCache.p25 = now, sessions, {}, {}
+    end
+    return totalsCache
+end
+
+RaidTracker.totalsWalks = 0   -- how many times the counts below walked every session (tools/login-spike.lua)
+local function countLockouts(self, groupTag, only25)
+    RaidTracker.totalsWalks = RaidTracker.totalsWalks + 1
     local seen = {}
     for _, session in pairs(savedSessions()) do
         -- isGuildRaid ~= false: include old sessions without the flag (legacy data)
-        if session.isGuildRaid ~= false then
+        if session.isGuildRaid ~= false and (not only25 or self:IsProgressionNight(session)) then
             local sg = session.groupTag or ""
             if not groupTag or sg == groupTag then
                 seen[self:LockoutKey(session)] = true
@@ -922,21 +941,22 @@ function RaidTracker:GetTotalSessions(groupTag)
     return count
 end
 
+-- Count unique guild-raid lockouts for a group (or all groups if nil).
+function RaidTracker:GetTotalSessions(groupTag)
+    local c = cachedTotals().all
+    local k = groupTag or false
+    local n = c[k]
+    if n == nil then n = countLockouts(self, groupTag, false); c[k] = n end
+    return n
+end
+
 -- Count unique 25-man guild-raid lockouts for a group (or all groups if nil).
 function RaidTracker:GetTotal25ManSessions(groupTag)
-    local seen = {}
-    for _, session in pairs(savedSessions()) do
-        -- isGuildRaid ~= false: include old sessions without the flag (legacy data)
-        if session.isGuildRaid ~= false and self:IsProgressionNight(session) then
-            local sg = session.groupTag or ""
-            if not groupTag or sg == groupTag then
-                seen[self:LockoutKey(session)] = true
-            end
-        end
-    end
-    local count = 0
-    for _ in pairs(seen) do count = count + 1 end
-    return count
+    local c = cachedTotals().p25
+    local k = groupTag or false
+    local n = c[k]
+    if n == nil then n = countLockouts(self, groupTag, true); c[k] = n end
+    return n
 end
 
 function RaidTracker:GetAttendancePercent(playerKey, groupTag)
@@ -976,7 +996,14 @@ function RaidTracker:GetMissedStreak(playerKey, groupTag, cap)
     cap = cap or 5
     local att = self:GetAttendance(playerKey, groupTag)
     local lastRaid = att.lastRaid or 0
-    local sessions = self:GetRecentSessions(cap, true, true)
+    -- The newest guild progression nights, walked once a frame for every member asked (the Raids tab asks each).
+    local c = cachedTotals()
+    local sessions = c.recent and c.recent[cap]
+    if not sessions then
+        sessions = self:GetRecentSessions(cap, true, true)
+        c.recent = c.recent or {}
+        c.recent[cap] = sessions
+    end
     local missed = 0
     for _, s in ipairs(sessions) do
         local t = s.id or (s.data and s.data.startTime) or 0
@@ -1158,6 +1185,7 @@ function RaidTracker:MergeDuplicateSessions()
                         end
 
                         sessions[b.id] = nil
+                        RaidTracker:TotalsChanged()
                         merged[b.id] = a.id
                         totalMerged = totalMerged + 1
                         changed = true
@@ -1185,6 +1213,7 @@ end
 ----------------------------------------------------------------------
 function RaidTracker:RebuildAttendanceFromSessions()
     if not GuildOS.db.raidTracker then return end
+    self:TotalsChanged()   -- the counts are made again with the attendance (a region's week, a session set by hand)
     GuildOS.db.raidTracker.attendance = {}
 
     local lockouts = {}
@@ -1349,6 +1378,7 @@ function RaidTracker:PruneHistory(now)
             local at = tonumber(s.startTime) or tonumber(id) or 0
             if s.isGuildRaid == false and at < now - PUG_SESSION_AGE then
                 rtDB.sessions[id] = nil
+                self:TotalsChanged()
             else
                 self:CompactSession(s)
             end
@@ -1431,6 +1461,7 @@ function RaidTracker:DeleteSession(sessionID)
     if not session then return end
 
     GuildOS.db.raidTracker.sessions[sessionID] = nil
+    self:TotalsChanged()
     -- Tombstone so peers can't re-insert this session via broadcast
     if GuildOS.db.raidTracker.deletedSessions == nil then
         GuildOS.db.raidTracker.deletedSessions = {}
@@ -1473,6 +1504,7 @@ function RaidTracker:HandleDeleteIncoming(data)
     if not raidDB.sessions[sessionID] then return end  -- already gone
 
     raidDB.sessions[sessionID] = nil
+    RaidTracker:TotalsChanged()
     -- Tombstone so re-broadcasts from outdated peers won't re-insert this session
     if raidDB.deletedSessions == nil then raidDB.deletedSessions = {} end
     raidDB.deletedSessions[sessionID] = true
@@ -1643,6 +1675,7 @@ function RaidTracker:HandleIncoming(data)
         deleted[sessionID] = true
         if raidDB.sessions[sessionID] ~= nil then
             raidDB.sessions[sessionID] = nil  -- purge if we still had it
+            RaidTracker:TotalsChanged()
             changed = true
         end
     end
@@ -1685,6 +1718,7 @@ function RaidTracker:HandleIncoming(data)
                 session.coreTag = nil
             end
             raidDB.sessions[sessionID] = session
+            RaidTracker:TotalsChanged()
             changed = true
         end
     end

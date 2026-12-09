@@ -2521,3 +2521,37 @@ and the Inactivity screen's 90 days going back to 30 after every /reload.
 - (+) A new member is welcomed even when the first officer is away; one fallback popup at a time.
 - (−) If the first officer clicks after the fallback popup opened, two welcomes can go out (each closes the other's
   popup once its welcome is in /g).
+
+## ADR-0061 — Hotfix after v2.15.1: the /reload's logout frame, the Raids tab's counts, /gos debug spikes
+
+### Context
+An officer of a guild of ~960 on WoW: Forever profiled 45 s around a /reload (Numy: Addon Profiler): GuildOS peak
+2,634 ms, two frames over 1 s, 5.6 s in all. tools/login-spike.lua now builds the SavedVariables of such a guild
+(LOGIN_RICH: every member's gear, 104 raid nights of 40, the loot history and journal at their caps, 60 events with
+40 answers) and times PLAYER_LOGOUT, the frame no handler can spread:
+- the companion export at logout: 868 ms of Lua 5.1. A quarter was RaidTracker:GetTotal25ManSessions walking every
+  session for every member's line; the rest the whole JSON written again, fingerprinted again, and every piece
+  changed since the warm-up compressed at level 9;
+- the Raids tab's first opening: 3.5 s (the same count inside its sort comparator, and GetMissedStreak sorting every
+  session for every member);
+- the export's warm-up: 9 s of CPU over 2,300 frames after login (level 9), its worst frame ~40 ms (64 member lines a
+  step, LibDeflate's block clean-up unpaced).
+
+### Decision
+- RaidTracker's two counts (and the recent nights GetMissedStreak reads) are kept for the frame (GetTime) they were
+  counted in, dropped by `RaidTracker:TotalsChanged()` wherever this file changes the sessions; the export passes its
+  own per-payload `totals` as the roster does.
+- The export at logout: a keyed list element (a member's line) equal to the last export's (compared against a private
+  copy) reuses its JSON; a piece of JSON already made this session reuses its fingerprint; what is compressed there
+  goes at `Companion.LOGOUT_LEVEL` (1). The warm-up compresses at `WARM_LEVEL` (5), a member line is 1/8 unit, and
+  LibDeflate's between-block clean-up calls `_pace`. The JSON encoder writes into one buffer.
+- `/gos debug spikes` (Core/Spikes.lua): off until typed; then every OnEvent/OnUpdate of a frame Guild OS made, every
+  Compat.After timer and Compat.NewTicker ticker is timed with debugprofilestop and the five slowest kept; typed again
+  it prints them with the boot rows and `GuildOSDB.__lastLogoutMs` (the logout's export, timed every logout).
+
+### Consequences
+- (+) Logout 868 → ~130 ms of Lua 5.1 (about 270 with the stub's collector), Raids tab 3.5 s → ~60 ms, warm-up 9 → 2 s.
+- (−) A logout that compresses much writes up to ~40% more bytes for those pieces until the data changes again; the
+  export keeps a copy of the last payload's member lines (a few MB for a guild of a thousand, officers with the
+  companion on only).
+- (−) Timers started by C_Timer directly are not in /gos debug spikes.

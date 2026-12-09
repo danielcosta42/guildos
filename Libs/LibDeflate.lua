@@ -1937,13 +1937,19 @@ local function Deflate(configs, WriteBits, WriteString, FlushWriter, str,
         end
       end
       dictionary = nil
+      -- Guild OS (2.15.1 reload spike): this clean-up ran unpaced, the longest step of the export's warm-up.
+      local pace = LibDeflate._pace
       j = 1
       for i = block_end - 32767, block_end do
         string_table[j] = string_table[i - offset]
         j = j + 1
+        if pace and j % 8192 == 0 then pace() end
       end
 
+      local swept = 0
       for k, t in pairs(hash_tables) do
+        swept = swept + 1
+        if pace and swept % 1024 == 0 then pace() end
         local tSize = #t
         if tSize > 0 and block_end + 1 - t[1] > 32768 then
           if tSize == 1 then
