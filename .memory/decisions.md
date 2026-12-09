@@ -2621,3 +2621,43 @@ The harness's heap is a few tens of MB and its machine fast: its ms are a floor,
 - (−) What changed just before a logout (a minute for raids and loot, up to 15 for members' data) reaches the
   site with the next session's logout; a session that ends before its first warm-up finishes writes nothing new.
 - (−) Warm-up strings at level 5 are up to ~15% larger than level 9.
+
+## ADR-0063 — The /reload's own frame: the recorder armed across loads, the heap at each step, `/gos debug svsize`
+
+**Context.** 2.16.0-perf2 on the maintainer's client (a guild of ~960, WoW: Forever): one GuildOS frame of ~2.5 s at a
+/reload in the addon profiler, while `/gos debug spikes` had every handler under 19 ms, "boot files" 178.5 ms, "boot
+SavedVariables" 45.2 ms, the logout's export 0 ms; the SavedVariables file 4.25 MB. Measured (`tools/sv-size.lua`, a
+guild of 1000 with months of data, written as the client writes it): 6.3 MB, ~34,000 tables, read back in ~50 ms
+(luajit) / ~64 ms (lua5.1). Reading the file is the 45 ms row, not the 2.5 s; the biggest keys are live data at their
+caps (members' gear 2.2 MB, raid nights 1.0 MB, points 0.8 MB, calendar 0.4 MB); the companion export is written once
+(__companion, and its guild's entry in __companionByGuild that the newer companion reads), its pieces 3 KB of
+fingerprints. The recorder, typed in the session before, was off again in the load it was meant to see, and timers
+started from C_Timer directly were never timed.
+
+**Decision.** `/gos debug spikes` stays armed across loads once typed (`GuildOSDB.__spikesArm`, cleared by `off`) and
+starts at ADDON_LOADED; the load's steps are marked with `collectgarbage("count")` (a drop is a collection, charged by
+the client to whoever allocated then) and a frame watcher notes the first drawn frame and frames over 250 ms for 60 s.
+Every GuildOS file takes `C_Timer` from `GuildOS.Timer` (the global is never replaced). Each timed call also notes what
+it allocated. `/gos debug svsize` measures the file a key a frame. No saved data is cut: nothing found is a rebuildable
+cache or a duplicate.
+
+**Consequences.** + The next profile of a /reload says how long the loading frame was, how much of it GuildOS's own
+timed work, and what the heap did. − While armed, every GuildOS call reads the clock and the heap twice. The other
+languages' locale files are still compiled at every load and dropped (~14 MB of garbage, ~27 ms under lua5.1 of the
+~148 ms of compiling every file): loading only the active one needs the TOC's `[TextLocale]` on every client, not
+verified here.
+
+
+### Addendum (2.16.1-perf4): the 2.6 s frame was the companion export's warm-up
+
+Daniel's armed recorder on 2.16.0-perf3: one call of 2,575 ms and 146 MB, "timer Core/Spikes", ~35 s after login. The
+recorder ran no timer of its own: the label was a tail call. `warmStep` reschedules itself with
+`return GuildOS.Compat.After(0, warmStep)`, Lua drops its frame, and the stack named the recorder's wrapper. So it was
+a step of the export's warm-up (first run WARM_DELAY = 30 s after login; there since 2.9.17, hence the same frame in
+2.15.1's profiles). Units are an estimate: a step only ended at a `work()` call, and big parts had none (everything
+after the members in BuildPayload, one JSON value written whole, the print encoding and fingerprint of a big piece).
+Now: a step also ends after `Companion.WARM_MS` (8 ms); `partAt(name)` between the export's parts; a unit per raid
+night; JSON writing, fingerprinting and print encoding (in 48 KiB chunks, the same string) let a step end as they go.
+Each step is noted in /gos debug spikes by the parts it made ("export warm-up step: loot book > JSON"), and a timer
+started by a tail call is named by the running timed call's file (`Spikes:Caller`). Left unpaced: each optional
+section's own builder (it runs under pcall, where Lua 5.1 cannot yield); the step's label names one if it is the next.

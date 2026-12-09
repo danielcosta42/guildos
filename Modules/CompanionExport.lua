@@ -136,8 +136,20 @@ end
 -- Written into one buffer and joined once (the 2.15.1 reload spike: the logout frame encodes the whole export, and
 -- the strings each level of a nested table made and joined again were about half of it).
 local concat = table.concat
+-- The warm-up's pace (see "The export kept ready" below), set while a warm-up step runs: `spend(n)` yields once the
+-- frame's units, or its time (WARM_MS), are spent; `phase` names the part of the export being made (/gos debug spikes).
+local spend, fresh
+local phase = "start"
+-- Every ENCODE_TICK values written, a big JSON value lets the warm-up's frame end (2.16.1-perf4: one value written in
+-- one go, a whole field of the export, held a frame for seconds on a big guild).
+local ENCODE_TICK = 2048
+local encodeTicks = 0
 local function encodeInto(buf, n, v)
     local t = type(v)
+    if spend then
+        encodeTicks = encodeTicks + 1
+        if encodeTicks >= ENCODE_TICK then encodeTicks = 0; spend(0) end
+    end
     if v == nil then n = n + 1; buf[n] = "null"; return n end
     if t == "boolean" then n = n + 1; buf[n] = v and "true" or "false"; return n end
     if t == "number" then n = n + 1; buf[n] = jsonNumber(v); return n end
@@ -181,11 +193,14 @@ end
 
 Companion.EncodeJson = encode
 
--- The warm-up's pace (see "The export kept ready" below): `work(n)` says n units of work were done, and inside the
--- warm-up's coroutine yields once the frame's units are spent. Anywhere else it does nothing.
-local spend, fresh
+-- `work(n)` says n units of work were done, and inside the warm-up's coroutine yields once the frame's units or time
+-- are spent. Anywhere else it does nothing. `partAt(name)`: the export's next part starts, a place to end the frame.
 local function work(n)
     if spend then spend(n) end
+end
+local function partAt(name)
+    phase = name
+    if spend then spend(0) end
 end
 -- Before a step of n units that cannot pause midway: in a frame of its own, when this one already did some work.
 local function ahead(n)
@@ -512,6 +527,7 @@ local function raidSessions()
 
     local sessions = {}
     for id, s in pairs(db.sessions or {}) do
+        work(Companion.SESSION_UNITS)
         local startTime = tonumber(s.startTime) or tonumber(id) or 0
         if startTime > 0 then
             local encounters = {}
@@ -1151,6 +1167,7 @@ function Companion:BuildPayload()
         type(exportLinks) == "table" and exportLinks or {}, GuildOS.db.members or {}) or nil
     exportTotals = {}
     local links, carriers, totals = exportLinks, exportCarriers, exportTotals
+    phase = "members"
     local n = GetNumGuildMembers() or 0
     for i = 1, n do
         local fullName, rankName, rankIndex, level, _, _, _, _, _, _, classFile =
@@ -1170,6 +1187,7 @@ function Companion:BuildPayload()
     end
     exportLinks, exportCarriers, exportTotals = nil, nil, nil
 
+    partAt("loot")
     local loot, whys = {}, 0
     if GuildOS.LootTracker then
         for _, e in ipairs(GuildOS.LootTracker:GetHistory(500) or {}) do
@@ -1197,6 +1215,7 @@ function Companion:BuildPayload()
         end
     end
 
+    partAt("raid nights")
     local sessions, deletedSessions = raidSessions()
 
     local payload = envelope(guildName, count, members)
@@ -1206,12 +1225,14 @@ function Companion:BuildPayload()
     payload.deletedSessions = deletedSessions
     payload.attendanceRules, payload.attendanceRulesAt = attendanceRules(sessions)
     -- v12, WoW: Forever only: absent where the module does not exist (issue #205).
+    partAt("journal")
     payload.journal = GuildOS.Journal and GuildOS:IsFeatureEnabled("journal")
         and optional("journal", GuildOS.Journal.ForExport, GuildOS.Journal) or nil
     -- v12: the guild's tabard as the game draws it, absent without one (issue #213). Not on TBC
     -- Anniversary, whose guilds the site's tabard contest is not for.
     payload.tabard = not GuildOS.Client.isAnniversary and optional("tabard", GuildOS.Compat.GuildTabard) or nil
     -- v12, WoW: Forever only: absent until the GM records it (issue #208).
+    partAt("founding")
     payload.founding = GuildOS.Founding and GuildOS:IsFeatureEnabled("founding")
         and optional("founding", GuildOS.Founding.ForExport, GuildOS.Founding) or nil
     -- v12, WoW: Forever only (issue #206): only from a client that has heard the guild's choice,
@@ -1222,31 +1243,39 @@ function Companion:BuildPayload()
         and { readyMinIlvl = GuildOS.Readiness:GetMinIlvl(), readyMinIlvlAt = GuildOS.db.settings.readyMinIlvlAt } or nil
     -- v13 (specs/071, guildos#245): who asked to join and what was decided. Optional: a bug in it must
     -- never keep the roster, the raids and the loot from going up.
+    partAt("join requests")
     payload.joinRequests = GuildOS.JoinRequests
         and optional("joinRequests", GuildOS.JoinRequests.ForExport, GuildOS.JoinRequests) or nil
     -- v15 (#295): points, wishlists, priorities, reserves and TMB lists. Never in the pack.
+    partAt("loot book")
     payload.lootBook = lootBook()
     payload.officerRanks = officerRanks()
     -- Within 16 (#347): the cores as the game has them. Never in the pack.
+    partAt("core receipt")
     payload.coreReceipt = GuildOS.IsFeatureEnabled ~= nil and GuildOS:IsFeatureEnabled("raids")
         and optional("coreReceipt", Companion.CoreReceipt) or nil
     -- Within 17 (#402, the site's specs/116): the disciplinary record, from an officer's client only.
     -- Additive: a reader from before never looks at it. Never in the pack.
+    partAt("discipline")
     payload.discipline = GuildOS.Discipline and optional("discipline", GuildOS.Discipline.ForExport, GuildOS.Discipline) or nil
     -- Within 17 (#437, the site's specs/119): Winter Veil's joins, leaves, wrapped globes (scene and note) and the
     -- request to open, while the site sends this year's event. Never a rarity: the site draws it. Additive: an older
     -- site ignores it.
+    partAt("veil")
     payload.veil = GuildOS.WinterVeil and optional("veil", GuildOS.WinterVeil.ForExport, GuildOS.WinterVeil) or nil
     -- Within 17 (#407): the guild's rules, from any client that holds them, with their stamp so the site
     -- keeps the newest whoever uploads last. Absent while the guild never wrote any. Never in the pack.
+    partAt("rules")
     payload.rules = GuildOS.GuildRules and optional("rules", GuildOS.GuildRules.ForExport, GuildOS.GuildRules) or nil
     -- Within 17 (#408, the site's guildos-web#616): the bans this guild shared with its alliance, from an
     -- officer's client only, newest first, withdrawn ones with `withdrawnAt`. Absent when the guild never
     -- shared any. Never in the pack.
+    partAt("ban shares")
     payload.banShares = GuildOS.BanList and GuildOS.BanList.ForExport
         and optional("banShares", GuildOS.BanList.ForExport, GuildOS.BanList) or nil
     -- Within 17 (specs/game-calendar-export): the game's calendar's guild events and their answers, WoW: Forever
     -- only, from what CalendarSnapshot read while the game could be asked. Never in the pack.
+    partAt("game calendar")
     payload.gameCalendar = GuildOS.CalendarSnapshot
         and optional("gameCalendar", GuildOS.CalendarSnapshot.ForExport, GuildOS.CalendarSnapshot) or nil
     return payload
@@ -1321,6 +1350,10 @@ Companion.WARM_DELAY = 30          -- seconds after login
 Companion.WARM_EVERY = 900         -- seconds between two warm-ups for members' own data (the most frequent change)
 Companion.WARM_SOON = 60           -- for a raid night, a loot record, the roster, the journal, a core, an event
 Companion.MEMBER_UNITS = 1 / 8     -- a member's line (its gear, professions and attendance: about 0.4 ms of Lua 5.1)
+Companion.SESSION_UNITS = 1 / 32   -- a raid night's line (its roll-up and its people)
+-- A warm-up frame also ends once it ran this long (2.16.1-perf4): units are an estimate, and a part of the export they
+-- did not count (a big guild's own data the tests have none of) held one frame for 2.6 s.
+Companion.WARM_MS = 8
 Companion.ENCODE_BYTES = 16 * 1024 -- JSON written, a unit
 Companion.HASH_BYTES = 64 * 1024   -- JSON fingerprinted, a unit
 Companion.PRINT_BYTES = 4 * 1024   -- compressed bytes encoded for print, a unit
@@ -1329,7 +1362,8 @@ Companion.DICT_BYTES = 12 * 1024   -- dictionary bytes read (the piece before), 
 Companion.WARM_LEVEL = 5
 -- compressedBytes: JSON bytes compressed outside the warm-up, all along; logoutBytes: of them, the last logout's;
 -- warmMaxUnits: the most units of warm-up work in one frame; warmRuns: warm-ups finished; pieces: the last export's.
-Companion.stats = { compressedBytes = 0, logoutBytes = 0, warmMaxUnits = 0, warmRuns = 0, pieces = 0, warmBytes = 0 }
+Companion.stats = { compressedBytes = 0, logoutBytes = 0, warmMaxUnits = 0, warmRuns = 0, pieces = 0, warmBytes = 0,
+    warmMaxMs = 0, warmMaxAt = nil }
 
 -- [fingerprint] = { prev = the fingerprint before it ("" for the first), piece = encoded for print }: the last
 -- export's pieces; `building`, those of the export a warm-up is making (a logout before it ends uses them).
@@ -1456,13 +1490,15 @@ function Companion.Fingerprint(s)
         h1 = ((h1 * 1048573 + w1) % P1 * 1048573 + w2) % P1
         h2 = ((h2 * 1048571 + w2) % P2 * 1048571 + w1) % P2
         i = i + 8
+        -- A long text lets the warm-up's frame end as it goes (2.16.1-perf4), a unit each HASH_BYTES.
+        if spend and (i - 1) % Companion.HASH_BYTES == 0 then work(1) end
     end
     while i <= n do
         local a = byte(s, i)
         h1, h2 = (h1 * 257 + a) % P1, (h2 * 263 + a) % P2
         i = i + 1
     end
-    work(n / Companion.HASH_BYTES)
+    work((n % Companion.HASH_BYTES) / Companion.HASH_BYTES)
     return string.format("%x.%x.%x", n, h1, h2)
 end
 
@@ -1487,6 +1523,25 @@ local function seed(LibDeflate)
     for fp, e in pairs(found) do if not pieces[fp] then pieces[fp] = e end end
 end
 
+-- `c` encoded for print, PRINT_CHUNK bytes at a time with the warm-up's pace between (2.16.1-perf4: one piece of a few
+-- megabytes was encoded in one go). Three bytes make four characters, so chunks of a multiple of three join into the
+-- same string as one call.
+Companion.PRINT_CHUNK = 48 * 1024
+local function printOf(LibDeflate, c)
+    local size = Companion.PRINT_CHUNK
+    if #c <= size then
+        work(#c / Companion.PRINT_BYTES)
+        return LibDeflate:EncodeForPrint(c)
+    end
+    local parts = {}
+    for i = 1, #c, size do
+        local part = c:sub(i, i + size - 1)
+        work(#part / Companion.PRINT_BYTES)
+        parts[#parts + 1] = LibDeflate:EncodeForPrint(part)
+    end
+    return table.concat(parts)
+end
+
 -- A piece of JSON after the one before it (`prevText`, nil for the first), compressed, padded and encoded for print:
 -- the kept one when a text of this fingerprint was compressed after the same piece before.
 local function pieceOf(LibDeflate, text, fp, prevText, prevFp, keep)
@@ -1499,14 +1554,16 @@ local function pieceOf(LibDeflate, text, fp, prevText, prevFp, keep)
         if prevText then
             local tail = #prevText > Companion.DICT_MAX and prevText:sub(-Companion.DICT_MAX) or prevText
             ahead(#tail / Companion.DICT_BYTES)
+            phase = "dictionary"
             dict = LibDeflate:CreateDictionary(tail, #tail, LibDeflate:Adler32(tail))
             work(#tail / Companion.DICT_BYTES)
         end
         local level = spend and Companion.WARM_LEVEL or 9
+        phase = "deflate " .. #text
         local c = LibDeflate:CompressDeflateOpen(text, { level = level }, dict)
+        phase = "print"
         c = c .. string.rep(LibDeflate.DEFLATE_EMPTY, #c % 3)
-        work(#c / Companion.PRINT_BYTES)
-        kept = { prev = prevFp, piece = LibDeflate:EncodeForPrint(c) }
+        kept = { prev = prevFp, piece = printOf(LibDeflate, c) }
     end
     keep[fp] = kept
     return kept.piece
@@ -1517,13 +1574,16 @@ function Companion.Wire(payload)
     local LibDeflate = LibStub and LibStub("LibDeflate", true)
     if not (LibDeflate and LibDeflate.CompressDeflateOpen) then return onTheWire(payload) end
     seed(LibDeflate)
+    phase = "JSON"
     local texts = Companion.CutJson(payload)
+    phase = "compression"
     local keep, out, fps, lens = {}, {}, {}, {}
     if spend then building = keep end
     local known = {}
     for i, text in ipairs(texts) do
         -- A piece of JSON this session already made has its fingerprint kept by its text (one string in Lua: the
         -- lookup costs nothing); hashing the whole export again was a third of the /reload's logout frame.
+        phase = "fingerprint"
         fps[i] = textFps[text] or Companion.Fingerprint(text)
         known[text] = fps[i]
         out[i] = pieceOf(LibDeflate, text, fps[i], texts[i - 1], fps[i - 1] or "", keep)
@@ -1547,9 +1607,10 @@ end
 
 -- The warm-up: Build in a coroutine, WARM_UNITS units a frame.
 local warm = { co = nil, left = 0, at = nil }
+local clock = debugprofilestop
 local function spendWarm(n)
     warm.left = warm.left - n
-    if warm.left <= 0 then coroutine.yield() end
+    if warm.left <= 0 or (warm.t0 and clock() - warm.t0 > Companion.WARM_MS) then coroutine.yield() end
 end
 local function freshWarm(n)
     if warm.left < Companion.WARM_UNITS and warm.left < n then coroutine.yield() end
@@ -1607,6 +1668,7 @@ local function startWarm()
     warm.at, warm.roster, warm.dirty = time(), GetNumGuildMembers() or 0, nil
     warm.journal = #((GuildOS.db.journal and GuildOS.db.journal.entries) or {})
     warm.sig = dataSig()
+    phase = "start"
     warm.co = coroutine.create(function()
         local text, _, payload = Companion:Build()
         if type(text) ~= "string" then return end
@@ -1623,11 +1685,22 @@ warmStep = function()
     if GuildOS:InCombat() then return GuildOS.Compat.After(1, warmStep) end
     local LibDeflate = LibStub and LibStub("LibDeflate", true)
     warm.left = Companion.WARM_UNITS
+    warm.t0 = clock and clock() or nil
+    local from = phase
     spend, fresh = spendWarm, freshWarm
     if LibDeflate then LibDeflate._pace = paceWarm end
     local ok, err = coroutine.resume(co)
     if LibDeflate then LibDeflate._pace = nil end
     spend, fresh = nil, nil
+    -- The step's own row in /gos debug spikes, by the parts of the export it made.
+    local S = GuildOS.Spikes
+    if warm.t0 and S and S.active then
+        S:Note("export warm-up step: " .. from .. (phase ~= from and (" > " .. phase) or ""), clock() - warm.t0)
+    end
+    if warm.t0 then
+        local ms = clock() - warm.t0
+        if ms > Companion.stats.warmMaxMs then Companion.stats.warmMaxMs, Companion.stats.warmMaxAt = ms, from .. " > " .. phase end
+    end
     local used = Companion.WARM_UNITS - warm.left
     if used > Companion.stats.warmMaxUnits then Companion.stats.warmMaxUnits = used end
     if not ok then GuildOS:RecordError("export warm-up: " .. tostring(err)) end
@@ -1819,12 +1892,12 @@ writer:SetScript("OnEvent", function(_, event)
     -- The queue of a character with no guild: its own string, for the companion to take to the site.
     -- Its own pcall, and first: nothing about it may keep the export from being written.
     if GuildOS.JoinRequests and GuildOS.JoinRequests.WriteWire then pcall(GuildOS.JoinRequests.WriteWire, GuildOS.JoinRequests) end
-    local clock = debugprofilestop
-    local t0 = clock and clock()
+    local logoutClock = debugprofilestop
+    local t0 = logoutClock and logoutClock()
     local path
     if Companion:IsEnabled() then path = writeExport() else writePack(); path = "pack" end
     -- How long this frame took and what it wrote, for /gos debug spikes after the /reload (no addon runs after the
     -- logout to time it).
     GuildOSDB.__lastLogoutPath = path
-    if t0 then GuildOSDB.__lastLogoutMs = math.floor((clock() - t0) * 10 + 0.5) / 10 end
+    if t0 then GuildOSDB.__lastLogoutMs = math.floor((logoutClock() - t0) * 10 + 0.5) / 10 end
 end)

@@ -20,7 +20,7 @@ local L = GuildOS.L
 local HELP_HEADER_COLOR = "|cff00CCFF"   -- section headers
 local HELP_CMD_COLOR    = "|cffFFD700"   -- command verbs (addon gold)
 -- The diagnostics under /gos debug, as the help lists them (audit B22).
-local DEBUG_VERBS = { "selftest", "errors", "perf [reset]", "mem [rate]", "probe [chat | channel | invite]", "scan", "mergeraids" }
+local DEBUG_VERBS = { "selftest", "errors", "perf [reset]", "mem [rate]", "svsize", "spikes [off | reset]", "probe [chat | channel | invite]", "scan", "mergeraids" }
 
 -- /gos debug mem (memory audit): Guild OS's memory as the client counts it, before and after a full garbage
 -- collection, the frames it made this session (GuildOS.framesMade, Core/Core.lua: the client never frees one, so a
@@ -61,6 +61,52 @@ function GuildOS:PrintMemoryReport()
     GuildOS:Print(string.format(L["Guild databases in the saved variables: %d."], dbs))
     GuildOS:Print(string.format(L["All of them: about %.1f MB in the saved variables (Settings › Data and support lists them)."],
         total / (1024 * 1024)))
+end
+
+-- /gos debug svsize (2.16.0-perf3): about how many bytes each key takes in the SavedVariables file
+-- (GuildOS.EstimateBytes), the account's keys and this guild's database key by key, another guild's database as one;
+-- the biggest SVSIZE_SHOWN of them and the total. Measured a key a frame: a big guild's file is megabytes, and
+-- walking it in one go would be the very spike this looks for.
+GuildOS.SVSIZE_SHOWN = 15
+function GuildOS:PrintSVSize(done)
+    local root = GuildOSDB
+    if type(root) ~= "table" then return end
+    local jobs, rows = {}, {}
+    for k, v in pairs(root) do
+        if k == self.guildKey and type(v) == "table" then
+            for k2, v2 in pairs(v) do jobs[#jobs + 1] = { tostring(k) .. "." .. tostring(k2), v2 } end
+        elseif GuildOS.IsGuildDBKey(k, v) then
+            jobs[#jobs + 1] = { tostring(k) .. " (another guild's database)", v }
+        else
+            jobs[#jobs + 1] = { tostring(k), v }
+        end
+    end
+    local i, total = 0, 0
+    local function size(v)
+        local t = type(v)
+        if t == "table" then return GuildOS.EstimateBytes(v) end
+        if t == "string" then return #v + 4 end
+        return 10
+    end
+    local function step()
+        i = i + 1
+        local job = jobs[i]
+        if job then
+            local b = size(job[2]) + #job[1] + 7
+            total = total + b
+            rows[#rows + 1] = { job[1], b }
+            return GuildOS.Compat.After(0, step)
+        end
+        table.sort(rows, function(a, b) return a[2] > b[2] end)
+        GuildOS:Print(string.format("SavedVariables (GuildOSDB): about %.2f MB in %d keys. The biggest:",
+            total / (1024 * 1024), #rows))
+        for n = 1, math.min(GuildOS.SVSIZE_SHOWN, #rows) do
+            GuildOS:Print(string.format("  %8.1f KB  %s", rows[n][2] / 1024, rows[n][1]))
+        end
+        if done then done(rows, total) end
+    end
+    GuildOS:Print("Measuring the saved variables, a key a frame...")
+    GuildOS.Compat.After(0, step)
 end
 
 -- /gos debug mem rate (memory audit, third pass: memoria.md): how fast Guild OS allocates, as the client counts it,
@@ -406,6 +452,8 @@ local function handleCommand(msg)
         GuildOS:PrintMemoryRate()
     elseif msg == "debug mem who" then
         GuildOS:PrintMemoryRate(nil, true)
+    elseif msg == "debug svsize" then
+        GuildOS:PrintSVSize()
     elseif msg == "debug spikes" or msg:match("^debug spikes%s") then
         -- The five slowest GuildOS calls this session (Core/Spikes.lua): on when typed, listed when typed again.
         if GuildOS.Spikes then GuildOS.Spikes:Command(msg:match("^debug spikes%s+(%S+)")) end

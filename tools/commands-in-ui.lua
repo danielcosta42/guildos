@@ -145,6 +145,7 @@ local CHAT_ONLY = {
   ["debug mem rate"] = "debug: Guild OS's allocation over 10 s, printed (memory audit, third pass)",
   ["debug mem who"] = "debug: the same window, every file that allocated in it, printed (issue #501)",
   ["debug spikes"] = "debug: the five slowest GuildOS calls this session, printed (the 2.15.1 reload spike)",
+  ["debug svsize"] = "debug: about how many bytes each SavedVariables key takes, printed (2.16.0-perf3)",
   altlimit = "an audit printed in chat, as GRM's /grm altlimit (issue #424)",
   ["myalts reset"] = "forgets the login prompt's answers; Detect my alts on one's sheet asks whatever was answered (#449)",
   ["debug attune"] = "debug: the attunement quests, one by one", ["debug dumpquests"] = "debug: a quest-id dump",

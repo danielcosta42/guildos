@@ -181,3 +181,4 @@ background("founding",          L["Founding"],           L["The guild's founding
 
 -- The TOC's last file: the addon's files are loaded (issue #484, /gos debug perf's "boot files"; Core/Config.lua).
 GuildOS._loadEnd = debugprofilestop and debugprofilestop() or nil
+GuildOS._loadEndKB = collectgarbage and collectgarbage("count") or nil

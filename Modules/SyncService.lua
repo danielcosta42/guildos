@@ -18,6 +18,7 @@
 -- Addresses ADR-0010 (central type inventory) and ADR-0012 (protocol
 -- versioning) for all *new* domains.
 ----------------------------------------------------------------------
+local C_Timer = GuildOS.Timer or C_Timer   -- timed by /gos debug spikes (Core/Core.lua)
 local SyncService = {}
 GuildOS.SyncService = SyncService
 

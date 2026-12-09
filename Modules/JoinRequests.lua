@@ -12,6 +12,7 @@
 -- Nothing from the site is believed blindly: names and notes are inert, one line and cut by character;
 -- class, level and role are closed sets.
 ----------------------------------------------------------------------
+local C_Timer = GuildOS.Timer or C_Timer   -- timed by /gos debug spikes (Core/Core.lua)
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local JR = {}
 GuildOS.JoinRequests = JR

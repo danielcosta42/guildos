@@ -4,6 +4,7 @@
 -- guild-wide enchant audit. Visual layout only — data comes from
 -- GuildOS.AttunementTracker and GuildOS.GearAudit (Rule 3 / Rule 10).
 ----------------------------------------------------------------------
+local C_Timer = GuildOS.Timer or C_Timer   -- timed by /gos debug spikes (Core/Core.lua)
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local C = GuildOS.Colors
 local L = GuildOS.L

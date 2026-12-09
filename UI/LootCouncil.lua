@@ -7,6 +7,7 @@
 -- LootCouncil method (Rule 10).
 ----------------------------------------------------------------------
 -- Not on retail, which has no master looter and no such vote (the module is absent there).
+local C_Timer = GuildOS.Timer or C_Timer   -- timed by /gos debug spikes (Core/Core.lua)
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 if not GuildOS.LootCouncil then return end
 
