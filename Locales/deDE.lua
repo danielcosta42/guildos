@@ -5554,3 +5554,11 @@ L["Offline: %s"] = "Offline: %s"
 L["Declined: %s"] = "Abgelehnt: %s"
 L["In another group: %s"] = "In einer anderen Gruppe: %s"
 L["Not found: %s"] = "Nicht gefunden: %s"
+
+-- Core/Spikes.lua (/gos debug spikes)
+L["Spike recorder off."] = "Spitzen-Rekorder aus."
+L["The game does not give this client a precise clock: no spike recorder here."] = "Das Spiel gibt diesem Client keine genaue Uhr: hier kein Spitzen-Rekorder."
+L["Spike recorder on for this session: type /gos debug spikes again to see GuildOS's 5 slowest calls."] = "Spitzen-Rekorder für diese Sitzung an: tippe erneut /gos debug spikes, um die 5 langsamsten Aufrufe von GuildOS zu sehen."
+L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "Die langsamsten Aufrufe von GuildOS seit Start des Rekorders (ms, was, vor Sekunden):"
+L["Nothing over 1 ms yet."] = "Noch nichts über 1 ms."
+L["Last logout or /reload: the companion export took %.0f ms."] = "Letztes Ausloggen oder /reload: der Companion-Export brauchte %.0f ms."

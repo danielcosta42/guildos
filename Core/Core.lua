@@ -41,7 +41,11 @@ GuildOS._FramesBy = framesBy
 function GuildOS.CountedCreateFrame(...)
     GuildOS.framesMade = GuildOS.framesMade + 1
     local f = _G.CreateFrame(...)
-    if f then framesBy[f] = GuildOS._CallerLabel(2) or false end
+    if f then
+        framesBy[f] = GuildOS._CallerLabel(2) or false
+        local S = rawget(GuildOS, "Spikes")
+        if S and S.active then S:OnFrameMade(f, framesBy[f] or "?") end
+    end
     return f
 end
 local CreateFrame = GuildOS.CountedCreateFrame
@@ -1935,6 +1939,17 @@ end
 function Perf:Reset()
     local boot = GuildOS.State.perf and GuildOS.State.perf.boot
     GuildOS.State.perf = { rows = {}, since = GetTime(), boot = boot }
+end
+
+-- The `n` slowest boot rows (default 3), as { label, ms }: /gos debug spikes lists them under its own.
+function Perf:BootRows(n)
+    local st, list = GuildOS.State.perf, {}
+    for label, row in pairs(st and st.boot or {}) do
+        if type(row) == "table" and tonumber(row.max) then list[#list + 1] = { label = tostring(label), ms = row.max } end
+    end
+    table.sort(list, function(a, b) return a.ms > b.ms end)
+    for i = (n or 3) + 1, #list do list[i] = nil end
+    return list
 end
 
 -- The boot rows, slowest first, BOOT_SHOWN of them: the whole load first ("boot files", "boot PLAYER_LOGIN").

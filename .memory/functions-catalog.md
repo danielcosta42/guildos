@@ -1483,3 +1483,6 @@ Atlases are named by ELEMENT (`UI-Frame-Metal-CornerTopLeft`); Forever resolves 
 | `Points:AdjustCounter(a, key, delta, reason)` / `:CounterLog(a, limit)` | An officer's +1 adjustment (never below 0, ±100), told as a `cdelta` with its reason; the counter's history (`pool.clog`, never in a snapshot) |
 | `LootMaster:PlusLine(winner, sorted, rule)` | `[+1] X wins (+1: 0) over Y (+1: 2)` under the winner line |
 | `LootMaster:MlDraws()` / `:RollRange(r, place, mlDraws)` / `:WaitingRolls()` | The `mlDrawsRolls` loot setting (old way, `DRAW|sid` before ASK); the /roll range a click rolls (1-100, 1-99, nil); answers still waiting for their /roll line (3 s grace after the time, ranked last of their answer, "no roll seen") |
+| `Spikes:Command(arg)` / `:Top()` / `:Lines()` / `.Timed(label, fn)` | `/gos debug spikes [off|reset]`: on for the session when typed, the five slowest GuildOS calls (frames' OnEvent/OnUpdate, Compat timers and tickers) when typed again, with the boot rows and the last logout's export ms |
+| `RaidTracker:TotalsChanged()` | Drops the frame's kept lockout counts (GetTotalSessions / GetTotal25ManSessions / GetMissedStreak's recent nights); called wherever the sessions change |
+| `Perf:BootRows(n)` | The n slowest boot rows as `{ label, ms }` |

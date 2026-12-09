@@ -244,6 +244,9 @@ function ALLOC_HARNESS(H)
     return { calls = calls / minutes, onUpdates = onUpdates / minutes, perFrame = total / simFrames, max = math.max(maxAll, WORST), maxWhat = WORST > maxAll and ("frame of " .. WORST_AT) or maxWhat }
   end
 
+  -- /gos debug spikes (Core/Spikes.lua) on for the whole run: what it adds is counted in every stretch below.
+  local SP = GuildOS.Spikes
+  SP:Command()
   local closed = stretch("idle, window closed", H.SC.idle, MINUTES)
   -- the raid in combat, the window closed (goActive opens it on the Hall: closed again before the count)
   pcall(H.goActive)
@@ -285,6 +288,21 @@ function ALLOC_HARNESS(H)
     "the raid with the window closed makes %d calls into the client a minute, budget %d", raidClosed.calls, RAID_CALLS))
   gate(closed.onUpdates == 0 and raidClosed.onUpdates == 0 and after.onUpdates == 0, string.format(
     "OnUpdates run while the window is closed: %d / %d / %d a minute", closed.onUpdates, raidClosed.onUpdates, after.onUpdates))
+  -- The recorder kept the slowest calls, slowest first, each named by its file and event or timer, and says them.
+  local top = SP:Top()
+  local lines = SP:Lines()
+  print("session-perf: /gos debug spikes says:")
+  for _, l in ipairs(lines) do print("  " .. l) end
+  gate(#top > 0 and #top <= SP.KEEP and (#top < 2 or top[1][1] >= top[2][1]) and type(top[1][2]) == "string"
+    and top[1][2]:find("%.lua") == nil and #lines > #top,
+    "the spike recorder keeps at most five calls, slowest first, named by file and event or timer")
+  local f, seen = CreateFrame("Frame"), false
+  f:SetScript("OnEvent", function() seen = true end)
+  SP:_Watch(f, "Test/Frame")
+  f:GetScript("OnEvent")(f, "TEST_EVENT")
+  gate(seen, "a watched frame's handler still runs")
+  SP:Command("off")
+  gate(not SP.active, "/gos debug spikes off stops it")
   local errs = H.errors()
   print(string.format("session-perf: %d handler errors under the stub", #errs))
   os.exit(failed and 1 or 0)
