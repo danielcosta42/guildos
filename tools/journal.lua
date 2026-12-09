@@ -207,6 +207,9 @@ check(firsts[2].name == "Ruins of Lordaeron", "named by the catalogue, not by wh
 check(#firsts[2].who == 2, "with everyone who cleared it within two minutes: " .. table.concat(firsts[2].who, ","))
 local mine = J:Mine()
 check(#mine == 2 and mine[1].id == "c2", "my own entries, newest first")
+local own = J:OwnClears()
+check(own and #own == 1 and own[1].id == "c1" and own[1].type == "dungeon.clear" and own[1].data.runId == "r",
+  "the pack's clears: mine alone, and no level (guildos.me #938)")
 local week = J:ThisWeek(NOW)
 check(week.clears == 1 and week.milestones == 2 and week.members == 2, "the week: two clients, one run, as guildos.me counts it; two milestones by two members")
 check(J:IsFirstClear(G.db.journal.entries[2]), "my group's clear is the first")
