@@ -3,10 +3,8 @@
 -- What's new opens with them at the first login with this version (Modules/Onboarding.lua).
 ----------------------------------------------------------------------
 GuildOS.RELEASE_NOTES = {
-    version = "2.15.2",
+    version = "2.16.0",
     lines = {
-        "/reload and logout no longer freeze for most of a second in big guilds (the companion export at logout is up to 6x faster)",
-        "The Raids tab opens without a multi-second freeze in guilds with many raid nights",
-        "New /gos debug spikes: records GuildOS's 5 slowest calls this session, to tell us exactly what stutters"
+        "Cores: an \"Invite all\" button on a core's roster invites its online members and the night's guests, converts to a raid and puts everyone into the groups set in Raid Tools (or the site's plan)"
     },
 }
