@@ -167,7 +167,7 @@ REALM, NORM = "Firemaw", nil
 
 -- ── 4. Addon messages: mine skipped, everybody else's read and stored ───
 local decoded = 0
-LibStub("LibDeflate").DecodeForWoWAddonChannel = function() decoded = decoded + 1; return nil end
+LibStub("GuildOS-LibDeflate").DecodeForWoWAddonChannel = function() decoded = decoded + 1; return nil end
 local CS = GuildOS.CommSystem
 CS.pendingMessages = CS.pendingMessages or {}
 local function reads(sender)

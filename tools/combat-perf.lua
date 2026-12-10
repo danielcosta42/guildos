@@ -127,7 +127,7 @@ function ALLOC_BEFORE_LOGIN()
   wmf:Hide()
   -- The inbox: the site's guild block (the reporter publishes only their own character: the guild's block is
   -- what the site sends every member), and in the raid variants a raid this player owns that starts now.
-  local LD = LibStub("LibDeflate")
+  local LD = LibStub("GuildOS-LibDeflate")
   local enc = GuildOS.Companion.EncodeJson
   local function pack(prefix, t) return prefix .. ":" .. LD:EncodeForPrint(LD:CompressDeflate(enc(t))) end
   local now = GetServerTime()
@@ -409,7 +409,7 @@ function ALLOC_HARNESS(H)
       BUILD = string.format("Companion:Build %.1f ms (BuildPayload %.1f ms), %.0f KB garbage, %d members, %d characters on the wire",
         ms(dt), ms(dp), kb, tonumber(count) or 0, type(text) == "string" and #text or 0)
       -- Where the time goes: the JSON, the deflate at the export's level 9, and at lower levels for comparison.
-      local LD = LibStub("LibDeflate")
+      local LD = LibStub("GuildOS-LibDeflate")
       local t2 = clockNow()
       local json = co.EncodeJson(payload)
       local dj = clockNow() - t2

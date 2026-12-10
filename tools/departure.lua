@@ -107,8 +107,8 @@ local function copy(v)
   return out
 end
 LibStub("GuildOS-LibSerialize").Deserialize = function(_, s) if store[s] then return true, copy(store[s]) end return false end
-LibStub("LibDeflate").DecodeForWoWAddonChannel = function(_, s) return s end
-LibStub("LibDeflate").DecompressDeflate = function(_, s) return s end
+LibStub("GuildOS-LibDeflate").DecodeForWoWAddonChannel = function(_, s) return s end
+LibStub("GuildOS-LibDeflate").DecompressDeflate = function(_, s) return s end
 
 GuildOS = { L = setmetatable({}, { __index = function(_, k) return k end }), VERSION = "test" }
 dofile(ADDON .. "/Core/Core.lua")

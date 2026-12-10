@@ -43,7 +43,7 @@ local seen = {}               -- what each consumer saw
 local reads = 0
 
 function ALLOC_BEFORE_LOGIN()
-  local LD = LibStub("LibDeflate")
+  local LD = LibStub("GuildOS-LibDeflate")
   local enc = GuildOS.Companion.EncodeJson
   local function pack(prefix, t) return prefix .. ":" .. LD:EncodeForPrint(LD:CompressDeflate(enc(t))) end
   local now = GetServerTime()

@@ -625,7 +625,7 @@ local hashOf = setmetatable({}, { __mode = "k" })   -- [recipe list] = { h = its
 
 -- LibDeflate's Adler-32; the same sum in plain Lua where the library is not there (a test's stub).
 local function adler32(str)
-    local LD = LibStub and LibStub("LibDeflate", true)
+    local LD = LibStub and LibStub("GuildOS-LibDeflate", true)
     if LD and LD.Adler32 then return LD:Adler32(str) end
     local a, b = 1, 0
     for i = 1, #str do

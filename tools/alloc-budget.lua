@@ -549,6 +549,8 @@ for _, f in ipairs(tocFiles()) do
   check(chunk ~= nil, "load " .. f .. ": " .. tostring(err))
   local ok, e = pcall(chunk, "GuildOS", {})
   check(ok, "run " .. f .. ": " .. tostring(e))
+  -- tools/sv-size.lua: another addon's library in place between two files, as one loaded before Guild OS.
+  if ALLOC_AFTER_FILE then ALLOC_AFTER_FILE(f) end
 end
 -- tools/inbox-perf.lua puts the companion's Inbox.lua in place here, as the client loads it with the addon.
 if ALLOC_BEFORE_LOGIN then ALLOC_BEFORE_LOGIN() end

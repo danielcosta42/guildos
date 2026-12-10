@@ -92,7 +92,11 @@ do
   local _VERSION = "1.0.2-release"
 
   -- When MAJOR is changed, I should name it as LibDeflate2
-  local _MAJOR = "LibDeflate"
+  -- Guild OS (2.16.2-perf5): its own name, like its LibSerialize. This copy has Guild OS's additions
+  -- (CompressDeflateOpen, the _pace hook); under the shared name an addon that loads first with the official
+  -- 1.0.2 (the same minor) kept it, and Guild OS compressed with the official copy, unpaced: the companion export's
+  -- warm-up fell back to a whole level-9 compression in one frame (2.6 s on a guild of ~960).
+  local _MAJOR = "GuildOS-LibDeflate"
 
   -- Update this whenever a new version, for LibStub version registration.
   -- 0 : v0.x

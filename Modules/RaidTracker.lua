@@ -1586,7 +1586,7 @@ function RaidTracker:BroadcastRaidData(ifChanged)
         or LibSerialize:Serialize(payload)
     local hash
     if type(serialized) == "string" then
-        local LD = LibStub("LibDeflate", true)
+        local LD = LibStub("GuildOS-LibDeflate", true)
         hash = #serialized .. ":" .. tostring((LD and LD.Adler32) and LD:Adler32(serialized) or serialized)
     end
     if ifChanged and hash and hash == self._lastSentHash then

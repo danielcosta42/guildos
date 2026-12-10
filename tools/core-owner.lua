@@ -575,7 +575,7 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   -- this client received it: a code an officer copies now and pastes links the guild again.
   local again = { fmt = "GOSCORE1", v = 1, guild = "Nucleo BR", realm = "Firemaw", unlinked = 0, at = GuildOS.db.discordAt,
     cores = { alfa() } }
-  local LD = LibStub("LibDeflate")
+  local LD = LibStub("GuildOS-LibDeflate")
   local n2 = GuildOS.CompanionImport:Load("GOSCORE1:" .. LD:EncodeForPrint(LD:CompressDeflate(GuildOS.Companion.EncodeJson(again))))
   check(n2 == 1 and CM:IsLinked() and CM:IsFromDiscord("Núcleo Alfa"), G("a fresh copy of the same cores, pasted, links it again"))
   check(not CM:IsLinkQuiet(), G("and is fresh"))

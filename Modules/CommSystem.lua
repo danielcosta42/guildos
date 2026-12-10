@@ -9,7 +9,7 @@ GuildOS.CommSystem = CommSystem
 local L = GuildOS.L
 
 local LibSerialize = LibStub("GuildOS-LibSerialize")
-local LibDeflate = LibStub("LibDeflate")
+local LibDeflate = LibStub("GuildOS-LibDeflate")
 
 -- Message types
 CommSystem.MSG_TYPES = {

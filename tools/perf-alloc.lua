@@ -89,7 +89,7 @@ local registry = {}
 LibStub = setmetatable({ NewLibrary = function(_, n) registry[n] = registry[n] or {}; return registry[n] end,
   GetLibrary = function(_, n) return registry[n] end },
   { __call = function(_, n) registry[n] = registry[n] or {}; return registry[n] end })
-local LD = LibStub("LibDeflate")
+local LD = LibStub("GuildOS-LibDeflate")
 LD.DecodeForWoWAddonChannel = function(_, s) return s end
 LD.DecompressDeflate = function(_, s) return s end
 local LS = LibStub("GuildOS-LibSerialize")

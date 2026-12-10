@@ -50,7 +50,7 @@ local clockNow = os.clock
 local CLASSES = { "WARRIOR", "MAGE", "PRIEST", "ROGUE", "DRUID", "HUNTER", "WARLOCK", "PALADIN", "SHAMAN" }
 local SLOTS = { "TANK", "HEALER", "MELEE", "RANGED" }
 local function buildInbox()
-  local LD = LibStub("LibDeflate")
+  local LD = LibStub("GuildOS-LibDeflate")
   local enc = GuildOS.Companion.EncodeJson
   local function pack(prefix, t) return prefix .. ":" .. LD:EncodeForPrint(LD:CompressDeflate(enc(t))) end
   local now = GetServerTime()
@@ -153,7 +153,7 @@ end
 
 -- ── Counting ─────────────────────────────────────────────────────────────
 local function wrapDecodes()
-  local LD = LibStub("LibDeflate")
+  local LD = LibStub("GuildOS-LibDeflate")
   local decode = LD.DecodeForPrint
   LD.DecodeForPrint = function(self, body, ...)
     local t0 = clockNow()

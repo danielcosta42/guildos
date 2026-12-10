@@ -156,7 +156,7 @@ function UnitName(unit) if unit == "party1" then return "Ann", nil end return re
 -- The real compression, for the bytes.
 dofile(ADDON .. "/Libs/LibStub.lua")
 dofile(ADDON .. "/Libs/LibDeflate.lua")
-local LD = LibStub("LibDeflate")
+local LD = LibStub("GuildOS-LibDeflate")
 local function wireBytes(code, line)
   return #("S:" .. LD:EncodeForWoWAddonChannel(LD:CompressDeflate(code .. ":" .. line)))
 end
