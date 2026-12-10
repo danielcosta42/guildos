@@ -308,10 +308,7 @@ function Calendar:GetComposition(e)
     end
     local answers
     if self:IsWebEvent(e) then
-        answers = self:WebSignups(e)
-        for _, r in pairs(e.rsvps or {}) do
-            if r.ally then answers[#answers + 1] = r end
-        end
+        answers = self:WebAnswers(e)   -- one answer per person, the site's first
     else
         answers = e and e.rsvps or {}
     end
@@ -655,6 +652,38 @@ end
 --- The site's answers on a web raid, cleaned; an empty list for any other event.
 function Calendar:WebSignups(e)
     return self:IsWebEvent(e) and cleanWebSignups(e.signups) or {}
+end
+
+-- Who a signup is, for telling one person on two lists apart from two people: the calendar's key of
+-- the name (its realm, or this client's where it has none, as every answer is filed), lower case.
+-- nil for no name.
+function Calendar.SignupKey(name)
+    if type(name) ~= "string" or name == "" then return nil end
+    local key = keyOf(name)
+    return key and key:lower() or nil
+end
+
+-- A web raid's answers: the site's, then each allied seat (`rsvps` marked ally) that is not somebody
+-- already on the site's list. One person on both lists is one answer, the site's, so nobody is shown
+-- or counted twice. `goingOnly`: only the allied seats coming. An empty list for any other event.
+function Calendar:WebAnswers(e, goingOnly)
+    local answers = self:WebSignups(e)
+    if not self:IsWebEvent(e) then return answers end
+    local seen = {}
+    for _, s in ipairs(answers) do
+        local k = Calendar.SignupKey(s.name)
+        if k then seen[k] = true end
+    end
+    for key, r in pairs(e.rsvps or {}) do
+        if type(r) == "table" and r.ally and (not goingOnly or r.status == "yes") then
+            local k = Calendar.SignupKey(type(r.name) == "string" and r.name ~= "" and r.name or key)
+            if not (k and seen[k]) then
+                if k then seen[k] = true end
+                answers[#answers + 1] = r
+            end
+        end
+    end
+    return answers
 end
 
 -- The site's answers grouped the way the raid's Discord post groups them: late is coming, somebody
