@@ -21,7 +21,7 @@ GuildOS.ADDON_NAME        = "GuildOS"
 GuildOS.NAMESPACE         = "GuildOS"
 
 -- ── Version ───────────────────────────────────────────────────────
-GuildOS.VERSION           = "2.16.4"  -- kept in sync with GuildOS.toc by the release workflow
+GuildOS.VERSION           = "2.16.5"  -- kept in sync with GuildOS.toc by the release workflow
 GuildOS.COMM_VERSION      = 1
 
 -- ── SavedVariables ────────────────────────────────────────────────
