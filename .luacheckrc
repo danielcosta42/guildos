@@ -303,6 +303,7 @@ read_globals = {
     "debugstack",          -- start-up isolation keeps the stack (Core.lua RunStartup)
     "geterrorhandler",     -- and hands it to the client's handler in debug mode
     "StaticPopup_Show",
+    "StaticPopup_Visible", "StaticPopup_Hide",   -- only Compat.HideChannelPasswordBox, for a hidden channel of ours (#564)
 
     -- WoW API: Instance & Raid
     "GetInstanceInfo",

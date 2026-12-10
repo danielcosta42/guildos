@@ -656,12 +656,14 @@ function GuildOS:ArmChannelGate()
     end
     f:SetScript("OnEvent", function(_, event) GuildOS:SafeCall(GuildOS._OnChannelGateEvent, GuildOS, event) end)
     self:WatchChannelOrder()
+    self:WatchChannelPasswords()
 end
 
 -- For /gos debug and the tests: where the gate stands.
 function GuildOS:ChannelGateState()
     return { armed = chan.armed, open = chan.open, held = #chan.queue, swaps = chan.swaps or 0,
-             reorderPending = chan.reorderTimer and true or false, reorderOff = chan.reorderOff and true or false }
+             reorderPending = chan.reorderTimer and true or false, reorderOff = chan.reorderOff and true or false,
+             passwordBoxes = chan.passwordBoxes or 0 }
 end
 
 ----------------------------------------------------------------------
@@ -688,6 +690,58 @@ function GuildOS:IsOwnHiddenChannel(name)
     if self:OwnChannels()[low] then return true end
     local ok, mine = pcall(self.HiddenChannels, self)
     return ok and type(mine) == "table" and mine[low] == true
+end
+
+-- The game's password box for a hidden channel of ours (#564). A join of the family's or the alliance's channel with a
+-- key that is no longer the channel's (a rotated key, an officer's relay older than the channel, another code), or the
+-- game rejoining such a channel by itself, can make the client fire CHANNEL_PASSWORD_REQUEST and show its own box
+-- asking the player for the channel's password: a box the player never asked for, about a channel they cannot see,
+-- whose OK would join it as a saved channel. For a channel of ours (IsOwnHiddenChannel, or the family's or the
+-- alliance's exact shape) the box is closed at once (the game's handler may run before or after ours, so a frame
+-- later too), and the owner takes it as a refused key: said once, not joined again until the key changes or the
+-- player asks, and a fresh key asked of the guild. A player's own channel keeps its box. The password is never read
+-- or printed.
+function GuildOS:IsHiddenChannelName(name)
+    if not self:IsOwnHiddenChannel(name) then
+        local F, A = rawget(self, "Family"), rawget(self, "AllianceLink")
+        if not ((F and F.IsChannelShape and F.IsChannelShape(name))
+                or (A and A.IsChannelShape and A.IsChannelShape(name))) then
+            return false
+        end
+    end
+    return true
+end
+
+function GuildOS:_OnChannelPasswordRequest(name)
+    if type(name) ~= "string" or name == "" or self.Compat.IsSecret(name) then return false end
+    name = name:match("^%d+%.%s*(.+)$") or name
+    if not self:IsHiddenChannelName(name) then return false end
+    chan.passwordBoxes = (chan.passwordBoxes or 0) + 1
+    self.Compat.HideChannelPasswordBox(name)
+    self.Compat.After(0, function() GuildOS.Compat.HideChannelPasswordBox(name) end)
+    local low = name:lower()
+    for _, key in ipairs({ "Family", "AllianceLink" }) do
+        local M = rawget(self, key)
+        if M and M.ChannelName and M._Refuse then
+            local okName, mine = pcall(M.ChannelName, M)
+            if okName and type(mine) == "string" and mine:lower() == low then
+                self:SafeCall(M._Refuse, M, mine, "WRONG_PASSWORD")
+                if M.Ask then self:SafeCall(M.Ask, M) end
+            end
+        end
+    end
+    return true
+end
+
+-- From ArmChannelGate: the watch on the game's password box. Once.
+function GuildOS:WatchChannelPasswords()
+    if chan.passwordFrame then return end
+    local f = CreateFrame("Frame")
+    chan.passwordFrame = f
+    self.Compat.RegisterEvent(f, "CHANNEL_PASSWORD_REQUEST", true)
+    f:SetScript("OnEvent", function(_, _, name)
+        GuildOS:SafeCall(GuildOS._OnChannelPasswordRequest, GuildOS, name)
+    end)
 end
 
 -- The swaps that put every channel of ours (`isOurs(name)`) after every channel that is not, for `list` as
