@@ -4844,7 +4844,6 @@ end
 -- What the client knows of an item when it is announced, for the rule's exceptions: its id, quality,
 -- class and how it binds, the loot threshold of the loot settings, the raid it is in and, while the
 -- item is in the open loot window of a boss killed a short while ago, that boss.
-local BOSS_LOOT_WINDOW = 600   -- seconds after a kill its loot window still names the boss
 function LootMaster:ItemFacts(itemLink, lootSlot)
     local id = tonumber(tostring(itemLink):match("item:(%d+)"))
     local _, _, quality, _, _, _, _, _, _, _, _, classID, subclassID, bindType = GuildOS.Compat.GetItemInfo(itemLink)
@@ -4854,13 +4853,10 @@ function LootMaster:ItemFacts(itemLink, lootSlot)
     }
     local _, instanceType, _, _, _, _, _, instanceID = GetInstanceInfo()
     if instanceType == "raid" then facts.raid = instanceID end
-    local raid = GuildOS.RaidTracker and GuildOS.RaidTracker.currentRaid
-    if self.lootWindowOpen and lootSlot and raid and type(raid.encounters) == "table" then
-        local last = raid.encounters[#raid.encounters]
-        if last and last.success and last.endTime and GetServerTime() - last.endTime <= BOSS_LOOT_WINDOW then
-            facts.boss = last.id
-        end
-    end
+    -- The kill whose loot window this is (RaidTracker:RecentKill, the same window its drops are read in).
+    local RT = GuildOS.RaidTracker
+    local kill = self.lootWindowOpen and lootSlot and RT and RT.RecentKill and RT:RecentKill()
+    if kill then facts.boss = kill.id end
     return facts
 end
 

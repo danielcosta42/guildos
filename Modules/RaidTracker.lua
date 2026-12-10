@@ -312,6 +312,7 @@ function RaidTracker:Initialize()
     GuildOS.Compat.RegisterEvent(frame, "GROUP_ROSTER_UPDATE")
     GuildOS.Compat.RegisterEvent(frame, "ENCOUNTER_START")
     GuildOS.Compat.RegisterEvent(frame, "ENCOUNTER_END")
+    GuildOS.Compat.RegisterEvent(frame, "LOOT_OPENED")   -- the boss's drops (RaidTracker:OnLootOpened)
     GuildOS.Compat.RegisterEvent(frame, "PLAYER_ENTERING_WORLD")
     frame:SetScript("OnEvent", function(_, event, ...)
         if event == "ZONE_CHANGED_NEW_AREA" then
@@ -329,6 +330,8 @@ function RaidTracker:Initialize()
         elseif event == "ENCOUNTER_END" then
             local encounterID, encounterName, _, _, success = ...
             RaidTracker:OnEncounterEnd(encounterID, encounterName, success)
+        elseif event == "LOOT_OPENED" then
+            RaidTracker:OnLootOpened()
         elseif event == "PLAYER_ENTERING_WORLD" then
             -- Runs after the world fully loads; safe to access all DB data here.
             -- Merge any leftover duplicate sessions from old sessions.
@@ -800,6 +803,84 @@ function RaidTracker:OnEncounterEnd(encounterID, encounterName, success)
 end
 
 ----------------------------------------------------------------------
+-- What a boss dropped (issue #1081 of the site: WoW: Forever's loot table from GuildOS users' drops)
+-- Raid loot is hidden in the client until it drops and Warcraft Logs records none, so the boss's own
+-- loot window is the one witness. When it opens within BOSS_LOOT_WINDOW of a kill, the ids of what it
+-- holds (Uncommon and up, every one, awarded or not) are kept on that kill's encounter (`loot`), and
+-- go up with the night to the site. Only items: never who looked, who won or who was there.
+----------------------------------------------------------------------
+RaidTracker.BOSS_LOOT_WINDOW = 600   -- seconds after a kill its loot window still names the boss
+local DROP_MIN_QUALITY = 2           -- Uncommon: a boss's patterns and greens count, the trash's grey never
+local DROP_MAX = 40                  -- ids one kill keeps: a real boss drops a handful
+-- What a loot window can belong to: a creature (a boss), a vehicle, a chest (an event's).
+local DROP_SOURCES = { Creature = true, Vehicle = true, GameObject = true }
+
+-- The kill this client's open loot window is the loot of: the session's last encounter, when it was a kill
+-- that ended at most BOSS_LOOT_WINDOW ago, in the session's own raid. Nil otherwise.
+function RaidTracker:RecentKill()
+    local raid = self.currentRaid
+    if not raid or type(raid.encounters) ~= "table" or self:ElsewhereInGrace() then return nil end
+    local last = raid.encounters[#raid.encounters]
+    if not (last and last.success and last.endTime) then return nil end
+    if GetServerTime() - last.endTime > self.BOSS_LOOT_WINDOW then return nil end
+    return last
+end
+
+-- The corpse each kill's drops were read from (runtime only): another corpse within the window is trash.
+local dropSource = setmetatable({}, { __mode = "k" })
+
+-- LOOT_OPENED: the drops of the boss just killed, on its encounter. Not on retail, where the window shows
+-- only one's own personal loot (LootTracker:OnEncounterLoot keeps that). The first corpse looted after the
+-- kill names its source; a window of another one (trash killed after the boss) adds nothing. Reopening the
+-- boss adds what was not seen yet: the record is the union, sorted, never shrinks.
+function RaidTracker:OnLootOpened()
+    if GuildOS.Client.isRetail then return end
+    local enc = self:RecentKill()
+    if not enc then return end
+    local _, instanceType, _, _, _, _, _, instanceID = GetInstanceInfo()
+    if instanceType ~= "raid" or (self.currentRaid.instanceID and instanceID ~= self.currentRaid.instanceID) then return end
+    local n = GetNumLootItems and GetNumLootItems() or 0
+    if n <= 0 then return end
+    local guid = GuildOS.Compat.LootSourceGUID(1)
+    if guid then
+        if not DROP_SOURCES[guid:match("^(%a+)%-") or ""] then return end
+        local was = dropSource[enc]
+        if was and was ~= guid then return end
+        dropSource[enc] = guid
+    end
+    local have, ids = {}, {}
+    for _, id in ipairs(type(enc.loot) == "table" and enc.loot or {}) do
+        if not have[id] then have[id] = true; ids[#ids + 1] = id end
+    end
+    for slot = 1, n do
+        local link = GetLootSlotLink(slot)
+        local id = type(link) == "string" and tonumber(link:match("item:(%d+)"))
+        local quality = select(5, GetLootSlotInfo(slot))
+        if id and id > 0 and (tonumber(quality) or 0) >= DROP_MIN_QUALITY and not have[id] and #ids < DROP_MAX then
+            have[id] = true
+            ids[#ids + 1] = id
+        end
+    end
+    if #ids == 0 then return end
+    table.sort(ids)
+    enc.loot = ids
+end
+
+-- Two copies of one kill (a merge, a duplicate ENCOUNTER_END): the one kept takes the other's drops.
+local function keepDrops(kept, dup)
+    if type(dup.loot) ~= "table" or #dup.loot == 0 then return end
+    local have, ids = {}, {}
+    for _, list in ipairs({ type(kept.loot) == "table" and kept.loot or {}, dup.loot }) do
+        for _, id in ipairs(list) do
+            if not have[id] then have[id] = true; ids[#ids + 1] = id end
+        end
+    end
+    table.sort(ids)
+    kept.loot = ids
+end
+RaidTracker._KeepDrops = keepDrops
+
+----------------------------------------------------------------------
 -- Raid Group management
 -- groupTag is a persistent per-officer label ("Core 1", "Core 2", …).
 -- It tags sessions so attendance is tracked independently per group.
@@ -1072,7 +1153,7 @@ function RaidTracker:MergeDuplicateSessions()
                 local prev = result[i]
                 if encT - (prev.startTime or 0) > ENC_PROX then break end
                 if prev.id == enc.id and prev.success == enc.success then
-                    isDup = true; break
+                    isDup = true; keepDrops(prev, enc); break
                 end
             end
             if not isDup then tinsert(result, enc) end
@@ -1167,7 +1248,7 @@ function RaidTracker:MergeDuplicateSessions()
                                 local prev = dedupedEncs[j]
                                 if encT - (prev.startTime or 0) > ENC_PROX then break end
                                 if prev.id == enc.id and prev.success == enc.success then
-                                    isDup = true; break
+                                    isDup = true; keepDrops(prev, enc); break
                                 end
                             end
                             if not isDup then tinsert(dedupedEncs, enc) end

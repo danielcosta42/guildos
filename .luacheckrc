@@ -334,6 +334,7 @@ read_globals = {
     "GetNumLootItems",
     "GetLootSlotInfo",
     "GetLootSlotLink",
+    "GetLootSourceInfo",    -- a loot slot's source GUID (Compat only, the boss's drops)
     "GiveMasterLoot",
     "GetMasterLootCandidate",
     "GetLootRollItemLink",  -- native group loot roll API

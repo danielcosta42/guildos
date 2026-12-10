@@ -997,6 +997,15 @@ function Compat.CanEditPublicNote()
     return false
 end
 
+-- The GUID of what a loot slot's item comes from (a creature, a chest, a bag's item), or nil where the
+-- client has no GetLootSourceInfo or the slot has no source (issue #1081 of the site: a boss's drops).
+function Compat.LootSourceGUID(slot)
+    if not GetLootSourceInfo then return nil end
+    local ok, guid = pcall(GetLootSourceInfo, slot)
+    if not ok or type(guid) ~= "string" or guid == "" or Compat.IsSecret(guid) then return nil end
+    return guid
+end
+
 -- Whether this client may read guild officer notes. Without it the roster answers "" for every one.
 function Compat.CanViewOfficerNote()
     if C_GuildInfo and C_GuildInfo.CanViewOfficerNote then return C_GuildInfo.CanViewOfficerNote() and true or false end
