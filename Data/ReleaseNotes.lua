@@ -3,8 +3,8 @@
 -- What's new opens with them at the first login with this version (Modules/Onboarding.lua).
 ----------------------------------------------------------------------
 GuildOS.RELEASE_NOTES = {
-    version = "2.16.3",
+    version = "2.16.4",
     lines = {
-        "Fixed a freeze of about 2.5 seconds every 15–30 minutes in big guilds with the web companion on, when another addon (WeakAuras, Details!...) also ships LibDeflate."
+        "The game no longer asks for a channel password when Guild OS's hidden family or alliance channel has an outdated key; Guild OS asks the guild for the current key instead."
     },
 }
