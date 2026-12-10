@@ -9,8 +9,9 @@
 -- button, UI/BulkPanel.lua), its key (F8 by default, an override binding
 -- while a queue waits) or a `/click GuildOSBulkNext` macro runs the game's
 -- own /gpromote, /gdemote or /gremove for ONE member, the line this module
--- wrote for that click only (ADR-0038); on WoW: Forever, one line each for
--- as many members as fit in one macrotext, one rank step each (ADR-0046).
+-- wrote for that click only (ADR-0038); on WoW: Forever, for the Bulk panel's
+-- confirmed queue only, one line each for as many members as fit in one
+-- macrotext, one rank step each (ADR-0046, ADR-0066).
 -- Nothing here loops or runs from a timer. Where a client refuses that (a
 -- block seen during a click), the line goes into the copy box
 -- (UI/BulkCopyBox.lua) for the officer to copy and send himself: the addon
@@ -322,6 +323,9 @@ end
 
 --- Start a queue from the rules. A removal starts only `confirmed` (the screen asks first). `shown`, optional: the
 --- exact list the confirmation showed, queued as it is (each member is still checked again before their click).
+--- Only such a queue, `confirmed` with its `shown` list (the Bulk panel's confirmation, which lists who), is
+--- `explicit`: the one queue that takes several members a press (_Batch) and the key for Next (HotkeyWanted).
+--- Every other queue (a popup's, a screen's, a command's) is one member a press, no key (ADR-0066).
 --- Returns true, or false and why: "action", "permission", "rule", "confirm", "empty" or "combat".
 function BulkActions:Start(raw, action, confirmed, shown)
     if not LOG_ACTION[action] then return false, "action" end
@@ -334,7 +338,8 @@ function BulkActions:Start(raw, action, confirmed, shown)
     if type(list) ~= "table" then list, why = self:Preview(raw, action) end
     if why then return false, why end
     if #list == 0 then return false, "empty" end
-    self:_Queue({ action = action, rules = rules }, list)
+    local explicit = (confirmed == true and type(shown) == "table") or nil
+    self:_Queue({ action = action, rules = rules, explicit = explicit }, list)
     return true
 end
 
@@ -467,7 +472,11 @@ function BulkActions:StartOneAndSay(action, key, target, name)
         return true
     end
     local who = (m and m.name) or name or (key and short(key)) or "?"
-    if why == "member" then
+    if why == "busy" then
+        -- Never the running queue's members instead (ADR-0066): this member is not queued, and the panel is not
+        -- opened on the other queue's Next.
+        GuildOS:Print(string.format(L["%s was not queued: another bulk action is still running. Finish or stop it in Leadership > Bulk actions first."], who))
+    elseif why == "member" then
         GuildOS:Print(string.format(L["%s is not in the guild roster."], who))
     elseif why == "safe" then
         GuildOS:Print(string.format(L["%s is on the safe list: never in a bulk removal or demotion."], who))
@@ -635,7 +644,8 @@ function BulkActions:_Batch(first, firstLine)
     local items, lines = { first }, { firstLine }
     local q = self:Queue()
     local C = GuildOS.Compat
-    if not (q and C.SecureGuildBatch()) then return items, lines end
+    -- Several a press only for the Bulk panel's confirmed queue (ADR-0066): a popup's or a screen's is one member.
+    if not (q and q.explicit and C.SecureGuildBatch()) then return items, lines end
     local max = C.MACRO_TEXT_MAX or 255
     local taken = { [first.fullName] = true }
     for _, it in ipairs(q.items) do
@@ -839,6 +849,19 @@ function BulkActions:RetryUnconfirmed()
     return n
 end
 
+--- The game's lines that undo a press of `action` on `items` (a promotion's /gdemote, a demotion's /gpromote, one
+--- each), or nil: a removal has no line that undoes it.
+function BulkActions.UndoLines(action, items)
+    local back = (action == "promote" and "demote") or (action == "demote" and "promote") or nil
+    if not back then return nil end
+    local out = {}
+    for _, it in ipairs(items or {}) do
+        local line = it.fullName and GuildOS.Compat.GuildRankCommand(back, it.fullName)
+        if line then out[#out + 1] = line end
+    end
+    return #out > 0 and out or nil
+end
+
 -- Mark sent the member `items` (one item, or a press's list) whose `lines` (one line, or the list) went.
 function BulkActions:_Sent(items, lines)
     if items.fullName then items = { items } end
@@ -854,6 +877,9 @@ function BulkActions:_Sent(items, lines)
         local said = #lines > 0 and table.concat(lines, ", ") or "?"
         GuildOS:Print(nextItem and string.format(L["Sent %s. Next: %s."], said, nextItem.name)
             or string.format(L["Sent %s. That was the last one."], said))
+        -- The lines that undo this press, for the officer to type (ADR-0066): a promotion's demotion and back.
+        local undo = q and self.UndoLines(q.action, items)
+        if undo then GuildOS:Print(string.format(L["To undo this press, type: %s"], table.concat(undo, ", "))) end
     end
     -- Timers only ask and look: the roster again, then whether it showed the change. Never another action.
     GuildOS.Compat.After(ROSTER_ASK_DELAY, function() GuildOS.Compat.GuildRoster() end)
@@ -1163,12 +1189,14 @@ function BulkActions:SetHotkey(key)
     self:Refresh()
 end
 
---- The key to bind to Next now, or nil: while a queue has a member waiting for a press, where the button runs the
---- line (never for the copy box), out of combat, and unless the officer turned the key off. Pure of side effects.
+--- The key to bind to Next now, or nil: while the Bulk panel's confirmed queue (`explicit`, never a popup's or a
+--- screen's: ADR-0066) has a member waiting for a press, where the button runs the line (never for the copy box),
+--- out of combat, and unless the officer turned the key off. Pure of side effects.
 function BulkActions:HotkeyWanted()
     local key = self:HotkeySetting()
     if key == self.HOTKEY_OFF then return nil end
-    if not self:Queue() or self:Typed() or GuildOS.Compat.InCombat() then return nil end
+    local q = self:Queue()
+    if not (q and q.explicit) or self:Typed() or GuildOS.Compat.InCombat() then return nil end
     if self:Counts().pending == 0 then return nil end
     return key
 end
