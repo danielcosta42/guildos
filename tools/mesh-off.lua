@@ -187,7 +187,7 @@ function ALLOC_HARNESS(H)
   check(type(A:OnlineNow()) == "table", "who is on in the alliance is read from its channel alone")
   check(Family and Family.SetBridge, "the family and its channel are there")
   check(JR and JR.Refresh and JR.ForExport and JR.Invite, "the join requests are there")
-  local Companion, LD = GuildOS.Companion, LibStub("LibDeflate")
+  local Companion, LD = GuildOS.Companion, LibStub("GuildOS-LibDeflate")
   local json = Companion.EncodeJson({ fmt = "GOSGILD1", v = 1, guild = "Big Guild", at = GetServerTime() - 60, joinRequests = {
     { id = "550e8400-e29b-41d4-a716-446655440000", character = "Davi Rocha", class = "MAGE", level = 60, role = "DPS",
       source = "site", status = "open", at = GetServerTime() - 3600 } } })

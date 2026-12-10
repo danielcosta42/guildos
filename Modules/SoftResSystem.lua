@@ -80,7 +80,7 @@ function SoftRes:ImportGargul(raw)
         return false
     end
 
-    local LibDeflate = LibStub and LibStub("LibDeflate", true)
+    local LibDeflate = LibStub and LibStub("GuildOS-LibDeflate", true)
     if not LibDeflate then
         GuildOS:Print(L["SoftRes: LibDeflate not available."])
         return false

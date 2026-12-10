@@ -358,7 +358,7 @@ check(SL:PriosFromSite() == false and SL:Prios() == nil, "a night with no prios 
 
 -- Reading the inbox again stamps nothing: an old Inbox.lua read at every login is as old as its companion's stamp.
 do
-  local LD = LibStub("LibDeflate")
+  local LD = LibStub("GuildOS-LibDeflate")
   local function wire(json) return "GOSROST1:" .. LD:EncodeForPrint(LD:CompressDeflate(json)) end
   _G.GuildOSInbox = { wire('{"fmt":"GOSROST1","v":6,"raidId":"rx","title":"T","startsAt":' .. NOW
     .. ',"instanceKey":"kara","members":[{"key":"Ana","name":"Ana","class":"MAGE"}],'
@@ -449,7 +449,7 @@ end
 do
   siteNight()
   clock = NOW + 4 * 3600
-  local LD = LibStub("LibDeflate")
+  local LD = LibStub("GuildOS-LibDeflate")
   local function wire(json) return "GOSROST1:" .. LD:EncodeForPrint(LD:CompressDeflate(json)) end
   -- The companion's next write: the started raid is not served any more, next week's is.
   _G.GuildOSInbox = { wire('{"fmt":"GOSROST1","v":6,"raidId":"r2","title":"T","startsAt":' .. (NOW + 7 * 86400)

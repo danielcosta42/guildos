@@ -364,7 +364,7 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   GuildOSInbox = { FIXTURE }
   CM:Initialize()
   printed = {}
-  local LD = LibStub("LibDeflate")
+  local LD = LibStub("GuildOS-LibDeflate")
   GuildOSInbox = { "GOSCORE1:" .. LD:EncodeForPrint(LD:CompressDeflate(
     '{"fmt":"GOSCORE1","v":1,"guild":"Nucleo BR","realm":null,"cores":[],"unlinked":0}')) }
   CM:ImportInbox()

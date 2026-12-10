@@ -92,7 +92,7 @@ local function said(text)
   for _, m in ipairs(printed) do if m:find(text, 1, true) then return m end end
 end
 local function code(json)
-  local LD = LibStub("LibDeflate")
+  local LD = LibStub("GuildOS-LibDeflate")
   return "GOSCORE1:" .. LD:EncodeForPrint(LD:CompressDeflate(json))
 end
 local function pkg(at, guild, realm, name)
@@ -257,7 +257,7 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   check(alphabet == "The cores code is damaged. Copy it again from guildos.me.", G("a character outside the inbox's alphabet"))
   local _, huge = Import:Load("GOSCORE1:" .. string.rep("A", 262145))
   check(huge == "The cores code is damaged. Copy it again from guildos.me.", G("a code longer than any guild's cores"))
-  local LD = LibStub("LibDeflate")
+  local LD = LibStub("GuildOS-LibDeflate")
   local _, wrongFmt = Import:Load("GOSCORE1:" .. LD:EncodeForPrint(LD:CompressDeflate('{"fmt":"GOSROST1","cores":[]}')))
   check(wrongFmt == "The cores code is damaged. Copy it again from guildos.me.", G("another kind of package under the marker"))
   local _, noCores = Import:Load("GOSCORE1:" .. LD:EncodeForPrint(LD:CompressDeflate('{"fmt":"GOSCORE1","cores":"x"}')))

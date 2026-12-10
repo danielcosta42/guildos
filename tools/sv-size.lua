@@ -116,6 +116,16 @@ if not PHASE then
     p:close()
     return code == "0"
   end
+  -- No Guild OS file takes LibDeflate by the shared name (another addon's copy may own it): its own, always.
+  local shared = {}
+  for line in io.lines(ADDON .. "/GuildOS.toc") do
+    local f = line:gsub("\r", ""):gsub("\\", "/")
+    if f:match("%.lua$") and not f:match("^#") and not f:match("^Libs/") then
+      local src = io.open(ADDON .. "/" .. f) and io.open(ADDON .. "/" .. f):read("*a") or ""
+      if src:find('LibStub%(%s*"LibDeflate"') or src:find("GetLibrary%(%s*\"LibDeflate\"") then shared[#shared + 1] = f end
+    end
+  end
+  if #shared > 0 then print("sv-size: FAIL: LibDeflate by the shared name in " .. table.concat(shared, ", ")); os.exit(1) end
   local ok = run(string.format("LOGIN_PHASE=build LOGIN_SV=%q", built), ADDON .. "/tools/login-spike.lua")
   if ok then
     report(built)
@@ -148,6 +158,13 @@ if not PHASE then
 end
 
 -- ── The login (login-spike's), its harness caught, and this file's checks at its end ──
+-- Another addon loaded before Guild OS with the official LibDeflate 1.0.2 (WeakAuras, Details!...): the same minor
+-- as Guild OS's copy, without its additions. Under the shared name it kept it, and Guild OS's export compressed with
+-- it in one frame (2.16.2-perf5). Theirs answers nothing Guild OS may call.
+local theirs
+function ALLOC_AFTER_FILE(f)
+  if f == "Libs/LibStub.lua" then theirs = LibStub:NewLibrary("LibDeflate", 3) end
+end
 local H
 setmetatable(_G, { __newindex = function(t, k, v)
   if k == "ALLOC_HARNESS" and type(v) == "function" then
@@ -168,6 +185,9 @@ os.exit = function(code)
     print("sv-size: FAIL: " .. what)
     failed = true
   end
+  local ours = LibStub("GuildOS-LibDeflate", true)
+  check(LibStub("LibDeflate") == theirs and ours ~= theirs and ours and ours.CompressDeflateOpen ~= nil,
+    "Guild OS's LibDeflate is its own, whatever another addon registered first under the shared name")
   local S = GuildOS.Spikes
   check(S.active and S.atLoad, "/gos debug spikes, typed the session before, started at ADDON_LOADED")
   local want = { "start", "files", "SavedVariables", "to PLAYER_LOGIN (every addon)", "PLAYER_LOGIN",
@@ -214,6 +234,34 @@ os.exit = function(code)
   -- The export's warm-up (2.16.1-perf4: a step of 2.6 s and 146 MB on the maintainer's client): with a part of the
   -- export far bigger than the build's data (a field of 200,000 values), no step over WARM_MS by much.
   local CE = GuildOS.Companion
+  -- The game's calendar at its caps (CalendarSnapshot: 40 events, 200 answers each), and a warm-up as it runs in
+  -- play: no step over 20 ms.
+  local now = GetServerTime()
+  local cal = { at = now, events = {} }
+  for e = 1, GuildOS.CalendarSnapshot.EVENTS_MAX do
+    local rsvps = {}
+    for r = 1, GuildOS.CalendarSnapshot.INVITES_MAX do
+      rsvps[r] = { name = "Member" .. (e * 7 + r) .. "-Forever", status = (r % 3 == 0) and "tentative" or "accepted", role = "dps" }
+    end
+    cal.events["e" .. e] = { key = "e" .. e, eventId = tostring(e), title = "Raid night " .. e, startsAt = now + e * 43200,
+      calendarType = "GUILD_EVENT", guildEvent = true, eventType = 1, description = string.rep("Bring flasks. ", 30),
+      creator = "Member2", detailsAt = now, rsvps = rsvps }
+  end
+  GuildOS.db.gameCalendar = cal
+  local function warmOnce()
+    CE.stats.warmMaxMs, CE.stats.warmMaxAt = 0, nil
+    CE:MarkChanged()
+    CE._StartWarm()
+    local runs, frames = CE.stats.warmRuns, 0
+    while frames < 20000 and CE.stats.warmRuns == runs do H.stepFrame(); frames = frames + 1 end
+    return frames
+  end
+  CE._ForgetPieces()
+  local frames = warmOnce()
+  print(string.format("sv-size: a warm-up with the game's calendar at its caps: %d frames, longest step %.1f ms (%s)",
+    frames, CE.stats.warmMaxMs, tostring(CE.stats.warmMaxAt)))
+  check(CE.stats.warmMaxMs <= 20, string.format("no warm-up step over 20 ms: %.1f (%s)", CE.stats.warmMaxMs,
+    tostring(CE.stats.warmMaxAt)))
   local big = {}
   for i = 1, 2000 do
     local row = {}

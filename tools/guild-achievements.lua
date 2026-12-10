@@ -89,7 +89,7 @@ end
 
 -- A GOSGILD1 as the site writes it, from JSON: this is what the addon reads.
 local function inbox(json)
-  local LD = LibStub("LibDeflate")
+  local LD = LibStub("GuildOS-LibDeflate")
   GuildOSInbox = { "GOSGILD1:" .. LD:EncodeForPrint(LD:CompressDeflate(json)) }
   GuildOSInboxAck = { at = NOW - 3600, members = 1 }
   GuildOS.CompanionImport._blockRaw = nil

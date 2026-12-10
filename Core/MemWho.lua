@@ -121,7 +121,7 @@ end
 
 -- The shared libraries' entry points: their table fields, swapped for the window (any addon's call goes through).
 local LIB_CALLS = {
-    { lib = "LibDeflate", calls = { "DecompressDeflate", "CompressDeflate", "DecodeForWoWAddonChannel", "EncodeForWoWAddonChannel" } },
+    { lib = "GuildOS-LibDeflate", label = "LibDeflate", calls = { "DecompressDeflate", "CompressDeflate", "DecodeForWoWAddonChannel", "EncodeForWoWAddonChannel" } },
     { lib = "GuildOS-LibSerialize", calls = { "Serialize", "Deserialize" } },
 }
 local swapped = {}   -- { table, field, original, wrapper }
@@ -146,7 +146,7 @@ function MemWho:_WrapAll()
             for _, name in ipairs(spec.calls) do
                 local fn = rawget(lib, name)
                 if type(fn) == "function" then
-                    local w = measured(self.libs, spec.lib .. ":" .. name, fn)
+                    local w = measured(self.libs, (spec.label or spec.lib) .. ":" .. name, fn)
                     lib[name] = w
                     swapped[#swapped + 1] = { lib, name, fn, w }
                 end

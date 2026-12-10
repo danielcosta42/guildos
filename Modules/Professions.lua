@@ -16,7 +16,7 @@ local Professions = {}
 GuildOS.Professions = Professions
 
 local Compat = GuildOS.Compat
-local LibDeflate = LibStub("LibDeflate")
+local LibDeflate = LibStub("GuildOS-LibDeflate")
 
 Professions.MAX_LINES = 7
 Professions.MAX_RECIPES = 1500

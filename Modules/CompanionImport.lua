@@ -108,7 +108,7 @@ local function decodePaced(LibDeflate, body, pace)
 end
 
 local function unwrap(body, fmt, maxJson, pace)
-    local LibDeflate = LibStub and LibStub("LibDeflate", true)
+    local LibDeflate = LibStub and LibStub("GuildOS-LibDeflate", true)
     if not LibDeflate then return nil end
     local compressed
     if pace then compressed = decodePaced(LibDeflate, body, pace) else compressed = LibDeflate:DecodeForPrint(body) end
@@ -412,7 +412,7 @@ function Import:Parse(raw)
     -- Over the cap is refused before the whitespace strip copies the body.
     if #raw > ROSTER_MAX then return nil, L["The roster string is damaged. Copy it again."] end
 
-    if not (LibStub and LibStub("LibDeflate", true)) then return nil, L["LibDeflate not available."] end
+    if not (LibStub and LibStub("GuildOS-LibDeflate", true)) then return nil, L["LibDeflate not available."] end
     -- The same gate a GOSCORE1 body passes (ReadCores): the alphabet the companion lets into Inbox.lua
     -- and a length no roster reaches, before anything is decoded. A pasted code may carry breaks.
     raw = raw:gsub("%s+", "")

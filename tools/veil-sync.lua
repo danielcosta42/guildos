@@ -48,7 +48,7 @@ strmatch = string.match
 dofile(ADDON .. "/Libs/LibStub.lua")
 dofile(ADDON .. "/Libs/LibSerialize.lua")
 dofile(ADDON .. "/Libs/LibDeflate.lua")
-local LibDeflate = LibStub("LibDeflate")
+local LibDeflate = LibStub("GuildOS-LibDeflate")
 local LibSerialize = LibStub("GuildOS-LibSerialize")
 
 local officers = { ["Thalindra-Nightslayer"] = true, ["Kaelthos-Nightslayer"] = true }

@@ -111,8 +111,8 @@ LibStub = setmetatable({ NewLibrary = function(_, k) registry[k] = registry[k] o
   { __call = function(_, k) registry[k] = registry[k] or {}; return registry[k] end })
 LibStub("GuildOS-LibSerialize").Serialize = function(_, t) n = n + 1; store["s" .. n] = copy(t); return "s" .. n end
 LibStub("GuildOS-LibSerialize").Deserialize = function(_, s) if store[s] then return true, copy(store[s]) end return false end
-LibStub("LibDeflate").DecodeForWoWAddonChannel = function(_, s) return s end
-LibStub("LibDeflate").DecompressDeflate = function(_, s) return s end
+LibStub("GuildOS-LibDeflate").DecodeForWoWAddonChannel = function(_, s) return s end
+LibStub("GuildOS-LibDeflate").DecompressDeflate = function(_, s) return s end
 
 GuildOS = { L = setmetatable({}, { __index = function(_, k) return k end }), VERSION = "test" }
 dofile(ADDON .. "/Core/Core.lua")

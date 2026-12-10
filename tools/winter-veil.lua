@@ -82,7 +82,7 @@ GuildOS.SyncService = {
 }
 
 dofile(ADDON .. "/Libs/LibDeflate.lua")
-local LibDeflate = LibStub("LibDeflate")
+local LibDeflate = LibStub("GuildOS-LibDeflate")
 dofile(ADDON .. "/Modules/CompanionExport.lua")
 dofile(ADDON .. "/Modules/CompanionImport.lua")
 dofile(ADDON .. "/Modules/WinterVeil.lua")

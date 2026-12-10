@@ -455,7 +455,7 @@ local function pack(fmt, t)
     login(tc)
     TOOL = tc.env
   end
-  local LD = TOOL.LibStub("LibDeflate")
+  local LD = TOOL.LibStub("GuildOS-LibDeflate")
   return fmt .. ":" .. LD:EncodeForPrint(LD:CompressDeflate(TOOL.GuildOS.Companion.EncodeJson(t)))
 end
 

@@ -120,7 +120,7 @@ end
 
 function ALLOC_HARNESS(H)
   local check = H.check
-  local C, LD = GuildOS.Companion, LibStub("LibDeflate")
+  local C, LD = GuildOS.Companion, LibStub("GuildOS-LibDeflate")
   check(C:IsEnabled(), "the companion export is on")
   local function jsonNow() return C.EncodeJson(C:BuildPayload()) end
   local function decoded(text) return LD:DecompressDeflate(LD:DecodeForPrint(text:sub(#"GOSCOMP1:" + 1))) end

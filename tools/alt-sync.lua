@@ -86,8 +86,8 @@ local function boot(game)
     if v then return true, unpack(v, 1, v.n) end
     return false
   end
-  LibStub("LibDeflate").DecodeForWoWAddonChannel = function(_, s) return s end
-  LibStub("LibDeflate").DecompressDeflate = function(_, s) return s end
+  LibStub("GuildOS-LibDeflate").DecodeForWoWAddonChannel = function(_, s) return s end
+  LibStub("GuildOS-LibDeflate").DecompressDeflate = function(_, s) return s end
   GuildOS = { L = setmetatable({}, { __index = function(_, k) return k end }), VERSION = "test" }
   dofile(ADDON .. "/Core/Core.lua")
   dofile(ADDON .. "/Core/Compat.lua")

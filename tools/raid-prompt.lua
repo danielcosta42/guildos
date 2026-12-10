@@ -137,7 +137,7 @@ local function json(v)
   return tostring(v)
 end
 local function block(t)
-  local LibDeflate = LibStub("LibDeflate")
+  local LibDeflate = LibStub("GuildOS-LibDeflate")
   local data = { fmt = "GOSROST1", v = 7, raidId = t.id, title = t.title or "Onyxia", startsAt = t.at, size = 10,
                  members = t.members or { { key = "Ana Lima", name = "Ana Lima", class = "WARRIOR", slot = "MELEE", group = 1 } },
                  owners = t.owners or { "Chehul Costa" }, guild = t.guild, instanceKey = t.instanceKey }
@@ -368,7 +368,7 @@ GUILD = "Орден Света"
 login(START - 20 * MIN, { block({ id = "ru", at = START, guild = "ОРДЕН СВЕТА" }) })
 check(shown() == "ru@" .. START, "a Cyrillic guild keeps its raids, capitals aside")
 -- The guild's block reads the same way.
-local LibDeflate = LibStub("LibDeflate")
+local LibDeflate = LibStub("GuildOS-LibDeflate")
 _G.GuildOSInbox = { "GOSGILD1:" .. LibDeflate:EncodeForPrint(LibDeflate:CompressDeflate(json({ fmt = "GOSGILD1", guild = "орден света", at = NOW }))) }
 check(Import:GuildBlock() ~= nil, "the guild's block is read for a Cyrillic guild, capitals aside")
 GUILD = "Орден Тьмы"

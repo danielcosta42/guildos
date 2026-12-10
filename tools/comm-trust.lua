@@ -57,8 +57,8 @@ local registry = {}
 LibStub = setmetatable({ NewLibrary = function(_, n) registry[n] = registry[n] or {}; return registry[n] end,
   GetLibrary = function(_, n) return registry[n] end },
   { __call = function(_, n) registry[n] = registry[n] or {}; return registry[n] end })
-LibStub("LibDeflate").DecodeForWoWAddonChannel = function(_, s) return s end
-LibStub("LibDeflate").DecompressDeflate = function(_, s) return s end
+LibStub("GuildOS-LibDeflate").DecodeForWoWAddonChannel = function(_, s) return s end
+LibStub("GuildOS-LibDeflate").DecompressDeflate = function(_, s) return s end
 
 GuildOS = { L = setmetatable({}, { __index = function(_, k) return k end }), VERSION = "test" }
 dofile(ADDON .. "/Core/Core.lua")
@@ -177,7 +177,7 @@ LibStub("GuildOS-LibSerialize").Deserialize = function(_, s)
   if payloads[s] then return true, payloads[s] end
   return false
 end
-local deflate = LibStub("LibDeflate")
+local deflate = LibStub("GuildOS-LibDeflate")
 deflate.DecodeForWoWAddonChannel = function(_, s) if s:find("^CORRUPT") then return nil end return s end
 local timers = {}
 C_Timer.After = function(d, fn) timers[#timers + 1] = { d = d, fn = fn } end
