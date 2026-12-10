@@ -665,10 +665,10 @@ Removed: `Compat.NewTimer`.
 | `BulkActions.Meets(m, rules)` / `.Match(members, rules, action, ctx)` | Pure: the rules; the picked members, longest offline first |
 | `BulkActions:Collect(withAttendance)` / `:Context()` / `:HasAttendance()` | The live roster as Match reads it; this character's rank; whether raid attendance is known |
 | `BulkActions:Allowed(action)` / `:Preview(raw, action)` | The rank's right (Compat.CanGuild*); who the rules pick now, and why not |
-| `BulkActions:Start(raw, action, confirmed)` / `:StartAndSay(...)` / `:Stop()` / `:Skip()` | The queue (session state); a removal only confirmed |
+| `BulkActions:Start(raw, action, confirmed, shown)` / `:StartAndSay(...)` / `:Stop()` / `:Skip()` | The queue (session state); a removal only confirmed; confirmed with its `shown` list (the Bulk panel's dialog) the queue is `explicit` (ADR-0066) |
 | `BulkActions:Current()` / `:Counts()` / `:NextLabel()` / `:Queue()` | The next member, read again from the roster (who left or changed rank is skipped) |
-| `BulkActions:Arm(down)` / `:AfterClick(down)` | The secure Next button's PreClick (this press's lines: one member, or on Forever as many as fit in 255 characters, `_Batch`) and PostClick |
-| `BulkActions:HotkeySetting()` / `:SetHotkey(key)` / `:HotkeyWanted()` | The key for Next (`bulkHotkey`, F8 by default, `HOTKEYS` or `HOTKEY_OFF`); the key to bind now (a queue waiting, not typed, out of combat), bound by UI/BulkPanel.lua as an override |
+| `BulkActions:Arm(down)` / `:AfterClick(down)` | The secure Next button's PreClick (this press's lines: one member, or on Forever for an `explicit` queue only as many as fit in 255 characters, `_Batch`; ADR-0066) and PostClick |
+| `BulkActions:HotkeySetting()` / `:SetHotkey(key)` / `:HotkeyWanted()` | The key for Next (`bulkHotkey`, F8 by default, `HOTKEYS` or `HOTKEY_OFF`); the key to bind now (an `explicit` queue waiting, not typed, out of combat; ADR-0066), bound by UI/BulkPanel.lua as an override |
 | `BulkActions:Typed()` / `:CommandNext()` / `:Command(rest)` | Whether the line goes to the copy box to type (a blocked click, or Compat.SecureGuildMacro false); `/gos bulk` next, skip, stop |
 | `BulkActions:Confirm()` / `:OnBlocked(event, arg1)` | GUILD_ROSTER_UPDATE: a change the roster shows is done and logged once; a block right after a click turns typed mode on |
 
@@ -676,6 +676,7 @@ Removed: `Compat.NewTimer`.
 | `BulkActions:StartGroup(key, action, target)` / `:StartGroupAndSay(...)` / `:CommandGroup(rest)` | A queue taking a member's alts to the main's rank (or `target`), one step per click, re-queued until there; `/gos altgroup` |
 | `BulkActions:StartList(action, list)` / `:StartListAndSay(...)` / `:ListFor(keys)` / `:Busy()` | (#426) A queue of exactly `list` (Collect's lines), each checked by Eligible; never replaces a queue still running ("busy"). The alts of a removed member, the banned still in the guild |
 | `BulkActions:OpenBox()` / `:BoxStep()` / `:HideBox()` / `:StopBox()` / `:BoxOpen()` | (ADR-0046) The copy box where the line is typed (Forever, a blocked click): one member's line at a time, marked sent as shown, on to the next when Confirm sees the change; `boxUI(step)` is UI/BulkCopyBox.lua's draw |
+| `BulkActions.UndoLines(action, items)` | Pure (ADR-0066): the lines that undo a press (/gdemote for a promotion, /gpromote for a demotion), nil for a removal; printed after each press |
 | `BulkActions:Focus()` / `:Progress()` | The member acted on now (the box's while it waits, else Current's); its step and the total |
 | `BulkActions.MarkKind(item, focus)` / `:Marks()` / `.ByShort(marks)` / `.RowMark(marks, byShort, indexName, guildIndex, text)` | Pure (ADR-0046): the label beside a queued member in the game's guild panel ("next", "pending", "sent", "done") and which row it belongs to |
 | `BulkActions:GuildMarksOn()` / `:SetGuildMarks(on)` | The Bulk panel's opt-in (`bulkGuildMarks`) for UI/BulkGuildMarks.lua |

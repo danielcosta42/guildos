@@ -101,6 +101,8 @@ local key = function(n) return GuildOS:GetPlayerKey(n) end
 local boxSteps = {}
 BA.boxUI = function(step) boxSteps[#boxSteps + 1] = step or false end
 local function lastBox() return boxSteps[#boxSteps] end
+-- The Bulk panel's queue: started from its confirmation, which lists who (the only one batched or keyed: ADR-0066).
+local function confirmedStart(raw, action) return BA:Start(raw, action, true, (BA:Preview(raw, action))) end
 
 -- ── The line the game runs ──────────────────────────────────────────────
 check(Compat.GuildRankCommand("promote", "Bob") == "/gpromote Bob", "a promotion is the game's /gpromote")
@@ -339,7 +341,7 @@ for i = 1, 20 do
 end
 setRoster(longRoster)
 printed, boxSteps = {}, {}
-check(BA:Start({ days = 30 }, "demote") and not BA:Typed() and #boxSteps == 0, "Forever: a queue starts on the button, no box")
+check(confirmedStart({ days = 30 }, "demote") and not BA:Typed() and #boxSteps == 0, "Forever: a queue starts on the button, no box")
 check(BA:HotkeyWanted() == "F8", "the key for Next is F8 while the queue waits")
 local text = BA:Arm(false)
 local nLines = 0
@@ -365,7 +367,7 @@ check(BA:HotkeyWanted() == nil, "no key once the queue stops")
 setRoster({ { "Arthas", 1, 60, true }, { "Chehul Druida", 3, 60, false, 40 }, { "Bob", 3, 60, false, 45 } })
 local twice = BA:ListFor({ key("Chehul Druida"), key("Bob") })
 twice[#twice + 1] = twice[2]
-check(BA:StartList("demote", twice) and #BA:Queue().items == 3, "a list with Chehul Druida twice")
+check(BA:Start({ days = 30 }, "demote", true, twice) and #BA:Queue().items == 3, "a list with Chehul Druida twice")
 text = BA:Arm(false)
 check(text == "/gdegradar Bob\n/gdegradar Chehul Druida", "one press: each member once (" .. tostring(text) .. ")")
 BA:AfterClick(false)
@@ -384,7 +386,7 @@ BA:Stop()
 -- A block raised while a batched press runs: nobody of the press is marked sent, the copy box takes over.
 setRoster(longRoster)
 for i = 2, #roster do roster[i][2] = 3 end
-BA:Start({ days = 30 }, "demote")
+confirmedStart({ days = 30 }, "demote")
 printed, boxSteps = {}, {}
 check(BA:Arm(false):find("\n", 1, true), "a batched press armed")
 BA:OnBlocked("MACRO_ACTION_BLOCKED", "C_GuildInfo.Demote")
@@ -396,6 +398,75 @@ check(not said("Sent "), "no 'sent' line for the blocked press")
 check(BA:HotkeyWanted() == nil, "no key while the copy box is the way")
 BA:Stop()
 SLASH_GUILD_DEMOTE1 = nil
+
+-- ── Forever: an officer's "OK" on a trial never promotes a batch (hotfix, ADR-0066) ──
+-- Reported on WoW: Forever: an "OK" on a trial, then one press, promoted 7 members; again, 10 others. Every queue
+-- packed as many members as fit in one press, the key (F8) clicked Next anywhere while one waited, and the trial's
+-- "Queue promotion" left a list queued earlier running. Now only a queue the officer started in the Bulk panel,
+-- after the confirmation that lists who, takes several a press or the key; every other one is one member a press.
+do
+  GuildOS.Client.game, GuildOS.Client.has.surnames = "FOREVER", true
+  GuildOS.State.bulk.typed = nil   -- the button runs the lines (no block seen)
+  local many = { { "Arthas", 1, 60, true } }
+  for i = 1, 12 do many[#many + 1] = { string.format("Recruta%02d", i), 4, 60, false, 40 + i } end
+  many[#many + 1] = { "Trialzinho", 4, 60, false, 1 }
+  setRoster(many)
+  local function lines(t) local n = 0; for _ in (t or ""):gmatch("[^\n]+") do n = n + 1 end; return n end
+  -- A list queued earlier from a screen (a preset, Suggestions, a popup), still waiting.
+  local keys = {}
+  for i = 1, 12 do keys[i] = key(string.format("Recruta%02d", i)) end
+  check(BA:StartList("promote", BA:ListFor(keys)) and #BA:Queue().items == 12, "a list of 12 queued from a screen")
+  check(BA:HotkeyWanted() == nil, "a queue not set up in the Bulk panel arms no key (F8)")
+  -- The trial's popup: "Queue promotion" (TrialTracker's OnAccept) while that list waits.
+  printed = {}
+  local before = BA:Queue()
+  check(not BA:StartOneAndSay("promote", key("Trialzinho"), nil, "Trialzinho") and BA:Queue() == before
+        and #before.items == 12 and before.items[1].status == "pending",
+        "the trial's OK neither replaces nor runs the waiting list")
+  check(said("Trialzinho") and said("not queued"), "and says the trial was not queued, and why")
+  -- The next press of that list: one member, never a batch.
+  local t = BA:Arm(false)
+  check(lines(t) == 1, "a list from a screen is one member a press (" .. lines(t) .. " lines)")
+  BA:AfterClick(false)
+  check(BA:Counts().sent == 1, "exactly one sent")
+  BA:Stop()
+  -- The trial's popup with nothing running: that member alone, one line, no key.
+  check(BA:StartOneAndSay("promote", key("Trialzinho"), nil, "Trialzinho") and #BA:Queue().items == 1,
+        "the trial's OK queues that member alone")
+  check(BA:HotkeyWanted() == nil, "a popup's queue arms no key")
+  check(BA:Arm(false) == "/gpromote Trialzinho", "its press promotes the trial alone")
+  printed = {}
+  BA:AfterClick(false)
+  check(said("Trialzinho") and said("/gdemote Trialzinho"), "after the press: who, and the line that undoes it")
+  BA:Stop()
+  -- The Bulk panel's own queue, confirmed with its list: several a press, and the key.
+  local shownList = BA:Preview({ days = 30 }, "promote")
+  check(BA:Start({ days = 30 }, "promote", true, shownList) and BA:HotkeyWanted() == "F8",
+        "the panel's confirmed queue: the key for Next")
+  t = BA:Arm(false)
+  check(lines(t) > 1, "the panel's confirmed queue packs several a press")
+  printed = {}
+  BA:AfterClick(false)
+  check(said("/gpromote Trialzinho") or said("/gpromote Recruta"), "the chat lists every member of the press")
+  check(said("/gdemote Recruta12") or said("/gdemote Trialzinho"), "and the demote lines that undo it")
+  BA:Stop()
+  -- Unconfirmed (a command, a screen without the list): one a press.
+  check(BA:Start({ days = 30 }, "promote") and lines(BA:Arm(false)) == 1 and BA:HotkeyWanted() == nil,
+        "a queue started without the panel's confirmation: one a press, no key")
+  BA:AfterClick(false)
+  BA:Stop()
+  -- No popup's OK or Enter reaches the secure button: the dialogs bind no key and never click it.
+  local helpers = io.open(ADDON .. "/UI/Helpers.lua"):read("*a")
+  local dlg = helpers:match("local function newDialog.-\nend\n") or ""
+  check(dlg ~= "" and not dlg:find("OnKeyDown", 1, true) and not dlg:find("GuildOSBulkNext", 1, true)
+        and not dlg:find("Binding", 1, true), "the addon's dialogs bind no key and never reach Next")
+  for _, f in ipairs({ "Modules/TrialTracker.lua", "UI/ManagementPanel.lua", "Modules/ModPresets.lua", "UI/Helpers.lua" }) do
+    local src = io.open(ADDON .. "/" .. f):read("*a")
+    check(not src:find(":Click(", 1, true) and not src:find("GuildOSBulkNext", 1, true),
+          f .. " never clicks the secure Next button")
+  end
+end
+GuildOS.State.bulk.typed = true   -- back to the copy box the next section starts from
 
 -- The copy box (ADR-0046), the fallback once a click was blocked: from Start, one member at a time, never a chat
 -- line per step, on to the next by itself when the roster shows the change; Skip, Stop, Retry and /gos bulk next
@@ -591,7 +662,7 @@ do
   local keepGame, keepSur = GuildOS.Client.game, GuildOS.Client.has.surnames
   GuildOS.Client.game, GuildOS.Client.has.surnames = "FOREVER", true
   setRoster({ { "Arthas", 1, 60, true }, { "Bob", 4, 60, false, 45 }, { "Cid", 4, 60, false, 50 } })
-  BA:Start({ days = 30 }, "promote")
+  confirmedStart({ days = 30 }, "promote")
   local o = overrides.F8
   check(o and o.btn == "GuildOSBulkNext" and o.mouse == "LeftButton" and o.prio == true and o.owner ~= b
         and BN.BoundKey() == "F8", "a queue waits: F8 clicks Next (an override on the panel's own frame)")
@@ -610,8 +681,11 @@ do
   BA:SetHotkey("F8")
   BA:Arm(false); BA:AfterClick(false)
   check(BA:Counts().pending == 0 and overrides.F8 == nil, "every member sent: the key goes")
-  BA:Start({ days = 30 }, "promote")
+  confirmedStart({ days = 30 }, "promote")
   check(overrides.F8 ~= nil, "a new queue: back")
+  BA:Stop()
+  BA:StartOne("promote", key("Bob"))
+  check(BA:Queue() and next(overrides) == nil, "a one-member queue (a popup's, a menu's): no key")
   BA:Stop()
   check(next(overrides) == nil, "Stop: the key goes")
   GuildOS.Client.game, GuildOS.Client.has.surnames = keepGame, keepSur

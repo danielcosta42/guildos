@@ -35,10 +35,11 @@ GuildOS.Dialogs["GUILDOS_BULK_REMOVE"] = {
     text = "%s",
     button1 = L["Start"],
     button2 = L["Cancel"],
-    -- Exactly the members the dialog listed, each still checked again before their click.
+    -- Exactly the members the dialog listed, each still checked again before their click. Every action of the
+    -- panel asks first, with who (ADR-0066): only that confirmed queue takes several a press on WoW: Forever.
     OnAccept = function(_, data)
         if data and GuildOS.BulkActions then GuildOS:SafeCall(GuildOS.BulkActions.StartAndSay, GuildOS.BulkActions,
-            data.rules, "remove", true, data.shown) end
+            data.rules, data.action or "remove", true, data.shown) end
     end,
     timeout = 0,
     whileDead = true,
@@ -270,9 +271,10 @@ function GuildOS:BuildBulkSub(panel)
         refresh()
     end)
     startBtn:SetScript("OnClick", function()
-        if action ~= "remove" then return BA:StartAndSay(rules(), action) end
-        -- A removal is final: the officer sees how many and who before the queue starts (#420 review).
-        local live, why = BA:Preview(rules(), "remove")
+        -- The officer sees how many and who before any queue starts (#420 review; ADR-0066: a promotion too, since
+        -- on WoW: Forever one press acts on several of them).
+        local act = action
+        local live, why = BA:Preview(rules(), act)
         if why or #live == 0 then
             GuildOS:Print(BA:WhyText(why or "empty"))
             return
@@ -281,9 +283,18 @@ function GuildOS:BuildBulkSub(panel)
         for i = 1, math.min(NAMES_SHOWN, #live) do names[i] = live[i].name end
         local list = table.concat(names, ", ")
         if #live > NAMES_SHOWN then list = list .. " " .. string.format(L["and %d more"], #live - NAMES_SHOWN) end
-        GuildOS:ShowDialog("GUILDOS_BULK_REMOVE", string.format(L["Remove %d member(s) from the guild:"], #live)
-            .. " " .. list .. "\n\n" .. L["Each removal still takes one click of Next. Start?"], nil,
-            { rules = rules(), shown = live })
+        local head = (act == "remove" and L["Remove %d member(s) from the guild:"])
+            or (act == "promote" and L["Promote %d member(s):"]) or L["Demote %d member(s):"]
+        local tail
+        if GuildOS.Compat.SecureGuildBatch() and #live > 1 then
+            tail = L["On this client one press of Next acts on several of them at once. Start?"]
+        elseif act == "remove" then
+            tail = L["Each removal still takes one click of Next. Start?"]
+        else
+            tail = L["Each member still takes one click of Next. Start?"]
+        end
+        GuildOS:ShowDialog("GUILDOS_BULK_REMOVE", string.format(head, #live) .. " " .. list .. "\n\n" .. tail, nil,
+            { rules = rules(), shown = live, action = act })
     end)
 
     -- The queue (the mockup's message line): Next (the secure button, docked here), where it is, Retry, Skip

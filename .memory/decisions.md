@@ -2715,3 +2715,31 @@ loop, said once), but the box still showed.
 - (−) A player who named their own channel exactly like ours (GOSF + 12 base-36 with a digit) loses the box for it.
 - (−) `ChannelGateState().passwordBoxes` counts closes for /gos debug; nothing is shown to the player beyond the
   module's one refusal line.
+
+## ADR-0066 — Several members a press only for the Bulk panel's confirmed queue (hotfix: an "OK" on a trial promoted 7, then 10)
+
+### Context
+A guild on WoW: Forever (232 members, 9 officers with the addon) reported that an officer's "OK" on a trial, then one
+press, promoted about 7 members at once, and again 10 others. Since ADR-0046 (#530) every queue packed as many
+/gpromote lines as fit in 255 characters into one press (`BulkActions:_Batch`), whatever started it: a popup's
+one-member queue, a preset's or a screen's list, an unconfirmed Start of the Bulk panel's promotion. The key for Next
+(F8, an override binding valid everywhere) was bound while any queue waited. The trial's "Queue promotion" (
+`TrialTracker:QueuePromotion` → `StartOneAndSay`) is refused while another queue still has a member to press; that
+earlier list stayed queued and keyed, and the next press of Next or F8 ran 7–10 of its members, never the trial.
+The screens that queue said "one click of Next each". Nothing told the officer, after the press, which names went.
+
+### Decision
+- A queue is `explicit` only when `BulkActions:Start` gets `confirmed` with the exact `shown` list: the Bulk panel's
+  confirmation, which lists who (UI/BulkPanel.lua now asks for every action, a promotion and a demotion too, and
+  says on Forever that one press acts on several). Only an explicit queue is batched (`_Batch`) and binds the key
+  (`HotkeyWanted`). Popups, presets, Suggestions, menus, alts, `/gos` commands: one member a press, no key.
+- `StartOneAndSay` refused as "busy" names the member and says it was not queued; it opens nothing, and the running
+  queue is neither replaced nor pressed.
+- After each press the chat lists the lines sent (each member) and, for a rank change, the lines that undo it
+  (`BulkActions.UndoLines`: /gdemote for a promotion, /gpromote for a demotion; a removal has none).
+- No dialog of ours binds a key or reaches the secure button: tools/bulk-actions.lua checks the sources.
+
+### Consequences
+- (+) A trial's or a popup's OK moves at most that one member, one press each, and no stray F8 runs a list.
+- (−) A preset's or a screen's list on Forever takes one press per member again (as its dialog always said); the
+  Bulk panel's confirmed queue keeps the batch.
