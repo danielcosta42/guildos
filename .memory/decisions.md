@@ -2743,3 +2743,31 @@ The screens that queue said "one click of Next each". Nothing told the officer, 
 - (+) A trial's or a popup's OK moves at most that one member, one press each, and no stray F8 runs a list.
 - (−) A preset's or a screen's list on Forever takes one press per member again (as its dialog always said); the
   Bulk panel's confirmed queue keeps the batch.
+
+## ADR-0067 — A boss's drops kept on its kill and sent up with the night (the site's #1081)
+
+### Context
+WoW: Forever hides raid loot in the client until it drops, and Warcraft Logs records no loot, so nobody knows a
+boss's table. GuildOS clients see the boss's loot window. `LootMaster:ItemFacts` already knew the boss while that
+window was open (the last kill of the session, at most 600 s ago), but only for the loot rules: the award row
+(`db.lootHistory`) keeps no boss, and items nobody was awarded (sharded, left on the corpse) were never recorded.
+The night's encounters already go up to the site (`sessions[].encounters`: id, name, start, end, success).
+
+### Decision
+- RaidTracker owns it, beside the encounters: on LOOT_OPENED (not on retail, where the window is one's own personal
+  loot), `RaidTracker:OnLootOpened` reads the window when `RaidTracker:RecentKill()` names a kill of the session's
+  own raid within `BOSS_LOOT_WINDOW` (600 s), and keeps on that encounter `loot`: the sorted ids of every item of
+  Uncommon and up, awarded or not, at most 40. Reopened, it adds and never removes.
+- The first corpse looted after the kill names the source (`Compat.LootSourceGUID`, GetLootSourceInfo nil-guarded):
+  a later window of another creature (trash killed within the ten minutes) or of a bag's item adds nothing. A
+  client without the API reads the window it has. The GUID is runtime only, never saved.
+- `ItemFacts` names its boss with the same `RecentKill`. A merge of two copies of a kill keeps both lists.
+- Export: within payload 17, each encounter may carry `loot` (ids), absent when nothing was read. Items only:
+  nobody's name, nothing the officers' upload did not already carry (the night, its kills).
+
+### Consequences
+- (+) The site can count, across guilds, how often each item dropped per kill seen, and fill the loot table.
+- (+) Backward compatible: a reader from before ignores the field; a session from before has none.
+- (−) A trash corpse looted first after a kill is taken for the boss's (rare: the boss is looted at once); the site
+  trusts an item only once two guilds saw it.
+- (−) Only the clients that open the boss's window record it; on Forever the master looter always does.

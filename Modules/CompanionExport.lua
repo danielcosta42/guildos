@@ -74,7 +74,10 @@ local FMT = "GOSCOMP1"
 -- client knows (a reader from before treats false as saying nothing; guildos-web PR #690 clears it). Also within 17,
 -- `gameCalendar` on WoW: Forever: the guild's events in the game's own calendar as the exporting player sees them,
 -- and who answered each (specs/game-calendar-export/spec.md; Modules/CalendarSnapshot.lua). Absent until the game's
--- calendar was read on this client; a reader from before never looks at it.
+-- calendar was read on this client; a reader from before never looks at it. Also within 17, each session encounter's
+-- `loot`: the ids of what the boss's loot window held at that kill (Uncommon and up, awarded or not; the site's #1081,
+-- WoW: Forever's loot table from GuildOS users' drops). Items only, never who looted; absent when no loot window of
+-- that kill was read, so a reader from before never looks at it.
 local PAYLOAD_VERSION = 17
 
 ----------------------------------------------------------------------
@@ -521,6 +524,19 @@ local function guildRaidFlag(session)
     return nil
 end
 
+-- What the boss dropped at this kill (RaidTracker:OnLootOpened, the site's #1081): the item ids its loot
+-- window showed, sorted, at most DROPS_MAX. Absent when nobody's loot window was read: never an empty list.
+local DROPS_MAX = 40
+local function dropsOf(e)
+    if not e.success or type(e.loot) ~= "table" then return nil end
+    local out = {}
+    for _, id in ipairs(e.loot) do
+        id = tonumber(id)
+        if id and id > 0 and id == math.floor(id) and #out < DROPS_MAX then out[#out + 1] = id end
+    end
+    return #out > 0 and out or nil
+end
+
 local function raidSessions()
     local db = GuildOS.db and GuildOS.db.raidTracker
     if not db then return nil, nil end
@@ -540,6 +556,7 @@ local function raidSessions()
                     -- and no verdict, which is different from a wipe.
                     ["end"] = e.endTime and math.floor(e.endTime) or nil,
                     success = e.success,
+                    loot = dropsOf(e),
                 }
             end
             sessions[#sessions + 1] = {
@@ -589,6 +606,7 @@ local function raidSessions()
 
     return sessions, deleted
 end
+Companion._RaidSessions = raidSessions   -- the nights as they go up (tests)
 
 ----------------------------------------------------------------------
 -- The switch
