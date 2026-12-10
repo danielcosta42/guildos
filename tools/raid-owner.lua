@@ -134,7 +134,7 @@ check(not Import:IsMine(raidOf({ "Chehul-TolBarad" })), "retail on Area 52: my n
 
 -- ── Parse reads `owners`: strings only, clipped, at most 12 ───────────────────────────────
 local function encode(json)
-  local LibDeflate = LibStub("LibDeflate")
+  local LibDeflate = LibStub("GuildOS-LibDeflate")
   return "GOSROST1:" .. LibDeflate:EncodeForPrint(LibDeflate:CompressDeflate(json))
 end
 local long = string.rep("x", 100)

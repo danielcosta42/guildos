@@ -121,7 +121,7 @@ GuildOS.db = { settings = { companion = true, officerMaxRank = 1, modules = {} }
 GuildOS.SlotIDs = { { id = 1 }, { id = 9 }, { id = 11 }, { id = 16 }, { id = 17 } }
 GuildOS.SlotNames = { [1] = "Head", [9] = "Wrist", [11] = "Finger", [16] = "Main Hand", [17] = "Off Hand" }
 dofile(ADDON .. "/Libs/LibDeflate.lua")
-local LD = LibStub("LibDeflate")
+local LD = LibStub("GuildOS-LibDeflate")
 -- The modules this needs, loaded as the TOC loads them on retail: in its order, SoftResSystem with
 -- them, which returns at once there. What a retail client lacks, this lacks too: the JSON decoder
 -- once lived in SoftResSystem, and every roster from the site read as damaged on retail.

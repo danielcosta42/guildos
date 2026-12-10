@@ -61,7 +61,7 @@ dofile(ADDON .. "/Libs/LibDeflate.lua")
 dofile(ADDON .. "/Modules/CompanionExport.lua")
 dofile(ADDON .. "/Modules/CompanionImport.lua")
 local Import = GuildOS.CompanionImport
-local LD = LibStub("LibDeflate")
+local LD = LibStub("GuildOS-LibDeflate")
 
 local function slurp(path) local f = assert(io.open(ADDON .. "/" .. path, "rb")); local s = f:read("*a"); f:close(); return s end
 local FIXTURE = slurp("tools/roster-v6-fixture.txt")

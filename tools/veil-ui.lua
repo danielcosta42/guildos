@@ -198,7 +198,7 @@ function GuildOS:IsOfficer() return false end
 dofile(ADDON .. "/Core/Utils.lua")
 GuildOS.SyncService = { Publish = function() end, On = function() end }
 dofile(ADDON .. "/Libs/LibDeflate.lua")
-local LibDeflate = LibStub("LibDeflate")
+local LibDeflate = LibStub("GuildOS-LibDeflate")
 dofile(ADDON .. "/Modules/CompanionExport.lua")
 dofile(ADDON .. "/Modules/CompanionImport.lua")
 dofile(ADDON .. "/Modules/WinterVeil.lua")

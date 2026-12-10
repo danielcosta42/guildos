@@ -281,7 +281,7 @@ GuildOS.Compat.OfficerAddonChannel = realChan
 
 -- ── 5. "ON" and "OA" over OFFICER only (#430); "OA" never carries a sheet ──
 local LS = LibStub("GuildOS-LibSerialize")
-local LD = LibStub("LibDeflate")
+local LD = LibStub("GuildOS-LibDeflate")
 local function hasNote(who, t)
   for _, n in ipairs(as(who, function() return ON:GetNotes(MAIN) end)) do if n.text == t then return true end end
   return false

@@ -74,7 +74,7 @@ GuildOS.SyncService = {
 }
 
 dofile(ADDON .. "/Libs/LibDeflate.lua")
-local LibDeflate = LibStub("LibDeflate")   -- the JSON decoder is Core/Utils.lua's (issue #182)
+local LibDeflate = LibStub("GuildOS-LibDeflate")   -- the JSON decoder is Core/Utils.lua's (issue #182)
 
 dofile(ADDON .. "/Modules/CompanionExport.lua")
 dofile(ADDON .. "/Modules/CompanionImport.lua")

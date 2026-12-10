@@ -10,7 +10,7 @@ GuildOS.Backup = Backup
 local L = GuildOS.L
 
 local LibSerialize = LibStub("GuildOS-LibSerialize")
-local LibDeflate = LibStub("LibDeflate")
+local LibDeflate = LibStub("GuildOS-LibDeflate")
 
 local PREFIX = "GOSBKP1:"   -- format/version tag
 

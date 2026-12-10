@@ -304,7 +304,7 @@ GetNumGuildMembers, GetGuildRosterInfo = function() return 0 end, function() end
 -- Mira) and "Onyxia" (Silver Hand, LAUNCH+20d+2h, 12 of 40); built at LAUNCH+20d-1h; the code GOS=PACTO:AbCdE12345.
 local ALLY = io.open(ADDON .. "/tools/ally-fixture.txt", "rb"):read("*a")
 local ALLY_GILD = io.open(ADDON .. "/tools/ally-guild-fixture.txt", "rb"):read("*a")
-local LD = LibStub("LibDeflate")
+local LD = LibStub("GuildOS-LibDeflate")
 local function pack(fmt, t)
   return fmt .. ":" .. LD:EncodeForPrint(LD:CompressDeflate(GuildOS.Companion.EncodeJson(t)))
 end

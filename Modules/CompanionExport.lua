@@ -199,8 +199,8 @@ local function work(n)
     if spend then spend(n) end
 end
 local function partAt(name)
-    phase = name
-    if spend then spend(0) end
+    -- Only in the warm-up: a build outside it (the Web panel's count) leaves the warm-up's label alone.
+    if spend then phase = name; spend(0) end
 end
 -- Before a step of n units that cannot pause midway: in a frame of its own, when this one already did some work.
 local function ahead(n)
@@ -1167,7 +1167,7 @@ function Companion:BuildPayload()
         type(exportLinks) == "table" and exportLinks or {}, GuildOS.db.members or {}) or nil
     exportTotals = {}
     local links, carriers, totals = exportLinks, exportCarriers, exportTotals
-    phase = "members"
+    if spend then phase = "members" end
     local n = GetNumGuildMembers() or 0
     for i = 1, n do
         local fullName, rankName, rankIndex, level, _, _, _, _, _, _, classFile =
@@ -1283,7 +1283,7 @@ end
 
 -- The wire format at the top of this file, in one place, for the export and the pack.
 local function onTheWire(payload, prefix)
-    local LibDeflate = LibStub and LibStub("LibDeflate", true)
+    local LibDeflate = LibStub and LibStub("GuildOS-LibDeflate", true)
     if not LibDeflate then return nil, "LibDeflate not available" end
 
     local json = encode(payload)
@@ -1554,14 +1554,14 @@ local function pieceOf(LibDeflate, text, fp, prevText, prevFp, keep)
         if prevText then
             local tail = #prevText > Companion.DICT_MAX and prevText:sub(-Companion.DICT_MAX) or prevText
             ahead(#tail / Companion.DICT_BYTES)
-            phase = "dictionary"
+            if spend then phase = "dictionary" end
             dict = LibDeflate:CreateDictionary(tail, #tail, LibDeflate:Adler32(tail))
             work(#tail / Companion.DICT_BYTES)
         end
         local level = spend and Companion.WARM_LEVEL or 9
-        phase = "deflate " .. #text
+        if spend then phase = "deflate " .. #text end
         local c = LibDeflate:CompressDeflateOpen(text, { level = level }, dict)
-        phase = "print"
+        if spend then phase = "print" end
         c = c .. string.rep(LibDeflate.DEFLATE_EMPTY, #c % 3)
         kept = { prev = prevFp, piece = printOf(LibDeflate, c) }
     end
@@ -1571,19 +1571,19 @@ end
 
 -- The export's string: the wire at the top of this file, made of kept pieces where the JSON did not change.
 function Companion.Wire(payload)
-    local LibDeflate = LibStub and LibStub("LibDeflate", true)
+    local LibDeflate = LibStub and LibStub("GuildOS-LibDeflate", true)
     if not (LibDeflate and LibDeflate.CompressDeflateOpen) then return onTheWire(payload) end
     seed(LibDeflate)
-    phase = "JSON"
+    if spend then phase = "JSON" end
     local texts = Companion.CutJson(payload)
-    phase = "compression"
+    if spend then phase = "compression" end
     local keep, out, fps, lens = {}, {}, {}, {}
     if spend then building = keep end
     local known = {}
     for i, text in ipairs(texts) do
         -- A piece of JSON this session already made has its fingerprint kept by its text (one string in Lua: the
         -- lookup costs nothing); hashing the whole export again was a third of the /reload's logout frame.
-        phase = "fingerprint"
+        if spend then phase = "fingerprint" end
         fps[i] = textFps[text] or Companion.Fingerprint(text)
         known[text] = fps[i]
         out[i] = pieceOf(LibDeflate, text, fps[i], texts[i - 1], fps[i - 1] or "", keep)
@@ -1683,7 +1683,7 @@ warmStep = function()
     local co = warm.co
     if not co then return end
     if GuildOS:InCombat() then return GuildOS.Compat.After(1, warmStep) end
-    local LibDeflate = LibStub and LibStub("LibDeflate", true)
+    local LibDeflate = LibStub and LibStub("GuildOS-LibDeflate", true)
     warm.left = Companion.WARM_UNITS
     warm.t0 = clock and clock() or nil
     local from = phase

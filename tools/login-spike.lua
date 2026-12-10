@@ -310,7 +310,7 @@ function ALLOC_BEFORE_LOGIN()
   C_Timer.After(40, function() GuildOS.Points:BroadcastSnapshot("", "answer") end)
   -- What each send compressed (LOGIN_REPORT=1): the payload's size and time, by the trigger it ran under.
   if REPORT then
-    local LD = LibStub("LibDeflate")
+    local LD = LibStub("GuildOS-LibDeflate")
     local raw = LD.CompressDeflate
     LD.CompressDeflate = function(self, str, ...)
       local t0 = os.clock()

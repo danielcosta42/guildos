@@ -2661,3 +2661,24 @@ night; JSON writing, fingerprinting and print encoding (in 48 KiB chunks, the sa
 Each step is noted in /gos debug spikes by the parts it made ("export warm-up step: loot book > JSON"), and a timer
 started by a tail call is named by the running timed call's file (`Spikes:Caller`). Left unpaced: each optional
 section's own builder (it runs under pcall, where Lua 5.1 cannot yield); the step's label names one if it is the next.
+
+## ADR-0064 — Guild OS's LibDeflate under its own name (the 2.6 s warm-up step)
+
+**Context.** 2.16.2 on the maintainer's client: about every 15–30 minutes, one companion warm-up step of ~2.6 s,
+labelled "export warm-up step: game calendar" (and one "timer Modules/CompanionExport" of 2.5 s). The calendar
+section is bounded (CalendarSnapshot keeps 40 events × 200 answers, ~1 ms to copy, no client call). The label had no
+"> next part": the step never reached `Wire`'s "JSON" mark, because `Wire` returned at once through
+`onTheWire`, the fallback for a LibDeflate without `CompressDeflateOpen`: the whole export encoded and compressed at
+level 9 in one go. Guild OS's patched LibDeflate (CompressDeflateOpen, the `_pace` hook) registered as
+"LibDeflate" minor 3, the official 1.0.2's own number: an addon that loads first with the official copy (WeakAuras,
+Details! and others embed it) kept the shared name, and Guild OS got the official one. The harnesses load no other
+addon, so they never saw it. The same held for the logout's export before 2.16.0 and for CommSystem's paced sends.
+
+**Decision.** The copy registers as "GuildOS-LibDeflate" (as "GuildOS-LibSerialize" did for #87), and every
+Guild OS file takes it by that name. `tools/sv-size.lua` loads another addon's "LibDeflate" minor 3 before Guild OS's
+and checks the export still uses Guild OS's copy, that no file asks for the shared name, and that a warm-up with the
+game's calendar at its caps has no step over 20 ms. The warm-up's part label is only written inside the warm-up (the
+Web panel's count no longer moves it).
+
+**Consequences.** + Every paced compression is Guild OS's own, whatever else is installed. − One more copy of
+LibDeflate in memory when another addon has the official one (~100 KB).

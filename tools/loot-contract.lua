@@ -170,7 +170,7 @@ GuildOS.SoftRes = {
 }
 GuildOS.Wishlist = { GetItemInterest = function() return wishes end }
 local Import, Plan = GuildOS.CompanionImport, GuildOS.RaidPlan
-local LD = LibStub("LibDeflate")
+local LD = LibStub("GuildOS-LibDeflate")
 
 local LINK = "|cffa335ee|Hitem:28770::::::::70:::::|h[Nathrezim Mindblade]|h|r"
 local ITEM = 28770

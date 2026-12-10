@@ -123,7 +123,7 @@ dofile(ADDON .. "/Modules/DataCollector.lua")
 dofile(ADDON .. "/Modules/RecipeTracker.lua")
 local CS, DC, RT = GuildOS.CommSystem, GuildOS.DataCollector, GuildOS.RecipeTracker
 local LibSerialize = LibStub("GuildOS-LibSerialize")
-local LibDeflate = LibStub("LibDeflate")
+local LibDeflate = LibStub("GuildOS-LibDeflate")
 
 -- What went out on the sync prefix, decoded: { t = type, data = payload, chan, target }.
 local function out()

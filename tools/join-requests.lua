@@ -139,7 +139,7 @@ local sayInvite = GuildOS.Compat.GuildInvite
 GuildOS.Compat.GuildInvite = function(name) GuildInvite(name); return true end
 local errors = {}
 GuildOS.RecordError = function(_, msg) errors[#errors + 1] = msg end
-local LibDeflate = LibStub("LibDeflate")
+local LibDeflate = LibStub("GuildOS-LibDeflate")
 
 local function reset()
   GuildOSDB = {}

@@ -515,7 +515,7 @@ end
 -- officer's upload must never pick the pack.
 local packText
 do
-  local Companion, LD, WIRE = GuildOS.Companion, LibStub("LibDeflate"), "GOSCOMP1:"
+  local Companion, LD, WIRE = GuildOS.Companion, LibStub("GuildOS-LibDeflate"), "GOSCOMP1:"
   local PLAYER, NOW = "Chehul-Firemaw", 1754400000
 
   local function opened(text)

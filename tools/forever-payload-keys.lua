@@ -70,8 +70,8 @@ local function load(game)
     local t = store[tonumber((s or ""):match("^#(%d+)$") or "")]
     return t ~= nil, t
   end
-  LibStub("LibDeflate").DecodeForWoWAddonChannel = function(_, s) return s end
-  LibStub("LibDeflate").DecompressDeflate = function(_, s) return s end
+  LibStub("GuildOS-LibDeflate").DecodeForWoWAddonChannel = function(_, s) return s end
+  LibStub("GuildOS-LibDeflate").DecompressDeflate = function(_, s) return s end
   GuildOS = { L = setmetatable({}, { __index = function(_, k) return k end }), VERSION = "test" }
   dofile(ADDON .. "/Core/Core.lua")
   dofile(ADDON .. "/Core/Compat.lua")
