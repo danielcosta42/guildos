@@ -101,4 +101,30 @@ check(#Cal:WebAnswers({ id = "abc", rsvps = { x = { name = "X", status = "yes", 
 local own = Cal:GetComposition({ id = "abc", rsvps = { x = { status = "yes", role = "TANK" } } })
 check(own.yes == 1 and own.roles.TANK == 1, "an event made in game still counts its RSVPs")
 
+-- ── 5. An event made in game only: one player under two realm spellings and cases ──
+local g = { id = "abc2", when = NOW + 3600, rsvps = {
+  ["Golf-RealmA"] = { name = "Golf", class = "ROGUE", role = "DPS", status = "yes", ts = 100 },
+  ["golf-realmb"] = { name = "GOLF", class = "ROGUE", role = "DPS", status = "tentative", ts = 200 },
+  ["Hotel-Firemaw"] = { name = "Hotel", class = "PRIEST", role = "HEALER", status = "yes", ts = 50 },
+} }
+local ga = Cal:Answers(g)
+check(#ga == 2, "Golf stored twice is one answer")
+local golf
+for _, a in ipairs(ga) do if a.name:lower() == "golf" then golf = a end end
+check(golf and golf.status == "tentative", "the newest stamp wins")
+local gc = Cal:GetComposition(g)
+check(gc.yes == 1 and gc.tentative == 1 and gc.roles.DPS == 0 and gc.roles.HEALER == 1, "counted and tallied once")
+
+-- The catch-up path files a row under this client's key, so a second spelling replaces the first.
+local h = { id = "abc3", when = NOW + 3600, rsvps = {} }
+GuildOS.db.calendar.events[h.id] = h
+Cal:OnRsvpList({ id = h.id, list = {
+  { k = "India-RealmA", n = "India", s = "yes", r = "TANK", c = "WARRIOR", t = 100 },
+  { k = "india-RealmB", n = "India", s = "yes", r = "TANK", c = "WARRIOR", t = 200 },
+} })
+local nkeys = 0
+for _ in pairs(h.rsvps) do nkeys = nkeys + 1 end
+check(nkeys == 1, "two senders' spellings are filed under one key")
+check(Cal:GetComposition(h).roles.TANK == 1, "one tank")
+
 print(string.format("signup-dedupe: %d checks passed", checks))

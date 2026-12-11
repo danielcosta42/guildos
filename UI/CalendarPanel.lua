@@ -1136,7 +1136,7 @@ function GuildOS:CreateCalendarSub(panel)
                 yy = yy + 30
 
                 local going = {}
-                for _, r in pairs(e.rsvps or {}) do
+                for _, r in ipairs(CAL():Answers(e)) do
                     if r.status == "yes" then going[#going + 1] = { name = r.name or "?", class = r.class } end
                 end
                 table.sort(going, function(a, b) return a.name < b.name end)

@@ -310,7 +310,7 @@ function Calendar:GetComposition(e)
     if self:IsWebEvent(e) then
         answers = self:WebAnswers(e)   -- one answer per person, the site's first
     else
-        answers = e and e.rsvps or {}
+        answers = self:Answers(e)   -- one answer per person, whichever way their key was spelled
     end
     for _, r in pairs(answers) do
         comp[r.status] = (comp[r.status] or 0) + 1
@@ -661,6 +661,28 @@ function Calendar.SignupKey(name)
     if type(name) ~= "string" or name == "" then return nil end
     local key = keyOf(name)
     return key and key:lower() or nil
+end
+
+-- The answers of an event made in the game: one per person, whichever way the key they were filed under was
+-- spelled (case, or the realm of the client that sent it), the newest stamp kept. Also cleans what is already stored.
+function Calendar:Answers(e)
+    local best, order = {}, {}
+    for key, r in pairs(e and e.rsvps or {}) do
+        if type(r) == "table" then
+            local k = Calendar.SignupKey(type(r.name) == "string" and r.name ~= "" and r.name or key) or key
+            local held = best[k]
+            if not held then
+                order[#order + 1] = k
+                best[k] = r
+            elseif (tonumber(r.ts) or 0) > (tonumber(held.ts) or 0) then
+                best[k] = r
+            end
+        end
+    end
+    table.sort(order)
+    local list = {}
+    for _, k in ipairs(order) do list[#list + 1] = best[k] end
+    return list
 end
 
 -- A web raid's answers: the site's, then each allied seat (`rsvps` marked ally) that is not somebody
@@ -1158,7 +1180,7 @@ function Calendar:OnSync(env, sender)
             local wireCanceled = e.canceled == true
             -- The answers held stay; any that came before the event (or its catch-up) join them, the newer winning.
             e.rsvps    = (existing and existing.rsvps) or {}
-            for key, answer in pairs(self:_TakeHeldRsvps(e.id)) do mergeRsvp(e.rsvps, key, answer, true) end
+            for key, answer in pairs(self:_TakeHeldRsvps(e.id)) do mergeRsvp(e.rsvps, keyOf(answer.name) or key, answer, true) end
             e.canceled = (existing and existing.canceled) or false
             e.shareAlliance = e.shareAlliance and true or false
             if self:IsWebEvent(e) then
@@ -1244,6 +1266,9 @@ function Calendar:OnRsvpList(d)
     for i = 1, math.min(#d.list, Calendar.RSVPS_ROWS_IN) do
         local key, answer = rsvpOfRow(d.list[i])
         if key then
+            -- Filed under this client's key of the player, not the sender's: on Forever each client's keys carry its
+            -- own realm string, so one player would be "Name-RealmA" and "Name-RealmB".
+            key = keyOf(answer.name) or key
             if e then
                 e.rsvps = e.rsvps or {}
                 if mergeRsvp(e.rsvps, key, answer, false) then n = n + 1 end
