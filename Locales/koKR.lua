@@ -5447,3 +5447,5 @@ L["Spike recorder on for this session: type /gos debug spikes again to see Guild
 L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "기록기 시작 이후 GuildOS의 가장 느린 호출 (ms, 무엇, 몇 초 전):"
 L["Nothing over 1 ms yet."] = "아직 1 ms를 넘은 것이 없습니다."
 L["Last logout or /reload: the companion export took %.0f ms."] = "마지막 로그아웃 또는 /reload: companion 내보내기에 %.0f ms 걸렸습니다."
+L["Keep recruitment quiet in dungeons, raids and battlegrounds"] = "던전, 공격대, 전장에서는 모집 알림 끄기"
+L["No recruitment popup while you are inside an instance. It comes back once you are out."] = "인스턴스 안에 있는 동안 모집 팝업이 뜨지 않습니다. 밖으로 나오면 다시 뜹니다."

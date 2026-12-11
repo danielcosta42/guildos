@@ -1073,12 +1073,14 @@ function GuildOS:CreateCalendarSub(panel)
                         end
                     end
                 end
-                -- An allied seat is approved in the game, and goes with the ones coming.
-                local answers = CAL():WebSignups(e)
-                for _, r in pairs(e.rsvps or {}) do
-                    if r.ally and r.status == "yes" then
-                        answers[#answers + 1] = { name = GuildOS:SanitizeUserText(r.name or "?", 48), class = r.class, status = "yes" }
+                -- An allied seat is approved in the game, and goes with the ones coming. Somebody on both
+                -- lists is shown once, as the site has them (Calendar:WebAnswers).
+                local answers = {}
+                for _, r in ipairs(CAL():WebAnswers(e, true)) do
+                    if r.ally then
+                        r = { name = GuildOS:SanitizeUserText(r.name or "?", 48), class = r.class, status = "yes" }
                     end
+                    answers[#answers + 1] = r
                 end
                 local going = {}
                 for _, s in ipairs(answers) do
@@ -1134,7 +1136,7 @@ function GuildOS:CreateCalendarSub(panel)
                 yy = yy + 30
 
                 local going = {}
-                for _, r in pairs(e.rsvps or {}) do
+                for _, r in ipairs(CAL():Answers(e)) do
                     if r.status == "yes" then going[#going + 1] = { name = r.name or "?", class = r.class } end
                 end
                 table.sort(going, function(a, b) return a.name < b.name end)

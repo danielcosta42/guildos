@@ -1502,8 +1502,20 @@ end
 -- one (issue #84).
 function Recruitment:_OfficerTick()
     if not GuildOS:IsFeatureEnabled("recruitment") then return end
+    -- Inside a dungeon, raid or battleground with the quiet switch on: this tick shows nothing.
+    if GuildOS:RecruitPopupQuietNow() then return end
     -- Never in combat, one popup at a time (audit B21).
-    GuildOS:ShowWhenClear("recruitsend", function() self:ShowSendPopup(); return self.popupFrame end)
+    self:_QueueSendPopup()
+end
+
+-- Queues the send popup. Checked again when its turn comes: one queued outside and drawn after the
+-- player went in stays closed.
+function Recruitment:_QueueSendPopup()
+    GuildOS:ShowWhenClear("recruitsend", function()
+        if GuildOS:RecruitPopupQuietNow() then return nil end
+        self:ShowSendPopup()
+        return self.popupFrame
+    end)
 end
 
 ----------------------------------------------------------------------
@@ -1626,8 +1638,10 @@ function Recruitment:_AutoTick()
         if IsInGuild() and not GetGuildInfo("player") then return end
         return self:SyncMemberParticipation()
     end
+    -- Inside a dungeon, raid or battleground with the quiet switch on: skipped, and not counted toward the cap.
+    if GuildOS:RecruitPopupQuietNow() then return end
     self._autoPopups = (self._autoPopups or 0) + 1
-    GuildOS:ShowWhenClear("recruitsend", function() self:ShowSendPopup(); return self.popupFrame end)
+    self:_QueueSendPopup()
 end
 
 function Recruitment:StopMemberRecruit()

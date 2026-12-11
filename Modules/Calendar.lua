@@ -308,12 +308,9 @@ function Calendar:GetComposition(e)
     end
     local answers
     if self:IsWebEvent(e) then
-        answers = self:WebSignups(e)
-        for _, r in pairs(e.rsvps or {}) do
-            if r.ally then answers[#answers + 1] = r end
-        end
+        answers = self:WebAnswers(e)   -- one answer per person, the site's first
     else
-        answers = e and e.rsvps or {}
+        answers = self:Answers(e)   -- one answer per person, whichever way their key was spelled
     end
     for _, r in pairs(answers) do
         comp[r.status] = (comp[r.status] or 0) + 1
@@ -655,6 +652,60 @@ end
 --- The site's answers on a web raid, cleaned; an empty list for any other event.
 function Calendar:WebSignups(e)
     return self:IsWebEvent(e) and cleanWebSignups(e.signups) or {}
+end
+
+-- Who a signup is, for telling one person on two lists apart from two people: the calendar's key of
+-- the name (its realm, or this client's where it has none, as every answer is filed), lower case.
+-- nil for no name.
+function Calendar.SignupKey(name)
+    if type(name) ~= "string" or name == "" then return nil end
+    local key = keyOf(name)
+    return key and key:lower() or nil
+end
+
+-- The answers of an event made in the game: one per person, whichever way the key they were filed under was
+-- spelled (case, or the realm of the client that sent it), the newest stamp kept. Also cleans what is already stored.
+function Calendar:Answers(e)
+    local best, order = {}, {}
+    for key, r in pairs(e and e.rsvps or {}) do
+        if type(r) == "table" then
+            local k = Calendar.SignupKey(type(r.name) == "string" and r.name ~= "" and r.name or key) or key
+            local held = best[k]
+            if not held then
+                order[#order + 1] = k
+                best[k] = r
+            elseif (tonumber(r.ts) or 0) > (tonumber(held.ts) or 0) then
+                best[k] = r
+            end
+        end
+    end
+    table.sort(order)
+    local list = {}
+    for _, k in ipairs(order) do list[#list + 1] = best[k] end
+    return list
+end
+
+-- A web raid's answers: the site's, then each allied seat (`rsvps` marked ally) that is not somebody
+-- already on the site's list. One person on both lists is one answer, the site's, so nobody is shown
+-- or counted twice. `goingOnly`: only the allied seats coming. An empty list for any other event.
+function Calendar:WebAnswers(e, goingOnly)
+    local answers = self:WebSignups(e)
+    if not self:IsWebEvent(e) then return answers end
+    local seen = {}
+    for _, s in ipairs(answers) do
+        local k = Calendar.SignupKey(s.name)
+        if k then seen[k] = true end
+    end
+    for key, r in pairs(e.rsvps or {}) do
+        if type(r) == "table" and r.ally and (not goingOnly or r.status == "yes") then
+            local k = Calendar.SignupKey(type(r.name) == "string" and r.name ~= "" and r.name or key)
+            if not (k and seen[k]) then
+                if k then seen[k] = true end
+                answers[#answers + 1] = r
+            end
+        end
+    end
+    return answers
 end
 
 -- The site's answers grouped the way the raid's Discord post groups them: late is coming, somebody
@@ -1129,7 +1180,7 @@ function Calendar:OnSync(env, sender)
             local wireCanceled = e.canceled == true
             -- The answers held stay; any that came before the event (or its catch-up) join them, the newer winning.
             e.rsvps    = (existing and existing.rsvps) or {}
-            for key, answer in pairs(self:_TakeHeldRsvps(e.id)) do mergeRsvp(e.rsvps, key, answer, true) end
+            for key, answer in pairs(self:_TakeHeldRsvps(e.id)) do mergeRsvp(e.rsvps, keyOf(answer.name) or key, answer, true) end
             e.canceled = (existing and existing.canceled) or false
             e.shareAlliance = e.shareAlliance and true or false
             if self:IsWebEvent(e) then
@@ -1215,6 +1266,9 @@ function Calendar:OnRsvpList(d)
     for i = 1, math.min(#d.list, Calendar.RSVPS_ROWS_IN) do
         local key, answer = rsvpOfRow(d.list[i])
         if key then
+            -- Filed under this client's key of the player, not the sender's: on Forever each client's keys carry its
+            -- own realm string, so one player would be "Name-RealmA" and "Name-RealmB".
+            key = keyOf(answer.name) or key
             if e then
                 e.rsvps = e.rsvps or {}
                 if mergeRsvp(e.rsvps, key, answer, false) then n = n + 1 end
