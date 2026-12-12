@@ -55,6 +55,11 @@ local function flowRows(widths, available, gap)
     return rows
 end
 
+-- Whether items of `widths` laid left to right with `gap` between them fit one line of `available` pixels.
+function Forms:RowFits(widths, available, gap)
+    return #flowRows(widths, available, gap or 0) <= 1
+end
+
 local function textHeight(fs)
     local h = num(fs.GetStringHeight and fs:GetStringHeight(), 0)
     return h > 0 and math.ceil(h) or 14
