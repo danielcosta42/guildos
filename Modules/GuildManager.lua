@@ -4,6 +4,7 @@
 -- Info editing, inactivity reports, promotion suggestions, and a local
 -- action log. Business logic only — no UI frames (Rule 2 / Rule 10).
 ----------------------------------------------------------------------
+local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local GuildManager = {}
 GuildOS.GuildManager = GuildManager
 local L = GuildOS.L
@@ -44,6 +45,24 @@ function GuildManager:Initialize()
     if not GuildOS.db.managementLog then
         -- Ring buffer of { action, target, detail, author, timestamp }.
         GuildOS.db.managementLog = {}
+    end
+    -- The one-click row buttons (ADR-0068): the roster confirms their change; a block while one runs its line
+    -- sends the rows back to the Bulk actions queue for the session.
+    if not self.rowEvents then
+        local f = CreateFrame("Frame")
+        GuildOS.Compat.RegisterEvent(f, "GUILD_ROSTER_UPDATE")
+        GuildOS.Compat.RegisterEvent(f, "ADDON_ACTION_BLOCKED")
+        GuildOS.Compat.RegisterEvent(f, "ADDON_ACTION_FORBIDDEN")
+        GuildOS.Compat.RegisterEvent(f, "MACRO_ACTION_BLOCKED")
+        GuildOS.Compat.RegisterEvent(f, "MACRO_ACTION_FORBIDDEN")
+        f:SetScript("OnEvent", function(_, event, arg1, arg2)
+            if event == "GUILD_ROSTER_UPDATE" then
+                GuildOS:SafeCall(GuildManager.ConfirmRows, GuildManager)
+            else
+                GuildOS:SafeCall(GuildManager.OnRowBlocked, GuildManager, event, arg1, arg2)
+            end
+        end)
+        self.rowEvents = f
     end
 end
 
@@ -160,6 +179,8 @@ end
 -- of its Next button, the way the game takes it from an addon (ADR-0038), never the protected call. `name` is the
 -- roster's name (with its realm where it has one), `key` the member key when the caller holds it; `target`, optional,
 -- a 0-based rank to take them to, one step per click. Without Bulk actions, the game's guild panel as before.
+-- The Officers' Room's member rows act in one click instead (ADR-0068, below) and come here only where their own
+-- secure button cannot run the line; menus, popups, presets and commands still queue here.
 -- True when the queue started; otherwise it says why.
 function GuildManager:QueueRankAction(action, name, key, target)
     local BA = GuildOS.BulkActions
@@ -181,6 +202,239 @@ end
 
 function GuildManager:Kick(name, key)
     return self:QueueRankAction("remove", name, key)
+end
+
+----------------------------------------------------------------------
+-- One-click row buttons (ADR-0068)
+-- The Officers' Room's member rows (Suggestions, Ranks, Inactivity) carry a
+-- secure action button (UI/RankButtons.lua) that runs the game's own
+-- /gpromote, /gdemote or /gremove for that one member when the officer
+-- clicks it, the way Bulk actions' Next does (ADR-0038). This module writes
+-- the line, after the same checks Bulk actions makes (Can*, never oneself
+-- nor a rank at or above one's own, the safe list, the member read again
+-- from the roster by the whole name), and follows what the roster then
+-- shows. It never calls the protected function and never acts from a timer.
+-- Where the client cannot run the line (Compat.SecureGuildMacro), or after a
+-- block seen during a click, the row queues the member in Bulk actions as
+-- before (QueueRankAction).
+----------------------------------------------------------------------
+local ROW_ACTIONS = { promote = true, demote = true, remove = true }
+local ROW_ROSTER_ASK = 1.5        -- seconds after a click before asking the server for the roster again
+local ROW_UNCONFIRMED_AFTER = 10  -- seconds after a click with no change in the roster before the row says so
+GuildManager.ROW_DONE_SHOWN = 4   -- seconds a row says "Promoted to <rank>" before it leaves the candidates
+
+local function rowState()
+    GuildOS.State.rankRows = GuildOS.State.rankRows or { byName = {} }
+    return GuildOS.State.rankRows
+end
+
+--- Whether this client's rows run `action` ("promote", "demote", "remove") from their own secure button: the
+--- client lets a secure button run that line (Compat.SecureGuildMacro), and no click was blocked this session.
+--- Otherwise the row queues the member in Bulk actions, as before.
+function GuildManager:RowSecure(action)
+    if not ROW_ACTIONS[action] or not GuildOS.BulkActions then return false end
+    if rowState().typed then return false end
+    return GuildOS.Compat.SecureGuildMacro(action) and true or false
+end
+
+--- Whether the roster shows a row's change done: a removal when the member is gone, a promotion when their
+--- 0-based rank is lower than `from`, a demotion when it is higher. Pure.
+function GuildManager.RowDone(action, from, present, rank)
+    if action == "remove" then return not present end
+    if not present or rank == nil or from == nil then return false end
+    if action == "promote" then return rank < from end
+    if action == "demote" then return rank > from end
+    return false
+end
+
+--- The line a row's click runs for live member `m` ({ fullName, key, rankIndex, safe }, read from the roster
+--- now), or nil and why: "permission" (this rank may not), "member" (not in the guild), "sent" (clicked, the
+--- roster has not shown it yet: never twice), "rank" (the rank moved since the row was drawn at `wantRank`),
+--- "safe" / "one" (Bulk actions' Eligible: never oneself, a rank at or above one's own, a promotion to one's own
+--- rank, a demotion below the last, a safe member demoted or removed), "name" (no line can carry the name).
+--- Pure but for the game's spelling of the command (Compat.GuildRankCommand).
+function GuildManager.RowCheck(action, m, wantRank, ctx, allowed, pending)
+    if not allowed then return nil, "permission" end
+    if not m then return nil, "member" end
+    if pending then return nil, "sent" end
+    if wantRank ~= nil and m.rankIndex ~= wantRank then return nil, "rank" end
+    local BA = GuildOS.BulkActions
+    if not (BA and BA.Eligible(m, action, ctx)) then
+        return nil, (m.safe and action ~= "promote") and "safe" or "one"
+    end
+    local line = GuildOS.Compat.GuildRankCommand(action, m.fullName)
+    if not line then return nil, "name" end
+    return line
+end
+
+-- The member by the whole name the roster gave (never a short-name match), as a click checks them now.
+function GuildManager:_LiveMember(fullName)
+    if type(fullName) ~= "string" or fullName == "" then return nil end
+    for i = 1, GuildOS.RosterCount() or 0 do
+        local name, _, rankIndex, _, _, _, note, onote = GuildOS.RosterInfo(i)
+        if name == fullName then
+            local key = GuildOS:KeyOfRosterName(name)
+            local MM = GuildOS.MemberMarks
+            return { fullName = name, name = name:match("^([^-]+)") or name, key = key, rankIndex = rankIndex,
+                     safe = (MM and MM:IsSafe(key, note, onote)) or nil }
+        end
+    end
+    return nil
+end
+
+--- The line for a row's button now, without a click (the row sets it as it is drawn, out of combat), or "" when
+--- the row may not act. Cheap: the full check runs on the click (ArmRow).
+function GuildManager:RowLine(action, fullName)
+    if not self:RowSecure(action) or not GuildOS.BulkActions:Allowed(action) then return "" end
+    local e = rowState().byName[fullName or ""]
+    if e and e.status == "sent" then return "" end
+    return GuildOS.Compat.GuildRankCommand(action, fullName or "") or ""
+end
+
+local function rowWhy(why, who)
+    if why == "permission" then return L["Your guild rank may not do this."] end
+    if why == "member" then return string.format(L["%s is not in the guild roster."], who) end
+    if why == "safe" then return string.format(L["%s is on the safe list: never in a bulk removal or demotion."], who) end
+    if why == "one" then return string.format(L["Your guild rank may not do this to %s."], who) end
+    if why == "rank" then return who .. ": " .. L["rank changed"] end
+    if why == "sent" then return who .. ": " .. L["sent"] end
+    return who .. ": " .. L["unknown name"]
+end
+
+--- A row button's PreClick: the line this click runs, or nil (the button then runs nothing). Only on the click
+--- event the button acts on (Compat.SecureClickActs); `rank` is the 0-based rank the row showed. Says why not.
+function GuildManager:ArmRow(action, fullName, rank, down)
+    if not GuildOS.Compat.SecureClickActs(down) then return nil end
+    local s = rowState()
+    s.armed, s.blocked = nil, nil
+    if GuildOS.Compat.InCombat() or not self:RowSecure(action) then return nil end
+    local BA = GuildOS.BulkActions
+    local m = self:_LiveMember(fullName)
+    local e = m and s.byName[m.fullName]
+    local line, why = self.RowCheck(action, m, rank, BA:Context(), BA:Allowed(action), e and e.status == "sent")
+    if not line then
+        GuildOS:Print(rowWhy(why, (m and m.name) or (fullName and (fullName:match("^([^-]+)") or fullName)) or "?"))
+        if why == "rank" or why == "member" then self:RefreshUI() end
+        return nil
+    end
+    s.armed = { action = action, fullName = m.fullName, name = m.name, key = m.key, from = m.rankIndex, line = line }
+    return line
+end
+
+--- A row button's PostClick: the click ran the armed line, unless the game blocked it while it ran. Blocked, the
+--- member goes to the Bulk actions queue (its button, or its copy box) and the rows do so for the rest of the
+--- session; otherwise the row reads "sent" until the roster shows the change (ConfirmRows).
+function GuildManager:AfterRowClick(down)
+    if not GuildOS.Compat.SecureClickActs(down) then return end
+    local s = rowState()
+    local a, blocked = s.armed, s.blocked
+    s.armed, s.blocked = nil, nil
+    if not a then return end
+    if blocked then
+        s.typed = true
+        self:QueueRankAction(a.action, a.fullName, a.key)
+        self:RefreshUI()
+        return
+    end
+    s.byName[a.fullName] = { action = a.action, fullName = a.fullName, name = a.name, key = a.key, from = a.from,
+                             status = "sent", sentAt = GetServerTime(), sentClock = GetTime() }
+    -- The line that undoes it, for the officer to type (as Bulk actions says after each press, ADR-0066).
+    local undo = GuildOS.BulkActions.UndoLines(a.action, { a })
+    if undo then GuildOS:Print(string.format(L["To undo this press, type: %s"], table.concat(undo, ", "))) end
+    -- Timers only ask and look: the roster again, then whether it showed the change. Never another action.
+    GuildOS.Compat.After(ROW_ROSTER_ASK, function() GuildOS.Compat.GuildRoster() end)
+    GuildOS.Compat.After(ROW_UNCONFIRMED_AFTER, function() GuildOS:SafeCall(GuildManager.ConfirmRows, GuildManager) end)
+    self:RefreshUI()
+end
+
+-- A guild rank function's name, as a blocked-action event names it ("GuildPromote", "C_GuildInfo.Demote", ...).
+local function rankFunction(fn)
+    return type(fn) == "string" and (fn:find("Promote") or fn:find("Demote") or fn:find("Uninvite")
+        or fn:find("Remove")) ~= nil
+end
+
+--- A blocked-action event: it counts only while a row's click runs its line (between PreClick and PostClick), only
+--- for GuildOS (ADDON_*: arg1 is the addon) and only for a rank function, as Bulk actions reads it.
+function GuildManager:OnRowBlocked(event, arg1, arg2)
+    local s = rowState()
+    if not s.armed then return end
+    local fn = arg1
+    if type(event) == "string" and event:find("^ADDON_") then
+        if arg1 ~= "GuildOS" then return end
+        fn = arg2
+    end
+    if rankFunction(fn) then s.blocked = true end
+end
+
+--- On a roster update (and once ROW_UNCONFIRMED_AFTER after each click): each clicked row whose change the roster
+--- shows is done, and goes to the Roster Log as Bulk actions logs it (BulkActions:LogConfirmed); one still unchanged
+--- that long reads "not confirmed, check it" (the roster may still show it later).
+function GuildManager:ConfirmRows()
+    local s = rowState()
+    local changed, now = false, GetTime()
+    for fullName, e in pairs(s.byName) do
+        if e.status == "sent" or e.status == "unconfirmed" then
+            local m = self:_LiveMember(fullName)
+            local rank = m and m.rankIndex
+            if self.RowDone(e.action, e.from, m ~= nil, rank) then
+                e.status, e.to, e.doneClock, changed = "done", rank, now, true
+                local BA = GuildOS.BulkActions
+                if BA and BA.LogConfirmed then BA:LogConfirmed(e.action, e, rank) end
+                if e.action == "remove" then
+                    GuildOS:Print(e.name .. ": " .. L["Removed"])
+                    local AD = GuildOS.AltDeparture
+                    if AD then
+                        GuildOS:SafeCall(AD.OnRemoved, AD, e.key)
+                        if AD.HasPending and AD:HasPending() then GuildOS:SafeCall(AD.Flush, AD) end
+                    end
+                end
+            elseif e.status == "sent" and now - (e.sentClock or now) >= ROW_UNCONFIRMED_AFTER then
+                e.status, changed = "unconfirmed", true
+            end
+        end
+    end
+    if changed then
+        self:RefreshUI()
+        -- The confirmation stays a moment on the row, then the row leaves the candidates.
+        GuildOS.Compat.After(GuildManager.ROW_DONE_SHOWN + 0.1, function() GuildOS:SafeCall(GuildManager.RefreshUI, GuildManager) end)
+    end
+end
+
+--- What a row says about a clicked member `e` (its state), or nil: "sent", "not confirmed, check it", or once the
+--- roster shows it "Promoted to <rank>", "Demoted to <rank>", "Removed". `rankName` names the rank they reached.
+--- Returns the text and a colour key of the paper (green, warn, red). Pure.
+function GuildManager.RowStatusText(e, rankName)
+    if not e then return nil end
+    if e.status == "sent" then return L["sent"], "warn" end
+    if e.status == "unconfirmed" then return L["not confirmed, check it"], "red" end
+    if e.status == "done" then
+        if e.action == "promote" then return string.format(L["Promoted to %s"], rankName or "?"), "green" end
+        if e.action == "demote" then return string.format(L["Demoted to %s"], rankName or "?"), "green" end
+        return L["Removed"], "green"
+    end
+    return nil
+end
+
+--- The row's status for member `fullName` now (RowStatusText's), or nil: a confirmation shows ROW_DONE_SHOWN
+--- seconds, "sent" and "not confirmed" until the roster answers.
+function GuildManager:RowStatus(fullName)
+    local e = fullName and rowState().byName[fullName]
+    if not e then return nil end
+    if e.status == "done" and GetTime() - (e.doneClock or 0) >= GuildManager.ROW_DONE_SHOWN then return nil end
+    return self.RowStatusText(e, e.to and self:GetRankName(e.to))
+end
+
+--- Whether a row's click on `fullName` is done and its confirmation was shown: it leaves the candidates' lists
+--- for the session (Suggestions).
+function GuildManager:RowActed(fullName)
+    local e = fullName and rowState().byName[fullName]
+    return e ~= nil and e.status == "done" and GetTime() - (e.doneClock or 0) >= GuildManager.ROW_DONE_SHOWN
+end
+
+--- Whether a row's click on `fullName` waits for the roster or was confirmed (its button then hides).
+function GuildManager:RowBusy(fullName)
+    local e = fullName and rowState().byName[fullName]
+    return e ~= nil and (e.status == "sent" or e.status == "done")
 end
 
 -- Set the guild Message of the Day.
@@ -373,6 +627,13 @@ function GuildManager:GetSuggestions()
     -- Long in their rank (specs/salao/manutencao-roster.md): only where this rank may promote.
     local RM = GuildOS.RosterMaint
     local stuckInRank = RM and RM:StuckInRank() or {}
+
+    -- A member promoted from a row's one click leaves the candidates once the row said so (ADR-0068).
+    for _, list in ipairs({ promoteCandidates, stuckInRank }) do
+        for i = #list, 1, -1 do
+            if self:RowActed(list[i].fullName) then table.remove(list, i) end
+        end
+    end
 
     return { trialsReady = trialsReady, promoteCandidates = promoteCandidates, stuckInRank = stuckInRank }
 end

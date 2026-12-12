@@ -903,6 +903,18 @@ local function alreadyLogged(act, item)
     return false
 end
 
+--- Put a change the roster confirmed in the Roster Log, unless the game's own guild message already did: `action`
+--- ("promote", "demote", "remove"), `item` ({ fullName, sentAt }: when it was clicked), `rank` the 0-based rank the
+--- roster shows now (nil for a removal). Bulk actions' queue and the Officers' Room's one-click row buttons log the
+--- same way through this (ADR-0068).
+function BulkActions:LogConfirmed(action, item, rank)
+    local act = LOG_ACTION[action]
+    if not (act and GuildOS.RosterLog and item and item.fullName) or alreadyLogged(act, item) then return false end
+    local detail = rank and GuildOS.GuildManager and GuildOS.GuildManager:GetRankName(rank) or nil
+    GuildOS.RosterLog:Record(act, item.fullName, GuildOS.Compat.PlayerName(), detail)
+    return true
+end
+
 --- On a roster update: each clicked member whose rank moved the asked way (or who is gone, for a removal) is done,
 --- and goes to the Roster Log unless the game's own guild message already put it there.
 function BulkActions:Confirm()
@@ -919,11 +931,7 @@ function BulkActions:Confirm()
                 or (idx and q.action == "demote" and rank and rank > item.rankIndex)
             if done then
                 item.status, changed = "done", true
-                local act = LOG_ACTION[q.action]
-                if GuildOS.RosterLog and not alreadyLogged(act, item) then
-                    local detail = rank and GuildOS.GuildManager and GuildOS.GuildManager:GetRankName(rank) or nil
-                    GuildOS.RosterLog:Record(act, item.fullName, GuildOS.Compat.PlayerName(), detail)
-                end
+                self:LogConfirmed(q.action, item, rank)
                 -- A member this officer removed: their alts still in the guild are asked about once the queue is
                 -- through (#426). Only asked: nothing is removed or banned without the officer's click.
                 if q.action == "remove" and GuildOS.AltDeparture then
