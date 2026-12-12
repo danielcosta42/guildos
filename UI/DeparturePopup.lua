@@ -160,14 +160,24 @@ local function layout(f)
     at(f.noteLbl, 0, 14, 2)
     at(f.noteBox, 0, UI.SP.FIELD, 10)
     at(f.flagLbl, 0, 14, 2)
-    local x = 0
+    local x, widths = 0, {}
     for _, k in ipairs({ "none", "ban", "suspend" }) do
         local p = f.pills[k]
         p:ClearAllPoints(); p:SetPoint("TOPLEFT", f.body, "TOPLEFT", x, -y)
         x = x + p:GetWidth() + 6
+        widths[#widths + 1] = p:GetWidth()
     end
-    f.daysBox:ClearAllPoints(); f.daysBox:SetPoint("LEFT", f.pills.suspend, "RIGHT", 6, 0)
-    f.daysLbl:ClearAllPoints(); f.daysLbl:SetPoint("LEFT", f.daysBox, "RIGHT", 6, 0)
+    widths[#widths + 1] = f.daysBox:GetWidth()
+    widths[#widths + 1] = math.ceil(f.daysLbl:GetStringWidth() or 0)
+    f.daysBox:ClearAllPoints(); f.daysLbl:ClearAllPoints()
+    if GuildOS.Forms:RowFits(widths, WIDTH - 2 * Kit.PAD, 6) then
+        f.daysBox:SetPoint("LEFT", f.pills.suspend, "RIGHT", 6, 0)
+    else
+        -- Longer languages (German): the days field and its label go on a line of their own under the pills.
+        y = y + UI.SP.FIELD + 6
+        f.daysBox:SetPoint("TOPLEFT", f.body, "TOPLEFT", 0, -y)
+    end
+    f.daysLbl:SetPoint("LEFT", f.daysBox, "RIGHT", 6, 0)
     y = y + UI.SP.FIELD + 6
     if f.result:GetText() ~= "" then at(f.result, 0, height(f.result), 0) end
     f:SetHeight(Kit.HEADER_H + 8 + y + 10 + Kit.FOOT_H + 4)
