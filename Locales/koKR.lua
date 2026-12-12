@@ -5447,3 +5447,9 @@ L["Spike recorder on for this session: type /gos debug spikes again to see Guild
 L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "기록기 시작 이후 GuildOS의 가장 느린 호출 (ms, 무엇, 몇 초 전):"
 L["Nothing over 1 ms yet."] = "아직 1 ms를 넘은 것이 없습니다."
 L["Last logout or /reload: the companion export took %.0f ms."] = "마지막 로그아웃 또는 /reload: companion 내보내기에 %.0f ms 걸렸습니다."
+
+-- Data/GroupActivities.lua (Forever: Blackrock Spire's wings)
+L["Lower Blackrock Spire"] = "검은바위 첨탑 하층"
+L["LBRS"] = "LBRS"
+L["Upper Blackrock Spire"] = "검은바위 첨탑 상층"
+L["UBRS"] = "UBRS"

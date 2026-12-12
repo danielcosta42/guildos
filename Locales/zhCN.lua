@@ -5447,3 +5447,9 @@ L["Spike recorder on for this session: type /gos debug spikes again to see Guild
 L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "记录开始以来 GuildOS 最慢的调用（毫秒，内容，多少秒前）："
 L["Nothing over 1 ms yet."] = "还没有超过 1 毫秒的调用。"
 L["Last logout or /reload: the companion export took %.0f ms."] = "上次登出或 /reload：companion 导出耗时 %.0f 毫秒。"
+
+-- Data/GroupActivities.lua (Forever: Blackrock Spire's wings)
+L["Lower Blackrock Spire"] = "黑石塔下层"
+L["LBRS"] = "LBRS"
+L["Upper Blackrock Spire"] = "黑石塔上层"
+L["UBRS"] = "UBRS"
