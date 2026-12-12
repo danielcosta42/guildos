@@ -420,6 +420,13 @@ function LFGBoard:ActivityName(id)
     return own or it.name
 end
 
+-- An activity's short name as players say it (UBRS), for the cramped lines; its name where it has none.
+function LFGBoard:ActivityShort(id)
+    local cat = GuildOS.GroupActivities
+    local it = cat and cat.byId[id]
+    return it and it.short or self:ActivityName(id)
+end
+
 -- The activities of a listing and its note, as one line: "Deadmines, Gnomeregan: until 23h".
 -- A listing's quests (#450) by their titles, my log's where I have them; Elite quests is then not said again.
 function LFGBoard:Describe(entry)

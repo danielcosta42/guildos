@@ -5567,3 +5567,9 @@ L["Spike recorder on for this session: type /gos debug spikes again to see Guild
 L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "Les appels les plus lents de GuildOS depuis le début de l'enregistrement (ms, quoi, il y a secondes) :"
 L["Nothing over 1 ms yet."] = "Rien au-dessus de 1 ms pour l'instant."
 L["Last logout or /reload: the companion export took %.0f ms."] = "Dernière déconnexion ou /reload : l'export du companion a pris %.0f ms."
+
+-- Data/GroupActivities.lua (Forever: Blackrock Spire's wings)
+L["Lower Blackrock Spire"] = "Pic Rochenoire inférieur"
+L["LBRS"] = "LBRS"
+L["Upper Blackrock Spire"] = "Pic Rochenoire supérieur"
+L["UBRS"] = "UBRS"
