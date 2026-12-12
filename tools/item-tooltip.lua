@@ -39,7 +39,8 @@ local function shows(mode, tooltip, held)
   return GuildOS:ShowsItemTooltipInfo(tooltip)
 end
 
-check(shows(nil, GameTooltip, false), "a saved setting from before #39 (no key) keeps the lines, as they always were")
+check(not shows(nil, GameTooltip, false), "no saved value reads as the default, Shift")
+check(shows(nil, GameTooltip, true), "no saved value shows with Shift held")
 check(shows("always", GameTooltip, false), "always shows without Shift")
 check(not shows("shift", GameTooltip, false), "shift hides the lines while Shift is up")
 check(shows("shift", GameTooltip, true), "shift shows the lines while Shift is held")
