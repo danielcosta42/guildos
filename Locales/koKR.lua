@@ -605,7 +605,6 @@ L["Guild is recruiting"] = "길드원 모집 중"
 L["Guild polls"] = "길드 투표"
 L["Guild rank info not available. Open the Guild panel first."] = "길드 등급 정보가 없습니다. 먼저 길드 창을 여세요."
 L["Guild ranks below can add/remove members and accept sign-ups (officers always can)."] = "아래 길드 등급은 인원 추가/제거와 신청 수락이 가능합니다 (관리자는 항상 가능)."
-L["Guild: Posts %d  Invites %d  Joined %d  Conv %d%%"] = "길드: 게시 %d  초대 %d  가입 %d  전환 %d%%"
 L["GuildOS won't touch loot: no roll popups, wishlists, or history. Pick this if your guild distributes loot with Gargul, RCLootCouncil, etc."] = "GuildOS가 전리품에 관여하지 않습니다: 주사위 팝업, 위시리스트, 기록 없음. Gargul, RCLootCouncil 등으로 분배하는 길드라면 이것을 고르세요."
 L["Guildmate"] = "길드원"
 L["Guildmates in your zone"] = "같은 지역의 길드원"
@@ -1732,7 +1731,6 @@ L["trial, joined >= %dd, attendance < %d%%"] = "수습, 가입 >= %d일, 출석 
 L["unconfirmed: "] = "미확인 시: "
 L["unknown error"] = "알 수 없는 오류"
 L["unknown guild"] = "알 수 없는 길드"
-L["vs last week: invites %s, joins %s"] = "지난주 대비: 초대 %s, 가입 %s"
 L["waiting for your approval on the site"] = "사이트에서 승인 대기 중"
 L["well-fed"] = "많이 받음"
 L["wishlist #%d"] = "위시리스트 #%d"
@@ -1933,7 +1931,6 @@ L["|cffFF8800[Call to Arms]|r %s: %s |cff888888(%s, %s)|r"] = "|cffFF8800[소집
 
 -- Professions the roster stores in English, shown in this language (#114)
 L["Jewelcrafting"] = "보석세공"
-L["Opted out"] = "불참"
 L["Poisons"] = "독 조제"
 
 -- Interface styles (#122)
@@ -5447,3 +5444,14 @@ L["Spike recorder on for this session: type /gos debug spikes again to see Guild
 L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "기록기 시작 이후 GuildOS의 가장 느린 호출 (ms, 무엇, 몇 초 전):"
 L["Nothing over 1 ms yet."] = "아직 1 ms를 넘은 것이 없습니다."
 L["Last logout or /reload: the companion export took %.0f ms."] = "마지막 로그아웃 또는 /reload: companion 내보내기에 %.0f ms 걸렸습니다."
+L["No report"] = "보고 없음"
+L["Off rotation"] = "순환 제외"
+L["Recruited"] = "모집 인원"
+L["Posts and invites are self-reported by members running Guild OS; Joined (this week) and Recruited (90 days) come from the game's guild log."] = "게시와 초대는 Guild OS를 쓰는 회원이 직접 보고한 값이며, 가입함(이번 주)과 모집 인원(90일)은 게임의 길드 기록에서 가져옵니다."
+L["Off rotation: the member skips the recruitment-post rotation; their invites and recruits still count."] = "순환 제외: 이 회원은 모집 게시 순환에 참여하지 않지만, 초대와 모집 인원은 계속 집계됩니다."
+L["Recruits: unknown on this client."] = "모집 인원: 이 클라이언트에서는 알 수 없음."
+L["This client cannot read the game's guild log, and no inviter has reached the audit log yet, so who recruited whom is not known here."] = "이 클라이언트는 게임의 길드 기록을 읽을 수 없고, 아직 감사 기록에 초대한 사람이 없어 누가 누구를 모집했는지 여기서는 알 수 없습니다."
+L["Recruits this week %d, last week %d (%s); last 90 days %d"] = "이번 주 모집 %d, 지난주 %d (%s); 최근 90일 %d"
+L["Top recruiters: %s"] = "최다 모집자: %s"
+L["No recruit with a known inviter in the guild log yet."] = "길드 기록에 초대한 사람이 알려진 신규 회원이 아직 없습니다."
+L["Self-reported this week: posts %d, invites %d (%s vs last week). Recruits per day:"] = "이번 주 자체 보고: 게시 %d, 초대 %d (지난주 대비 %s). 일별 모집:"

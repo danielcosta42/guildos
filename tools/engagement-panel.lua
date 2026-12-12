@@ -196,6 +196,55 @@ nameOf1 = nil
 find(engage)
 check(nameOf1 == "Renamed", "opening the tab draws what came in meanwhile")
 
+-- Who recruited whom: a Recruited column; a member known only to the guild log shows a dash for posts; and with
+-- no guild log and no inviter anywhere the recruit columns are dashes and the card says why, not zeros.
+local function firstRow()
+  local hit
+  local function walk(f)
+    for _, c in ipairs(f.children) do
+      if not hit and rawget(c, "recruitedFS") and rawget(c, "shown") then hit = c end
+      walk(c)
+    end
+  end
+  walk(engage)
+  return hit
+end
+local function notes()
+  local out = {}
+  local function walk(f)
+    for _, c in ipairs(f.children) do
+      local t = rawget(c, "text")
+      if type(t) == "string" then out[#out + 1] = t end
+      walk(c)
+    end
+  end
+  walk(engage)
+  return table.concat(out, "\n")
+end
+local totals = { posts7 = 3, invites7 = 2, joins7 = 1, joinsPrev = 0, recruited = 4, conv = 0, postsPrev = 0,
+  invitesPrev = 0, top = { { name = "Pia", recruited = 4 } } }
+GuildOS.RecruitEngagement.GetAggregate = function()
+  return { rows = { { key = "Pia", name = "Pia", reported = false, part = true, posts7 = 0, invites7 = 2, joins7 = 1,
+    recruited = 4, last = 1794000000 } }, totals = totals }
+end
+refresh()
+local r1 = firstRow()
+check(r1 and r1.recruitedFS.text == "4" and r1.joinsFS.text == "1" and r1.postsFS.text == "-",
+  "Recruited shows the guild log's count; no report, no posts to show")
+check(r1.statusFS.text == "No report", "and the member is marked as not reporting: " .. tostring(r1.statusFS.text))
+check(notes():find("Top recruiters: Pia 4", 1, true), "the top recruiters lead the card")
+totals.noLog, totals.top, totals.recruited, totals.joins7 = true, {}, 0, 0
+GuildOS.RecruitEngagement.GetAggregate = function()
+  return { rows = { { key = "Zed", name = "Zed", part = false, posts7 = 9, invites7 = 0, joins7 = 0, recruited = 0,
+    last = 1794000000 } }, totals = totals }
+end
+refresh()
+r1 = firstRow()
+check(r1.recruitedFS.text == "-" and r1.joinsFS.text == "-" and r1.postsFS.text == "9",
+  "without the guild log, recruits are a dash, not a zero that looks like data")
+check(r1.statusFS.text == "Off rotation", "an opted-out member is off the post rotation: " .. tostring(r1.statusFS.text))
+check(notes():find("cannot read the game's guild log", 1, true), "and the card says why")
+
 -- Leadership > Ranks (#371). Built row by row, a 943-member guild was a 26,000px scroll child the client
 -- did not draw at all, and each roster update stacked another 943 frames on it (3,764 after four, seen in
 -- game). Now only the rows that fit exist, refilled from the roster on every refresh and scroll.

@@ -605,7 +605,6 @@ L["Guild is recruiting"] = "Гильдия набирает игроков"
 L["Guild polls"] = "Опросы гильдии"
 L["Guild rank info not available. Open the Guild panel first."] = "Данные о званиях недоступны. Сначала откройте панель гильдии."
 L["Guild ranks below can add/remove members and accept sign-ups (officers always can)."] = "Звания ниже могут добавлять/удалять участников и принимать записи (офицеры могут всегда)."
-L["Guild: Posts %d  Invites %d  Joined %d  Conv %d%%"] = "Гильдия: публикаций %d  приглашений %d  вступили %d  конв. %d%%"
 L["GuildOS won't touch loot: no roll popups, wishlists, or history. Pick this if your guild distributes loot with Gargul, RCLootCouncil, etc."] = "GuildOS не будет трогать добычу: никаких окон бросков, вишлистов и истории. Выберите это, если гильдия распределяет добычу через Gargul, RCLootCouncil и т. п."
 L["Guildmate"] = "Согильдиец"
 L["Guildmates in your zone"] = "Согильдийцы в вашей зоне"
@@ -1732,7 +1731,6 @@ L["trial, joined >= %dd, attendance < %d%%"] = "испыт. срок, вступ
 L["unconfirmed: "] = "неподтверждённые: "
 L["unknown error"] = "неизвестная ошибка"
 L["unknown guild"] = "неизвестная гильдия"
-L["vs last week: invites %s, joins %s"] = "к прошлой неделе: приглашения %s, вступления %s"
 L["waiting for your approval on the site"] = "ждёт вашего одобрения на сайте"
 L["well-fed"] = "много добычи"
 L["wishlist #%d"] = "вишлист #%d"
@@ -1933,7 +1931,6 @@ L["|cffFF8800[Call to Arms]|r %s: %s |cff888888(%s, %s)|r"] = "|cffFF8800[При
 
 -- Professions the roster stores in English, shown in this language (#114)
 L["Jewelcrafting"] = "Ювелирное дело"
-L["Opted out"] = "Не участвует"
 L["Poisons"] = "Яды"
 
 -- Interface styles (#122)
@@ -5447,3 +5444,14 @@ L["Spike recorder on for this session: type /gos debug spikes again to see Guild
 L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "Самые медленные вызовы GuildOS с начала записи (мс, что, секунд назад):"
 L["Nothing over 1 ms yet."] = "Пока ничего дольше 1 мс."
 L["Last logout or /reload: the companion export took %.0f ms."] = "Последний выход или /reload: экспорт companion занял %.0f мс."
+L["No report"] = "Нет отчёта"
+L["Off rotation"] = "Вне ротации"
+L["Recruited"] = "Привёл"
+L["Posts and invites are self-reported by members running Guild OS; Joined (this week) and Recruited (90 days) come from the game's guild log."] = "Сообщения и приглашения сообщают сами участники с Guild OS; «Вступил» (эта неделя) и «Привёл» (90 дней) берутся из журнала гильдии игры."
+L["Off rotation: the member skips the recruitment-post rotation; their invites and recruits still count."] = "Вне ротации: участник не входит в ротацию сообщений о наборе; его приглашения и новички всё равно учитываются."
+L["Recruits: unknown on this client."] = "Новички: на этом клиенте неизвестно."
+L["This client cannot read the game's guild log, and no inviter has reached the audit log yet, so who recruited whom is not known here."] = "Этот клиент не может читать журнал гильдии игры, и ни один пригласивший ещё не попал в журнал аудита, поэтому здесь неизвестно, кто кого привёл."
+L["Recruits this week %d, last week %d (%s); last 90 days %d"] = "Новичков на этой неделе %d, на прошлой %d (%s); за 90 дней %d"
+L["Top recruiters: %s"] = "Лучшие вербовщики: %s"
+L["No recruit with a known inviter in the guild log yet."] = "В журнале гильдии пока нет новичков с известным пригласившим."
+L["Self-reported this week: posts %d, invites %d (%s vs last week). Recruits per day:"] = "Сообщено за неделю: сообщений %d, приглашений %d (%s к прошлой неделе). Новичков по дням:"

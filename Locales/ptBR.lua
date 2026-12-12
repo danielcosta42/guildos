@@ -1275,8 +1275,6 @@ L["LAST"] = "\195\154LTIMO"
 L["Active"] = "ativo"
 L["Paused"] = "pausado"
 L["No recruitment activity yet."] = "Nenhuma atividade de recrutamento ainda."
-L["Guild: Posts %d  Invites %d  Joined %d  Conv %d%%"] = "Guild: Posts %d  Convites %d  Entraram %d  Conv %d%%"
-L["vs last week: invites %s, joins %s"] = "vs semana passada: convites %s, entradas %s"
 
 -- Modules/RecruitScanner.lua (/gos scout)
 L["Recruit Scanner"] = "Scanner de Recrutamento"
@@ -2118,7 +2116,6 @@ L["|cffFF8800[Call to Arms]|r %s: %s |cff888888(%s, %s)|r"] = "|cffFF8800[Chamad
 
 -- Professions the roster stores in English, shown in this language (#114)
 L["Jewelcrafting"] = "Joalheria"
-L["Opted out"] = "Fora"
 L["Poisons"] = "Venenos"
 
 -- Interface styles (#122)
@@ -5632,3 +5629,14 @@ L["Spike recorder on for this session: type /gos debug spikes again to see Guild
 L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "As chamadas mais lentas do GuildOS desde que o registro começou (ms, o quê, segundos atrás):"
 L["Nothing over 1 ms yet."] = "Nada acima de 1 ms ainda."
 L["Last logout or /reload: the companion export took %.0f ms."] = "Último logout ou /reload: a exportação do companion levou %.0f ms."
+L["No report"] = "Sem relatório"
+L["Off rotation"] = "Fora do rodízio"
+L["Recruited"] = "Recrutou"
+L["Posts and invites are self-reported by members running Guild OS; Joined (this week) and Recruited (90 days) come from the game's guild log."] = "Posts e convites são informados pelos próprios membros que usam o Guild OS; Entrou (esta semana) e Recrutou (90 dias) vêm do registro da guilda do jogo."
+L["Off rotation: the member skips the recruitment-post rotation; their invites and recruits still count."] = "Fora do rodízio: o membro não participa do rodízio de posts de recrutamento; os convites e recrutas dele continuam contando."
+L["Recruits: unknown on this client."] = "Recrutas: desconhecido neste cliente."
+L["This client cannot read the game's guild log, and no inviter has reached the audit log yet, so who recruited whom is not known here."] = "Este cliente não consegue ler o registro da guilda do jogo, e nenhum convidante chegou ao registro de auditoria ainda, então aqui não se sabe quem recrutou quem."
+L["Recruits this week %d, last week %d (%s); last 90 days %d"] = "Recrutas esta semana %d, semana passada %d (%s); últimos 90 dias %d"
+L["Top recruiters: %s"] = "Quem mais recrutou: %s"
+L["No recruit with a known inviter in the guild log yet."] = "Nenhum recruta com convidante conhecido no registro da guilda ainda."
+L["Self-reported this week: posts %d, invites %d (%s vs last week). Recruits per day:"] = "Informado pelos membros esta semana: posts %d, convites %d (%s vs semana passada). Recrutas por dia:"
