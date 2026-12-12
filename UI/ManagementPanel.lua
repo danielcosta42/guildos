@@ -1317,7 +1317,7 @@ local function BuildEngageSub(panel)
             end
         end
 
-        trendFS:SetText(format(L["Self-reported this week: posts %d, invites %d (%s vs last week). Recruits per day:"],
+        trendFS:SetText(format(L["This week: posts %d, invites %d (%s). Recruits/day:"],
             t.posts7 or 0, t.invites7 or 0, signedDelta((t.invites7 or 0) - (t.invitesPrev or 0))))
 
         -- The guild's recruits of each day, summed across members, drive the sparkline bars.

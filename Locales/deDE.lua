@@ -5574,4 +5574,4 @@ L["This client cannot read the game's guild log, and no inviter has reached the 
 L["Recruits this week %d, last week %d (%s); last 90 days %d"] = "Rekruten diese Woche %d, letzte Woche %d (%s); letzte 90 Tage %d"
 L["Top recruiters: %s"] = "Beste Rekrutierer: %s"
 L["No recruit with a known inviter in the guild log yet."] = "Noch kein Rekrut mit bekanntem Einladenden im Gildenprotokoll."
-L["Self-reported this week: posts %d, invites %d (%s vs last week). Recruits per day:"] = "Selbst gemeldet diese Woche: Beiträge %d, Einladungen %d (%s ggü. letzter Woche). Rekruten pro Tag:"
+L["This week: posts %d, invites %d (%s). Recruits/day:"] = "Diese Woche: Beitr. %d, Einl. %d (%s). Rekruten/Tag:"

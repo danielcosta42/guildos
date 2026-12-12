@@ -5454,4 +5454,4 @@ L["This client cannot read the game's guild log, and no inviter has reached the 
 L["Recruits this week %d, last week %d (%s); last 90 days %d"] = "本週招募 %d，上週 %d（%s）；最近 90 天 %d"
 L["Top recruiters: %s"] = "招募最多：%s"
 L["No recruit with a known inviter in the guild log yet."] = "公會日誌中還沒有已知邀請人的新成員。"
-L["Self-reported this week: posts %d, invites %d (%s vs last week). Recruits per day:"] = "本週自行回報：發布 %d，邀請 %d（較上週 %s）。每日招募："
+L["This week: posts %d, invites %d (%s). Recruits/day:"] = "本週：發布 %d，邀請 %d（%s）。每日招募："
