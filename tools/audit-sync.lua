@@ -57,6 +57,12 @@ local function advance(seconds)
 end
 
 strmatch = string.match
+-- The own row now carries its addon version (the sync report compares versions), so the version compare runs here.
+strsplit = strsplit or function(sep, s)
+  local out = {}
+  for part in (s .. sep):gmatch("(.-)" .. sep:gsub("%p", "%%%0")) do out[#out + 1] = part end
+  return unpack(out)
+end
 dofile(ADDON .. "/Libs/LibStub.lua")
 dofile(ADDON .. "/Libs/LibSerialize.lua")
 dofile(ADDON .. "/Libs/LibDeflate.lua")
