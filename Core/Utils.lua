@@ -480,6 +480,54 @@ function GuildOS:WhisperTarget(name)
     return name
 end
 
+-- The one guildmate whose whole name starts with the first name `first` (lower-case), from the roster and the
+-- members' records, or nil when none or several have it.
+local function onlyWholeNameOf(first)
+    local found
+    local function consider(name)
+        if type(name) ~= "string" then return true end
+        name = name:match("^([^-]+)") or name
+        local low = name:lower()
+        if not low:find(" ", 1, true) or low:match("^%S+") ~= first then return true end
+        if found and found:lower() ~= low then return false end
+        found = name
+        return true
+    end
+    for i = 1, (GetNumGuildMembers and GetGuildRosterInfo and GetNumGuildMembers()) or 0 do
+        if not consider((GetGuildRosterInfo(i))) then return nil end
+    end
+    for key, m in pairs(GuildOS.db and GuildOS.db.members or {}) do
+        local name = type(m) == "table" and type(m.name) == "string" and m.name or key
+        if not consider(name) then return nil end
+    end
+    return found
+end
+
+-- The name to whisper somebody by, before WhisperTarget: WoW: Forever's whole "First Surname", never the first
+-- name alone, which /w reads as a first name and takes the message's first word for the surname ("No player named
+-- 'Ana Can'"). `key`, when given, is a guildmate's member key: their record's name, else the key's, and a first
+-- name alone (a record filed before 2.9.6 under it) is the roster's one member of that first name. Nil when only a
+-- first name is known and the roster does not single them out: a surname is never guessed. Elsewhere the name as
+-- given, else the key.
+function GuildOS:WhisperName(name, key)
+    if type(name) ~= "string" or name == "" then name = nil end
+    if type(key) ~= "string" or key == "" then key = nil end
+    if not hasSurnames() then return name or key end
+    local m = key and self.db and self.db.members and self.db.members[key]
+    local candidates = { type(m) == "table" and m.name or nil, name, key and key:match("^([^-]+)") }
+    local first
+    for i = 1, 3 do
+        local c = candidates[i]
+        if type(c) == "string" and c ~= "" then
+            c = self:SenderName(c)
+            if c:find(" ", 1, true) then return c end
+            first = first or c
+        end
+    end
+    if not (first and key) then return nil end
+    return onlyWholeNameOf(first:lower())
+end
+
 -- Two versions as major.minor.patch, numbers compared: -1 if a < b, 0 if equal, 1 if a > b. A missing part is 0.
 local function versionParts(v)
     local maj, min, pat = strsplit(".", v or "0")

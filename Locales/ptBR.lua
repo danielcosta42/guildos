@@ -2071,6 +2071,7 @@ L["%d seconds!"] = "%d segundos!"
 -- Everything that was still in English, for the full set of the game's languages (#104).
 L["Anarchist's Workbench"] = "Bancada do Anarquista"
 L["Can you craft %s?"] = "Consegue fazer %s?"
+L["Their surname is not known here: a whisper could reach somebody else."] = "O sobrenome não é conhecido aqui: o sussurro poderia chegar a outra pessoa."
 L["Crusader's Loom"] = "Tear do Cruzado"
 L["Crusader's Tanning Rack"] = "Varal de Curtume do Cruzado"
 L["Icebellow Anvil"] = "Bigorna do Fole Gélido"
