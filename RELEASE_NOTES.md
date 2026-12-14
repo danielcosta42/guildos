@@ -1,4 +1,4 @@
-## [2.16.11] - 2026-12-14
+## [2.16.12] - 2026-12-14
 
 ### Other
-- On WoW Forever, Upper Blackrock Spire now shows as its own 10-player entry (UBRS).
+- The Audit › Readiness list no longer draws two columns on top of each other.
