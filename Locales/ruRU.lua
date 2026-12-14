@@ -5449,3 +5449,9 @@ L["Nothing over 1 ms yet."] = "Пока ничего дольше 1 мс."
 L["Last logout or /reload: the companion export took %.0f ms."] = "Последний выход или /reload: экспорт companion занял %.0f мс."
 L["Keep recruitment quiet in dungeons, raids and battlegrounds"] = "Не показывать набор в подземельях, рейдах и на полях боя"
 L["No recruitment popup while you are inside an instance. It comes back once you are out."] = "Окно набора не появляется, пока вы в подземелье. Оно вернётся, как только вы выйдете."
+
+-- Data/GroupActivities.lua (Forever: Blackrock Spire's wings)
+L["Lower Blackrock Spire"] = "Нижний Черноверх"
+L["LBRS"] = "LBRS"
+L["Upper Blackrock Spire"] = "Верхний Черноверх"
+L["UBRS"] = "UBRS"

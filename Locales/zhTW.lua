@@ -5449,3 +5449,9 @@ L["Nothing over 1 ms yet."] = "還沒有超過 1 毫秒的呼叫。"
 L["Last logout or /reload: the companion export took %.0f ms."] = "上次登出或 /reload：companion 匯出耗時 %.0f 毫秒。"
 L["Keep recruitment quiet in dungeons, raids and battlegrounds"] = "在地城、團隊副本和戰場中不彈出招募"
 L["No recruitment popup while you are inside an instance. It comes back once you are out."] = "身處副本時不會彈出招募視窗，離開後恢復。"
+
+-- Data/GroupActivities.lua (Forever: Blackrock Spire's wings)
+L["Lower Blackrock Spire"] = "黑石塔下層"
+L["LBRS"] = "LBRS"
+L["Upper Blackrock Spire"] = "黑石塔上層"
+L["UBRS"] = "UBRS"

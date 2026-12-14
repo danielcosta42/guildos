@@ -31,6 +31,16 @@ local function section(cat, title, items, isNew)
     return s
 end
 
+-- A wing of Blackrock Spire as its own entry (WoW: Forever, where Upper is a 10-player instance opened by
+-- the Seal of Ascension and Lower stays a party's). Both wings share map 229, whose name would read the same
+-- on either, so the entry has no map and the name is the catalogue's own, in the player's language. The ids are
+-- Data/ForeverDungeons.lua's wing ids, so the Journal finds the same art. `short` is what players say.
+local function forever_wing(id, name, short, min, max, size)
+    local it = item(id, name, nil, min, max, "BlackrockSpire", size)
+    it.short = short
+    return it
+end
+
 -- Classic's dungeons: both Forever's and the leveling road of nobody else here.
 local CLASSIC_LOW = {
     item("ragefire-chasm", "Ragefire Chasm", 389, 13, 18, "RagefireChasm"),
@@ -50,11 +60,15 @@ local CLASSIC_HIGH = {
     item("maraudon", "Maraudon", 349, 46, 55, "Maraudon"),
     item("sunken-temple", "Sunken Temple", 109, 50, 56, "SunkenTemple"),
     item("blackrock-depths", "Blackrock Depths", 230, 52, 60, "BlackrockDepths"),
-    item("blackrock-spire", "Blackrock Spire", 229, 55, 60, "BlackrockSpire"),
+    forever_wing("lower-blackrock-spire", L["Lower Blackrock Spire"], L["LBRS"], 55, 60, 5),
+    forever_wing("upper-blackrock-spire", L["Upper Blackrock Spire"], L["UBRS"], 58, 60, 10),
     item("dire-maul", "Dire Maul", 429, 56, 60, "DireMaul"),
     item("stratholme", "Stratholme", 329, 58, 60, "Stratholme"),
     item("scholomance", "Scholomance", 289, 58, 60, "Scholomance"),
 }
+
+-- Listings sent before the split say "blackrock-spire": they were a party's, so they read as Lower.
+local LEGACY_IDS = { ["blackrock-spire"] = "lower-blackrock-spire" }
 
 local function levels(title, items)
     local lo, hi = items[1].min, items[1].max
@@ -133,6 +147,8 @@ else
         item("forever-hyjal-summit", "Hyjal Summit", nil, 60, 60, nil, 40),
     })
 end
+
+for old, new in pairs(LEGACY_IDS) do A.byId[old] = A.byId[new] end
 
 -- What is no instance: the same on every client.
 section("other", L["Quests and more"], {

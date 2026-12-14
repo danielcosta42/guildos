@@ -5569,3 +5569,9 @@ L["Nothing over 1 ms yet."] = "Rien au-dessus de 1 ms pour l'instant."
 L["Last logout or /reload: the companion export took %.0f ms."] = "Dernière déconnexion ou /reload : l'export du companion a pris %.0f ms."
 L["Keep recruitment quiet in dungeons, raids and battlegrounds"] = "Garder le recrutement silencieux en donjon, raid et champ de bataille"
 L["No recruitment popup while you are inside an instance. It comes back once you are out."] = "Aucune fenêtre de recrutement tant que vous êtes dans une instance. Elle revient dès que vous en sortez."
+
+-- Data/GroupActivities.lua (Forever: Blackrock Spire's wings)
+L["Lower Blackrock Spire"] = "Pic Rochenoire inférieur"
+L["LBRS"] = "LBRS"
+L["Upper Blackrock Spire"] = "Pic Rochenoire supérieur"
+L["UBRS"] = "UBRS"
