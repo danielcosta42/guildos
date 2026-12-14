@@ -1,4 +1,4 @@
-## [2.16.6] - 2026-12-10
+## [2.16.10] - 2026-12-14
 
 ### Other
-- Forever boss kills now record which items dropped, so the GuildOS site can show drop rates on each boss page.
+- The roster's GuildOS version column no longer shows ? for your own character.

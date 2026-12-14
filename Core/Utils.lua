@@ -1799,6 +1799,31 @@ function GuildOS:SetPopupOn(kind, on)
     return true
 end
 
+--- Whether this character keeps the recruitment popup quiet inside an instance (dungeon, raid, battleground, arena,
+--- scenario). One switch per character, kept with the popup switches (db.settings.popups[playerKey].recruitQuiet), on
+--- unless turned off.
+function GuildOS:RecruitQuietInInstances()
+    local mine = popupPrefs(false)
+    if mine and mine.recruitQuiet ~= nil then return mine.recruitQuiet ~= false end
+    return true
+end
+
+--- Turns it on or off for this character. Whether the switch was kept.
+function GuildOS:SetRecruitQuietInInstances(on)
+    local mine = popupPrefs(true)
+    if not mine then return false end
+    mine.recruitQuiet = on and true or false
+    return true
+end
+
+--- Whether the recruitment popup holds back now: the switch is on and the player is inside an instance (a secret
+--- answer counts as inside, Compat.InstanceState).
+function GuildOS:RecruitPopupQuietNow()
+    if not self:RecruitQuietInInstances() then return false end
+    local inside = self.Compat.InstanceState and self.Compat.InstanceState()
+    return inside == true
+end
+
 --- The kind's name, for the command and the settings.
 function GuildOS.PopupKindLabel(kind)
     if kind == "join" then return L["Someone joins"] end
