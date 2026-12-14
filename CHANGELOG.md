@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.16.8] - 2026-12-14
+
+### Other
+- The "Left the guild" window no longer cuts off the days field in longer languages such as German.
+
+
 ## [2.16.7] - 2026-12-14
 
 ### Other
