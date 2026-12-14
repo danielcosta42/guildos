@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.16.11] - 2026-12-14
+
+### Other
+- On WoW Forever, Upper Blackrock Spire now shows as its own 10-player entry (UBRS).
+
+
 ## [2.16.10] - 2026-12-14
 
 ### Other
