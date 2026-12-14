@@ -112,8 +112,9 @@ local DB_DEFAULTS = {
         sortAsc = false,
         showOffline = true,
         minimap = { hide = false },
-        hijackGuildButton = true,  -- guild micro button / "J" opens Guild OS (opt-out in General)
-        itemTooltip = "always",    -- guild lines on item tooltips: "always", "shift" or "off"
+        hijackGuildButton = true,  -- guild micro button / "J" opens Guild OS; an install that predates the quiet defaults keeps it. A fresh install is saved false (QuietDefaults)
+        itemTooltip = "shift",     -- guild lines on item tooltips: "always", "shift" or "off"
+        itemTooltipV2 = true,      -- the one-time move of "always" to "shift" is done (QuietDefaults)
         officerMaxRank = 1,  -- rank indexes 0..officerMaxRank are officers (GM + rank 1 by default)
         -- Web companion. Off until someone turns it on: the export carries the
         -- whole guild's gear, attunements and attendance, and a guild that does
@@ -260,6 +261,34 @@ local function dbRealm()
 end
 local function guildDBKey(guildName) return guildName .. "-" .. dbRealm() end
 
+-- Quieter defaults: the item tooltip's guild line on Shift, the guild button left to the game for a new install.
+-- A saved "always" is the same whether the player chose it or the old default wrote it, so every guild db
+-- on "always" (or with no value) moves to "shift" once, flagged by settings.itemTooltipV2; "shift" and "off" are
+-- choices and stay, and so does an "always" picked again after the move (the flag is set by then).
+-- The guild button: an account is a fresh install when its saved variables hold no guild database yet.
+-- Only then is GuildOSDB._quietButton set, and every guild db created on the account after that is saved
+-- with `hijackGuildButton = false`. An older install keeps what it had (nothing saved reads as on).
+function GuildOS.IsFreshInstall(root)
+    if root._quietButton ~= nil or root._dbVersion then return false end
+    if root.version or root.members or root.settings then return false end
+    for _, v in pairs(root) do
+        if type(v) == "table" and type(v.settings) == "table" then return false end
+    end
+    return true
+end
+
+-- Runs on a guild db once its defaults are applied. `isNew`: its settings were just created.
+function GuildOS.QuietDefaults(guildDB, root, isNew)
+    local s = guildDB.settings
+    if type(s) ~= "table" then return end
+    if isNew then
+        if root._quietButton == true then s.hijackGuildButton = false end
+    elseif s.itemTooltipV2 == nil then
+        if s.itemTooltip == nil or s.itemTooltip == "always" then s.itemTooltip = "shift" end
+        s.itemTooltipV2 = true
+    end
+end
+
 function GuildOS:ResolveGuildDB()
     local t = self.Perf:Start()
     local ok = self:_ResolveGuildDB()
@@ -290,6 +319,9 @@ function GuildOS:_ResolveGuildDB()
         return true
     end
 
+    local freshInstall = self.IsFreshInstall(GuildOSDB)
+    if freshInstall then GuildOSDB._quietButton = true end
+
     -- Migration from the pre-guild-keyed flat structure. Only meaningful when
     -- guilded, so legacy data lands under the real guild key (never _noguild);
     -- a guildless boot leaves _dbVersion untouched so a later guilded boot migrates.
@@ -311,6 +343,7 @@ function GuildOS:_ResolveGuildDB()
 
     -- Apply defaults
     local guildDB = GuildOSDB[dbKey]
+    local newSettings = guildDB.settings == nil
     for k, v in pairs(DB_DEFAULTS) do
         if guildDB[k] == nil then
             if type(v) == "table" then
@@ -320,6 +353,8 @@ function GuildOS:_ResolveGuildDB()
             end
         end
     end
+
+    self.QuietDefaults(guildDB, GuildOSDB, newSettings)
 
     -- Every guildless character on the account and realm shares this db. A guild's recruitment ad
     -- that reached it (a character who joined mid-session stays on it until the next login) made the
@@ -1665,7 +1700,7 @@ end
 -- Guild-button takeover (opt-out) + native <-> Guild OS toggle buttons
 ----------------------------------------------------------------------
 
--- Does the guild micro button / "J" open Guild OS? Default yes; opt-out in Settings
+-- Does the guild micro button / "J" open Guild OS? Yes for an install that predates the quiet defaults, no for a new one (opt-in in Settings or onboarding)
 -- (General) or via /guildos guildbutton, so players can keep the modern Blizzard
 -- guild UI (chat history, news) as the guild button's target and use both.
 function GuildOS:IsGuildButtonHijacked()
@@ -2567,14 +2602,14 @@ function GuildOS:SetSetting(key, value)
 end
 
 -- Do the guild's lines (crafters, wishlist, soft reserves) go on this item tooltip?
--- "always", "shift" or "off" (issue #39). A link clicked in chat counts as asked for:
+-- "always", "shift" (the default, also with nothing saved) or "off" (issue #39). A link clicked in chat counts as asked for:
 -- shift-clicking it pastes it into the chat box instead.
 -- ponytail: pressing Shift mid-hover only shows up where the owner refreshes its
 -- tooltip (bags, character, action bars, every 0.2s); elsewhere hover again.
 function GuildOS:ShowsItemTooltipInfo(tooltip)
     local mode = self:GetSetting("itemTooltip")
     if mode == "off" then return false end
-    return mode ~= "shift" or tooltip == ItemRefTooltip or IsShiftKeyDown()
+    return mode == "always" or tooltip == ItemRefTooltip or IsShiftKeyDown()
 end
 
 ----------------------------------------------------------------------

@@ -5568,3 +5568,5 @@ L["Spike recorder on for this session: type /gos debug spikes again to see Guild
 L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "Las llamadas más lentas de GuildOS desde que empezó el registro (ms, qué, hace segundos):"
 L["Nothing over 1 ms yet."] = "Nada de más de 1 ms todavía."
 L["Last logout or /reload: the companion export took %.0f ms."] = "Última desconexión o /reload: la exportación del companion tardó %.0f ms."
+L["Keep recruitment quiet in dungeons, raids and battlegrounds"] = "Silenciar el reclutamiento en mazmorras, bandas y campos de batalla"
+L["No recruitment popup while you are inside an instance. It comes back once you are out."] = "Ninguna ventana de reclutamiento mientras estés dentro de una instancia. Vuelve en cuanto salgas."
