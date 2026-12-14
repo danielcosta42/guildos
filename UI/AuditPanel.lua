@@ -222,21 +222,124 @@ local function BuildReadySub(panel)
     summary:SetWordWrap(false)
     summary:SetJustifyH("LEFT")
 
-    local header = MakeHeader(panel, 48)
-    local function hcol(txt, x)
-        local fs = UI:CreateHeaderText(header, txt, 11)
-        fs:SetPoint("LEFT", x, 0)
-    end
-    hcol(L["Member"], 8)
-    hcol(L["Status"], 160)
-    hcol(L["iLvl"], 250)
-    if hasAttune then hcol(L["Attune"], 310) end
-    if forever then hcol(L["Level"], 310) end
-    hcol(L["Enchants"], 400)
-    if hasCons then hcol(L["Consumables"], 510) end
+    -- One slot per column: the level and the attunements once shared x 310, both shown on Forever, and drew
+    -- over each other. Name takes what is left, then Status, then fixed slots laid from the right edge. A number
+    -- sits right in its slot, a word left, and the header takes its column's slot and alignment. The
+    -- level is the Status pill's ("Level 59"), so it has no column of its own. A column whose every row is
+    -- unknown is hidden on that refresh; "—" only says unknown.
+    local EMDASH = "\226\128\148"
+    local STATUS_W, COL_GAP, EDGE = 100, 10, 8
+    local COLUMNS = {
+        -- A 60 with no addon data is ready by level only, said where its item level would be (#207).
+        { key = "ilvl", label = L["iLvl"], w = 64, num = true, value = function(r)
+            if r.levelOnly then return L["level only"], C.textSoft end
+            if (r.ilvl or 0) > 0 then return tostring(r.ilvl), C.textSoft end
+        end },
+        { key = "ench", label = L["Enchants"], w = 80, value = function(r)
+            if not r.hasGear then return nil end
+            if (r.missEnch or 0) > 0 then return string.format(L["%d missing"], r.missEnch), C.danger end
+            return "OK", C.ok
+        end },
+    }
+    if hasAttune then COLUMNS[#COLUMNS + 1] = { key = "attune", label = L["Attunements"], w = 84, num = true, value = function(r)
+        if (r.attTotal or 0) <= 0 then return nil end
+        -- In progress reads as warn: gold is not a status (#371).
+        local col = (r.attDone == r.attTotal) and C.ok or C.warn
+        if r.targetOk == false then col = C.danger elseif r.targetOk == true then col = C.ok end
+        return r.attDone .. "/" .. r.attTotal, col
+    end } end
+    if hasCons then COLUMNS[#COLUMNS + 1] = { key = "cons", label = L["Consumables"], w = 88, value = function(r)
+        if r.missCons == nil then return nil end
+        if r.missCons > 0 then return string.format(L["%d missing"], r.missCons), C.danger end
+        return "OK", C.ok
+    end } end
     if forever then
-        hcol(L["Core"], 470)
-        hcol(L["Role"], 580)
+        -- The seat in the chosen core, or the first, with how many more.
+        local function seatOf(r)
+            local seats = r.seats or {}
+            local seat = seats[1]
+            for _, s in ipairs(seats) do
+                if s.core == panel.coreName then seat = s end
+            end
+            return seat, seats
+        end
+        COLUMNS[#COLUMNS + 1] = { key = "core", label = L["Core"], w = 104, value = function(r)
+            local seat, seats = seatOf(r)
+            if not seat then return nil end
+            local more = (#seats > 1 and not panel.coreName) and (" +" .. (#seats - 1)) or ""
+            return seat.core .. more, C.textSoft
+        end }
+        COLUMNS[#COLUMNS + 1] = { key = "role", label = L["Role"], w = 72, value = function(r)
+            local seat = seatOf(r)
+            local roleName = seat and GuildOS.CoreManager.ROLE_LABELS[seat.role]
+            if not roleName then return nil end
+            return roleName, seat.main and C.textSoft or C.label
+        end }
+    end
+
+    local header = MakeHeader(panel, 48)
+    header.slots = {}
+    local function hcell(key, txt)
+        local fs = header.slots[key]
+        if not fs then
+            fs = UI:CreateHeaderText(header, txt, 11)
+            fs:SetWordWrap(false)
+            header.slots[key] = fs
+        end
+        fs:ClearAllPoints()
+        fs:Show()
+        return fs
+    end
+    -- A fixed slot `right` px from `owner`'s right edge: the text cut to the slot, aligned as its column.
+    local function slot(fs, owner, col)
+        fs:SetPoint("RIGHT", owner, "RIGHT", -col.right, 0)
+        fs:SetWidth(col.w)
+        fs:SetWordWrap(false)
+        fs:SetJustifyH(col.num and "RIGHT" or "LEFT")
+    end
+    -- The columns this refresh shows, each with its slot's right offset; and the Status and Name edges.
+    local function layoutColumns(rows)
+        local shown = {}
+        for _, col in ipairs(COLUMNS) do
+            for _, r in ipairs(rows) do
+                if col.value(r) ~= nil then shown[#shown + 1] = col; break end
+            end
+        end
+        local right = EDGE
+        for i = #shown, 1, -1 do
+            shown[i].right = right
+            right = right + shown[i].w + COL_GAP
+        end
+        local statusLeft = right + STATUS_W      -- the Status slot's left edge, from the right
+        return shown, statusLeft, statusLeft + COL_GAP
+    end
+    local function drawHeader(shown, statusLeft, nameRight)
+        for _, fs in pairs(header.slots) do fs:Hide() end
+        local m = hcell("name", L["Member"])
+        m:SetPoint("LEFT", 8, 0)
+        m:SetPoint("RIGHT", header, "RIGHT", -nameRight, 0)
+        m:SetJustifyH("LEFT")
+        local s = hcell("status", L["Status"])
+        s:SetPoint("LEFT", header, "RIGHT", -statusLeft, 0)
+        s:SetWidth(STATUS_W)
+        s:SetJustifyH("LEFT")
+        for _, col in ipairs(shown) do slot(hcell(col.key, col.label), header, col) end
+    end
+
+    -- A name cut to its slot is read whole in the tooltip.
+    local function nameTipOnEnter(self)
+        local fs = self.cells and self.cells.nameFS
+        if not (fs and GameTooltip and self.fullName) then return end
+        local cut
+        if fs.IsTruncated then cut = fs:IsTruncated()
+        else cut = (fs:GetStringWidth() or 0) > (fs:GetWidth() or 0) + 0.5 end
+        if not cut then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(self.fullName, 1, 1, 1)
+        GameTooltip:Show()
+    end
+    local function nameTipOnLeave()
+        if GameTooltip then GameTooltip:Hide() end
     end
 
     local foot = UI:CreateText(panel, "", 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
@@ -281,6 +384,9 @@ local function BuildReadySub(panel)
             rows = GuildOS.Readiness.Filtered(rows, panel.coreName, status and status[1] or nil)
         end
 
+        local shown, statusLeft, nameRight = layoutColumns(rows)
+        drawHeader(shown, statusLeft, nameRight)
+
         local yOff = 0
         for _, r in ipairs(rows) do
             local row = MakeRow(content, yOff)
@@ -288,7 +394,17 @@ local function BuildReadySub(panel)
             local nameFS = Cell(row, "nameFS", r.name, 12, cr, cg, cb)
             GuildOS:ApplyFont(nameFS, 12, "button")
             nameFS:SetPoint("LEFT", 8, 0)
+            nameFS:SetPoint("RIGHT", row, "RIGHT", -nameRight, 0)
+            nameFS:SetWordWrap(false)
+            nameFS:SetJustifyH("LEFT")
             if r.status == "nodata" then nameFS:SetTextColor(C.labelDim.r, C.labelDim.g, C.labelDim.b) end
+            row.fullName = r.name
+            if not row.nameTip then
+                row.nameTip = true
+                row:EnableMouse(true)
+                row:SetScript("OnEnter", nameTipOnEnter)
+                row:SetScript("OnLeave", nameTipOnLeave)
+            end
 
             -- The status as the mockup's badge: green ready, amber to check, red not ready.
             local badge
@@ -302,60 +418,16 @@ local function BuildReadySub(panel)
                 badge = Badge(row, "badge", L["check"], C.warn)
             end
             if badge then
-                badge:SetPoint("LEFT", 160, 0)
+                badge:SetPoint("LEFT", row, "RIGHT", -statusLeft, 0)
             else
-                Cell(row, "dash", tint(DASH, C.labelDim), 11, C.textSoft.r, C.textSoft.g, C.textSoft.b):SetPoint("LEFT", 160, 0)
+                Cell(row, "dash", tint(EMDASH, C.labelDim), 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
+                    :SetPoint("LEFT", row, "RIGHT", -statusLeft, 0)
             end
 
-            -- A 60 with no addon data is ready by level only, said where its item level would be (#207).
-            local ilvlFS = Cell(row, "ilvlFS", r.levelOnly and L["level only"] or r.ilvl > 0 and tostring(r.ilvl) or "\226\128\148",
-                11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
-            ilvlFS:SetPoint("LEFT", 250, 0)
-            ilvlFS:SetWidth(56); ilvlFS:SetWordWrap(false); ilvlFS:SetJustifyH("LEFT")
-
-            if forever then
-                local lvlFS = Cell(row, "lvlFS", tostring(r.level or 0), 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
-                lvlFS:SetPoint("LEFT", 310, 0)
-            end
-            if hasAttune then
-                -- In progress reads as warn: gold is not a status (#371).
-                local attColor = (r.attTotal > 0 and r.attDone == r.attTotal) and C.ok or C.warn
-                if r.targetOk == false then attColor = C.danger elseif r.targetOk == true then attColor = C.ok end
-                local attTxt = r.attTotal > 0 and (r.attDone .. "/" .. r.attTotal) or "\226\128\148"
-                local attFS = Cell(row, "attFS", attTxt, 11, attColor.r, attColor.g, attColor.b)
-                attFS:SetPoint("LEFT", 310, 0)
-            end
-
-            local enchTxt, ec
-            if not r.hasGear then enchTxt, ec = "\226\128\148", C.label
-            elseif r.missEnch > 0 then enchTxt, ec = string.format(L["%d missing"], r.missEnch), C.danger
-            else enchTxt, ec = "OK", C.ok end
-            local enchFS = Cell(row, "enchFS", enchTxt, 11, ec.r, ec.g, ec.b)
-            enchFS:SetPoint("LEFT", 400, 0)
-
-            if forever then
-                -- The seat in the chosen core, or the first, with how many more.
-                local seat = r.seats[1]
-                for _, s in ipairs(r.seats) do
-                    if s.core == panel.coreName then seat = s end
-                end
-                local more = (#r.seats > 1 and not panel.coreName) and (" +" .. (#r.seats - 1)) or ""
-                local coreFS = Cell(row, "coreFS", seat and (seat.core .. more) or "\226\128\148", 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
-                coreFS:SetPoint("LEFT", 470, 0)
-                coreFS:SetWidth(104); coreFS:SetWordWrap(false); coreFS:SetJustifyH("LEFT")
-                local rc = (seat and seat.main) and C.textSoft or C.label
-                local roleName = seat and GuildOS.CoreManager.ROLE_LABELS[seat.role]
-                local roleFS = Cell(row, "roleFS", roleName or "\226\128\148", 11, rc.r, rc.g, rc.b)
-                roleFS:SetPoint("LEFT", 580, 0)
-            end
-
-            if hasCons then
-                local consTxt, cc
-                if r.missCons == nil then consTxt, cc = "\226\128\148", C.label
-                elseif r.missCons > 0 then consTxt, cc = string.format(L["%d missing"], r.missCons), C.danger
-                else consTxt, cc = "OK", C.ok end
-                local consFS = Cell(row, "consFS", consTxt, 11, cc.r, cc.g, cc.b)
-                consFS:SetPoint("LEFT", 510, 0)
+            for _, col in ipairs(shown) do
+                local txt, tc = col.value(r)
+                tc = tc or C.label
+                slot(Cell(row, col.key, txt or EMDASH, 11, tc.r, tc.g, tc.b), row, col)
             end
 
             yOff = yOff + ROW_H + 2
