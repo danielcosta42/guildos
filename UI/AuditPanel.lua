@@ -241,14 +241,14 @@ local function BuildReadySub(panel)
             return "OK", C.ok
         end },
     }
-    if hasAttune then COLUMNS[#COLUMNS + 1] = { key = "attune", label = L["Attunements"], w = 84, num = true, value = function(r)
+    if hasAttune then COLUMNS[#COLUMNS + 1] = { key = "attune", label = L["Attune"], w = 84, num = true, value = function(r)
         if (r.attTotal or 0) <= 0 then return nil end
         -- In progress reads as warn: gold is not a status (#371).
         local col = (r.attDone == r.attTotal) and C.ok or C.warn
         if r.targetOk == false then col = C.danger elseif r.targetOk == true then col = C.ok end
         return r.attDone .. "/" .. r.attTotal, col
     end } end
-    if hasCons then COLUMNS[#COLUMNS + 1] = { key = "cons", label = L["Consumables"], w = 88, value = function(r)
+    if hasCons then COLUMNS[#COLUMNS + 1] = { key = "cons", label = L["Consumables"], w = 100, value = function(r)
         if r.missCons == nil then return nil end
         if r.missCons > 0 then return string.format(L["%d missing"], r.missCons), C.danger end
         return "OK", C.ok

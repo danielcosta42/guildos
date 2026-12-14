@@ -178,7 +178,7 @@ end
 local audit = src("UI/AuditPanel.lua")
 check(audit:find("local hasAttune, hasCons = GuildOS.AttunementTracker ~= nil, GuildOS.ConsumableChecker ~= nil", 1, true)
   and audit:find("if hasAttune then\n?%s*targetBtn = UI:CreateButton")
-  and audit:find('if hasAttune then COLUMNS[#COLUMNS + 1] = { key = "attune", label = L["Attunements"]', 1, true)
+  and audit:find('if hasAttune then COLUMNS[#COLUMNS + 1] = { key = "attune", label = L["Attune"]', 1, true)
   and audit:find('if hasCons then COLUMNS[#COLUMNS + 1] = { key = "cons", label = L["Consumables"]', 1, true),
   "readiness offers a raid target and the attunement and consumables columns only with their modules")
 local fp = src("UI/FeaturePanels.lua")
