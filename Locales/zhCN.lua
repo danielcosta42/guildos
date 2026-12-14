@@ -5447,3 +5447,5 @@ L["Spike recorder on for this session: type /gos debug spikes again to see Guild
 L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "记录开始以来 GuildOS 最慢的调用（毫秒，内容，多少秒前）："
 L["Nothing over 1 ms yet."] = "还没有超过 1 毫秒的调用。"
 L["Last logout or /reload: the companion export took %.0f ms."] = "上次登出或 /reload：companion 导出耗时 %.0f 毫秒。"
+L["Keep recruitment quiet in dungeons, raids and battlegrounds"] = "在地下城、团队副本和战场中不弹出招募"
+L["No recruitment popup while you are inside an instance. It comes back once you are out."] = "身处副本时不会弹出招募窗口，离开后恢复。"

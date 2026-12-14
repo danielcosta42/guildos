@@ -458,6 +458,11 @@ PAGES.profile = function(F)
             function(checked) GuildOS:SetPopupOn(kind, checked) end,
             { shown = kind ~= "alt" and officerOnly or nil })
     end
+    -- The recruitment popup (officers' timer and members' auto recruit), per character, on by default.
+    F:Check(L["Keep recruitment quiet in dungeons, raids and battlegrounds"],
+        L["No recruitment popup while you are inside an instance. It comes back once you are out."],
+        function() return GuildOS:RecruitQuietInInstances() end,
+        function(checked) GuildOS:SetRecruitQuietInInstances(checked) end)
 
     -- WoW: Forever's guild feed on guildos.me (issue #205), and the live guild map (#449): the member's own choice.
     if GuildOS.Journal or GuildOS.GuildMap or GuildOS.Family then F:Section(L["Privacy"]) end
