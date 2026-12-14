@@ -123,6 +123,7 @@ function DataCollector:CollectMyData()
     data.raceToken = raceToken
     data.sex = sex
     data.lastUpdate = time()
+    data.addonVersion = GuildOS.VERSION   -- the own row reads it too, as the roster's version column does
 
     -- Collect gear: kept compact (row.gc, one string per slot; GuildOS:MemberGear reads it, memoria.md)
     local gear, gearIncomplete = self:CollectGear()
