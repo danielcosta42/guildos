@@ -2227,6 +2227,82 @@ do
   GuildOS.Readiness, GuildOS.CoreManager = realReadiness, realCM
 end
 
+-- ── The readiness list: one slot per column ─────────────────────────────
+-- With attunements and Forever's level both on, the level and the attunement count were drawn at the
+-- same x (header and rows). Each column now has its own slot, the level is the Status pill's alone, and a
+-- column no row knows (Core, Role) is not drawn.
+do
+  local report = {
+    { name = "Averyveryverylongcharactername", class = "MAGE", status = "notready", reason = "level", level = 59,
+      ilvl = 0, hasGear = false, missEnch = 0, attDone = 1, attTotal = 1, seats = {} },
+    { name = "Bo", class = "PRIEST", status = "warn", level = 60, ilvl = 61, hasGear = true, missEnch = 1,
+      attDone = 0, attTotal = 1, seats = {} },
+  }
+  local realReadiness, realCM, realAT = GuildOS.Readiness, GuildOS.CoreManager, GuildOS.AttunementTracker
+  GuildOS.Readiness = {
+    GetTargets = function() return {} end,
+    GetReport = function() return report end,
+    Summarize = function() return { ready = 0, warn = 1, notready = 1 } end,
+    WithSeats = function() end,
+    Compositions = function() return {} end,
+    Filtered = function(rows) return rows end,
+  }
+  GuildOS.CoreManager = { GetSortedNames = function() return {} end, ROLE_LABELS = { TANK = "Tank" } }
+  GuildOS.AttunementTracker = {}
+  local host = CreateFrame("Frame", nil, UIParent)
+  GuildOS:CreateAuditPanel(host)
+  host.SelectSub("ready")
+  local panel = host.subPanels.ready.panel
+  local header, rows = nil, {}
+  local function walk(fr)
+    for _, c in ipairs(fr.children) do
+      if c.slots and c.slots.status then header = c end
+      if c.cells and c.cells.nameFS and c:IsShown() then rows[#rows + 1] = c end
+      walk(c)
+    end
+  end
+  walk(panel)
+  check(header ~= nil and #rows == 2, "the readiness list has its header and two rows")
+  local function slots(owner, skip)
+    local seen, keys = {}, {}
+    for k, fs in pairs(owner.cells) do
+      if fs:IsShown() and not skip[k] then
+        local p = fs.points[1]
+        local at = table.concat({ tostring(p[1]), tostring(p[3]), tostring(p[4]) }, ",")
+        check(not seen[at], "no two cells share a slot (" .. k .. " and " .. tostring(seen[at]) .. " at " .. at .. ")")
+        seen[at] = k
+        keys[k] = true
+      end
+    end
+    return keys
+  end
+  local hk = slots({ cells = header.slots }, {})
+  check(hk.name and hk.status and hk.ilvl and hk.ench and hk.attune, "the header names Member, Status, iLvl, Enchants, Attunements")
+  check(not hk.core and not hk.role, "Core and Role, empty for every row, are not drawn")
+  for _, fs in pairs(header.slots) do
+    check(not (fs:IsShown() and fs:GetText() == GuildOS.L["Level"]), "there is no Level column: the Status pill says it")
+  end
+  for _, row in ipairs(rows) do
+    local rk = slots(row, { badge = true, dash = true })
+    check(not rk.lvlFS, "a row draws no level of its own")
+    for k in pairs(rk) do
+      if k ~= "nameFS" then
+        local hp, rp = header.slots[k].points[1], row.cells[k].points[1]
+        check(hp[1] == rp[1] and hp[3] == rp[3] and hp[4] == rp[4], k .. ": the header sits on its column's slot")
+      end
+    end
+    check(#row.cells.nameFS.points == 2 and row.cells.nameFS.points[2][1] == "RIGHT", "a name is cut at the Status slot")
+    check(row.scripts.OnEnter ~= nil, "a row shows a cut name whole in its tooltip")
+  end
+  check(rows[1].cells.ench:GetText() == "\226\128\148", "an unknown value reads as a dash")
+  -- A seat makes Core and Role appear, each in its own slot.
+  report[2].seats = { { core = "Main", role = "TANK", main = true } }
+  host.RefreshActive()
+  hk = slots({ cells = header.slots }, {})
+  check(hk.core and hk.role, "a seat brings the Core and Role columns")
+  GuildOS.Readiness, GuildOS.CoreManager, GuildOS.AttunementTracker = realReadiness, realCM, realAT
+end
+
 -- ── In-game self-tests that need no live client ─────────────────────────
 UI:RegisterFeature({ id = "nobuild", label = "No build", order = 999 })
 check(not selftests["features.invariants"](), "the registry refuses a tab with nothing to build")
