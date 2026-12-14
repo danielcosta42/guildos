@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.16.10] - 2026-12-14
+
+### Other
+- The roster's GuildOS version column no longer shows ? for your own character.
+
+
 ## [2.16.9] - 2026-12-14
 
 ### Other
