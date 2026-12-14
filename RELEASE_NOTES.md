@@ -1,4 +1,4 @@
-## [2.16.6] - 2026-12-10
+## [2.16.8] - 2026-12-14
 
 ### Other
-- Forever boss kills now record which items dropped, so the GuildOS site can show drop rates on each boss page.
+- The "Left the guild" window no longer cuts off the days field in longer languages such as German.
