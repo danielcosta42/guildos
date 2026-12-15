@@ -1041,10 +1041,37 @@ function RaidTracker:GetTotal25ManSessions(groupTag)
     return n
 end
 
+-- The lockouts a player missed while away on a declared absence (guildos-web#1400, the site's specs/154 §5): each
+-- counted lockout of the group the player was not at, whose first recording started inside one of their absences,
+-- leaves their denominator. Going while away counts as ever. 0 with no absence at all: the rule is the old one.
+function RaidTracker:ExcusedLockouts(playerKey, groupTag, only25)
+    local A = GuildOS.Absences
+    local spans = A and A:SpansOf(playerKey)
+    if not spans or #spans == 0 then return 0 end
+    local byLockout, order = {}, {}
+    for _, session in pairs(savedSessions()) do
+        if session.isGuildRaid ~= false and (not only25 or self:IsProgressionNight(session)) then
+            local sg = session.groupTag or ""
+            if not groupTag or sg == groupTag then
+                local k = self:LockoutKey(session)
+                local l = byLockout[k]
+                if not l then
+                    l = { start = session.startTime or 0, present = false }
+                    byLockout[k] = l
+                    order[#order + 1] = l
+                end
+                if (session.startTime or 0) < l.start then l.start = session.startTime or 0 end
+                if type(session.players) == "table" and session.players[playerKey] then l.present = true end
+            end
+        end
+    end
+    return A.Excused(order, spans)
+end
+
 function RaidTracker:GetAttendancePercent(playerKey, groupTag)
     if not groupTag then groupTag = self:GetPlayerGroup(playerKey) end
-    local total = self:GetTotalSessions(groupTag)
-    if total == 0 then return 0 end
+    local total = self:GetTotalSessions(groupTag) - self:ExcusedLockouts(playerKey, groupTag, false)
+    if total <= 0 then return 0 end
     local att = self:GetAttendance(playerKey, groupTag)
     if att.raids == 0 then return 0 end
     if att.totalScore then
@@ -1061,7 +1088,8 @@ function RaidTracker:GetAttendance25ManPercent(playerKey, groupTag, totals)
     if not groupTag then groupTag = self:GetPlayerGroup(playerKey, "raids25") end
     local total = totals and totals[groupTag] or self:GetTotal25ManSessions(groupTag)
     if totals then totals[groupTag] = total end
-    if total == 0 then return 0 end
+    total = total - self:ExcusedLockouts(playerKey, groupTag, true)
+    if total <= 0 then return 0 end
     local att = self:GetAttendance(playerKey, groupTag)
     local raids25 = att.raids25 or 0
     if raids25 == 0 then return 0 end

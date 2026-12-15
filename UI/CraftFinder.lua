@@ -261,7 +261,8 @@ function GuildOS:CreateRealmSearch(parent)
     end
 
     -- One crafter. `where`: "guild" or "ally" (with `guild`, their guild's name). `key`: a guild member's
-    -- key (the order goes to them). `whisperTo`: who the whisper goes to when it is not `name`.
+    -- key (the order goes to them). `whisper`: who the whisper goes to when it is not
+    -- `name` (false: nobody surely, the button is off).
     local function addResult(c)
         local q = f.query
         if not q or q.seen[c.name] then return end
@@ -289,12 +290,20 @@ function GuildOS:CreateRealmSearch(parent)
         local me = GuildOS.CraftOrders and GuildOS.CraftOrders:MyKey()
         r.order:SetShown(c.key ~= nil and c.key ~= me and GuildOS.ShowCraftFor ~= nil)
         r.order:SetScript("OnClick", function() GuildOS:ShowCraftFor(itemId, c.key) end)
+        -- Who the whisper goes to: an ally's from the directory, a guildmate's whole name from their key
+        -- (WhisperName). On WoW: Forever a first name alone made /w read "Can" of "Can you craft" as the surname
+        -- ("No player named 'Ana Can'"); without a name that is surely theirs the button is off.
+        local to = c.whisper
+        if to == nil and c.where ~= "ally" then to = GuildOS:WhisperName(c.name, c.key) end
         r.whisper:SetShown(c.key == nil or c.key ~= me)
+        r.whisper:SetEnabled(to and true or false)
+        UI:SetDisabledReason(r.whisper, (not to) and L["Their surname is not known here: a whisper could reach somebody else."] or nil)
         r.whisper:SetScript("OnClick", function()
+            if not to then return end
             local link = itemId and select(2, GuildOS.Compat.GetItemInfo(itemId))
             local subject = link or (f.itemName:GetText() ~= "" and f.itemName:GetText()) or L["this item"]
             if ChatFrame_OpenChat then
-                ChatFrame_OpenChat("/w " .. GuildOS:WhisperTarget(c.whisper or c.name) .. " " .. string.format(L["Can you craft %s?"], subject))
+                ChatFrame_OpenChat("/w " .. GuildOS:WhisperTarget(to) .. " " .. string.format(L["Can you craft %s?"], subject))
             end
         end)
         r:Show()
@@ -329,7 +338,7 @@ function GuildOS:CreateRealmSearch(parent)
             local w = c.playerKey and who[c.playerKey]
             local online = c.isOnline
             if online == nil and w then online = w.online end
-            guildList[#guildList + 1] = { name = c.playerName, prof = c.profName, class = c.class or (w and w.class),
+            guildList[#guildList + 1] = { name = (w and w.name) or c.playerName, prof = c.profName, class = c.class or (w and w.class),
                 key = c.playerKey, where = "guild", online = online ~= false, skill = skillOf(c.playerKey, c.profName) }
         end
         table.sort(guildList, function(a, b)

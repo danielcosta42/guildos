@@ -60,6 +60,16 @@ if GuildOS.Client.isRetail then
     }
 end
 
+-- What the card's Linked characters section is for this reader (#546): "manage" for an officer, and for a member
+-- on their own character (their links go to the officers as a claim); "view" for anybody else when the character
+-- has a group (`groupSize`: GetLinkedChars' count, the character included), its rows without Set as main, Unlink
+-- or Add alt, since who is whose alt is public (the roster's card names them to every member); nil: nothing to show.
+function GuildOS:MemberAltsMode(isOfficer, isSelf, groupSize)
+    if isOfficer or isSelf then return "manage" end
+    if (tonumber(groupSize) or 0) > 1 then return "view" end
+    return nil
+end
+
 -- The stat cells a member's sheet draws, as { label, text, color }: the primary entry becomes the
 -- stat the member sent (left out when they sent none), a rating reads in percent. A value the client
 -- hid, or one from a guildmate's broadcast that is not a number, shows as "—": it is not a 0 (issue #170),
@@ -1348,13 +1358,17 @@ function PopulateDetail(frame, data)
 
     ----------------------------------------------------------------
     -- Section: Linked Characters (officers manage anyone; members manage
-    -- their own alts on the current character via self-claim)
+    -- their own alts on the current character via self-claim; everybody
+    -- else sees the group read-only, #546)
     ----------------------------------------------------------------
     local myKey = GuildOS:GetPlayerKey(GuildOS.Compat.PlayerName(), GetRealmName())
     local isSelfManage = (playerKey == myKey)
-    if GuildOS:IsOfficer() or isSelfManage then
+    local linkedKeys = GuildOS:GetLinkedChars(playerKey)
+    -- Everybody else sees the group read-only (#546): who is whose alt is public, as the roster's card shows it.
+    local altMode = GuildOS:MemberAltsMode(GuildOS:IsOfficer(), isSelfManage, #linkedKeys)
+    local manage = altMode == "manage"
+    if altMode then
         yOff = yOff - 10
-        local linkedKeys = GuildOS:GetLinkedChars(playerKey)
         local altLinks = (GuildOS.db and GuildOS.db.altLinks) or {}
         local roster = RosterIndex()
 
@@ -1364,7 +1378,7 @@ function PopulateDetail(frame, data)
         yOff = CreateSectionHeader(child, L["Linked characters"] .. hdrSuffix, yOff, contentWidth)
 
         -- The officer's note is about attunements: none where the game has none (issue #184).
-        local noteText = not GuildOS:IsOfficer()
+        local noteText = (manage and not GuildOS:IsOfficer())
             and L["Add your own alts (any account). An officer's client applies them guild-wide."]
             or (GuildOS.Client.isAnniversary and (GuildOS.AttunementTracker and L["Linked chars share attunements account-wide."]))
         if noteText then
@@ -1428,12 +1442,12 @@ function PopulateDetail(frame, data)
                 row.badge:SetPoint("LEFT", row.title, "LEFT",
                     math.min(math.ceil(row.title:GetStringWidth() or 0) + SP.UNIT * 2, (contentWidth - 2 * PADX) - 220), 0)
                 local capturedKey = lk
-                row.setMain:SetShown(not isMain)
+                row.setMain:SetShown(manage and not isMain)
                 row.setMain:SetScript("OnClick", function()
                     doSetMain(capturedKey)
                     PopulateDetail(frame, data)
                 end)
-                row.unlink:SetShown(not isSelf)
+                row.unlink:SetShown(manage and not isSelf)
                 row.unlink:SetScript("OnClick", function()
                     -- If lk is the main, unlink playerKey from it; else unlink lk.
                     if isMain then doUnlink(playerKey) else doUnlink(capturedKey) end
@@ -1444,147 +1458,150 @@ function PopulateDetail(frame, data)
             end
         end
 
-        -- Add an alt: the field with its label above it, the guild's characters that start with what is typed listed
-        -- under it in their class colours (six at most; Up and Down choose, Tab or Enter or a click takes one), and
-        -- the block's Link at its bottom right with the group's other actions. The list hangs from the window, over
-        -- the sheet, so the scroll area never cuts it.
-        local addLinkBox = kept(child, "alt.add", function()
-            local box = UI:CreateInput(child, 200, SP.FIELD, { max = 60, placeholder = L["Character name"] })
-            local list = CreateFrame("Frame", nil, frame, "BackdropTemplate")
-            UI:PaintMenu(list)
-            list:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -2)
-            list:SetPoint("TOPRIGHT", box, "BOTTOMRIGHT", 0, -2)
-            list:SetFrameLevel((frame:GetFrameLevel() or 1) + 60)
-            list:Hide()
-            list.rows, list.hits, list.sel = {}, {}, 0
-            box.list = list
-            function list:Choose(i)
-                if #self.hits == 0 then self.sel = 0; return end
-                self.sel = math.max(1, math.min(#self.hits, i))
-                for j, r in ipairs(self.rows) do r:SetChosen(j == self.sel) end
-            end
-            function list:Take(i)
-                local h = self.hits[i or self.sel]
-                if not h then return false end
-                box:SetText(h.name)
-                box:SetCursorPosition(#h.name)
-                self:Hide()
-                return true
-            end
-            function list:Fill(hits)
-                self.hits = hits
-                for _, r in ipairs(self.rows) do r:Hide() end
-                if #hits == 0 then self.sel = 0; self:Hide(); return end
-                for i, h in ipairs(hits) do
-                    local r = self.rows[i]
-                    if not r then
-                        r = UI:MenuRow(self, 20)
-                        r:SetPoint("TOPLEFT", 4, -4 - (i - 1) * 20)
-                        r:SetPoint("RIGHT", self, "RIGHT", -4, 0)
-                        local idx = i
-                        r:SetScript("OnClick", function() self:Take(idx) end)
-                        self.rows[i] = r
+        -- The rest is for who may change the group: officers, and a member on their own character.
+        if manage then
+            -- Add an alt: the field with its label above it, the guild's characters that start with what is typed listed
+            -- under it in their class colours (six at most; Up and Down choose, Tab or Enter or a click takes one), and
+            -- the block's Link at its bottom right with the group's other actions. The list hangs from the window, over
+            -- the sheet, so the scroll area never cuts it.
+            local addLinkBox = kept(child, "alt.add", function()
+                local box = UI:CreateInput(child, 200, SP.FIELD, { max = 60, placeholder = L["Character name"] })
+                local list = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+                UI:PaintMenu(list)
+                list:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -2)
+                list:SetPoint("TOPRIGHT", box, "BOTTOMRIGHT", 0, -2)
+                list:SetFrameLevel((frame:GetFrameLevel() or 1) + 60)
+                list:Hide()
+                list.rows, list.hits, list.sel = {}, {}, 0
+                box.list = list
+                function list:Choose(i)
+                    if #self.hits == 0 then self.sel = 0; return end
+                    self.sel = math.max(1, math.min(#self.hits, i))
+                    for j, r in ipairs(self.rows) do r:SetChosen(j == self.sel) end
+                end
+                function list:Take(i)
+                    local h = self.hits[i or self.sel]
+                    if not h then return false end
+                    box:SetText(h.name)
+                    box:SetCursorPosition(#h.name)
+                    self:Hide()
+                    return true
+                end
+                function list:Fill(hits)
+                    self.hits = hits
+                    for _, r in ipairs(self.rows) do r:Hide() end
+                    if #hits == 0 then self.sel = 0; self:Hide(); return end
+                    for i, h in ipairs(hits) do
+                        local r = self.rows[i]
+                        if not r then
+                            r = UI:MenuRow(self, 20)
+                            r:SetPoint("TOPLEFT", 4, -4 - (i - 1) * 20)
+                            r:SetPoint("RIGHT", self, "RIGHT", -4, 0)
+                            local idx = i
+                            r:SetScript("OnClick", function() self:Take(idx) end)
+                            self.rows[i] = r
+                        end
+                        r.label:SetText(h.name)
+                        r:SetInk((h.class and GuildOS.ClassColors[tostring(h.class):upper()]) or C.text)
+                        r:Show()
                     end
-                    r.label:SetText(h.name)
-                    r:SetInk((h.class and GuildOS.ClassColors[tostring(h.class):upper()]) or C.text)
-                    r:Show()
+                    self:SetHeight(#hits * 20 + 8)
+                    self:Show()
+                    self:Choose(1)
                 end
-                self:SetHeight(#hits * 20 + 8)
-                self:Show()
-                self:Choose(1)
+                box:HookScript("OnTextChanged", function(self) if self.onChange then self.onChange(self) end end)
+                box:HookScript("OnEnterPressed", function(self)
+                    if self.list:IsShown() and self.list:Take() then return end
+                    if self.onEnter then self.onEnter() end
+                end)
+                box:HookScript("OnTabPressed", function(self) if self.list:IsShown() then self.list:Take() end end)
+                box:HookScript("OnArrowPressed", function(self, key)
+                    if not self.list:IsShown() then return end
+                    if key == "UP" then self.list:Choose(self.list.sel - 1)
+                    elseif key == "DOWN" then self.list:Choose(self.list.sel + 1) end
+                end)
+                box:HookScript("OnEscapePressed", function(self) self.list:Hide() end)
+                box:HookScript("OnEditFocusLost", function(self)
+                    -- A click on a row lands after the focus left: the list waits for it.
+                    GuildOS.Compat.After(0.2, function() if not self:HasFocus() then self.list:Hide() end end)
+                end)
+                box:HookScript("OnHide", function(self) self.list:Hide() end)
+                if box.SetAltArrowKeyMode then box:SetAltArrowKeyMode(false) end
+                return box
+            end)
+            local taken = {}
+            for _, lk in ipairs(linkedKeys) do taken[lk] = true end
+            taken[playerKey] = true
+            addLinkBox.onChange = function(self)
+                local typed = strtrim(self:GetText() or "")
+                local hits = SuggestCharacters(roster, typed, taken)
+                -- What is typed is already the one name it could be: nothing to suggest.
+                if #hits == 1 and hits[1].name:lower() == typed:lower() then hits = {} end
+                self.list:Fill(hits)
             end
-            box:HookScript("OnTextChanged", function(self) if self.onChange then self.onChange(self) end end)
-            box:HookScript("OnEnterPressed", function(self)
-                if self.list:IsShown() and self.list:Take() then return end
-                if self.onEnter then self.onEnter() end
-            end)
-            box:HookScript("OnTabPressed", function(self) if self.list:IsShown() then self.list:Take() end end)
-            box:HookScript("OnArrowPressed", function(self, key)
-                if not self.list:IsShown() then return end
-                if key == "UP" then self.list:Choose(self.list.sel - 1)
-                elseif key == "DOWN" then self.list:Choose(self.list.sel + 1) end
-            end)
-            box:HookScript("OnEscapePressed", function(self) self.list:Hide() end)
-            box:HookScript("OnEditFocusLost", function(self)
-                -- A click on a row lands after the focus left: the list waits for it.
-                GuildOS.Compat.After(0.2, function() if not self:HasFocus() then self.list:Hide() end end)
-            end)
-            box:HookScript("OnHide", function(self) self.list:Hide() end)
-            if box.SetAltArrowKeyMode then box:SetAltArrowKeyMode(false) end
-            return box
-        end)
-        local taken = {}
-        for _, lk in ipairs(linkedKeys) do taken[lk] = true end
-        taken[playerKey] = true
-        addLinkBox.onChange = function(self)
-            local typed = strtrim(self:GetText() or "")
-            local hits = SuggestCharacters(roster, typed, taken)
-            -- What is typed is already the one name it could be: nothing to suggest.
-            if #hits == 1 and hits[1].name:lower() == typed:lower() then hits = {} end
-            self.list:Fill(hits)
-        end
-        addLinkBox.list:Hide()
-        yOff = yOff - SP.FIELD_GAP
-        yOff = yOff - placeField(child, "alt.add", L["Add alt"], addLinkBox, PADX, yOff, contentWidth - 2 * PADX)
+            addLinkBox.list:Hide()
+            yOff = yOff - SP.FIELD_GAP
+            yOff = yOff - placeField(child, "alt.add", L["Add alt"], addLinkBox, PADX, yOff, contentWidth - 2 * PADX)
 
-        local doLink = function()
-            local altName = strtrim(addLinkBox:GetText())
-            if altName == "" then return end
-            -- A member of the guild, as the roster keys them (WoW: Forever's "Chehul-Costa" is "Chehul Costa"): a
-            -- typo, or somebody who left, is never linked (#449). Linked under the group's main, whose card this is
-            -- or not; officers write it, a member's goes to them as a claim of the whole group.
-            local altKey = GuildOS.AltAutoDetect.FindMember(roster.names, altName, playerKey)
-            if not altKey then
-                GuildOS:Print(string.format(L["%s is not in the guild roster."], altName))
-                return
-            end
-            if GuildOS.AltAutoDetect:AddAlt(playerKey, altKey) then
-                addLinkBox:SetText("")
-                addLinkBox:ClearFocus()
-                PopulateDetail(frame, data)
-            end
-        end
-        local addLinkBtn = kept(child, "alt.link", function() return GuildOS.Forms:Button(child, L["Link"], "primary") end)
-        addLinkBtn:SetScript("OnClick", doLink)
-        addLinkBox.onEnter = doLink
-
-        -- The group's other actions, cream, left of Link.
-        local buttons = {}
-        -- /gos myalts: on your own sheet, find your characters in the guild and offer to link them (#142).
-        if isSelfManage and GuildOS.AltAutoDetect then
-            local detectBtn = kept(child, "alt.detect", function() return GuildOS.Forms:Button(child, L["Detect my alts"]) end)
-            detectBtn:SetScript("OnClick", function() GuildOS.AltAutoDetect:PromptNow() end)
-            buttons[#buttons + 1] = detectBtn
-        end
-        -- The group's alts to the main's rank (issue #424): a queue in Leadership > Bulk actions, one alt per
-        -- click of its Next button; the game's rank commands only ever run from that click.
-        if GuildOS:IsOfficer() and GuildOS.BulkActions and #linkedKeys > 1 and not data.former then
-            local promoteBtn = kept(child, "alt.promote", function()
-                local b = GuildOS.Forms:Button(child, L["Promote alts"])
-                return b
-            end)
-            local demoteBtn = kept(child, "alt.demote", function()
-                local b = GuildOS.Forms:Button(child, L["Demote alts"])
-                return b
-            end)
-            promoteBtn:SetScript("OnClick", function() GuildOS.BulkActions:StartGroupAndSay(playerKey, "promote") end)
-            demoteBtn:SetScript("OnClick", function() GuildOS.BulkActions:StartGroupAndSay(playerKey, "demote") end)
-            for _, b in ipairs({ promoteBtn, demoteBtn }) do
-                if not b.tipHooked then
-                    b.tipHooked = true
-                    b:HookScript("OnEnter", function(self)
-                        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-                        GameTooltip:SetText(L["To the main's rank, one alt per click of Next in Leadership > Bulk actions."], 1, 1, 1, 1, true)
-                        GameTooltip:Show()
-                    end)
-                    b:HookScript("OnLeave", function() GameTooltip:Hide() end)
+            local doLink = function()
+                local altName = strtrim(addLinkBox:GetText())
+                if altName == "" then return end
+                -- A member of the guild, as the roster keys them (WoW: Forever's "Chehul-Costa" is "Chehul Costa"): a
+                -- typo, or somebody who left, is never linked (#449). Linked under the group's main, whose card this is
+                -- or not; officers write it, a member's goes to them as a claim of the whole group.
+                local altKey = GuildOS.AltAutoDetect.FindMember(roster.names, altName, playerKey)
+                if not altKey then
+                    GuildOS:Print(string.format(L["%s is not in the guild roster."], altName))
+                    return
+                end
+                if GuildOS.AltAutoDetect:AddAlt(playerKey, altKey) then
+                    addLinkBox:SetText("")
+                    addLinkBox:ClearFocus()
+                    PopulateDetail(frame, data)
                 end
             end
-            buttons[#buttons + 1] = promoteBtn
-            buttons[#buttons + 1] = demoteBtn
+            local addLinkBtn = kept(child, "alt.link", function() return GuildOS.Forms:Button(child, L["Link"], "primary") end)
+            addLinkBtn:SetScript("OnClick", doLink)
+            addLinkBox.onEnter = doLink
+
+            -- The group's other actions, cream, left of Link.
+            local buttons = {}
+            -- /gos myalts: on your own sheet, find your characters in the guild and offer to link them (#142).
+            if isSelfManage and GuildOS.AltAutoDetect then
+                local detectBtn = kept(child, "alt.detect", function() return GuildOS.Forms:Button(child, L["Detect my alts"]) end)
+                detectBtn:SetScript("OnClick", function() GuildOS.AltAutoDetect:PromptNow() end)
+                buttons[#buttons + 1] = detectBtn
+            end
+            -- The group's alts to the main's rank (issue #424): a queue in Leadership > Bulk actions, one alt per
+            -- click of its Next button; the game's rank commands only ever run from that click.
+            if GuildOS:IsOfficer() and GuildOS.BulkActions and #linkedKeys > 1 and not data.former then
+                local promoteBtn = kept(child, "alt.promote", function()
+                    local b = GuildOS.Forms:Button(child, L["Promote alts"])
+                    return b
+                end)
+                local demoteBtn = kept(child, "alt.demote", function()
+                    local b = GuildOS.Forms:Button(child, L["Demote alts"])
+                    return b
+                end)
+                promoteBtn:SetScript("OnClick", function() GuildOS.BulkActions:StartGroupAndSay(playerKey, "promote") end)
+                demoteBtn:SetScript("OnClick", function() GuildOS.BulkActions:StartGroupAndSay(playerKey, "demote") end)
+                for _, b in ipairs({ promoteBtn, demoteBtn }) do
+                    if not b.tipHooked then
+                        b.tipHooked = true
+                        b:HookScript("OnEnter", function(self)
+                            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                            GameTooltip:SetText(L["To the main's rank, one alt per click of Next in Leadership > Bulk actions."], 1, 1, 1, 1, true)
+                            GameTooltip:Show()
+                        end)
+                        b:HookScript("OnLeave", function() GameTooltip:Hide() end)
+                    end
+                end
+                buttons[#buttons + 1] = promoteBtn
+                buttons[#buttons + 1] = demoteBtn
+            end
+            buttons[#buttons + 1] = addLinkBtn
+            yOff = placeActions(child, buttons, yOff, contentWidth) - SP.UNIT
         end
-        buttons[#buttons + 1] = addLinkBtn
-        yOff = placeActions(child, buttons, yOff, contentWidth) - SP.UNIT
     end
 
     -- Update scroll child height and refresh the scroll range so the

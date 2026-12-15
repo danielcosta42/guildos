@@ -448,6 +448,11 @@ function GuildOS:BuildLootRuleEditor(content, yOff, coreName, redraw, col)
         choices(col, deciders, decideBy, function(k) changed(LR:SetDecide(k, coreName)) end)
     end
     yOff = yOff + FIELD_H
+    -- "The order" decides who wins, not who receives (#554): said right under the choice, where it is made.
+    if decideBy == "auto" then
+        yOff = paragraph(content, L["The order names the winner in the raid; the master looter still clicks Award to hand the item over. The game moves loot only from that click."], yOff, col, 11, C.label)
+        yOff = yOff + 4
+    end
     local council = GuildOS.LootCouncil and LR:Council(rule)
     if council then
         yOff = paragraph(content, L["Council: when the answers close, its members with GuildOS see the candidates in the rule's order and vote. The master looter confirms who the council proposes."], yOff)
@@ -1037,6 +1042,7 @@ function GuildOS:RefreshLootRuleTab(content, scope)
         for i, line in ipairs(d.order) do order[i] = string.format("%d. %s", i, line) end
         if d.decide then order[#order + 1] = d.decide end
         part(L["Who takes it."], nil, order)
+        if d.handover then part(L["How it is handed over."], d.handover) end
         if d.exceptions then part(L["Exceptions."], d.exceptions) end
         local at = LR:SavedAt(scope)
         y = paragraph(read, at > 0 and string.format(L["Saved %s. The night's rule is locked when the raid starts."], GuildOS:DateText(at, " %H:%M"))
@@ -1371,9 +1377,7 @@ function GuildOS:RefreshLootPanel(content, countText, header)
         row.cells.date:SetTextColor(C.text.r, C.text.g, C.text.b)
         row:EnableMouse(entry.itemLink ~= nil)
         row:SetScript("OnEnter", entry.itemLink and function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetHyperlink(entry.itemLink)
-            GameTooltip:Show()
+            UI:ShowItemTooltip(self, entry.itemLink)   -- the shared hover (#543): shift compares
             self.hover:Show()
         end or nil)
         row:SetScript("OnLeave", entry.itemLink and function(self)

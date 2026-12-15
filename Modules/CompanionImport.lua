@@ -250,6 +250,31 @@ function Import:DiscordWarnings()
     return out
 end
 
+-- The GOSGILD1's absences (guildos-web#1400, the site's specs/154): every absence still running or to come, and the
+-- ones that ended in the last week; never a reason. Each checked as the site's door checks one (Absences.Clean), its
+-- key made this client's, `officer` kept when an officer ended it. Nil with no block or no field (the site said
+-- nothing, never "every absence ended"); Absences:TakeSite folds them into its store by the meeting rule.
+function Import:Absences()
+    local block = self:GuildBlock()
+    local raw = block and block.absences
+    local A = GuildOS.Absences
+    if type(raw) ~= "table" or not A then return nil end
+    local out, t = {}, GetServerTime()
+    for i = 1, math.min(#raw, 1000) do
+        local r = raw[i]
+        if type(r) == "table" then
+            local a = A.Clean({ id = r.id, key = r.key, from = r.from, to = r.to, changedAt = r.changedAt,
+                endedAt = r.endedAt, endedBy = type(r.endedBy) == "string" and Import.Inert(r.endedBy) or nil,
+                officer = r.officer == true }, t)
+            if a then
+                a.key = GuildOS:LocalMemberKey(a.key)
+                if a.key then out[#out + 1] = a end
+            end
+        end
+    end
+    return out
+end
+
 -- Text off the network, for a line of ours: inert, no control character, trimmed, cut to `max` bytes
 -- without splitting a UTF-8 character. nil when nothing is left.
 local function siteText(v, max)

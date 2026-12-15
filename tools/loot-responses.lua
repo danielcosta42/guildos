@@ -588,7 +588,14 @@ quiet()
 LM.rolls = { a = { name = "Ana", rollType = "TMOG" } }
 LM.activeLoot = { link = LINK, itemId = 28770 }
 LM:EndRolling(true)
-check(said[1] == "[WINNER] Ana - Transmog - " .. LINK, "a winner with no roll is named without one: " .. tostring(said[1]))
+check(said[1] == "[WINNER] Ana - Transmog - " .. LINK .. " - the master looter clicks Award",
+  "a winner with no roll is named without one, and the line says the master looter hands it over (#554): " .. tostring(said[1]))
+-- A winner line that would pass the chat's 255 bytes goes out without the hand-over tail (#554).
+quiet()
+LM.rolls = { a = { name = string.rep("A", 12), rollType = "TMOG" } }
+LM.activeLoot = { link = LINK .. string.rep("x", 255 - #LINK), itemId = 28770 }
+LM:EndRolling(true)
+check(said[1] and not said[1]:find("the master looter clicks Award", 1, true), "a line with no room keeps its old form")
 LM:CancelRolling()
 
 -- The price each answer pays (the cost multiplier).

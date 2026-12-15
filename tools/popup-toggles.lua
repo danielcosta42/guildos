@@ -108,7 +108,9 @@ function GuildOS:ShowMainLeftDialog() return nil end
 function GuildOS:ShowAltRemovedDialog() return nil end
 function GuildOS:ShowAltPrompt() return nil end
 local welcomeShown = 0
-R.ShowWelcomePopup = function(self) if #(self._pendingWelcomes or {}) > 0 then welcomeShown = welcomeShown + 1 end end
+R.ShowWelcomePopup = function(self)
+  if #(self._pendingWelcomes or {}) > 0 then welcomeShown = welcomeShown + 1; self:_ClaimShown(self._pendingWelcomes) end
+end
 
 -- The alt questions' world: a main who left with an alt still here, and this account's own characters.
 GuildOS.RosterLog = { _ready = true }
@@ -158,8 +160,10 @@ me = "Daniel"
 fresh()
 check(R:OnJoinWelcome("Apollin") == true, "join on: this officer takes part")
 fireTimers()
-check(sentKind(MT.WELCOME_INTENT) and sentKind(MT.WELCOME_CLAIM), "join on: the intent and the claim go out")
+check(sentKind(MT.WELCOME_INTENT) and not sentKind(MT.WELCOME_CLAIM), "join on: the intent goes out, the claim waits for the popup")
 check(wasQueued("welcome"), "join on: the welcome popup is queued (WoW: Forever)")
+for _, q in ipairs(queued) do if q.key == "welcome" then q.fn() end end
+check(sentKind(MT.WELCOME_CLAIM) and welcomeShown == 1, "join on: the claim goes out once the popup is on screen")
 
 fresh()
 GuildOS:SetPopupOn("join", false)

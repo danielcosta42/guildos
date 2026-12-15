@@ -619,6 +619,83 @@ function Helpers:CreateEmptyState(parent, glyph, width)
     return es
 end
 
+-- The result of an action, on the card where it was clicked (#597): the chat line stays as the history, and
+-- this says it where the player looks. line:Ok(text) prints `text` and shows it in green, gone after
+-- STATUS_OK_SECONDS; line:Fail(text) prints it and shows it in red until the next result or line:Clear().
+-- line:Active() says whether it shows; line.onChange(line), when set, runs on each change (a board lays out).
+-- `quiet` on Ok or Fail: shown, not printed (a result the chat already has). line:Say(text): neutral, soft ink.
+-- `act` on Ok, { text, onClick }: the way back (ui-ux-pro-max `undo-support`), kept until the next result or
+-- Clear, never on a timer: line.act;
+-- card:Status() draws it as a button beside the text. A text only: it never takes the
+-- focus (ui-ux-pro-max `toast-accessibility`), and a red one stays (`persistent-errors`).
+local STATUS_OK_SECONDS = 4
+Helpers.STATUS_OK_SECONDS = STATUS_OK_SECONDS
+-- Never the colour alone (ui-ux-pro-max `color-not-decorative-only`): a tick or a cross before the text.
+local STATUS_ICON = { ok = "|TInterface\\RAIDFRAME\\ReadyCheck-Ready:12:12|t ",
+    bad = "|TInterface\\RAIDFRAME\\ReadyCheck-NotReady:12:12|t ", mute = "" }
+Helpers.STATUS_ICON = STATUS_ICON
+function Helpers:CreateStatusLine(parent, size)
+    local line = self:CreateText(parent, "", size or SP.META)
+    line:SetJustifyH("LEFT")
+    line:SetWordWrap(true)
+    line:Hide()
+    line.gen = 0
+    local function changed(self)
+        if self.onChange then GuildOS:SafeCall(self.onChange, self) end
+    end
+    local function show(self, text, kind, quiet, act)
+        text = tostring(text or "")
+        if not quiet then GuildOS:Print(text) end
+        self.gen = self.gen + 1
+        self.kind = kind
+        self.act = act
+        self:SetTextColor(Helpers:InkFor(self, "status", kind))
+        self:SetText(STATUS_ICON[kind] .. (Helpers:OnPaper(self) and Helpers:PaperText(text, "paper") or text))
+        self:Show()
+        changed(self)
+    end
+    local function fade(self)
+        local gen = self.gen
+        GuildOS.Compat.After(STATUS_OK_SECONDS, function()
+            if self.gen == gen then self:Clear() end
+        end)
+    end
+    function line:Ok(text, quiet, act)
+        show(self, text, "ok", quiet, act)
+        -- One that carries a way back never goes on a timer (WCAG 2.2.1): the next result or Clear ends it.
+        if not act then fade(self) end
+    end
+    -- Neither a success nor an error (a queue stopped): the soft ink, no icon, gone as a success is.
+    function line:Say(text, quiet)
+        show(self, text, "mute", quiet)
+        fade(self)
+    end
+    function line:Fail(text, quiet)
+        show(self, text, "bad", quiet)
+    end
+    function line:Clear()
+        self.gen = self.gen + 1
+        if self.kind == nil then return end
+        self.kind, self.act = nil, nil
+        self:SetText("")
+        self:Hide()
+        changed(self)
+    end
+    function line:Active()
+        return self.kind ~= nil
+    end
+    return line
+end
+
+-- "x of y" as the roster says how many its filters leave (#597): `shown` in the strong ink, of `total`. The one
+-- way a filtered list counts. `surface`: the frame it is drawn on (the paper's ink or the wood's).
+function Helpers:CountOf(shown, total, surface)
+    local c = (surface and Helpers:OnPaper(surface)) and C.paperInk or { r = 0.965, g = 0.914, b = 0.812 }
+    local hex = string.format("|cff%02x%02x%02x", math.floor(c.r * 255 + 0.5), math.floor(c.g * 255 + 0.5),
+        math.floor(c.b * 255 + 0.5))
+    return string.format(GuildOS.L["%s of %d"], hex .. tostring(tonumber(shown) or 0) .. "|r", tonumber(total) or 0)
+end
+
 -- A red count (the Officers' Room's, an entry's): a small pill, hidden at zero. count:SetCount(n).
 function Helpers:CreateCount(parent)
     local f = CreateFrame("Frame", nil, parent)
@@ -640,11 +717,37 @@ function Helpers:CreateCount(parent)
 end
 
 -- Fade a frame in when shown. Capped at 0.1s: the skin allows no other motion.
+-- Driven by a frame of our own, never the game's UIFrameFadeIn (#538): that one puts the frame in the
+-- global FADEFRAMES list and sets the game's shared fade manager's OnUpdate from addon code, so the game's
+-- own fades (and whatever they touch next) ran tainted, blamed on Guild OS.
+local fading = {}   -- [frame] = { t = seconds so far, d = duration }
+local fader
+local function fadeStep(_, elapsed)
+    for f, s in pairs(fading) do
+        s.t = s.t + (elapsed or 0)
+        if s.t >= s.d or not f:IsShown() then
+            f:SetAlpha(1)
+            fading[f] = nil
+        else
+            f:SetAlpha(s.t / s.d)
+        end
+    end
+    if next(fading) == nil then fader:SetScript("OnUpdate", nil) end
+end
+function Helpers:FadeIn(frame, duration)
+    if not (frame and frame.SetAlpha) then return end
+    duration = tonumber(duration) or FADE_MAX
+    if duration <= 0 then frame:SetAlpha(1); fading[frame] = nil; return end
+    frame:SetAlpha(0)
+    fading[frame] = { t = 0, d = duration }
+    fader = fader or CreateFrame("Frame")
+    fader:SetScript("OnUpdate", fadeStep)
+end
 function Helpers:EnableFadeIn(frame, duration)
     duration = math.min(duration or FADE_MAX, FADE_MAX)
     frame:HookScript("OnShow", function(self)
         if self.__fadingDisabled then return end
-        UIFrameFadeIn(self, duration, 0, 1)
+        Helpers:FadeIn(self, duration)
     end)
 end
 
@@ -1547,6 +1650,140 @@ function Helpers:CreateDropdown(parent, width, height)
     return dd
 end
 
+----------------------------------------------------------------------
+-- The addon's own context menu (#538): Compat.ShowMenu's menu on a client without the game's Menu system,
+-- where it used the shared UIDropDownMenu lists before. Those lists (DropDownList1, UIDROPDOWNMENU_*) are
+-- global and the game's unit menus use them: an addon filling them taints them, and the game's next secure
+-- use is blocked and blamed on the addon. This one is only frames of our own, drawn as every menu here.
+-- `drawMenu(add)` takes the entries Compat.ShowMenu documents: a title, a button, a tick or radio (with
+-- keepOpen: the menu stays and redraws). `anchor` a frame (the menu opens under it) or "cursor".
+----------------------------------------------------------------------
+local MENU_MIN_W = 140   -- px: the narrowest the menu draws
+local ctxMenu
+local function closeContextMenu()
+    if ctxMenu then ctxMenu:Hide(); ctxMenu.catcher:Hide() end
+end
+local function buildContextMenu()
+    local m = CreateFrame("Frame", "GuildOSContextMenu", UIParent, "BackdropTemplate")
+    m:SetFrameStrata("FULLSCREEN_DIALOG")
+    m:SetFrameLevel(20)
+    m:EnableMouse(true)
+    m:SetClampedToScreen(true)
+    Helpers:PaintMenu(m)
+    m:Hide()
+    if UISpecialFrames then table.insert(UISpecialFrames, "GuildOSContextMenu") end   -- Escape closes it
+    local catcher = CreateFrame("Button", nil, UIParent)
+    catcher:SetAllPoints(UIParent)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:SetFrameLevel(10)
+    catcher:EnableMouse(true)
+    if catcher.RegisterForClicks then catcher:RegisterForClicks("AnyUp") end
+    catcher:SetScript("OnClick", closeContextMenu)
+    catcher:Hide()
+    m.catcher = catcher
+    m:SetScript("OnHide", function(self) self.catcher:Hide() end)
+    m.rows = {}
+    return m
+end
+
+local function contextChecked(e)
+    local c = e.checked
+    if type(c) == "function" then c = c() end
+    return c and true or false
+end
+
+local function drawContextMenu(m)
+    local entries = {}
+    m.draw(function(e) if type(e) == "table" then entries[#entries + 1] = e end end)
+    m.entries = entries
+    local w = MENU_MIN_W
+    for i, e in ipairs(entries) do
+        local row = m.rows[i]
+        if not row then
+            row = Helpers:MenuRow(m, DROPDOWN_ROW_H)
+            local mark = row:CreateTexture(nil, "OVERLAY")
+            mark:SetTexture(WHITE)
+            mark:SetSize(2, DROPDOWN_ROW_H - 10)
+            mark:SetPoint("LEFT", 4, 0)
+            mark:SetVertexColor(C.gold2.r, C.gold2.g, C.gold2.b, 1)
+            row.mark = mark
+            -- A ticked line says so with a tick, not only the gold mark and the wash (#591's review: a state is
+            -- never told by colour or position alone). The game's own tick, as the finder's chips draw it.
+            local tick = row:CreateTexture(nil, "OVERLAY")
+            tick:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+            tick:SetSize(16, 16)
+            tick:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+            row.tick = tick
+            -- A heading's rule: one line under it, so the name reads apart from the actions below.
+            local rule = row:CreateTexture(nil, "ARTWORK")
+            rule:SetTexture(WHITE)
+            rule:SetHeight(1)
+            rule:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 4, 0)
+            rule:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -4, 0)
+            rule:SetVertexColor(C.line.r, C.line.g, C.line.b, 1)
+            row.rule = rule
+            m.rows[i] = row
+        end
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", m, "TOPLEFT", DROPDOWN_PAD, -(DROPDOWN_PAD + (i - 1) * DROPDOWN_ROW_H))
+        row:SetPoint("TOPRIGHT", m, "TOPRIGHT", -DROPDOWN_PAD, -(DROPDOWN_PAD + (i - 1) * DROPDOWN_ROW_H))
+        row.label:SetText(e.text or "")
+        local on = (not e.title and e.checked ~= nil) and contextChecked(e) or false
+        row.mark:SetShown(on)
+        row.tick:SetShown(on)
+        row.rule:SetShown(e.title and i < #entries or false)
+        row.ink = e.title and C.gold2 or C.text
+        -- A heading: the soft gold, no wash under the cursor, no click.
+        row:Enable()
+        row.__over = false
+        if row.EnableMouse then row:EnableMouse(not e.title) end
+        row:SetChosen(on)
+        row:SetScript("OnClick", function()
+            if e.title then return end
+            if e.checked ~= nil and e.keepOpen then
+                if e.func then GuildOS:SafeCall(e.func) end
+                if m:IsShown() and m.entries == entries then drawContextMenu(m) end
+                return
+            end
+            closeContextMenu()
+            if e.func then GuildOS:SafeCall(e.func) end
+        end)
+        row:Show()
+        -- Room for the tick at the right of a line that can carry one.
+        w = math.max(w, math.ceil(tonumber(row.label:GetStringWidth()) or 0) + 30 + ((e.checked ~= nil) and 20 or 0))
+    end
+    for i = #entries + 1, #m.rows do m.rows[i]:Hide() end
+    m:SetSize(w + 2 * DROPDOWN_PAD, math.max(1, #entries) * DROPDOWN_ROW_H + 2 * DROPDOWN_PAD)
+    return #entries
+end
+
+-- Opens the menu; true when it opened (false: nothing to show). The same call on an open menu redraws it.
+function Helpers:ShowContextMenu(anchor, drawMenu, x, y)
+    if type(drawMenu) ~= "function" then return false end
+    closeDropdown()
+    local m = ctxMenu or buildContextMenu()
+    ctxMenu = m
+    m.draw = drawMenu
+    if drawContextMenu(m) == 0 then closeContextMenu(); return false end
+    m:ClearAllPoints()
+    if type(anchor) == "table" then
+        m:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", x or 0, (y or 0) - 2)
+    else
+        local cx, cy = 0, 0
+        if GetCursorPosition then cx, cy = GetCursorPosition() end
+        local scale = (UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
+        m:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", cx / scale + (x or 0), cy / scale + (y or 0))
+    end
+    m.catcher:Show()
+    m:Show()
+    return true
+end
+function Helpers:CloseContextMenu() closeContextMenu() end
+-- The open menu's entries, or nil (the tests read it).
+function Helpers:ContextMenuEntries()
+    return ctxMenu and ctxMenu:IsShown() and ctxMenu.entries or nil
+end
+
 -- Create a close button (the mockup's .xbtn): a round crimson button with a gold ring and a light ×,
 -- brighter under the cursor. btn.x is the glyph.
 local CLOSE_RED = C.close   -- a token: the skin sets it before anything is drawn
@@ -2245,4 +2482,55 @@ function GuildOS:ShowDialog(which, textArg1, textArg2, data)
         end)
     end
     return f
+end
+
+----------------------------------------------------------------------
+-- An item's game tooltip on hover (#543): one way for every list of loot. `item` is an item link, an
+-- "item:" string or an item id. Shift held while hovering compares it with what is equipped, as the bags do.
+-- The tooltip is the game's own and asks nothing of the item cache here: the client fills it when it can.
+----------------------------------------------------------------------
+local function itemRef(item)
+    if type(item) == "number" then return item > 0 and ("item:" .. math.floor(item)) or nil end
+    if type(item) ~= "string" or item == "" then return nil end
+    if item:find("item:", 1, true) then return item end
+    local id = tonumber(item)
+    return id and id > 0 and ("item:" .. math.floor(id)) or nil
+end
+Helpers.ItemRef = itemRef
+
+function Helpers:ShowItemTooltip(owner, item, anchor)
+    local ref = itemRef(item)
+    if not (ref and owner and GameTooltip) then return false end
+    GameTooltip:SetOwner(owner, anchor or "ANCHOR_RIGHT")
+    if not pcall(GameTooltip.SetHyperlink, GameTooltip, ref) then
+        GameTooltip:Hide()
+        return false
+    end
+    if IsShiftKeyDown and IsShiftKeyDown() and GameTooltip_ShowCompareItem then
+        pcall(GameTooltip_ShowCompareItem, GameTooltip)
+    end
+    GameTooltip:Show()
+    return true
+end
+
+-- A frame of a list shows its item's tooltip while hovered: `getItem(frame)` answers the link or id, or nil for
+-- a row with no item. Hooked, so the row's own hover (its highlight) keeps working.
+function Helpers:HoverItem(frame, getItem)
+    if not (frame and frame.HookScript) then return end
+    if frame.EnableMouse then frame:EnableMouse(true) end
+    frame:HookScript("OnEnter", function(self)
+        local item = getItem(self)
+        if item then Helpers:ShowItemTooltip(self, item) end
+    end)
+    frame:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+end
+
+-- A frame whose text carries links (a chat line, a feed card): hovering an item link in it shows the item, as in
+-- the chat frame.
+function Helpers:LinkHover(frame)
+    if not (frame and frame.SetScript) then return end
+    frame:SetScript("OnHyperlinkEnter", function(self, link)
+        if type(link) == "string" and link:find("^item:") then Helpers:ShowItemTooltip(self, link, "ANCHOR_CURSOR") end
+    end)
+    frame:SetScript("OnHyperlinkLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 end

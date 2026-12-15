@@ -514,6 +514,72 @@ PAGES.profile = function(F)
             { shown = function() return GuildOS:IsOfficer() end })
     end
 
+    -- The member's own declared absence (guildos-web#1400): from a day to a day, at most 60, a reason only officers
+    -- read on guildos.me. While it runs nobody removes or demotes this character for inactivity. One Save for the
+    -- three boxes (Enter in any of them saves too); the refusal is said under them, in words, never by a colour alone.
+    local AB = GuildOS.Absences
+    if AB then
+        F:Section(L["Absence"])
+        F:Note(L["Going to be away? While it lasts the guild does not remove or demote you for inactivity, and the days do not count against your attendance. Up to 60 days; you can renew it."], { gap = 4 })
+        local function mine() return GuildOS:IsOnGuildDB() and AB:Mine() or nil end
+        local function dateOf(field)
+            local a = mine()
+            return a and AB.DateText(a[field], AB:MonthFirst()) or ""
+        end
+        local status = F:Note("", { gap = 2, shown = function() return mine() ~= nil end })
+        F:Sync(function()
+            local a = mine()
+            status:SetText(a and string.format(L["Away from %s until %s."], AB.DateText(a.from, AB:MonthFirst()),
+                AB.DateText(a.to, AB:MonthFirst())) or "")
+        end)
+        local errText = ""
+        local fromBox, toBox, reasonBox
+        local WHY = {
+            date = L["Type the dates like %s."], span = L["The end must be on or after the start, at most 60 days."],
+            past = L["The start can be at most 7 days ago."], ahead = L["The start can be at most 60 days ahead."],
+            reason = L["The reason is one line, with no vertical bar."], overlap = L["You already have an absence on those days."],
+            guild = L["You are not in a guild."],
+        }
+        local function say(code)
+            errText = code and string.format(WHY[code] or WHY.date, AB:Hint()) or ""
+            F:Refresh()
+        end
+        local function save()
+            local today = AB.IsoDay(GetServerTime())
+            local from = AB.ParseDate(fromBox:GetText(), AB:MonthFirst(), today)
+            local to = from and AB.ParseDate(toBox:GetText(), AB:MonthFirst(), from) or nil
+            if not from or not to then return say("date") end
+            local held = mine()
+            local reason = strtrim(reasonBox:GetText() or "")
+            local a, why = AB:Declare(from, to, reason ~= "" and reason or nil, held and held.id or nil)
+            if not a then return say(why) end
+            say(nil)
+            GuildOS:Print(string.format(L["Away from %s until %s."], AB.DateText(a.from, AB:MonthFirst()), AB.DateText(a.to, AB:MonthFirst())))
+        end
+        fromBox = F:Field(L["From"], { w = 80, max = 10, hint = AB:Hint(), save = save, get = function() return dateOf("from") end })
+        toBox = F:Field(L["Until"], { w = 80, max = 10, hint = AB:Hint(), save = save, get = function() return dateOf("to") end })
+        -- The reason's button saves the three (one Save, never three): the dates' own buttons are hidden, Enter saves.
+        reasonBox = F:Field(L["Reason (only officers read it)"], { w = 180, max = AB.REASON_MAX, save = save,
+            saveText = L["Save absence"], get = function() local a = mine(); return a and a.reason or "" end })
+        for _, box in ipairs({ fromBox, toBox }) do if box.saveButton then box.saveButton:Hide() end end
+        if reasonBox.saveButton then reasonBox.saveButton:SetWidth(120) end
+        local err = F:Note("", { gap = 2, shown = function() return errText ~= "" end })
+        F:Sync(function() err:SetText(errText) end)
+        F:Buttons({
+            { L["I'm back"], function()
+                local a = mine()
+                if a and AB:EndMine(a.id) then GuildOS:Print(L["Welcome back: your absence is over."]) end
+                say(nil)
+            end, w = 110 },
+            { L["Renew"], function()
+                local a = mine()
+                if not a then return end
+                local n, why = AB:Renew(a.id)
+                say(not n and why or nil)
+            end, w = 90 },
+        }, { gap = 4, shown = function() return mine() ~= nil end })
+    end
+
     -- Where the welcome's replay was: the help hub (Settings › Help, the title bar's "?") holds the tours,
     -- What's new and "Show tips again" now.
     if UI.RegisterTourAnchor then UI:RegisterTourAnchor("settings.roles", picker) end
@@ -1211,7 +1277,29 @@ PAGES.rules = function(F, isOfficer)
                 return B:TaxRate() > 0 and B:TaxRate() or L["Off"]
             end, { numeric = true })
         end
-        F:Note(L["Each item taken out owes the guild this share of its auction price (or vendor price). A gold deposit pays it back. Empty or 0: off."])
+        -- Where an item's value comes from (#555): the Guild Master picks, everybody reads it.
+        local SRC_LABEL = { auto = L["Auction, else vendor"], auction = L["Auction only"], vendor = L["Vendor only"] }
+        if GuildOS.Compat.IsGuildLeader() and B.SetTaxSource then
+            local btns
+            local list = {}
+            for _, key in ipairs(B.TAX_SOURCES) do
+                list[#list + 1] = { SRC_LABEL[key], function()
+                    B:SetTaxSource(key)
+                    F:Refresh()
+                end, w = 150 }
+            end
+            F:Value(L["Price each item at:"], function() return "" end)
+            btns = F:Buttons(list, { gap = 4 })
+            F:Sync(function()
+                local on = B:TaxSource()
+                for i, key in ipairs(B.TAX_SOURCES) do
+                    if btns[i] and UI.SetSelected then UI:SetSelected(btns[i], key == on) end
+                end
+            end)
+        elseif B.TaxSource then
+            F:Value(L["Price each item at:"], function() return SRC_LABEL[B:TaxSource()] end)
+        end
+        F:Note(L["Each item taken out owes the guild this share of its value: the auction price from Auctionator or TSM, or the vendor price, as chosen above. A value is fixed when the item is taken out. A gold deposit pays it back. Empty or 0: off."])
     end
 
     -- !note (issue #59): members set their public note by typing !note in guild chat, and a client that

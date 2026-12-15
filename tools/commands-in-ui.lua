@@ -75,6 +75,8 @@ local IN_UI = {
   -- Asked first, from the command too (audit C15).
   reset       = { { "UI/SettingsPanel.lua", "GuildOS:AskEraseGuildData()" } },
   recruit     = { { "UI/RosterFrame.lua", 'L["Invite players who whisper the keyword"]' } },
+  -- /gos welcome (why, on, off, msg): the welcome card, whose status line says why the last welcome was skipped.
+  welcome     = { { "UI/RosterFrame.lua", 'L["Auto-Welcome:"]' }, { "UI/RosterFrame.lua", "R:LastSkipLine()" } },
   autoinvite  = { { "UI/RosterFrame.lua", 'L["Invite players who whisper the keyword"]' } },
   -- The Raid HUD is TBC's; on retail the readiness tab is the way in (issue #187).
   cons        = { { "UI/RaidHUD.lua", "GuildOS.ConsumableChecker:CheckRaid()" },
