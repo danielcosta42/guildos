@@ -30,8 +30,8 @@ O.MAX_LATER = 3                 -- "Later" shows it again at the next login, thi
 O.HIDE_S = 30 * DAY             -- "Hide for 30 days" (Activation's HIDE_S)
 O.STAY_S = DAY                  -- an all-done card stays in the Hall this long after it was done
 O.URLS = {
-    site = "https://guildos.me",
-    manual = "https://guildos.me/manual",
+    site = "https://guildos.me/?utm_source=addon",
+    manual = "https://guildos.me/manual?utm_source=addon",
     discord = "https://discord.gg/8XA6gmNjja",
 }
 

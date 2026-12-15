@@ -1411,7 +1411,7 @@ end
 -- request's dialog also offers the site itself (its address in a box to copy), for an officer whose guild
 -- runs no companion: there an officer promotes them on the core's page. `done(result, why)` hears the answer
 -- once accepted. Without the dialogs (tests), promotes at once.
-local SITE_CORES_URL = "https://guildos.me"
+local SITE_CORES_URL = "https://guildos.me/?utm_source=addon"
 function CoreManager:ConfirmPromoteGuest(playerKey, coreName, done)
     local core, name = coreNamed(self, coreName)
     local rec = core and type(core.guests) == "table" and core.guests[playerKey]

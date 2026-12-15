@@ -184,7 +184,7 @@ end
 local SITE = "guildos.me"
 local function ruleUrl(key)
     if not key then return SITE end
-    return string.format("%s/guild/%s/loot/rule", SITE, (key:gsub("[^%w%-_%.~]", function(c) return string.format("%%%02X", c:byte()) end)))
+    return string.format("%s/guild/%s/loot/rule?utm_source=addon", SITE, (key:gsub("[^%w%-_%.~]", function(c) return string.format("%%%02X", c:byte()) end)))
 end
 
 -- An address to copy at `y`, as the guild finder's (UI/GuildFinder.lua): a box that keeps it whole, selected on a

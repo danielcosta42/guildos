@@ -340,8 +340,8 @@ function GuildOS:CreateCoresPanel(panel)
     local function CoreSiteLink()
         local e = GuildOS.WinterVeil and GuildOS.WinterVeil.Event and GuildOS.WinterVeil:Event()
         local key = type(e) == "table" and e.guildKey
-        if type(key) ~= "string" or key == "" then return "https://guildos.me/dashboard" end
-        return string.format("https://guildos.me/guild/%s/cores",
+        if type(key) ~= "string" or key == "" then return "https://guildos.me/dashboard?utm_source=addon" end
+        return string.format("https://guildos.me/guild/%s/cores?utm_source=addon",
             (key:gsub("[^%w%-_%.~]", function(c) return string.format("%%%02X", c:byte()) end)))
     end
     local BuildSettings, RebuildList

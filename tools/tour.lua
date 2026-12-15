@@ -270,7 +270,7 @@ local info = panel and panel.subPanels and panel.subPanels.help
 check(info and info.form and info.form.help and #info.form.help.tours == 4, "Settings › Help lists the tours")
 check(info and #info.form.help.tiles == 12, "and the twelve guides for an officer")
 check(info and #info.form.help.links == 3 and info.form.help.links[3].url == "https://discord.gg/8XA6gmNjja"
-  and info.form.help.links[2].url == "https://guildos.me/manual", "the site, the manual and the Discord as copy boxes")
+  and info.form.help.links[2].url == "https://guildos.me/manual?utm_source=addon", "the site, the manual and the Discord as copy boxes")
 local g = UI.HelpPanel:OpenGuide("moderate")
 check(g and g.shown and g.item.track == "officer", "a guide opens with its picture and Show me")
 g:Hide()

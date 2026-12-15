@@ -233,7 +233,7 @@ check(f.siteBtn and not f.siteBtn.hidden and f.siteBtn.label == "Edit on the sit
 check(shownItems(f) == tostring(OTHER), "it shows the site's list (one item), not my game list (two): " .. shownItems(f))
 clear()
 f.siteBtn.scripts.OnClick()
-check(#popups == 1 and popups[1].text == "https://guildos.me/wishlist", "the button shows exactly https://guildos.me/wishlist")
+check(#popups == 1 and popups[1].text == "https://guildos.me/wishlist?utm_source=addon", "the button shows exactly https://guildos.me/wishlist?utm_source=addon")
 check(not popups[1].text:find("Lead", 1, true), "with no character in it")
 
 -- R23: the list in force is the soonest raid's that holds mine, from memory or the saved copy.
@@ -285,7 +285,7 @@ check(m.bottomHelp.hidden, "in the help's place")
 check(m.siteBtn and not m.siteBtn.hidden and m.siteBtn.label == "Edit on the site", "and offers Edit on the site")
 clear()
 m.siteBtn.scripts.OnClick()
-check(#popups == 1 and popups[1].text == "https://guildos.me", "that button shows exactly https://guildos.me")
+check(#popups == 1 and popups[1].text == "https://guildos.me/?utm_source=addon", "that button shows exactly https://guildos.me/?utm_source=addon")
 -- Somebody else's list does not lock mine.
 f = wishlistPanel()
 check(not f.addBtn.hidden and not f.syncBtn.hidden, "a list of somebody else leaves my editor open (4)")

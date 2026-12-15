@@ -94,7 +94,7 @@ check(panel:find('cal:ShowsAllyShareHint(f.kind)', 1, true), "the editor asks th
 check(select(2, panel:gsub("refreshAllyHint%(%)", "")) >= 2, "the editor refreshes the line on open and on a change of kind")
 check(panel:find('L["To share this raid with your allies, open it on guildos.me."]', 1, true), "the line's string")
 check(panel:find('ShowExportPopup("guildos.me", SITE_URL)', 1, true), "Copy puts the address in the copy box")
-check(panel:find('local SITE_URL = "https://guildos.me"', 1, true), "the address is guildos.me")
+check(panel:find('local SITE_URL = "https://guildos.me/?utm_source=addon"', 1, true), "the address is guildos.me, tagged as the addon's (#624)")
 
 for _, loc in ipairs({ "enUS", "deDE", "esES", "frFR", "itIT", "koKR", "ptBR", "ruRU", "zhCN", "zhTW" }) do
   local s = read("Locales/" .. loc .. ".lua")
