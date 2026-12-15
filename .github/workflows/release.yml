@@ -1,8 +1,8 @@
 name: Lint, Version & Release
 
 # The addon reaches the stores on Mondays only, unless it is an important hotfix (Daniel's rule,
-# issue #600). A push to main cuts a vX.Y.Z-beta.N, which beta.yml makes a GitHub pre-release: never
-# the stores, never the companion. The stable release (bump, CHANGELOG, vX.Y.Z, publish.yml) runs on
+# issue #600). A push to main cuts a vX.Y.Z-beta.N: a GitHub pre-release (beta.yml) and a beta file
+# on CurseForge and Wago (publish.yml), never the companion. The stable release (bump, CHANGELOG, vX.Y.Z, publish.yml) runs on
 # the Monday schedule, or by dispatch: on a Monday, or on any day with a hotfix reason. Merging a pull
 # request labelled `hotfix` releases at once. tools/release_plan.py decides which; its test is
 # tools/release_plan_test.py.
@@ -142,19 +142,24 @@ jobs:
           git tag -a "$TAG" -m "Beta $TAG"
           git push origin "$TAG"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "Beta $TAG: GitHub pre-release only. The stores get it on Monday." >> "$GITHUB_STEP_SUMMARY"
+          echo "Beta $TAG: GitHub pre-release and the stores' beta channel. Stable on Monday." >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Trigger the beta workflow
-        # A tag pushed with the job token starts no workflow, so beta.yml is dispatched on it.
+      - name: Trigger the beta workflows
+        # A tag pushed with the job token starts no workflow, so both are dispatched on it: beta.yml
+        # makes the GitHub pre-release, publish.yml uploads to CurseForge's and Wago's beta channel
+        # (Daniel, 2026-12-15). publish.yml's GitHub Release job skips a beta tag, so the companion
+        # never sees it.
         uses: actions/github-script@v7
         with:
           script: |
-            await github.rest.actions.createWorkflowDispatch({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              workflow_id: 'beta.yml',
-              ref: '${{ steps.tag.outputs.tag }}',
-            });
+            for (const workflow_id of ['beta.yml', 'publish.yml']) {
+              await github.rest.actions.createWorkflowDispatch({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                workflow_id,
+                ref: '${{ steps.tag.outputs.tag }}',
+              });
+            }
 
   release:
     name: Version & Release

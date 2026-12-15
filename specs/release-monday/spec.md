@@ -13,8 +13,11 @@ então merge era release e a regra dependia de ninguém fazer merge fora da segu
 
 1. **Push em `main`** → beta. Lint e harnesses rodam como antes; depois o job `beta` cria a tag
    `vX.Y.Z-beta.N` (X.Y.Z é a próxima estável, pelas mesmas regras de bump; N passa do maior beta dessa
-   versão) e dispara `beta.yml` nela. `beta.yml` faz o pre-release do GitHub. Nunca lojas, nunca companion
-   (`publish.yml` já recusa tag com sufixo). Merge pode acontecer em qualquer dia.
+   versão) e dispara nela `beta.yml` (pre-release do GitHub) e `publish.yml` (canal beta do CurseForge e
+   do Wago, decisão do Daniel em 2026-12-15; o packager marca como beta a tag com "beta"). Em tag beta,
+   `publish.yml` grava a versão do beta no TOC e em `GuildOS.VERSION` e troca o RELEASE_NOTES.md pelo que
+   mudou desde a última estável. O companion nunca vê beta (o job do GitHub Release recusa tag com
+   sufixo). Merge pode acontecer em qualquer dia.
 2. **Agendamento de segunda** (15:00 UTC, 12:00 em Brasília) → estável, se entrou algo em `main` desde a
    última estável (o commit de bump não conta). Sem nada novo, nada sai.
 3. **`workflow_dispatch`** → estável numa segunda (horário de Brasília, UTC-3), sem motivo. Fora da
@@ -29,12 +32,11 @@ o job só roda numa ref de tag beta. Tag beta empurrada à mão continua funcion
 
 ## Fora do escopo
 
-- Beta nos canais beta do CurseForge/Wago (pergunta aberta para o Daniel).
 - O site (`guildos-web`), que publica quando precisar.
 
 ## Testes
 
 - `tools/release_plan_test.py`: versão, número do beta, decisão por evento e dia (inclusive a virada de
   dia em Brasília), recusa sem motivo, motivo com quebra de linha, e o script rodando num repositório git.
-- `tools/beta-workflow.py`: o gatilho e a condição de `beta.yml`, os jobs de `release.yml` e que só o job
-  estável dispara `publish.yml`.
+- `tools/beta-workflow.py`: o gatilho e a condição de `beta.yml`, os jobs de `release.yml`, que o job beta
+  dispara `beta.yml` e `publish.yml` na tag beta, e o carimbo de beta do `publish.yml` rodando de verdade.
