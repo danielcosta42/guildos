@@ -1245,7 +1245,7 @@ local function BuildDesk(panel, host)
         elseif st.decide then
             aloneSoft:SetText(#st.invites > 0 and L["An invite waits for this guild: see it beside."] or "")
         else
-            aloneSoft:SetText(L["Ask your guild master to create or accept an alliance."])
+            aloneSoft:SetText(L["Ask your guild master, or an officer with the permission, to create or accept an alliance."])
         end
 
         -- Invites.
@@ -1254,7 +1254,7 @@ local function BuildDesk(panel, host)
             if inv then
                 c.fs:SetText(string.format(L["%s invited this guild to the alliance %s [%s]."], inv.from, inv.alliance, inv.tag))
                 c.soft:SetText(string.format(L["Valid until %s. Accepting sends and receives only the chat and the room; the rest is switched on item by item."], when(inv.expiresAt))
-                    .. (st.decide and "" or ("\n" .. L["Only the guild master accepts."])))
+                    .. (st.decide and "" or ("\n" .. L["Only the guild master or an officer with the permission accepts."])))
             end
         end
 
@@ -1277,7 +1277,7 @@ local function BuildDesk(panel, host)
             allyWarn:SetText(L["This alliance has guilds in another world: the in-game chat may not reach them."])
             allyReadOnly:SetText(st.family and not st.familyMain
                 and L["The family's main guild decides for the whole family. What you see here is read-only."]
-                or L["Only the guild master changes the alliance from the game. What you see here is read-only."])
+                or L["Only the guild master, or an officer who manages the guild on guildos.me, changes the alliance from the game. What you see here is read-only."])
             if site.leadOffer and st.mode ~= "leader" then
                 allyRole:SetText(allyRole:GetText() .. " " .. L["The leading guild offered this guild the lead."])
             end
@@ -1365,9 +1365,9 @@ end
 ----------------------------------------------------------------------
 -- Entry point (UI/Features.lua)
 ----------------------------------------------------------------------
--- One place for the alliance (#617): Salão › Alliance for everyone, its management on Manage (the guild master
--- decides, the rest read), the family's health while the guild is in one, and the hand-pasted code and the bans for
--- the officers. The Officers' Room's entry opens Manage (UI/Rooms.lua).
+-- One place for the alliance (#617): Salão › Alliance for everyone, its management on Manage (the guild master or
+-- an officer with the permission decides, the rest read), the family's health while the guild is in one, and the
+-- hand-pasted code and the bans for the officers. The Officers' Room's entry opens Manage (UI/Rooms.lua).
 local SUBTABS = {
     { key = "hall",   label = L["Overview"] },
     { key = "manage", label = L["Manage"] },

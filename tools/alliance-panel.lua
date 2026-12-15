@@ -218,7 +218,7 @@ local hall, setup = parent.subPanels.hall.panel, parent.subPanels.setup.panel
 -- ── 1. No alliance ─────────────────────────────────────────────────────
 parent.SelectSub("hall")
 local t = texts(hall)
-check(t:find("This guild is not in an alliance yet.", 1, true) and t:find("Create, invite and leave under Alliance › Manage (the guild master), or on guildos.me.", 1, true),
+check(t:find("This guild is not in an alliance yet.", 1, true) and t:find("Create, invite and leave under Alliance › Manage (the guild master or an officer with the permission), or on guildos.me.", 1, true),
   "no alliance: the Salão says so, and where alliances live now")
 check(not t:find("Alliance room", 1, true), "and shows no room")
 -- No block to read (a member without the companion): the code may be on its way (#449).
@@ -402,7 +402,7 @@ gm = false
 parent.SelectSub("manage")
 t = texts(manage)
 check(t:find("This guild is not in an alliance yet. An alliance joins independent guilds, up to 16", 1, true)
-  and t:find("Ask your guild master to create or accept an alliance.", 1, true), "Manage, no alliance: what it is and who decides")
+  and t:find("Ask your guild master, or an officer with the permission, to create or accept an alliance.", 1, true), "Manage, no alliance: what it is and who decides")
 check(not button(manage, "Create alliance"), "a member gets no Create (read-only-distinction)")
 -- The guild master: one primary way in, and the code.
 gm = true
@@ -532,7 +532,7 @@ GuildOS.db.allianceLinkSite.leadOffer = nil
 gm = false
 parent.SelectSub("manage")
 t = texts(manage)
-check(t:find("Only the guild master changes the alliance from the game. What you see here is read-only.", 1, true)
+check(t:find("Only the guild master, or an officer who manages the guild on guildos.me, changes the alliance from the game. What you see here is read-only.", 1, true)
   and not button(manage, "Leave the alliance") and not t:find("Invite a guild", 1, true), "a member reads, with no buttons")
 check(not bansRow.send.enabled, "and the switches are locked")
 -- The chats' routes, each player's own.
