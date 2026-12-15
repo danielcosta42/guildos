@@ -655,6 +655,7 @@ function GuildOS:CreateRaidHubPanel(container, mainFrame)
         return p
     end
 
+    local tonightPanel = MakeSubPanel()
     local sessPanel    = MakeSubPanel()
     local raidersPanel = MakeSubPanel()
     local coresPanel   = MakeSubPanel()
@@ -669,6 +670,9 @@ function GuildOS:CreateRaidHubPanel(container, mainFrame)
     -- Sub-tab definitions (Cores is officer-only)
     ----------------------------------------------------------------
     local SUBTABS = {
+        -- The next raid in one screen, Raids' first entry (specs/tonight, #604).
+        { key = "tonight",   label = L["Tonight"],    panel = tonightPanel, officerOnly = false,
+          build = function(p) GuildOS:CreateTonightPanel(p, mainFrame) end },
         { key = "sessions",  label = L["Sessions"],   panel = sessPanel,    officerOnly = false, built = true },
         { key = "raiders",   label = L["Raiders"],    panel = raidersPanel, officerOnly = false,
           build = function(p) if GuildOS.CreateRaiderPanel then GuildOS:CreateRaiderPanel(p, mainFrame) end end },
@@ -756,7 +760,7 @@ function GuildOS:CreateRaidHubPanel(container, mainFrame)
     -- CommunityPanel / AlliancePanel).
     container.SelectSub = SetSubTab
     container.subTabs = SUBTABS   -- inspected by the tests: which sub-panels are built (issue #493)
-    -- Raids' entries open these sub-tabs themselves (#445): the bar goes, Core Sign-up is the room's entry.
+    -- Raids' entries open these sub-tabs themselves (#445): the bar goes, Core Sign-up is Tonight's button (#604).
     UI:CollapsibleSubBar(container, subBar, function()
         local t = {}
         for _, st in ipairs(SUBTABS) do t[st.key] = st.panel end

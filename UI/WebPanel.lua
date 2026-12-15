@@ -4,7 +4,8 @@
 -- themselves. A disabled button says why in its tooltip and prints its
 -- reason underneath rather than making you click and then read the
 -- refusal in chat. Drawn as Settings (#449): each section a parchment
--- card, Publishing beside the planned raid, the actions a row of buttons.
+-- card, Publishing and First time? side by side, the actions a row of buttons.
+-- The planned raid moved to Raids › Tonight (UI/TonightPanel.lua, #604).
 --
 -- What this panel may claim is bounded by what the addon can know: it
 -- writes GuildOSDB.__companion at logout and the Go companion forwards
@@ -20,18 +21,11 @@ local L  = GuildOS.L
 
 local SITE    = "guildos.me"
 local GAP     = UI.GAP   -- between stacked lines
-local SECTION = 20   -- over a later section title, for the rule UI:CreateSectionTitle draws 12px above it
-local TITLE_H = 24   -- a section title and the gap under it
 local BTN_H   = 24
 local ROW_H   = 18
 local CARD_PAD, CARD_TOP = 14, 40   -- a card's padding, and where its content starts under its title
 local CARD_GAP    = UI.SP.GAP
 local TWO_CARDS_W = 900             -- Settings' (UI/SettingsPanel.lua): two columns of cards from this width
-
--- The cut for both lists. This is a column inside another panel, not a roster
--- browser: a standby of eight people is a question for the website, and the two
--- names a raid leader is about to call are the two at the top.
-local LIST_ROWS = 5
 
 -- How old the companion's last word can be before it is worth saying something.
 --
@@ -40,17 +34,6 @@ local LIST_ROWS = 5
 -- that was already hours old when they saw it. The companion refreshes it every
 -- hour while it can reach the site, so three days means three days of failing.
 local ACK_STALE = 3 * 24 * 60 * 60
-
--- A countdown in the shape the Now cards had ("2d 4h", "4:12"), kept local.
-local function fmtCountdown(dt)
-    if dt <= 0 then return L["now"] end
-    local d = math.floor(dt / 86400)
-    local h = math.floor((dt % 86400) / 3600)
-    local m = math.floor((dt % 3600) / 60)
-    if d > 0 then return string.format(L["in %dd %dh"], d, h) end
-    if h > 0 then return string.format(L["in %dh %dm"], h, m) end
-    return string.format(L["in %dm"], math.max(1, m))
-end
 
 local function stamp(at)
     if not at or at <= 0 then return L["never"] end
@@ -61,67 +44,6 @@ end
 
 local function writtenAgo()
     return stamp(GuildOSDB and GuildOSDB.__companionAt)
-end
-
--- "WARRIOR" is a token, not a word. The client already holds the word, in the
--- player's own language, so nothing here needs translating.
-local function className(token)
-    if type(token) ~= "string" or token == "" then return "" end
-    local names = _G.LOCALIZED_CLASS_NAMES_MALE
-    return (names and names[token]) or token
-end
-
-----------------------------------------------------------------------
--- What the panel says about a roster, out of the v2 signup list.
---
--- Returns nil for a v1 payload, where `signups` is absent. Absent is not empty:
--- an older website sends no list at all, and reporting "0 declined" from that
--- would be an invention dressed as a measurement.
-----------------------------------------------------------------------
-local function summarise(roster)
-    local list = roster and roster.signups
-    if type(list) ~= "table" then return nil end
-
-    -- Same answer the invite button acts on. Listing somebody under "the game has never
-    -- seen this character" a second after inviting them off the guild roster is exactly
-    -- the disagreement this panel exists to remove.
-    local I = GuildOS.CompanionImport
-    local rescued = (I and I.Rescued) and I:Rescued(roster) or {}
-
-    local s = {
-        size = tonumber(roster.size) or 0,
-        coming = 0, tanks = 0, healers = 0, dps = 0,
-        declined = 0, tentative = 0,
-        standby = {}, look = {},
-    }
-
-    for _, p in ipairs(list) do
-        if p.invite or rescued[p.name] then
-            s.coming = s.coming + 1
-            if p.slot == "TANK" then
-                s.tanks = s.tanks + 1
-            elseif p.slot == "HEALER" then
-                s.healers = s.healers + 1
-            else
-                s.dps = s.dps + 1
-            end
-        elseif p.why == "wait" then
-            s.standby[#s.standby + 1] = p
-        elseif p.why == "unknown" or p.why == "pending" then
-            -- The only two anybody can act on from here. Somebody who said no has
-            -- already said no; that is not a surprise and it does not earn a row.
-            s.look[#s.look + 1] = p
-        elseif p.why == "tentative" then
-            s.tentative = s.tentative + 1
-        else
-            -- "no" and "refused" together. From this chair they are one fact: not
-            -- coming, and not waiting on anything that can be done tonight.
-            s.declined = s.declined + 1
-        end
-    end
-
-    table.sort(s.standby, function(a, b) return (a.wait or 99) < (b.wait or 99) end)
-    return s
 end
 
 ----------------------------------------------------------------------
@@ -150,7 +72,6 @@ end
 ----------------------------------------------------------------------
 local STEP_TICK = 5   -- seconds between repaints while a button shows: an invite's minute runs out, people log in
 local STEP_GAP  = 1   -- seconds: a burst of group events repaints once
-local WEB_GROUP_GAP = 0.5   -- seconds: a burst of group events refreshes the Web tab once
 local STEP_EVENTS = { "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "GUILD_ROSTER_UPDATE" }
 
 local steppers, stepTicker, stepEvents = {}, nil, nil
@@ -366,17 +287,16 @@ function GuildOS:CreateWebPanel(parent, _win)
     local panel = CreateFrame("Frame", nil, parent)
     panel:SetAllPoints()
 
-    -- Settings' look (#449): each section a parchment card, Publishing and the planned raid side by side from
-    -- TWO_CARDS_W, one under the other below it, in a scroll area.
+    -- Settings' look (#449): each section a parchment card, Publishing and First time? side by side from
+    -- TWO_CARDS_W, one under the other below it, in a scroll area. The planned raid is Raids › Tonight's (#604).
     local scroll, content = UI:CreateScrollFrame(panel, "GuildOSWebScroll")
     scroll:SetAllPoints(panel)
     UI:BindScrollChildWidth(scroll, content)
     panel.scroll, panel.content = scroll, content
 
     local pubCard   = UI:CreateCard(content, L["Publishing"])
-    local raidCard  = UI:CreateCard(content, L["Planned raid"])
     local firstCard = UI:CreateCard(content, L["First time?"])
-    panel.cards = { publishing = pubCard, raid = raidCard, first = firstCard }
+    panel.cards = { publishing = pubCard, first = firstCard }
     -- The tour (UI/Tour.lua): the site and the companion, and where the guild is linked.
     if UI.RegisterTourAnchor then
         UI:RegisterTourAnchor("web.site", firstCard)
@@ -389,13 +309,6 @@ function GuildOS:CreateWebPanel(parent, _win)
         c = c or INK
         local fs = UI:CreateText(card, "", size, c.r, c.g, c.b)
         fs:SetJustifyH("LEFT")
-        return fs
-    end
-
-    -- A list inside the raid's card, under a section title of its own (Standby, Needs a look).
-    local function sectionTitle(card, text)
-        local fs = UI:CreateSectionTitle(card, text)
-        if fs.rule then fs.rule:SetPoint("RIGHT", card, "RIGHT", -CARD_PAD, 0) end
         return fs
     end
 
@@ -427,85 +340,6 @@ function GuildOS:CreateWebPanel(parent, _win)
     publishWhy:SetWordWrap(true)
     local publishNote = paperText(pubCard, 11, SOFT)
     publishNote:SetWordWrap(true)
-
-    ----------------------------------------------------------------
-    -- PLANNED RAID
-    ----------------------------------------------------------------
-    -- How many are coming, at the card's title's right in the soft ink.
-    local raidCount = paperText(raidCard, 11, SOFT)
-    raidCount:SetJustifyH("RIGHT")
-    raidCount:SetPoint("TOPRIGHT", -CARD_PAD, -15)
-    local raidTitle = paperText(raidCard, 13, INK)
-    local raidWhen  = paperText(raidCard, 11, SOFT)
-    raidTitle:SetWordWrap(false)
-
-    -- The composition, and the people who are not in it. Both are silent on a v1
-    -- payload: an older site sends no `signups`, and inventing zeroes from that
-    -- would report a raid nobody declined as one nobody wanted.
-    local raidRoles = paperText(raidCard, 11, SOFT)
-    local raidOut   = paperText(raidCard, 11, SOFT)
-
-    local bringBtn  = UI:CreateButton(raidCard, L["Bring roster"], 110, BTN_H)
-    -- Iniciar raide (issue #400): invite, convert, invite the rest and arrange, one click a step, on the raid of the
-    -- window, in place of the Invite and Groups buttons it walks through. The screen's one primary. Under it, why it
-    -- is off, or who was passed over for being offline, in the paper's soft ink (#371).
-    local startBtn  = UI:SetButtonVariant(UI:CreateRaidStepper(raidCard, {
-        roster = function()
-            local I = GuildOS.CompanionImport
-            return I and I:ActiveRoster()
-        end,
-        -- The site's raids all another guild's: say whose (ForeignLine). With nothing loaded, what to do about it.
-        note = function(roster)
-            local I = GuildOS.CompanionImport
-            -- Only with nothing to act on: a roster in hand (one pasted, another guild's included) has its own reason.
-            local foreign = I and I:ForeignLine()
-            if foreign and not roster then return foreign end
-            if not roster then return L["Import a roster first."] end
-        end,
-        -- A repaint between two Refreshes moves the rows under the line; Refresh lays out once on its own.
-        paint = function()
-            if panel:IsShown() and panel.Relayout and not panel.refreshing then panel:Relayout() end
-        end,
-        width = 160,
-    }), "primary")
-    local raidWhy   = startBtn.why
-    raidWhy:SetTextColor(SOFT.r, SOFT.g, SOFT.b)
-    -- Out of the group whoever is not in the plan, after a confirmation naming them (issue #292).
-    local trimBtn   = UI:CreateButton(raidCard, L["Fit to plan"], 100, BTN_H)
-    -- The night's plan from the site, of the raid the button acts on: notes, tasks and loot rules (issue #296).
-    local planBtn   = UI:CreateButton(raidCard, L["Raid plan"], 90, BTN_H)
-    for _, b in ipairs({ bringBtn, trimBtn, planBtn }) do b:SetWidth(math.ceil(b.label:GetStringWidth() or 60) + 28) end
-
-    ----------------------------------------------------------------
-    -- STANDBY / NEEDS A LOOK
-    --
-    -- Two fixed pools rather than frames created per refresh: this panel
-    -- redraws every ten seconds while it is open, and a raid roster that
-    -- allocates on a ticker is a garbage collector pause during a pull.
-    ----------------------------------------------------------------
-    local function makeList(headText)
-        -- Zeroed, not nil: a resize can reach Relayout before the first Refresh has
-        -- ever run, and the layout reads these to decide it can skip the section.
-        local list = { head = sectionTitle(raidCard, headText), rows = {}, shown = 0, rest = 0 }
-        for i = 1, LIST_ROWS do
-            local left  = paperText(raidCard, 11, INK)
-            local right = paperText(raidCard, 11, SOFT)
-            left:SetWordWrap(false)
-            right:SetWordWrap(false)
-            list.rows[i] = { left = left, right = right }
-        end
-        list.more = paperText(raidCard, UI.SP.META, SOFT)
-        return list
-    end
-
-    local standby = makeList(L["Standby"])
-    local look    = makeList(L["Needs a look"])
-    for _, list in ipairs({ standby, look }) do
-        list.head:Hide()
-        list.head.rule:Hide()
-        list.more:Hide()
-        for _, row in ipairs(list.rows) do row.left:Hide(); row.right:Hide() end
-    end
 
     ----------------------------------------------------------------
     -- FIRST TIME?
@@ -561,18 +395,6 @@ function GuildOS:CreateWebPanel(parent, _win)
         ReloadUI()
     end)
 
-    bringBtn:SetScript("OnClick", function()
-        GuildOS:ShowImportPopup()
-    end)
-
-    planBtn:SetScript("OnClick", function() GuildOS.RaidPlan:Show() end)
-
-    trimBtn:SetScript("OnClick", function()
-        local I = GuildOS.CompanionImport
-        if I then I:AskTrim() end
-        panel:Refresh()
-    end)
-
     ----------------------------------------------------------------
     -- Refresh: recompute every state, then lay out what is visible.
     ----------------------------------------------------------------
@@ -586,32 +408,6 @@ function GuildOS:CreateWebPanel(parent, _win)
             btn:Disable()
         end
         UI:SetDisabledReason(btn, (not ok) and why or nil)
-    end
-
-    --- lines is an array of { leftText, rightText }. Everything past LIST_ROWS
-    --- becomes one "+N on the site", because the site is where the rest of them
-    --- can actually be dealt with.
-    local function fillList(list, lines)
-        local shown = math.min(#lines, LIST_ROWS)
-        for i = 1, LIST_ROWS do
-            local row = list.rows[i]
-            if i <= shown then
-                row.left:SetText(lines[i][1] or "")
-                row.right:SetText(lines[i][2] or "")
-            end
-            row.left:SetShown(i <= shown)
-            row.right:SetShown(i <= shown)
-        end
-
-        local rest = #lines - shown
-        list.more:SetText(rest > 0 and string.format(L["+%d on the site"], rest) or "")
-        list.more:SetShown(rest > 0)
-        list.head:SetShown(#lines > 0)
-        list.head.rule:SetShown(#lines > 0)
-
-        -- Read by Relayout, so an empty list costs no height at all.
-        list.shown = shown
-        list.rest = rest
     end
 
     -- `recount` counts who goes out again (BuildPayload: the guild walked, nothing encoded or compressed). Only the
@@ -699,86 +495,13 @@ function GuildOS:CreateWebPanel(parent, _win)
         setEnabled(publishBtn, pubOk, pubWhy)
         publishWhy:SetText(pubOk and "" or (pubWhy or ""))
 
-        -- The raid the buttons below act on: the one of the window when there is one (issue #400).
-        local roster = I and I:ActiveRoster()
-        local sum
-        if roster then
-            local title = roster.title
-            if not title or title == "" then title = roster.instance or "?" end
-            raidTitle:SetText(title)
-            local when = tonumber(roster.startsAt) or 0
-            if when > 0 then
-                raidWhen:SetText(string.format("%s · %s", GuildOS:LocalDate("%a %H:%M", when),
-                    fmtCountdown(when - (GetServerTime() or time()))))
-            else
-                raidWhen:SetText("")
-            end
-
-            sum = summarise(roster)
-            if sum then
-                -- The denominator is the point. "18 signed up" does not answer the
-                -- question being asked, which is whether anybody is missing.
-                raidCount:SetText(string.format(L["%d of %d coming"], sum.coming, sum.size))
-                raidRoles:SetText(string.format(L["%d tanks · %d healers · %d dps"],
-                    sum.tanks, sum.healers, sum.dps))
-                raidOut:SetText((sum.declined + sum.tentative) > 0
-                    and string.format(L["%d declined · %d tentative"], sum.declined, sum.tentative)
-                    or "")
-            else
-                raidCount:SetText(string.format(L["%d signed up"], #roster.members))
-                raidRoles:SetText("")
-                raidOut:SetText("")
-            end
-        else
-            raidTitle:SetText(L["Nothing loaded."])
-            raidWhen:SetText("")
-            raidCount:SetText("")
-            raidRoles:SetText("")
-            raidOut:SetText("")
-        end
-
-        local standbyLines, lookLines = {}, {}
-        if sum then
-            for _, p in ipairs(sum.standby) do
-                standbyLines[#standbyLines + 1] =
-                    { string.format("%d  %s", p.wait or 0, p.name or "?"), className(p.class) }
-            end
-            for _, p in ipairs(sum.look) do
-                lookLines[#lookLines + 1] = {
-                    p.name or "?",
-                    p.why == "pending" and L["waiting for your approval on the site"]
-                        or L["the game has never seen this character"],
-                }
-            end
-        end
-        fillList(standby, standbyLines)
-        fillList(look, lookLines)
-
-        -- Default to refused. If the import module is missing the actions
-        -- cannot run, and an enabled button that does nothing when clicked is
-        -- the exact failure this panel exists to remove.
-        local trimOk = I and I:CanTrim() or false
-        setEnabled(bringBtn, on, L["Turn publishing on first."])
-        setEnabled(trimBtn, trimOk and true or false, roster and L["Everyone in the group is in the plan."]
-            or L["Import a roster first."])
-        -- Iniciar raide paints its own label, gate and reason line, the prompt's and the Now tab's with it: one reason
-        -- line, the first thing standing in the way (RaidStart:Next), not a wall of them. Laid out below, once.
-        self.refreshing = true
-        GuildOS:RefreshRaidSteppers()
-        self.refreshing = nil
-
         -- Exposed so the layout tests can assert the contract this panel
         -- exists for: a button that is off has to say why, and one that is
         -- on must not be nagging about nothing.
         self.state = {
             publishing = on,
-            reason     = raidWhy:GetText() or "",
             publishWhy = pubOk and "" or (pubWhy or ""),
-            enabled    = {
-                publish = pubOk and true or false,
-                bring   = on,
-                start   = startBtn:IsEnabled() and true or false,
-            },
+            enabled    = { publish = pubOk and true or false },
         }
 
         -- The toggle already answers "has this person set it up", so the
@@ -875,61 +598,7 @@ function GuildOS:CreateWebPanel(parent, _win)
             hFirst = y + CARD_PAD - 4
         end
 
-        -- The planned raid
-        y = CARD_TOP
-        place(raidCard, raidTitle, y); raidTitle:SetWidth(inner)
-        y = y + ROW_H + 2
-        if (raidWhen:GetText() or "") ~= "" then
-            place(raidCard, raidWhen, y); raidWhen:SetWidth(inner)
-            y = y + ROW_H
-        end
-        -- Both go quiet on a v1 payload rather than drawing an empty row.
-        raidRoles:SetShown((raidRoles:GetText() or "") ~= "")
-        if raidRoles:IsShown() then
-            place(raidCard, raidRoles, y); raidRoles:SetWidth(inner)
-            y = y + ROW_H
-        end
-        raidOut:SetShown((raidOut:GetText() or "") ~= "")
-        if raidOut:IsShown() then
-            place(raidCard, raidOut, y); raidOut:SetWidth(inner)
-            y = y + ROW_H
-        end
-        y = y + GAP
-        -- Iniciar raide on a row of its own: its label grows with the step ("Convert to raid (12 to invite)"), and
-        -- its reason line under it. Then the roster's other three, as one row.
-        place(raidCard, startBtn, y)
-        y = y + BTN_H + 4
-        place(raidCard, raidWhy, y); raidWhy:SetWidth(inner)
-        y = y + textH(raidWhy) + 2
-        buttonRow(raidCard, y, { bringBtn, trimBtn, planBtn })
-        y = y + BTN_H + 4
-
-        -- The name column is fixed rather than measured: two columns that reflow per
-        -- row read as a ragged mess, and a name long enough to reach the second
-        -- column is a name the player chose to make everybody's problem.
-        local NAME_W = math.min(140, math.floor(inner * 0.38))
-        local function placeList(list)
-            if list.shown == 0 and list.rest == 0 then return end
-            y = y + SECTION
-            place(raidCard, list.head, y)
-            y = y + TITLE_H
-            for i = 1, list.shown do
-                local row = list.rows[i]
-                place(raidCard, row.left, y); row.left:SetWidth(NAME_W)
-                place(raidCard, row.right, y, NAME_W + 8)
-                row.right:SetWidth(math.max(40, inner - NAME_W - 8))
-                y = y + ROW_H
-            end
-            if list.rest > 0 then
-                place(raidCard, list.more, y); list.more:SetWidth(inner)
-                y = y + ROW_H
-            end
-        end
-        placeList(standby)
-        placeList(look)
-        local hRaid = y + CARD_PAD - 4
-
-        -- The cards: Publishing (and First time? under it) on the left, the raid on the right; one column when narrow.
+        -- The cards: Publishing on the left, First time? on the right; one column when narrow.
         local function card(f, x, top, h)
             f:ClearAllPoints()
             f:SetPoint("TOPLEFT", content, "TOPLEFT", x, -top)
@@ -937,33 +606,26 @@ function GuildOS:CreateWebPanel(parent, _win)
             return top + h + CARD_GAP
         end
         local yl = card(pubCard, 0, 2, hPub)
-        if hFirst > 0 then yl = card(firstCard, 0, yl, hFirst) end
-        local yr = two and card(raidCard, colW + CARD_GAP, 2, hRaid) or card(raidCard, 0, yl, hRaid)
-        if not two then yl = yr end
+        local yr = yl
+        if hFirst > 0 then
+            yr = two and card(firstCard, colW + CARD_GAP, 2, hFirst) or card(firstCard, 0, yl, hFirst)
+            if not two then yl = yr end
+        end
         self.contentHeight = math.max(yl, yr)
         content:SetHeight(self.contentHeight + 4)
     end
 
     ----------------------------------------------------------------
-    -- Live while shown: combat gates the publish button, group changes
-    -- gate the raid buttons, and the countdown moves on its own.
+    -- Live while shown: combat gates the publish button.
     ----------------------------------------------------------------
     GuildOS.Compat.RegisterEvent(panel, "PLAYER_REGEN_DISABLED")
     GuildOS.Compat.RegisterEvent(panel, "PLAYER_REGEN_ENABLED")
-    GuildOS.Compat.RegisterEvent(panel, "GROUP_ROSTER_UPDATE")
-    -- Combat at once; the group in a burst (forty accepts, issue #400) as one Refresh every WEB_GROUP_GAP seconds.
     -- IsVisible, not IsShown: the window and its tabs hide the panel's parent, never the panel, so IsShown stayed
     -- true for the rest of the session once the tab had been opened (#449).
     local function visibleRefresh()
         if panel:IsVisible() then panel:Refresh() end
     end
-    panel:SetScript("OnEvent", function(_, event)
-        if event == "GROUP_ROSTER_UPDATE" then
-            GuildOS:Coalesce("webpanel", WEB_GROUP_GAP, visibleRefresh)
-        else
-            visibleRefresh()
-        end
-    end)
+    panel:SetScript("OnEvent", visibleRefresh)
     panel:SetScript("OnShow", function(self)
         self:Refresh(true)
         if self.__ticker then return end
