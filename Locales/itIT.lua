@@ -1318,6 +1318,7 @@ L["PROFESSION"] = "PROFESSIONE"
 L["WHERE"] = "DOVE"
 L["this item"] = "questo oggetto"
 L["Can you craft %s?"] = "Puoi creare %s?"
+L["Their surname is not known here: a whisper could reach somebody else."] = "Il suo cognome qui non è noto: un sussurro potrebbe raggiungere qualcun altro."
 L["%d crafter(s) found"] = "Artigiani trovati: %d"
 L[" (+%d more)"] = " (+altri %d)"
 
