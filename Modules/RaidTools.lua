@@ -765,6 +765,9 @@ function RaidTools.Cluster(p)
     if not spec and p.key and GuildOS.db and GuildOS.db.members and GuildOS.db.members[p.key] then
         spec = GuildOS.db.members[p.key].spec
     end
+    -- The member data holds the spec as a table ({ tree = "Enhancement", points = ... }); a caller may
+    -- hand the tree's name over as it is (issue #576).
+    if type(spec) == "table" then spec = spec.tree end
     if type(spec) == "string" and MELEE_SPEC[spec] then return "melee" end
     if c == "PALADIN" then return "melee" end
     return "caster"

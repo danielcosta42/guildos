@@ -85,10 +85,10 @@ R._welcomedRecently = { ["Old Name"] = true }
 CS:OnMessageReceived("S:WC:New Name", "GUILD", "Preaseance Rezplease")
 check(R._welcomedRecently["Old Name"] and R._welcomedRecently["New Name"], "a claim adds to the table, it does not replace it")
 
--- ── Two officers who each thought they won (issue #128) ─────────────────
--- The tie-break gives the officers 2 seconds to hear each other's intents, and an addon message
--- can take longer behind the guild's sync traffic: both queue the popup. On Forever it waits for a
--- click, so the claims they exchange settle it before anyone presses Send, the same on both sides.
+-- ── Every officer has the popup (WoW: Forever, Scoob: "only works sometimes") ──────────────────
+-- A claim once took the member off this popup when its officer sorted first (#128), and a claim went out before that
+-- officer's popup even showed: nobody else saw one when that officer was busy. Now a claim only says who has theirs
+-- open, once in chat; the welcome itself (WELCOME_SENT, or /g) is what closes the others.
 R._welcomedRecently, R._welcomeIntents = {}, {}
 local shown, hidden = 0, 0
 R.ShowWelcomePopup = function(self)
@@ -96,27 +96,41 @@ R.ShowWelcomePopup = function(self)
 end
 local sent = {}
 function SendChatMessage(msg, chan) sent[#sent + 1] = { msg = msg, chan = chan } end
+local said = {}
+GuildOS.Print = function(_, m) said[#said + 1] = m end
 GuildOS.db = { recruitment = { welcomeMessage = "Bem-vindo!" } }
 R:QueueWelcome("Xayide Kholin")
 R:QueueWelcome("Ves Pin")
 CS:OnMessageReceived("S:WC:Xayide Kholin", "GUILD", "Zeca Rocha-Realm")
-check(#R._pendingWelcomes == 2, "a claim from an officer who sorts after this one leaves the popup: that one stands down")
+check(#R._pendingWelcomes == 2, "a claim from an officer who sorts after this one leaves the popup")
 CS:OnMessageReceived("S:WC:Xayide Kholin", "GUILD", "Ana Lima-Realm")
-check(#R._pendingWelcomes == 1 and R._pendingWelcomes[1] == "Ves Pin" and shown == 3,
-  "one from an officer who sorts before takes that member off the popup, and leaves the other")
-CS:OnMessageReceived("S:WC:Ves Pin", "GUILD", "Ana Lima")
-check(#R._pendingWelcomes == 0 and hidden == 1, "and with nobody left to welcome, the popup goes")
+check(#R._pendingWelcomes == 2, "and so does one from an officer who sorts before: every officer keeps the popup")
+local line
+for _, m in ipairs(said) do if m:find("Xayide Kholin", 1, true) and m:find("Zeca Rocha", 1, true) then line = m end end
+check(line ~= nil, "the claim is said once in chat: who has the welcome")
+local n = #said
+CS:OnMessageReceived("S:WC:Xayide Kholin", "GUILD", "Ana Lima-Realm")
+check(#said == n, "and only once per member")
+CS:OnMessageReceived("S:WS:Xayide Kholin", "GUILD", "Ana Lima-Realm")
+check(#R._pendingWelcomes == 1 and R._pendingWelcomes[1] == "Ves Pin", "the welcome sent takes that member off the popup")
+CS:OnMessageReceived("S:WS:Ves Pin", "GUILD", "Ana Lima")
+check(#R._pendingWelcomes == 0 and hidden >= 1, "and with nobody left to welcome, the popup goes")
 check(R:SendPendingWelcome() == false and #sent == 0, "so a click then sends nothing")
 R:QueueWelcome("Bota Sagres")
 CS:OnMessageReceived("S:WC:Bota Sagres", "WHISPER", "Ana Lima-Realm")
 CS:OnMessageReceived("S:WC:Bota Sagres", "GUILD", "Intruso Qualquer-Realm")
 check(#R._pendingWelcomes == 1, "a claim whispered, or from somebody who is not an officer, takes nothing away")
--- Names are compared without the realm, as the roster check reads them: "Bishop" sorts before
--- "Bishop Who", though "Bishop-Realm" would not.
-CS:OnMessageReceived("S:WC:Bota Sagres", "GUILD", "Bishop-Realm")
-check(#R._pendingWelcomes == 0, "the realm plays no part in who sorts first")
-R:QueueWelcome("Eco Teste")
-CS:OnMessageReceived("S:WC:Eco Teste", "GUILD", "Bishop Who-ClassicBetaPvE2")
-check(#R._pendingWelcomes == 1, "this officer's own claim, come back, leaves its popup: somebody still has to send it")
+
+-- The claim goes out when the popup is on screen, once per member, never while it waits in a queue.
+local out = {}
+local realSend = CS.SendMessage
+CS.SendMessage = function(_, t, data) out[#out + 1] = { t = t, data = data } end
+R._claimSent = nil
+R:_ClaimShown({ "Eco Teste", "Fia Nova" })
+R:_ClaimShown({ "Eco Teste" })
+local claims = 0
+for _, o in ipairs(out) do if o.t == CS.MSG_TYPES.WELCOME_CLAIM then claims = claims + 1 end end
+check(claims == 2, "one claim per member shown, not one per redraw (" .. claims .. ")")
+CS.SendMessage = realSend
 
 print(("welcome-claim: %d checks passed"):format(checks))
