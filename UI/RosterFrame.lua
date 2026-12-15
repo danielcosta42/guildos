@@ -391,6 +391,18 @@ local COLUMNS = {
           return b and (b.month * 100 + b.day) or nil
       end,
       text = function(_, d) return GuildOS.Birthdays:Text(d.birthday), C.silver end },
+    -- A declared absence running (guildos-web#1400): "Away until <date>" in amber, words and not a colour alone. By
+    -- the end date, the soonest back first.
+    { key = "away",        label = L["AWAY"],         name = L["Absence"],      min = 96,  weight = 0, align = "LEFT", asc = true, num = true,
+      offered = function() return GuildOS.Absences ~= nil end,
+      value = function(d)
+          local a = GuildOS.Absences:ActiveFor(d.key)
+          d.awayTo = a and a.to or nil
+          return a and tonumber((a.to:gsub("%-", ""))) or nil
+      end,
+      text = function(_, d)
+          return string.format(L["Away until %s"], GuildOS.Absences.DateText(d.awayTo, GuildOS.Absences:MonthFirst())), Marks.AMBER
+      end },
     -- Guild OS on the member (#449): the version in green, an older one in amber with "· update", or "not
     -- installed" in the dim ink (`empty`: what a member with no value reads). By the version; on by default for
     -- officers (Modules/RosterColumns.lua).
