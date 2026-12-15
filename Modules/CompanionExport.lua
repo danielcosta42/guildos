@@ -1279,6 +1279,10 @@ function Companion:BuildPayload()
     -- Within 17 (#437, the site's specs/119): Winter Veil's joins, leaves, wrapped globes (scene and note) and the
     -- request to open, while the site sends this year's event. Never a rarity: the site draws it. Additive: an older
     -- site ignores it.
+    -- The declared absences (guildos-web#1400, the site's specs/154): what this client wrote and heard, the newest 500.
+    -- Additive and unversioned: an older site never reads it. Absent with none.
+    partAt("absences")
+    payload.absences = GuildOS.Absences and optional("absences", GuildOS.Absences.ForExport, GuildOS.Absences) or nil
     partAt("veil")
     payload.veil = GuildOS.WinterVeil and optional("veil", GuildOS.WinterVeil.ForExport, GuildOS.WinterVeil) or nil
     -- Within 17 (#407): the guild's rules, from any client that holds them, with their stamp so the site
@@ -1796,6 +1800,8 @@ function Companion:BuildSelf()
     -- The one empty field here, and it cannot be absent: the decoder (packages/goscomp's
     -- assertPayload) refuses a payload with no list. Empty carries no loot, and costs no change there.
     payload.loot = {}
+    -- My own declared absences (guildos-web#1400): the site takes from a member only their own characters'.
+    payload.absences = GuildOS.Absences and optional("absences", GuildOS.Absences.ForExport, GuildOS.Absences, true) or nil
 
     local text, why = onTheWire(payload)
     if not text then return nil, why end

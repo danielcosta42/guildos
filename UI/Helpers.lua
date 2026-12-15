@@ -717,11 +717,37 @@ function Helpers:CreateCount(parent)
 end
 
 -- Fade a frame in when shown. Capped at 0.1s: the skin allows no other motion.
+-- Driven by a frame of our own, never the game's UIFrameFadeIn (#538): that one puts the frame in the
+-- global FADEFRAMES list and sets the game's shared fade manager's OnUpdate from addon code, so the game's
+-- own fades (and whatever they touch next) ran tainted, blamed on Guild OS.
+local fading = {}   -- [frame] = { t = seconds so far, d = duration }
+local fader
+local function fadeStep(_, elapsed)
+    for f, s in pairs(fading) do
+        s.t = s.t + (elapsed or 0)
+        if s.t >= s.d or not f:IsShown() then
+            f:SetAlpha(1)
+            fading[f] = nil
+        else
+            f:SetAlpha(s.t / s.d)
+        end
+    end
+    if next(fading) == nil then fader:SetScript("OnUpdate", nil) end
+end
+function Helpers:FadeIn(frame, duration)
+    if not (frame and frame.SetAlpha) then return end
+    duration = tonumber(duration) or FADE_MAX
+    if duration <= 0 then frame:SetAlpha(1); fading[frame] = nil; return end
+    frame:SetAlpha(0)
+    fading[frame] = { t = 0, d = duration }
+    fader = fader or CreateFrame("Frame")
+    fader:SetScript("OnUpdate", fadeStep)
+end
 function Helpers:EnableFadeIn(frame, duration)
     duration = math.min(duration or FADE_MAX, FADE_MAX)
     frame:HookScript("OnShow", function(self)
         if self.__fadingDisabled then return end
-        UIFrameFadeIn(self, duration, 0, 1)
+        Helpers:FadeIn(self, duration)
     end)
 end
 
@@ -1622,6 +1648,140 @@ function Helpers:CreateDropdown(parent, width, height)
     end)
     dd:HookScript("OnHide", function(self) self:Close() end)
     return dd
+end
+
+----------------------------------------------------------------------
+-- The addon's own context menu (#538): Compat.ShowMenu's menu on a client without the game's Menu system,
+-- where it used the shared UIDropDownMenu lists before. Those lists (DropDownList1, UIDROPDOWNMENU_*) are
+-- global and the game's unit menus use them: an addon filling them taints them, and the game's next secure
+-- use is blocked and blamed on the addon. This one is only frames of our own, drawn as every menu here.
+-- `drawMenu(add)` takes the entries Compat.ShowMenu documents: a title, a button, a tick or radio (with
+-- keepOpen: the menu stays and redraws). `anchor` a frame (the menu opens under it) or "cursor".
+----------------------------------------------------------------------
+local MENU_MIN_W = 140   -- px: the narrowest the menu draws
+local ctxMenu
+local function closeContextMenu()
+    if ctxMenu then ctxMenu:Hide(); ctxMenu.catcher:Hide() end
+end
+local function buildContextMenu()
+    local m = CreateFrame("Frame", "GuildOSContextMenu", UIParent, "BackdropTemplate")
+    m:SetFrameStrata("FULLSCREEN_DIALOG")
+    m:SetFrameLevel(20)
+    m:EnableMouse(true)
+    m:SetClampedToScreen(true)
+    Helpers:PaintMenu(m)
+    m:Hide()
+    if UISpecialFrames then table.insert(UISpecialFrames, "GuildOSContextMenu") end   -- Escape closes it
+    local catcher = CreateFrame("Button", nil, UIParent)
+    catcher:SetAllPoints(UIParent)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:SetFrameLevel(10)
+    catcher:EnableMouse(true)
+    if catcher.RegisterForClicks then catcher:RegisterForClicks("AnyUp") end
+    catcher:SetScript("OnClick", closeContextMenu)
+    catcher:Hide()
+    m.catcher = catcher
+    m:SetScript("OnHide", function(self) self.catcher:Hide() end)
+    m.rows = {}
+    return m
+end
+
+local function contextChecked(e)
+    local c = e.checked
+    if type(c) == "function" then c = c() end
+    return c and true or false
+end
+
+local function drawContextMenu(m)
+    local entries = {}
+    m.draw(function(e) if type(e) == "table" then entries[#entries + 1] = e end end)
+    m.entries = entries
+    local w = MENU_MIN_W
+    for i, e in ipairs(entries) do
+        local row = m.rows[i]
+        if not row then
+            row = Helpers:MenuRow(m, DROPDOWN_ROW_H)
+            local mark = row:CreateTexture(nil, "OVERLAY")
+            mark:SetTexture(WHITE)
+            mark:SetSize(2, DROPDOWN_ROW_H - 10)
+            mark:SetPoint("LEFT", 4, 0)
+            mark:SetVertexColor(C.gold2.r, C.gold2.g, C.gold2.b, 1)
+            row.mark = mark
+            -- A ticked line says so with a tick, not only the gold mark and the wash (#591's review: a state is
+            -- never told by colour or position alone). The game's own tick, as the finder's chips draw it.
+            local tick = row:CreateTexture(nil, "OVERLAY")
+            tick:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+            tick:SetSize(16, 16)
+            tick:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+            row.tick = tick
+            -- A heading's rule: one line under it, so the name reads apart from the actions below.
+            local rule = row:CreateTexture(nil, "ARTWORK")
+            rule:SetTexture(WHITE)
+            rule:SetHeight(1)
+            rule:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 4, 0)
+            rule:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -4, 0)
+            rule:SetVertexColor(C.line.r, C.line.g, C.line.b, 1)
+            row.rule = rule
+            m.rows[i] = row
+        end
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", m, "TOPLEFT", DROPDOWN_PAD, -(DROPDOWN_PAD + (i - 1) * DROPDOWN_ROW_H))
+        row:SetPoint("TOPRIGHT", m, "TOPRIGHT", -DROPDOWN_PAD, -(DROPDOWN_PAD + (i - 1) * DROPDOWN_ROW_H))
+        row.label:SetText(e.text or "")
+        local on = (not e.title and e.checked ~= nil) and contextChecked(e) or false
+        row.mark:SetShown(on)
+        row.tick:SetShown(on)
+        row.rule:SetShown(e.title and i < #entries or false)
+        row.ink = e.title and C.gold2 or C.text
+        -- A heading: the soft gold, no wash under the cursor, no click.
+        row:Enable()
+        row.__over = false
+        if row.EnableMouse then row:EnableMouse(not e.title) end
+        row:SetChosen(on)
+        row:SetScript("OnClick", function()
+            if e.title then return end
+            if e.checked ~= nil and e.keepOpen then
+                if e.func then GuildOS:SafeCall(e.func) end
+                if m:IsShown() and m.entries == entries then drawContextMenu(m) end
+                return
+            end
+            closeContextMenu()
+            if e.func then GuildOS:SafeCall(e.func) end
+        end)
+        row:Show()
+        -- Room for the tick at the right of a line that can carry one.
+        w = math.max(w, math.ceil(tonumber(row.label:GetStringWidth()) or 0) + 30 + ((e.checked ~= nil) and 20 or 0))
+    end
+    for i = #entries + 1, #m.rows do m.rows[i]:Hide() end
+    m:SetSize(w + 2 * DROPDOWN_PAD, math.max(1, #entries) * DROPDOWN_ROW_H + 2 * DROPDOWN_PAD)
+    return #entries
+end
+
+-- Opens the menu; true when it opened (false: nothing to show). The same call on an open menu redraws it.
+function Helpers:ShowContextMenu(anchor, drawMenu, x, y)
+    if type(drawMenu) ~= "function" then return false end
+    closeDropdown()
+    local m = ctxMenu or buildContextMenu()
+    ctxMenu = m
+    m.draw = drawMenu
+    if drawContextMenu(m) == 0 then closeContextMenu(); return false end
+    m:ClearAllPoints()
+    if type(anchor) == "table" then
+        m:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", x or 0, (y or 0) - 2)
+    else
+        local cx, cy = 0, 0
+        if GetCursorPosition then cx, cy = GetCursorPosition() end
+        local scale = (UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
+        m:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", cx / scale + (x or 0), cy / scale + (y or 0))
+    end
+    m.catcher:Show()
+    m:Show()
+    return true
+end
+function Helpers:CloseContextMenu() closeContextMenu() end
+-- The open menu's entries, or nil (the tests read it).
+function Helpers:ContextMenuEntries()
+    return ctxMenu and ctxMenu:IsShown() and ctxMenu.entries or nil
 end
 
 -- Create a close button (the mockup's .xbtn): a round crimson button with a gold ring and a light ×,
