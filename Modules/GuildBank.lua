@@ -1415,6 +1415,17 @@ function GuildBank:PruneRequests()
     end
 end
 
+-- The requests still open that this player may fill: an officer's, never their own (the Salão's For you, #602).
+-- 0 for a member, who fills nothing.
+function GuildBank:OpenRequestCount()
+    if not GuildOS:IsOfficer() then return 0 end
+    local n = 0
+    for _, r in pairs(self:Store().requests or {}) do
+        if type(r) == "table" and r.st == "open" and not self:IsMe(r.who) then n = n + 1 end
+    end
+    return n
+end
+
 -- Requests, open first and newest first.
 function GuildBank:RequestRows()
     local rows = {}

@@ -3451,6 +3451,12 @@ L["Lower Blackrock Spire"] = "Lower Blackrock Spire"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Upper Blackrock Spire"
 L["UBRS"] = "UBRS"
+
+-- UI/Agora.lua (For you: join requests, chat alerts, bank requests, craft orders)
+L["%d join request(s) waiting"] = "%d join request(s) waiting"
+L["%d chat alert(s) not seen"] = "%d chat alert(s) not seen"
+L["%d bank request(s) open"] = "%d bank request(s) open"
+L["%d craft order(s) you can make"] = "%d craft order(s) you can make"
 -- Safe dialogs (issue #596)
 L["This cannot be undone."] = "This cannot be undone."
 L["Promote %d"] = "Promote %d"

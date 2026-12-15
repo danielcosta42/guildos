@@ -5465,6 +5465,12 @@ L["Lower Blackrock Spire"] = "黑石塔下层"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "黑石塔上层"
 L["UBRS"] = "UBRS"
+
+-- UI/Agora.lua (For you: join requests, chat alerts, bank requests, craft orders)
+L["%d join request(s) waiting"] = "%d 个入会申请等待中"
+L["%d chat alert(s) not seen"] = "%d 条未查看的聊天警报"
+L["%d bank request(s) open"] = "%d 个未处理的公会银行请求"
+L["%d craft order(s) you can make"] = "%d 个你可以制作的订单"
 -- Safe dialogs (issue #596)
 L["This cannot be undone."] = "此操作无法撤销。"
 L["Promote %d"] = "晋升 %d 人"

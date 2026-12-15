@@ -1110,6 +1110,8 @@ local function createWindow()
         local top, pad = self.layoutTop or 0, self.layoutPad or PAD
         local _, counts = officerCounts()
         local function countOf(e)
+            -- `count`: an action's own count (the join requests' entry runs a window, UI.Agora's key).
+            if e.count then return counts[e.count] or 0 end
             return (e.sub and counts[e.feature .. ":" .. e.sub]) or (not e.sub and counts[e.feature])
                 or (e.needs and counts[e.needs]) or 0
         end

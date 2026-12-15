@@ -1279,10 +1279,11 @@ GuildOS.RecruitScanner = replies(2)
 do
   local needs = A:NeedsMe()
   check(#needs == 5, "an officer's five kinds of work")
-  check(needs[1].text == "1 trial(s) ready to review" and needs[1].urgent and needs[1].id == "trials",
-    "urgent first: the trials ready to review")
-  check(needs[2].text == "You have not answered: Karazhan" and not needs[2].urgent and needs[2].id == "guild"
-    and needs[2].sub == "calendar" and needs[2].filter == KARAZHAN, "an unanswered raid this week opens the calendar on its day")
+  check(needs[1].text == "You have not answered: Karazhan" and needs[1].urgent and needs[1].id == "guild"
+    and needs[1].sub == "calendar" and needs[1].filter == KARAZHAN,
+    "an unanswered raid this week leads, urgent (#602), and opens the calendar on its day")
+  check(needs[2].text == "1 trial(s) ready to review" and needs[2].urgent and needs[2].id == "trials",
+    "then the trials ready to review")
   check(needs[3].text == "4 inactive over 30d" and needs[3].id == "management" and needs[3].sub == "inactive",
     "inactivity opens Leadership on inactivity")
   check(needs[4].text == "2 promotions to review" and needs[4].sub == "suggest",
@@ -1321,6 +1322,49 @@ GuildOS:SetFeatureEnabled("trials", true)
 officer = false
 check(#A:NeedsMe() == 1 and A:NeedsMe()[1].id == "guild", "a member only sees their own answer")
 officer = true
+
+-- For you counts more (the rooms review, R3): join requests and unseen chat alerts are urgent, open bank
+-- requests and craft orders wait in line; each with its count and where it opens. Craft orders are anyone's.
+do
+  local shown = 0
+  GuildOS.ShowJoinRequests = function() shown = shown + 1 end
+  GuildOS.JoinRequests = { OpenCount = function() return 2 end, CanDecide = function() return officer end }
+  GuildOS.ModAlerts = { UnseenCount = function() return officer and 3 or 0 end }
+  GuildOS.GuildBank = { Available = function() return true end, OpenRequestCount = function() return officer and 4 or 0 end }
+  GuildOS.CraftOrders = { InboxCount = function() return 5 end }
+  local needs = A:NeedsMe()
+  local function find(text)
+    for i, n in ipairs(needs) do if n.text == text then return n, i end end
+  end
+  local jr, ijr = find("2 join request(s) waiting")
+  check(jr and jr.urgent and ijr == 3 and jr.id == "recruitment" and jr.count == 2 and jr.officer and jr.key == "joinrequests",
+    "join requests waiting: urgent, after the raid and the trials, counted for the officers")
+  jr.run()
+  check(shown == 1, "and the line opens the join requests' window")
+  local al, ial = find("3 chat alert(s) not seen")
+  check(al and al.urgent and ial == 4 and al.id == "management" and al.sub == "alerts" and al.count == 3,
+    "chat alerts not seen: urgent, opening Leadership on the alerts")
+  local bk, ibk = find("4 bank request(s) open")
+  check(bk and not bk.urgent and ibk > 4 and bk.id == "bank" and bk.sub == "requests" and bk.officer,
+    "open bank requests: in line, opening the bank's requests")
+  local co = find("5 craft order(s) you can make")
+  check(co and not co.urgent and co.id == "recipes" and co.sub == "forme" and not co.officer,
+    "craft orders: opening the orders for me, and not officers' work")
+  local total, by = A:OfficerCounts()
+  check(by.joinrequests == 2 and by["management:alerts"] == 3 and by["bank:requests"] == 4 and by["recipes:forme"] == nil,
+    "the counts feed the Officers' Room: the join requests under their own key, craft orders left out")
+  check(total == 1 + 4 + 2 + 2 + 2 + 3 + 4, "the door's total adds the new officers' lines: " .. tostring(total))
+  officer = false
+  local member = A:NeedsMe()
+  check(#member == 2 and member[2].text == "5 craft order(s) you can make" and select(1, A:OfficerCounts()) == 0,
+    "a member gets their craft orders, none of the officers' lines")
+  officer = true
+  GuildOS.JoinRequests = { OpenCount = function() return 0 end }
+  GuildOS.ModAlerts, GuildOS.CraftOrders = { UnseenCount = function() return 0 end }, { InboxCount = function() return 0 end }
+  GuildOS.GuildBank = { Available = function() return false end, OpenRequestCount = function() return 9 end }
+  check(#A:NeedsMe() == 5, "nothing waiting, or no guild bank on this realm: no line")
+  GuildOS.JoinRequests, GuildOS.ModAlerts, GuildOS.GuildBank, GuildOS.CraftOrders, GuildOS.ShowJoinRequests = nil, nil, nil, nil, nil
+end
 
 GuildOS.db.members = { ["Ana-Firemaw"] = {}, ["Dora-Firemaw"] = {}, ["Bob-RealmA"] = {}, ["Bob-RealmB"] = {} }
 GuildOS.db.rosterLog = { events = {
@@ -1404,9 +1448,10 @@ local function shownRows(c)
 end
 local you = shownRows(cards.forYou)
 check(#you == 3, "For you holds three lines at most, of five things that need this officer")
-check(you[1].main.text == "1 trial(s) ready to review" and you[1].btn.shown and you[1].btn.label.text == "Open",
-  "the urgent one first, each with one action")
-fire(you[1].btn, "OnClick")
+check(you[1].main.text == "You have not answered: Karazhan" and you[2].main.text == "1 trial(s) ready to review"
+  and you[2].btn.shown and you[2].btn.label.text == "Open",
+  "the urgent ones first, this player's raid answer leading (#602), each with one action")
+fire(you[2].btn, "OnClick")
 check(f.activeTab == "recruitment" and selected[#selected] == "CreateRecruitmentPanel:trials" and f.activeRoom == "officers",
   "which opens the screen that owns it, in its room")
 UI:OpenWindow("home")

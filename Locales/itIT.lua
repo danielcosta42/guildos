@@ -5609,6 +5609,12 @@ L["Lower Blackrock Spire"] = "Cima di Roccianera inferiore"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Cima di Roccianera superiore"
 L["UBRS"] = "UBRS"
+
+-- UI/Agora.lua (For you: join requests, chat alerts, bank requests, craft orders)
+L["%d join request(s) waiting"] = "Richieste di ingresso in attesa: %d"
+L["%d chat alert(s) not seen"] = "Avvisi della chat non visti: %d"
+L["%d bank request(s) open"] = "Richieste alla banca aperte: %d"
+L["%d craft order(s) you can make"] = "Ordini che puoi creare: %d"
 -- Safe dialogs (issue #596)
 L["This cannot be undone."] = "L'operazione è irreversibile."
 L["Promote %d"] = "Promuovi %d"
