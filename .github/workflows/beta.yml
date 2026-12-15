@@ -4,10 +4,15 @@ name: Beta build
 # ADR-0017). The stores keep shipping the Anniversary TOC through release.yml and
 # publish.yml: this job never runs them, never pushes to main, and only edits the
 # TOC and the version constant inside its own checkout.
+#
+# Every push to main cuts one now (issue #600): release.yml tags it and dispatches this workflow on
+# the tag, since a tag pushed with the job token starts no workflow by itself. A tag pushed by hand
+# still starts it the old way.
 on:
   push:
     tags:
       - 'v*.*.*-beta.*'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -15,6 +20,8 @@ permissions:
 jobs:
   beta:
     name: Package the beta pre-release
+    # A dispatch on anything but a beta tag (main, a stable tag) builds nothing.
+    if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-beta.')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

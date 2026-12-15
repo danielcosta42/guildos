@@ -32,6 +32,10 @@ de um painel moderno". Três causas:
   tábuas e a guirlanda sob a barra. **Rodapé**: "Bem-vindo de volta, <nome>." e "● Atualizado: …" (clicar
   sincroniza). Os links do rodapé saíram: guildos.me e /gos help estão no tooltip da engrenagem e em
   Configurações › Dados; a janela de guilda da Blizzard virou um botão ali.
+- **Tecla da busca** (#595, item 9 da revisão de UX do addon): "Buscar no GuildOS" em Teclas de atalho ›
+  AddOns › GuildOS (`GUILDOS_SEARCH` em `Bindings.xml`), sem tecla padrão, como as outras. Abre a janela com a
+  faixa de busca aberta e o campo focado (`Search:Focus`, `UI:FocusSearch`); com a faixa já aberta, mantém o
+  texto e só devolve o foco. Fora de guilda faz o que a tecla da janela faz.
 - **Os primitivos** (`UI/Helpers.lua`), herdados por todas as telas: `CreateCard` (papel, ou escuro com
   `dark`), botões primário (carmesim, borda dourada, texto amarelo), secundário (escuro na madeira, creme
   "quiet" no papel), fantasma (link sublinhado), perigo e `chip` (pílula); campos arredondados (escuro na

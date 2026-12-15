@@ -797,6 +797,29 @@ check(f.shown and f.searchOpen and f.searchBox.text == "" and not f.searching an
 S:Show("velyra")
 check(f.searchBox.text == "velyra" and host.flat[1].result.name == "Velyra", "Search:Show fills an open strip")
 
+-- ── The key "Search in GuildOS" (Bindings.xml, GUILDOS_SEARCH) ─────────────
+f:Hide()
+GuildOS.Search:Focus()
+check(f.shown and f.searchOpen and f.searchRow.shown and f.searchBox.text == "" and f.searchBox:HasFocus(),
+  "the search key opens the window with the strip open, empty and focused")
+type_(f, "kael")
+f.searchBox:ClearFocus()
+GuildOS.Search:Focus()
+check(f.searchOpen and f.searchBox.text == "kael" and f.searching and f.searchBox:HasFocus(),
+  "pressed with the strip open, it keeps the query and gives the field the focus back")
+f:CloseSearch()
+f:Show()
+GuildOS.Search:Focus()
+check(f.searchOpen and f.searchBox:HasFocus(), "on an open window with no strip it opens the strip, focused")
+f:CloseSearch()
+do
+  local h = io.open(ADDON .. "/Bindings.xml"); local bindings = h:read("*a"); h:close()
+  check(bindings:find('<Binding name="GUILDOS_SEARCH" category="ADDONS">%s*GuildOS%.Search:Focus%(%)%s*</Binding>'),
+    "Bindings.xml carries the search key, in the AddOns category, with no default key")
+  check(BINDING_NAME_GUILDOS_SEARCH == "Search in GuildOS", "the search key is labelled")
+end
+S:Show("velyra")   -- the strip as the widths below expect it
+
 -- ── Widths: two columns from UI.SP.TWO_COLS, one below; the same strip ─────
 type_(f, "ra")
 f:SetSize(1000, 620); f:Layout(1000); pcall(FLUSH)

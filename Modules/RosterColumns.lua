@@ -12,7 +12,8 @@ local RosterColumns = {}
 GuildOS.RosterColumns = RosterColumns
 
 -- The list as it was before anyone could change it.
-RosterColumns.DEFAULT = { "level", "class", "avgIlvl", "race", "lastSeen", "professions", "zone" }
+-- "away" (guildos-web#1400): "Away until <date>" while a declared absence runs, empty otherwise.
+RosterColumns.DEFAULT = { "level", "class", "avgIlvl", "race", "lastSeen", "away", "professions", "zone" }
 -- An officer's default also shows Guild OS (#449), after the race: who runs it, and on which version.
 RosterColumns.OFFICER_AFTER = { version = "race" }
 

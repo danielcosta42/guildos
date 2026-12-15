@@ -45,7 +45,13 @@ at about 28 `ChehulRecruit` whispers a minute for hours in the evening. Two caus
   refuses the message, not its last chunk), and when one makes way, or the game will not send one,
   the rest of that message goes with it. The receiver waits for a whisper's next chunk
   `WHISPER_CHUNK_SECONDS = 128` s (two of the queue's slowest steps), renewed at each chunk, so a
-  message of any length completes at the queue's pace; over GUILD it stays `CHUNK_SECONDS = 30`.
+  message of up to `MAX_CHUNKS` completes at the queue's pace; over GUILD it stays `CHUNK_SECONDS = 30`.
+
+- **The receiver checks a chunk's header first (#619).** A message claims at most
+  `MAX_CHUNKS = 64` chunks (~14 KB on the wire; the largest seen are ~40); a chunk's index is in
+  `1..total`; and a message id keeps the total its first chunk named. A chunk that breaks any of
+  these is dropped and counted under the sender's `chunks` reason (`/guildos errors`), and opens or
+  changes nothing.
 
 API, for other modules (the reminders of #422 among them):
 

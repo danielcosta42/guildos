@@ -1012,6 +1012,8 @@ local MODULE_START = {
     { "CalendarSnapshot" },
     -- Each member's birthday and join anniversary (issue #428): drawn on the calendar, never stored as events.
     { "Birthdays" },
+    -- A member's declared absence (guildos-web#1400): kept out of removals and the attendance denominator while away.
+    { "Absences" },
     { "Milestones" },
     -- WoW: Forever only (issue #205): what happened to me, for the guild's feed on guildos.me.
     { "Journal", feature = "journal" },
@@ -2764,6 +2766,10 @@ function GuildOS:BaseLootSystem(coreName)
         local own = CM:GetLootSystem(coreName)
         if own and lootSystemHere(own) then return own end
     end
+    -- The guild's rule saved on the site (#613) names the guild's system: the screens follow the rule played.
+    local LR = self.LootRule
+    local site = LR and LR.SiteGuild and self.db and LR:SiteGuild()
+    if site then return LR:SystemOf(site) end
     return GuildOS.LootSystemKey(self:GetSetting("lootSystem")) or "rolls"
 end
 
@@ -2790,6 +2796,8 @@ end
 -- following the guild). Returns false when a core's choice was not saved.
 function GuildOS:SetLootSystem(sys, coreName)
     local ofCore = coreName ~= nil and coreName ~= ""
+    -- The guild's is the site's while it sends a rule (#613): chosen on guildos.me, never here.
+    if not ofCore and self.LootRule and self.LootRule.SiteGuild and self.LootRule:SiteGuild() then return false end
     if ofCore then
         if not (self.CoreManager and self.CoreManager:SetLootSystem(coreName, sys)) then return false end
     else

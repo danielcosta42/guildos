@@ -104,6 +104,8 @@ make it meant whispering around.
 - The Forever catalog follows the game's build (`tools/prof_catalog.py <build>`), now 1.60.1.71037.
 - The materials count crafts, not items: a recipe that makes five takes a fifth of the crafts. The
   yield comes from the catalog, or the crafter's tradeskill window on Anniversary.
+- A recipe that makes no item (an enchant) still shows its materials on the recipe card: they are
+  read by the recipe, from the catalog (#601). It cannot be ordered, as before.
 - A tip by mail is always sent as money, never as C.O.D.
 - Only the mail the bar wrote, with the same recipient and subject, moves the order on.
 

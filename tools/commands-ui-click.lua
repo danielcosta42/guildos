@@ -153,6 +153,37 @@ GuildOS.RaidTracker = { MergeDuplicateSessions = function() return 0 end }
 printed = {}
 SlashCmdList.GUILDOS("mergeraids")
 check(said("No duplicates found."), "/gos mergeraids")
+
+-- ── Data audit's Merge and Zero the counters ask first (issue #596) ──────
+local audit = assert(io.open(ADDON .. "/UI/AuditPanel.lua")):read("*a")
+check(audit:find("GuildOS:AskMergeRaidSessions(", 1, true) and not audit:find("GuildOS:MergeRaidSessions()", 1, true),
+  "the audit's Merge button asks, it does not merge")
+check(audit:find("GuildOS:AskZeroPerfCounters(", 1, true) and not audit:find("GuildOS.Perf:Reset()", 1, true),
+  "the audit's Zero the counters asks, it does not zero")
+local merged, counted = 0, 0
+GuildOS.RaidTracker = {
+  CountDuplicateSessions = function() counted = counted + 1; return counted == 1 and 0 or 3 end,
+  MergeDuplicateSessions = function() merged = merged + 1; return 3 end,
+}
+popped, printed = nil, {}
+GuildOS:AskMergeRaidSessions()
+check(popped == nil and merged == 0 and said("No duplicates found."), "Merge with none to fold: said, nothing asked")
+local after = 0
+GuildOS:AskMergeRaidSessions(function() after = after + 1 end)
+local def = GuildOS.Dialogs.GUILDOS_MERGE_RAID_SESSIONS
+check(popped == "GUILDOS_MERGE_RAID_SESSIONS" and merged == 0, "Merge asks first, and nothing is merged yet")
+check(def.danger and def.button1(poppedData) == "Merge 3" and def.text:find("%d", 1, true), "a danger question with how many it folds")
+def.OnAccept(nil, poppedData)
+check(merged == 1 and after == 1, "confirmed: merged once, and the panel refreshed")
+local realPerf, zeroed = GuildOS.Perf, 0
+GuildOS.Perf = { Reset = function() zeroed = zeroed + 1 end }
+popped, after = nil, 0
+GuildOS:AskZeroPerfCounters(function() after = after + 1 end)
+check(popped == "GUILDOS_ZERO_PERF" and zeroed == 0, "Zero the counters asks first, and nothing is zeroed yet")
+check(GuildOS.Dialogs.GUILDOS_ZERO_PERF.danger, "as a danger question")
+GuildOS.Dialogs.GUILDOS_ZERO_PERF.OnAccept(nil, poppedData)
+check(zeroed == 1 and after == 1, "confirmed: zeroed, and the panel refreshed")
+GuildOS.Perf = realPerf
 local shown
 GuildOS.ShowExportPopup = function(_, title) shown = title end
 GuildOS.Companion = { IsEnabled = function() return false end, Build = function() return "GOSCOMP1:x", 3 end }

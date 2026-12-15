@@ -133,6 +133,7 @@ function GuildBank:Store()
     db.needs = db.needs or {}
     db.requests = db.requests or {}
     db.taxValue = db.taxValue or {}
+    db.taxSrc = db.taxSrc or {}
     return db
 end
 
@@ -163,6 +164,9 @@ function GuildBank:Initialize()
     local live = self:LidSet()
     for lid in pairs(db.taxValue or {}) do
         if not live[lid] then db.taxValue[lid] = nil end
+    end
+    for lid in pairs(db.taxSrc or {}) do
+        if not live[lid] then db.taxSrc[lid] = nil end
     end
     self:PruneRequests()
     self:HookTooltips()
@@ -1982,6 +1986,18 @@ function GuildBank:TaxSince()
 end
 function GuildBank:TaxOn() return self:TaxRate() > 0 and self:TaxSince() ~= nil end
 
+-- Where an item's value comes from (#555), the Guild Master's choice, carried with the rate: "auto" (the
+-- default, as it always was: the auction price from Auctionator or TSM when the client has one, else the
+-- vendor's), "auction" (only the auction price; the vendor's only when no price addon is loaded at all) or
+-- "vendor" (the vendor's alone).
+local TAX_SOURCES = { auto = true, auction = true, vendor = true }
+GuildBank.TAX_SOURCES = { "auto", "auction", "vendor" }
+function GuildBank:TaxSource()
+    local s = GuildOS.db and GuildOS.db.settings
+    local src = s and s.bankTaxSource
+    return TAX_SOURCES[src] and src or "auto"
+end
+
 local function saneTax(pct)
     return type(pct) == "number" and pct == math.floor(pct) and pct >= 0 and pct <= TAX_MAX
 end
@@ -2001,10 +2017,23 @@ function GuildBank:SetTax(pct)
     return true
 end
 
+-- The Guild Master picks the price source; it travels with the rate, under a new stamp. Values already frozen on
+-- a line keep the source that priced them: a change counts from the next withdrawal on.
+function GuildBank:SetTaxSource(src)
+    if not TAX_SOURCES[src] or not GuildOS.Compat.IsGuildLeader() then return false end
+    local s = GuildOS.db.settings
+    s.bankTaxSource = src ~= "auto" and src or nil
+    s.bankTaxAt = math.max(now(), (tonumber(s.bankTaxAt) or 0) + 1)
+    self:PublishTax()
+    self:LedgerChanged()
+    return true
+end
+
 function GuildBank:PublishTax()
     local s = GuildOS.db and GuildOS.db.settings
     if not (s and s.bankTaxAt and GuildOS.SyncService and GuildOS:IsOfficer()) then return end
-    GuildOS.SyncService:Publish("guildcfg", "banktax", { pct = self:TaxRate(), since = s.bankTaxSince }, { rev = s.bankTaxAt })
+    GuildOS.SyncService:Publish("guildcfg", "banktax",
+        { pct = self:TaxRate(), since = s.bankTaxSince, src = self:TaxSource() }, { rev = s.bankTaxAt })
 end
 
 -- From an officer (SyncService checked the officer and GUILD): the newest stamp wins; two in one second keep
@@ -2021,32 +2050,52 @@ function GuildBank:OnTaxSync(env)
     local held = tonumber(s.bankTaxAt)
     if held and (at < held or (at == held and pct >= self:TaxRate())) then return end
     s.bankTaxPct, s.bankTaxSince, s.bankTaxAt = pct > 0 and pct or nil, pct > 0 and math.floor(since) or nil, at
+    -- An older client sends no source: the one held stays. A known one is taken; anything else is dropped.
+    local src = type(data) == "table" and data.src or nil
+    if TAX_SOURCES[src] then s.bankTaxSource = src ~= "auto" and src or nil end
     self:LedgerChanged()
 end
 
 -- What an item withdrawal of line `e` is worth, in copper: kept by its lid once known (nil while the client
 -- knows no price for it yet).
+-- One unit's price under the Guild Master's source (#555), and which one priced it: "a" (auction) or "v" (vendor).
+function GuildBank:UnitPrice(id, src)
+    src = src or self:TaxSource()
+    local function vendor()
+        local sell = tonumber(GuildOS.Compat.ItemValue(id)) or 0
+        return sell > 0 and sell or nil
+    end
+    if src == "vendor" then
+        local v = vendor()
+        return v, v and "v" or nil
+    end
+    local ah = GuildOS.Compat.AuctionPrice(id)
+    if ah then return ah, "a" end
+    if src == "auction" and GuildOS.Compat.HasAuctionPrices and GuildOS.Compat.HasAuctionPrices() then return nil end
+    local v = vendor()
+    return v, v and "v" or nil
+end
+
+-- What an item withdrawal of line `e` is worth, and which source priced it ("a" or "v"; nil when frozen
+-- before #555 recorded it).
 function GuildBank:LineValue(e)
     if not (e and e.id and (e.c or 0) > 0) then return nil end
-    local held = e.lid and self:Store().taxValue[e.lid]
-    if held then return held end
-    local unit = GuildOS.Compat.AuctionPrice(e.id)
-    if not unit then
-        local sell = GuildOS.Compat.ItemValue(e.id)
-        unit = (tonumber(sell) or 0) > 0 and sell or nil
-    end
+    local store = self:Store()
+    local held = e.lid and store.taxValue[e.lid]
+    if held then return held, store.taxSrc[e.lid] end
+    local unit, src = self:UnitPrice(e.id)
     if not unit then return nil end
     local v = math.floor(unit * e.c)
-    if e.lid then self:Store().taxValue[e.lid] = v end
-    return v
+    if e.lid then store.taxValue[e.lid], store.taxSrc[e.lid] = v, src end
+    return v, src
 end
 
 -- The tax on one ledger line, or nil when it carries none: an item withdrawal after the tax started.
 function GuildBank:LineTax(e, pct, since)
     pct, since = pct or self:TaxRate(), since or self:TaxSince()
     if pct <= 0 or not since or not e or e.ty ~= "w" or e.k == 0 or (e.t or 0) < since then return nil end
-    local v = self:LineValue(e)
-    return v and math.floor(v * pct / 100) or 0
+    local v, src = self:LineValue(e)
+    return v and math.floor(v * pct / 100) or 0, src
 end
 
 -- Who owes what: { [name] = { tax, paid, owed, lines } } over the whole merged ledger, and the rows sorted by

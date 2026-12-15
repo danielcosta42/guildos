@@ -348,7 +348,7 @@ end
 if GuildOS.Dialogs then
     GuildOS.Dialogs["GUILDOS_FORMER_BAN"] = {
         text = L["Ban %s for good? Every character of the group gets the ban. Reason:"],
-        button1 = L["Ban"], button2 = L["Cancel"],
+        button1 = L["Ban"], button2 = L["Cancel"], danger = true,
         hasEditBox = true, maxLetters = 80,
         OnAccept = function(dlg, row)
             local box = GuildOS.Compat.PopupEditBox and GuildOS.Compat.PopupEditBox(dlg) or (dlg and dlg.editBox)
@@ -369,7 +369,7 @@ if GuildOS.Dialogs then
     }
     GuildOS.Dialogs["GUILDOS_FORMER_FORGET"] = {
         text = L["Forget %s? Their membership history and permanent note are deleted from this client only. The history syncs between officers as records that are never deleted: the other officers keep theirs, and a sync may bring part of it back. Bans, officer notes and alt links stay."],
-        button1 = L["Forget"], button2 = L["Cancel"],
+        button1 = L["Forget"], button2 = L["Cancel"], danger = true,
         OnAccept = function(_, key) FormerMembers:ForgetNow(key) end,
         timeout = 0, whileDead = true, hideOnEscape = true, showAlert = true,
     }

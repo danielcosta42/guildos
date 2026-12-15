@@ -1180,6 +1180,10 @@ function Companion:BuildPayload()
     local retail = GuildOS.Client.isRetail
 
     local members, count = {}, 0
+    -- Who the roster shows online (guildos-web#1409, the bot's `/online`): positions in `members`, counted from 0.
+    -- A list of its own, not a field on each line: who is online changes all evening, and a line that changes is a
+    -- piece compressed again by the next warm-up; this list is one small piece.
+    local onlineAt = {}
     exportLinks = officersLinks()
     exportCarriers = GuildOS.AltRoster and GuildOS.AltRoster:AddonCarriers(
         type(exportLinks) == "table" and exportLinks or {}, GuildOS.db.members or {}) or nil
@@ -1188,7 +1192,7 @@ function Companion:BuildPayload()
     if spend then phase = "members" end
     local n = GetNumGuildMembers() or 0
     for i = 1, n do
-        local fullName, rankName, rankIndex, level, _, _, _, _, _, _, classFile =
+        local fullName, rankName, rankIndex, level, _, _, _, _, online, _, classFile =
             GetGuildRosterInfo(i)
         if fullName then
             local short = fullName:match("^([^-]+)") or fullName
@@ -1196,6 +1200,7 @@ function Companion:BuildPayload()
             local key = GuildOS:GetPlayerKey(short, memberRealm)
             count = count + 1
             members[count] = memberLine(key, short, classFile, level, rankName, rankIndex)
+            if online then onlineAt[#onlineAt + 1] = count - 1 end
             if spend then
                 -- The warm-up's pause between two lines: another build in between left these unset.
                 work(Companion.MEMBER_UNITS)
@@ -1238,6 +1243,8 @@ function Companion:BuildPayload()
 
     local payload = envelope(guildName, count, members)
     payload.rosterComplete = GuildOS:WholeRoster() and true or nil
+    -- Absent when the roster showed nobody online (a roster not loaded yet): the site then keeps what it had.
+    payload.online = #onlineAt > 0 and onlineAt or nil
     payload.loot = loot
     payload.sessions = sessions
     payload.deletedSessions = deletedSessions
@@ -1279,6 +1286,10 @@ function Companion:BuildPayload()
     -- Within 17 (#437, the site's specs/119): Winter Veil's joins, leaves, wrapped globes (scene and note) and the
     -- request to open, while the site sends this year's event. Never a rarity: the site draws it. Additive: an older
     -- site ignores it.
+    -- The declared absences (guildos-web#1400, the site's specs/154): what this client wrote and heard, the newest 500.
+    -- Additive and unversioned: an older site never reads it. Absent with none.
+    partAt("absences")
+    payload.absences = GuildOS.Absences and optional("absences", GuildOS.Absences.ForExport, GuildOS.Absences) or nil
     partAt("veil")
     payload.veil = GuildOS.WinterVeil and optional("veil", GuildOS.WinterVeil.ForExport, GuildOS.WinterVeil) or nil
     -- Within 17 (#407): the guild's rules, from any client that holds them, with their stamp so the site
@@ -1796,6 +1807,8 @@ function Companion:BuildSelf()
     -- The one empty field here, and it cannot be absent: the decoder (packages/goscomp's
     -- assertPayload) refuses a payload with no list. Empty carries no loot, and costs no change there.
     payload.loot = {}
+    -- My own declared absences (guildos-web#1400): the site takes from a member only their own characters'.
+    payload.absences = GuildOS.Absences and optional("absences", GuildOS.Absences.ForExport, GuildOS.Absences, true) or nil
 
     local text, why = onTheWire(payload)
     if not text then return nil, why end

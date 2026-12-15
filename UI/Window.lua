@@ -54,7 +54,7 @@ local PILL_GAP     = 6
 local SEARCH_H     = 44      -- the search strip under the pills (the mockup's .search): 8 above and below its field
 local SEARCH_FIELD = 28      -- its field, rounded to a pill
 local SIDE_W       = 190     -- a side room's bar of entries (the Officers' Room, #447): the mockup's .side-nav
-local SIDE_ROW     = 21      -- the side bar fits the default 620px window with every entry (nineteen, with Former members)
+local SIDE_ROW     = 20      -- the side bar fits the default 620px window with every entry (twenty, with Absences)
 local SIDE_HEAD    = 20
 local TAB_MIN_W    = 40
 local MORE_W       = 36
@@ -72,6 +72,7 @@ local RAQUO        = "\194\187"
 
 BINDING_HEADER_GUILDOS = "GuildOS"
 BINDING_NAME_GUILDOS_TOGGLE = L["Open or close GuildOS"]
+BINDING_NAME_GUILDOS_SEARCH = L["Search in GuildOS"]
 
 local function round(n) return math.floor(n + 0.5) end
 
@@ -1692,6 +1693,18 @@ function UI:OpenSearch(text)
     if store().collapsed or f.band == "bar" then f:ToggleCollapsed() end
     f:OpenSearch(text)
     return true
+end
+
+-- The key "Search in GuildOS" (Bindings.xml, Search:Focus): the window with its search strip open and focused.
+-- A strip already open keeps its query and gets the focus back, so the key never wipes a search.
+function UI:FocusSearch()
+    local f = self:GetMainWindow()
+    if not f then return false end
+    if f:IsShown() and f.searchOpen and f.band ~= "bar" and not store().collapsed then
+        f.searchBox:SetFocus()
+        return true
+    end
+    return self:OpenSearch("")
 end
 
 function UI:ToggleMain()

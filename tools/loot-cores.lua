@@ -611,7 +611,69 @@ for _, sys in ipairs(GuildOS:LootSystemsHere()) do
 end
 check(not button("Follow the guild") and not button("Roll") and not button("Import") and not button("Clear List")
   and not button("Edit this core's loot rule"), "the selector, the rule's window and the TMB paste are gone from it")
+-- Where a linked guild's core is edited (#550): nothing in an unlinked guild; in a linked one, the Config tab says
+-- where (the site, /core edit) and its button shows the guild's Cores page to copy, with the site's key encoded.
+check(not button("Edit on the site"), "an unlinked guild's Config has no site pointer")
+do
+  local shown
+  local realPopup, realVeil = GuildOS.ShowExportPopup, GuildOS.WinterVeil
+  GuildOS.ShowExportPopup = function(_, title, text) shown = { title = title, text = text } end
+  GuildOS.db.coreLink = { since = 1 }
+  GuildOS.WinterVeil = { Event = function() return { guildKey = "us:normal:Brasa Eterna" } end }
+  widgets, buttons, dropdowns = {}, {}, {}
+  coresPanel = widget()
+  drew, problem = pcall(GuildOS.CreateCoresPanel, GuildOS, coresPanel)
+  check(drew, "the cores panel draws for a linked guild (" .. tostring(problem) .. ")")
+  coresPanel.scripts.OnShow(coresPanel)
+  for _, w in ipairs(widgets) do
+    if w.coreName == "Gamma" and w.scripts.OnClick then w.scripts.OnClick(w) break end
+  end
+  click("Config")
+  -- The note is a font string (not a frame this stub lists): its two texts are read from the source, behind IsLinked.
+  local panelSrc = assert(io.open(ADDON .. "/UI/CorePanel.lua", "rb")):read("*a")
+  local at = panelSrc:find("if CM:IsLinked() then", 1, true)
+  check(at and panelSrc:find("exists only in the game", at, true) and panelSrc:find("/core edit on Discord", at, true),
+    "a linked guild's Config says where the core is edited, or to adopt a game-only core")
+  check(button("Edit on the site"), "and offers the site's address")
+  click("Edit on the site")
+  check(shown and shown.text == "https://guildos.me/guild/us%3Anormal%3ABrasa%20Eterna/cores",
+    "the address is the guild's Cores page, the key encoded as the site does (" .. tostring(shown and shown.text) .. ")")
+  GuildOS.WinterVeil = nil
+  shown = nil
+  click("Edit on the site")
+  check(shown and shown.text == "https://guildos.me/dashboard", "without the site's key, the dashboard")
+  GuildOS.db.coreLink, GuildOS.ShowExportPopup, GuildOS.WinterVeil = nil, realPopup, realVeil
+end
 local src = assert(io.open(ADDON .. "/UI/CorePanel.lua", "rb")):read("*a")
 check(not src:find("lootMethod", 1, true) and not src:find("METHOD_CYCLE", 1, true), "nothing in the panel saves the loot method of before")
+
+-- The guild's rule saved on guildos.me (#613): while the site sends one (GOSGILD1 lootRule), it is the guild's
+-- rule in game, read-only; with none, the guild's own rule and system come back as they were.
+do
+  local siteRule = LR:FromLegacy("dkp", {})
+  check(LR:Validate(siteRule), "a site rule this client reads whole")
+  local realImport = GuildOS.CompanionImport
+  local ownSys = GuildOS:GetLootSystem("")
+  GuildOS.CompanionImport = setmetatable({ SiteGuildRule = function() return siteRule, 1790000000, "us:Ashen Vow" end },
+    { __index = realImport })
+  check(LR:For() == siteRule and LR:For("") == siteRule, "the guild's rule is the site's")
+  check(GuildOS:BaseLootSystem("") == LR:SystemOf(siteRule), "and the guild's system is the one it plays")
+  check(LR:Stamp() == 1790000000 or LR:Night() or (CM:GetActiveName() or "") ~= "", "stamped with when the site saved it")
+  local ok, why = LR:Set(nil)
+  check(ok == false and why == "site", "the guild's rule is not changed in game")
+  check(GuildOS:SetLootSystem("rolls") == false, "nor the guild's system")
+  widgets, buttons, dropdowns = {}, {}, {}
+  drew, problem = pcall(GuildOS.RefreshLootRuleTab, GuildOS, content, "")
+  check(drew, "the guild's Rule tab draws with the site's rule (" .. tostring(problem) .. ")")
+  for _, sys in ipairs(GuildOS:LootSystemsHere()) do
+    check(not button(GuildOS:LootSystemLabel(sys)), "and offers no system to pick: " .. sys.key)
+  end
+  check(not button("Add answer"), "nor an answer to add")
+  check(button("Copy"), "a Copy button beside the page where it is changed")
+  local link = content.siteRuleLink
+  check(link and link:GetText() == "guildos.me/guild/us%3AAshen%20Vow/loot/rule", "the box holds that page: " .. tostring(link and link:GetText()))
+  GuildOS.CompanionImport = realImport
+  check(GuildOS:GetLootSystem("") == ownSys and LR:For() ~= siteRule, "with no site rule, the guild's own again")
+end
 
 print(("loot-cores: %d checks passed"):format(checks))

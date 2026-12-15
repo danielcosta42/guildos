@@ -1041,10 +1041,37 @@ function RaidTracker:GetTotal25ManSessions(groupTag)
     return n
 end
 
+-- The lockouts a player missed while away on a declared absence (guildos-web#1400, the site's specs/154 §5): each
+-- counted lockout of the group the player was not at, whose first recording started inside one of their absences,
+-- leaves their denominator. Going while away counts as ever. 0 with no absence at all: the rule is the old one.
+function RaidTracker:ExcusedLockouts(playerKey, groupTag, only25)
+    local A = GuildOS.Absences
+    local spans = A and A:SpansOf(playerKey)
+    if not spans or #spans == 0 then return 0 end
+    local byLockout, order = {}, {}
+    for _, session in pairs(savedSessions()) do
+        if session.isGuildRaid ~= false and (not only25 or self:IsProgressionNight(session)) then
+            local sg = session.groupTag or ""
+            if not groupTag or sg == groupTag then
+                local k = self:LockoutKey(session)
+                local l = byLockout[k]
+                if not l then
+                    l = { start = session.startTime or 0, present = false }
+                    byLockout[k] = l
+                    order[#order + 1] = l
+                end
+                if (session.startTime or 0) < l.start then l.start = session.startTime or 0 end
+                if type(session.players) == "table" and session.players[playerKey] then l.present = true end
+            end
+        end
+    end
+    return A.Excused(order, spans)
+end
+
 function RaidTracker:GetAttendancePercent(playerKey, groupTag)
     if not groupTag then groupTag = self:GetPlayerGroup(playerKey) end
-    local total = self:GetTotalSessions(groupTag)
-    if total == 0 then return 0 end
+    local total = self:GetTotalSessions(groupTag) - self:ExcusedLockouts(playerKey, groupTag, false)
+    if total <= 0 then return 0 end
     local att = self:GetAttendance(playerKey, groupTag)
     if att.raids == 0 then return 0 end
     if att.totalScore then
@@ -1061,7 +1088,8 @@ function RaidTracker:GetAttendance25ManPercent(playerKey, groupTag, totals)
     if not groupTag then groupTag = self:GetPlayerGroup(playerKey, "raids25") end
     local total = totals and totals[groupTag] or self:GetTotal25ManSessions(groupTag)
     if totals then totals[groupTag] = total end
-    if total == 0 then return 0 end
+    total = total - self:ExcusedLockouts(playerKey, groupTag, true)
+    if total <= 0 then return 0 end
     local att = self:GetAttendance(playerKey, groupTag)
     local raids25 = att.raids25 or 0
     if raids25 == 0 then return 0 end
@@ -1284,6 +1312,42 @@ function RaidTracker:MergeDuplicateSessions()
     -- Always rebuild so attendance stays consistent with the session DB
     self:RebuildAttendanceFromSessions()
     return totalMerged
+end
+
+-- How many sessions MergeDuplicateSessions would fold now, changing nothing: Data audit's Merge asks
+-- with the number first (issue #596). The same buckets, order and window, run over copies of the times.
+function RaidTracker:CountDuplicateSessions()
+    local sessions = GuildOS.db.raidTracker and GuildOS.db.raidTracker.sessions
+    if not sessions then return 0 end
+    local MERGE_WINDOW = 1800   -- MergeDuplicateSessions' window
+    local byInstance = {}
+    for id, s in pairs(sessions) do
+        if s and s.instanceID then
+            local bucketKey = (s.groupTag or "") .. "|" .. s.instanceID .. "|" .. (s.difficulty or "")
+            local list = byInstance[bucketKey] or {}
+            byInstance[bucketKey] = list
+            list[#list + 1] = { id = id, startTime = s.startTime, endTime = s.endTime, duration = s.duration }
+        end
+    end
+    local total = 0
+    for _, list in pairs(byInstance) do
+        table.sort(list, function(a, b) return a.id < b.id end)
+        -- Folding b into a only moves a's end, so one pass that keeps folding into the open session counts
+        -- what the restart-after-each-merge loop of MergeDuplicateSessions does.
+        local a = list[1]
+        for i = 2, #list do
+            local b = list[i]
+            local aEnd = a.endTime or (a.id + (a.duration or 0))
+            local bStart = b.startTime or b.id
+            if bStart - aEnd <= MERGE_WINDOW then
+                a.endTime = math.max(a.endTime or a.id, b.endTime or b.id)
+                total = total + 1
+            else
+                a = b
+            end
+        end
+    end
+    return total
 end
 
 ----------------------------------------------------------------------
