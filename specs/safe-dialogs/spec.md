@@ -25,6 +25,14 @@ crimson confirm button, sometimes labelled "Yes", and two Data audit buttons act
    its own Enter (`EditBoxOnEnterPressed`); with none, Enter in the box confirms only a non-danger dialog. In
    combat the keys pass on to the game untouched (`SetPropagateKeyboardInput` is protected there).
 
+5. **ui-ux-pro-max** (mandatory for UI work, 2026-12-15). `destructive-emphasis`: a danger confirm stands apart
+   from Cancel (confirm on the left, Cancel on the right as in every dialog, with a wider gap), and is never the
+   default (Enter does not confirm it). `undo-support`: a definition takes `irreversible` (true, or a function of
+   the data), which adds "This cannot be undone." under its text: bulk remove, end series, clear watch-words, zero
+   the counters; the other irreversible ones already say it. A ban (Lift), a group trim (invite again) and Forget
+   (a sync brings part back, as its text says) are not flagged. The "Undo" on the success status line belongs to
+   the status line itself (PR 3, item 4).
+
 ## Tests
 
 `tools/dialog.lua`: the danger variant and the verb label; a non-danger dialog back to primary; Enter accepts

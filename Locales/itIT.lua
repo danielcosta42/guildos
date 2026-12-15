@@ -5600,6 +5600,7 @@ L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Cima di Roccianera superiore"
 L["UBRS"] = "UBRS"
 -- Safe dialogs (issue #596)
+L["This cannot be undone."] = "L'operazione è irreversibile."
 L["Promote %d"] = "Promuovi %d"
 L["Demote %d"] = "Retrocedi %d"
 L["Remove %d"] = "Rimuovi %d"

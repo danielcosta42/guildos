@@ -5456,6 +5456,7 @@ L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "黑石塔上层"
 L["UBRS"] = "UBRS"
 -- Safe dialogs (issue #596)
+L["This cannot be undone."] = "此操作无法撤销。"
 L["Promote %d"] = "晋升 %d 人"
 L["Demote %d"] = "降级 %d 人"
 L["Remove %d"] = "移除 %d 人"

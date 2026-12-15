@@ -5456,6 +5456,7 @@ L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Верхний Черноверх"
 L["UBRS"] = "UBRS"
 -- Safe dialogs (issue #596)
+L["This cannot be undone."] = "Это нельзя отменить."
 L["Promote %d"] = "Повысить: %d"
 L["Demote %d"] = "Понизить: %d"
 L["Remove %d"] = "Удалить: %d"

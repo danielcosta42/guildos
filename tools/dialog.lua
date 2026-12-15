@@ -53,6 +53,8 @@ local function frame(parent)
   function f:GetWidth() return 100 end
   function f:GetFrameLevel() return 1 end
   function f:SetHeight(h) self.height = h end
+  function f:SetPoint(...) self.point = { ... } end
+  function f:GetPoint() return unpack(self.point or {}) end
   function f:IsEnabled() return true end
   function f:CreateFontString() return frame(self) end
   function f:CreateTexture() return frame(self) end
@@ -196,6 +198,9 @@ GuildOS.Dialogs.DANGER = {
 d = GuildOS:ShowDialog("DANGER", 12, nil, { n = 12 })
 check(d.button1.variant == "danger", "a danger dialog's confirm is the danger button")
 check(d.button1.label:GetText() == "Remove 12", "and says the verb with the count, from the data")
+check(not d.text:GetText():find("cannot be undone", 1, true), "no irreversible flag: the text as written")
+local function gap(dlg) return select(4, dlg.button2:GetPoint()) - select(4, dlg.button1:GetPoint()) end
+check(gap(d) > 24, "the danger confirm stands apart from Cancel")
 d.scripts.OnKeyDown(d, "ENTER")
 check(d:IsShown() and #log == 0, "Enter on a danger dialog does nothing to it")
 d.scripts.OnKeyDown(d, "NUMPADENTER")
@@ -216,6 +221,11 @@ check(d:IsShown() and #log == 0, "and Enter leaves it")
 d:Hide()
 d = GuildOS:ShowDialog("MAYBE", "x", nil, "promote")
 check(d.button1.variant ~= "danger", "a plain question on the same frame is no danger button any more")
+check(gap(d) <= 12, "and its two answers side by side again")
+GuildOS.Dialogs.GONE = { text = "Forget %s?", button1 = "Forget", danger = true, irreversible = true }
+local g = GuildOS:ShowDialog("GONE", "Ana")
+check(g.text:GetText() == "Forget Ana?\n\nThis cannot be undone.", "irreversible: the text says it cannot be undone")
+g:Hide()
 d.scripts.OnKeyDown(d, "ENTER")
 check(not d:IsShown() and log[#log] == "accept:promote", "Enter confirms a plain dialog")
 local passes
@@ -267,6 +277,14 @@ for path, names in pairs(DANGER) do
     local at = src:find('GuildOS.Dialogs["' .. name .. '"] =', 1, true)
     local body = at and src:match("%b{}", at) or ""
     check(body:find("danger = ", 1, true), name .. " is a danger dialog")
+    -- ui-ux-pro-max undo-support: what cannot be undone says so. A ban can be lifted; a member removed from the
+    -- group invited again; a forgotten history partly comes back with a sync (its text says so).
+    local undoable = name == "GUILDOS_FORMER_BAN" or name == "GUILDOS_TRIM_PLAN" or name == "GUILDOS_FORMER_FORGET"
+    -- Erase's text is GuildOS:EraseGuildDataText's, which says it in every case.
+    local erase = name == "GUILDOS_ERASE_GUILD" and src:match("function GuildOS:EraseGuildDataText%(%).-\nend\n") or ""
+    local _, says = erase:gsub("This cannot be undone%.", "")
+    check(undoable or says >= 2 or body:find("irreversible = ", 1, true) or body:find("cannot be undone", 1, true),
+      name .. " says it cannot be undone")
     local b1 = body:match("button1 = ([^,\n]+)") or ""
     check(b1 ~= "" and not b1:find("^YES") and not b1:find("^OKAY") and not b1:find("^ACCEPT")
       and not b1:find('L%["OK"%]') and not b1:find('L%["Yes"%]'), name .. " says its verb, not OK or Yes")

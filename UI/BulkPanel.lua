@@ -41,6 +41,7 @@ GuildOS.Dialogs["GUILDOS_BULK_REMOVE"] = {
             or L["Remove %d"], n)
     end,
     danger = function(data) return (data and data.action or "remove") == "remove" end,
+    irreversible = function(data) return (data and data.action or "remove") == "remove" end,
     button2 = L["Cancel"],
     -- Exactly the members the dialog listed, each still checked again before their click. Every action of the
     -- panel asks first, with who (ADR-0066): only that confirmed queue takes several a press on WoW: Forever.

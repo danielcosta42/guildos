@@ -310,7 +310,7 @@ function GuildOS:AskZeroPerfCounters(after)
     if not GuildOS.Perf then return end
     GuildOS.Dialogs["GUILDOS_ZERO_PERF"] = GuildOS.Dialogs["GUILDOS_ZERO_PERF"] or {
         text = L["Zero this session's performance counters? What they measured so far is lost."],
-        button1 = L["Zero the counters"], button2 = L["Cancel"], danger = true,
+        button1 = L["Zero the counters"], button2 = L["Cancel"], danger = true, irreversible = true,
         OnAccept = function(_, data)
             GuildOS.Perf:Reset()
             if data and data.after then data.after() end

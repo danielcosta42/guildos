@@ -5576,6 +5576,7 @@ L["LBRS"] = "UBS"
 L["Upper Blackrock Spire"] = "Obere Schwarzfelsspitze"
 L["UBRS"] = "OBS"
 -- Safe dialogs (issue #596)
+L["This cannot be undone."] = "Das lässt sich nicht rückgängig machen."
 L["Promote %d"] = "%d befördern"
 L["Demote %d"] = "%d degradieren"
 L["Remove %d"] = "%d entfernen"

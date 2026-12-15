@@ -417,7 +417,7 @@ end
 -- Ending a series from one date on (#267): the earlier dates stay.
 GuildOS.Dialogs["GUILDOS_CALENDAR_END_SERIES"] = {
     text = L["End \"%s\" from this date on? Earlier dates stay."],
-    button1 = L["End series"], button2 = L["Cancel"], danger = true,
+    button1 = L["End series"], button2 = L["Cancel"], danger = true, irreversible = true,
     OnAccept = function(self, data)
         local id = data
         if id == nil and self then id = self.data end
