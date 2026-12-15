@@ -449,7 +449,8 @@ function GuildOS:BuildBulkSub(panel)
             local c = BA:Counts()
             local item = BA:Focus()
             local pos, total = BA:Progress()
-            if not item and c.sent == 0 and c.unconfirmed == 0 then sayDone(q, c) end
+            if not item and c.sent == 0 and c.unconfirmed == 0 then sayDone(q, c)
+            elseif startResult.act then startResult:Clear() end   -- another queue started: its Undo is gone
             queueFS:SetText(item and string.format(L["Next: %s (%s), %d of %d"], item.name, item.rankName or "?",
                     pos, total)
                 or string.format(L["Bulk actions done: %d done, %d waiting for the roster, %d skipped."],
@@ -511,6 +512,9 @@ function GuildOS:BuildBulkSub(panel)
 
     -- Only while it is on screen (memory audit): showing it refreshes it anyway.
     if BA then BA.uiRefresh = function() if panel:IsVisible() then refresh() end end end
-    if panel.HookScript then panel:HookScript("OnShow", function() dock() end) end
+    if panel.HookScript then
+        panel:HookScript("OnShow", function() dock() end)
+        panel:HookScript("OnHide", function() if startResult.act then startResult:Clear() end end)
+    end
     return refresh
 end

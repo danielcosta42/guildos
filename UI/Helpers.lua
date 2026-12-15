@@ -624,7 +624,8 @@ end
 -- STATUS_OK_SECONDS; line:Fail(text) prints it and shows it in red until the next result or line:Clear().
 -- line:Active() says whether it shows; line.onChange(line), when set, runs on each change (a board lays out).
 -- `quiet` on Ok or Fail: shown, not printed (a result the chat already has). line:Say(text): neutral, soft ink.
--- `act` on Ok, { text, onClick }: the way back (ui-ux-pro-max `undo-support`), while the success shows: line.act;
+-- `act` on Ok, { text, onClick }: the way back (ui-ux-pro-max `undo-support`), kept until the next result or
+-- Clear, never on a timer: line.act;
 -- card:Status() draws it as a button beside the text. A text only: it never takes the
 -- focus (ui-ux-pro-max `toast-accessibility`), and a red one stays (`persistent-errors`).
 local STATUS_OK_SECONDS = 4
@@ -661,7 +662,8 @@ function Helpers:CreateStatusLine(parent, size)
     end
     function line:Ok(text, quiet, act)
         show(self, text, "ok", quiet, act)
-        fade(self)
+        -- One that carries a way back never goes on a timer (WCAG 2.2.1): the next result or Clear ends it.
+        if not act then fade(self) end
     end
     -- Neither a success nor an error (a queue stopped): the soft ink, no icon, gone as a success is.
     function line:Say(text, quiet)

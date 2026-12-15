@@ -173,6 +173,7 @@ cline:Ok("Bulk actions done: 3 done, 0 waiting for the roster, 0 skipped.", true
 local undoBtn = cline.actButton()
 check(undoBtn and undoBtn:IsShown() and undoBtn.label:GetText() == "Undo", "a success with a way back shows its button")
 check(card.rows[1].place(cline, 260) >= UI.SP.HIT, "the row is as tall as the button")
+check(#timers == 0, "a line with a way back never goes on a timer (WCAG 2.2.1)")
 undoBtn.scripts.OnClick()
 check(undone == 1 and not cline:Active() and not undoBtn:IsShown(), "a click runs it once and the line goes")
 cline:Ok("Saved", true)
@@ -217,6 +218,9 @@ check(has("UI/BulkPanel.lua", "local startResult = card:Status()")
 check(has("UI/BulkPanel.lua", 'startResult:Ok(text, true, { L["Undo"], function() undo(back, keys) end })')
   and has("UI/BulkPanel.lua", 'local UNDO = { promote = "demote", demote = "promote" }'),
   "a promotion or a demotion through offers Undo: the same members the other way; a removal does not")
+check(has("UI/BulkPanel.lua", 'panel:HookScript("OnHide", function() if startResult.act then startResult:Clear() end end)')
+  and has("UI/BulkPanel.lua", "elseif startResult.act then startResult:Clear() end"),
+  "Undo stays until the next queue starts or the panel closes")
 check(has("UI/ManagementPanel.lua", 'presetResult:Say(L["Bulk action stopped."])'), "Stop is neutral, not a success")
 check(has("UI/BulkPanel.lua", "UI:CountOf(#preview, GetNumGuildMembers() or 0, summary)"), "Bulk actions' preview says x of y")
 check(has("UI/FeaturePanels.lua", 'UI:CreateEmptyState(sessCard, "R", 380)')
