@@ -563,6 +563,11 @@ do
   GuildOSInbox = { gild({ lootRule = { model = "dkp", v = 1 }, lootRuleAt = 1790000000 }) }
   local rule, at = Import:SiteGuildRule()
   check(type(rule) == "table" and rule.model == "dkp" and at == 1790000000, "the site's rule reads, with when it was saved")
+  check(select(3, Import:SiteGuildRule()) == nil, "no key from the site: no key, the link goes to the site's home")
+  GuildOSInbox = { gild({ lootRule = { model = "dkp", v = 1 }, lootRuleAt = 1790000001, lootRuleKey = "us:Ashen Vow" }) }
+  check(select(3, Import:SiteGuildRule()) == "us:Ashen Vow", "the guild's key on the site, for the link to its rule's page")
+  GuildOSInbox = { gild({ lootRule = { model = "dkp", v = 1 }, lootRuleAt = 1790000002, lootRuleKey = "a|cffff0000b" }) }
+  check(select(3, Import:SiteGuildRule()) == nil, "a key that could open a colour or a link is left out")
   GuildOSInbox = { gild({ lootRule = { model = "nope" } }) }
   check(Import:SiteGuildRule() == nil, "a rule this client cannot play whole is left out")
   GuildOSInbox = { gild({ lootRule = "council" }) }

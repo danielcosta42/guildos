@@ -1429,19 +1429,19 @@ local function legacySettings(coreName)
     return legacy
 end
 
--- The rule of a core, or of the guild ("" or nil), in this order (issue #338): the core's own rule,
--- else the ready-made rule of the core's own loot system, else the guild's rule, else the ready-made
--- rule of the guild's loot system. A core that chose nothing follows the guild; a kept rule this
--- client cannot read whole is passed over, never applied in part.
 -- The guild's rule as saved on guildos.me (guildos-web #1415, #613), or nil: while the site sends one, it is the
 -- guild's rule in game, read-only here, over the one officers kept in game (`settings.lootRule`). A core's own rule
--- and the raid night's still come first. Also its stamp (seconds).
+-- and the raid night's still come first. Also its stamp (seconds) and the guild's key on the site (for the link).
 function LootRule:SiteGuild()
     local I = GuildOS.CompanionImport
     if not (I and I.SiteGuildRule) then return nil end
     return I:SiteGuildRule()
 end
 
+-- The rule of a core, or of the guild ("" or nil), in this order (issue #338): the core's own rule,
+-- else the ready-made rule of the core's own loot system, else the guild's rule, else the ready-made
+-- rule of the guild's loot system. A core that chose nothing follows the guild; a kept rule this
+-- client cannot read whole is passed over, never applied in part.
 function LootRule:For(coreName)
     coreName = coreOrNil(coreName)
     local CM = GuildOS.CoreManager

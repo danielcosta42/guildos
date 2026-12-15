@@ -38,6 +38,8 @@ local SUB_H      = 28    -- the sub-tab bar
 -- Between blocks, and under the sub-tab bar before a screen's first line (#371). A number even where a
 -- test stands in for the UI.
 local GAP        = tonumber(UI.GAP) or 8
+-- The spacing standard (UI/Spacing.lua): text sizes and the smallest click target. Numbers even where a test stands in for the UI.
+local SP = GuildOS.UI.SP or GuildOS.Spacing or { META = 11, BODY = 13, HIT = 24 }
 local FIELD_H    = 28    -- a form's line
 local LABEL_GAP  = 12    -- between the widest label and its field
 local LABEL_MIN  = 180   -- the field column never starts before this
@@ -175,6 +177,43 @@ local function paragraph(content, text, y, x, size, col)
     t:SetJustifyH("LEFT")
     if t.SetWordWrap then t:SetWordWrap(true) end
     return y + math.max(14, math.ceil(t:GetStringHeight() or 14)) + 4
+end
+
+-- The page of the guild's loot rule on the site (#613): /guild/<key>/loot/rule, the key encoded as the site
+-- encodes it; the site's home when the block named no key.
+local SITE = "guildos.me"
+local function ruleUrl(key)
+    if not key then return SITE end
+    return string.format("%s/guild/%s/loot/rule", SITE, (key:gsub("[^%w%-_%.~]", function(c) return string.format("%%%02X", c:byte()) end)))
+end
+
+-- An address to copy at `y`, as the guild finder's (UI/GuildFinder.lua): a box that keeps it whole, selected on a
+-- click, and Copy beside it. Returns the y under it.
+local function siteLinkRow(content, y, url)
+    local row = CreateFrame("Frame", nil, content)
+    row:SetPoint("TOPLEFT", 0, -(y + 2))
+    row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
+    row:SetHeight(SP.HIT)
+    -- The kit's field (UI:CreateInput), on the card's paper; it keeps the address whole.
+    local box = UI:CreateInput(row, 200, SP.HIT - 2)
+    box:ClearAllPoints()
+    box:SetPoint("TOPLEFT", 0, -1)
+    box:SetPoint("BOTTOMRIGHT", -76, 1)
+    GuildOS:ApplyFont(box, SP.META)
+    box:SetText(url)
+    box:HookScript("OnEnterPressed", function(s) s:ClearFocus() end)
+    box:HookScript("OnTextChanged", function(s) if s:GetText() ~= url then s:SetText(url); s:HighlightText() end end)
+    box:HookScript("OnEditFocusGained", function(s) s:HighlightText() end)
+    local copy = UI:CreateButton(row, L["Copy"], 70, SP.HIT)
+    copy:SetPoint("RIGHT", 0, 0)
+    UI:SetButtonVariant(copy, "secondary")
+    copy:SetScript("OnClick", function()
+        box:SetText(url)
+        box:HighlightText()
+        box:SetFocus()
+        GuildOS:Print(L["The address is selected: Ctrl+C copies it."])
+    end)
+    return y + SP.HIT + 8, box
 end
 
 ----------------------------------------------------------------------
@@ -948,7 +987,11 @@ function GuildOS:RefreshLootRuleTab(content, scope)
         if type(siteRule) ~= "table" then siteRule = nil end
     end
     -- The guild's rule saved on guildos.me (#613): the guild's rule in game, read-only here.
-    local siteGuild = scope == "" and LR.SiteGuild and LR:SiteGuild() or nil
+    local siteGuild, siteKey
+    if scope == "" and LR.SiteGuild then
+        local r, _, key = LR:SiteGuild()
+        siteGuild, siteKey = r, key
+    end
     if siteGuild then siteRule = siteGuild end
     local inForce = GuildOS:GetLootSystem(scope)
     local rule = siteRule or LR:For(scope)
@@ -956,17 +999,20 @@ function GuildOS:RefreshLootRuleTab(content, scope)
     -- 1 · The model.
     local modelCard, model = card(L["1 · Model"], 0, below, leftW)
     y = 0
+    content.siteRuleLink = nil
     if siteRule then
-        y = paragraph(model, siteGuild and L["The guild's loot rule is set on guildos.me: change it there."]
-            or L["This core's loot rule is set on guildos.me, which sends it with the raid's roster."], y, 0, 11, C.label)
-        y = paragraph(model, string.format(L["Model: %s"], LR:ModelName(siteRule)), y, 0, 12, C.text)
+        -- Read-only: the values as text, never a greyed-out control; and the page where it is changed.
+        y = paragraph(model, siteGuild and L["The guild's loot rule is set on guildos.me, in Loot > Rule: change it there."]
+            or L["This core's loot rule is set on guildos.me, which sends it with the raid's roster."], y, 0, SP.META, C.label)
+        if siteGuild then y, content.siteRuleLink = siteLinkRow(model, y, ruleUrl(siteKey)) end
+        y = paragraph(model, string.format(L["Model: %s"], LR:ModelName(siteRule)), y, 0, SP.BODY, C.text)
     elseif isOfficer then
         -- The site's rule wins on raid night; the system chosen here plays only when the site sends none
         -- (audit B16).
-        y = paragraph(model, L["Without a rule from the site, use:"], y, 0, 11, C.label)
+        y = paragraph(model, L["Without a rule from the site, use:"], y, 0, SP.META, C.label)
         y = drawModels(model, y, scope, redraw)
     else
-        y = paragraph(model, string.format(L["Model: %s"], LR:ModelName(rule)), y, 0, 12, C.text)
+        y = paragraph(model, string.format(L["Model: %s"], LR:ModelName(rule)), y, 0, SP.BODY, C.text)
     end
     if inForce == "external" then
         y = paragraph(model, L["GuildOS won't touch loot: no roll popups, wishlists, or history. Pick this if your guild distributes loot with Gargul, RCLootCouncil, etc."], y)

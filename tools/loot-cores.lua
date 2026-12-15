@@ -621,7 +621,7 @@ do
   check(LR:Validate(siteRule), "a site rule this client reads whole")
   local realImport = GuildOS.CompanionImport
   local ownSys = GuildOS:GetLootSystem("")
-  GuildOS.CompanionImport = setmetatable({ SiteGuildRule = function() return siteRule, 1790000000 end },
+  GuildOS.CompanionImport = setmetatable({ SiteGuildRule = function() return siteRule, 1790000000, "us:Ashen Vow" end },
     { __index = realImport })
   check(LR:For() == siteRule and LR:For("") == siteRule, "the guild's rule is the site's")
   check(GuildOS:BaseLootSystem("") == LR:SystemOf(siteRule), "and the guild's system is the one it plays")
@@ -636,6 +636,9 @@ do
     check(not button(GuildOS:LootSystemLabel(sys)), "and offers no system to pick: " .. sys.key)
   end
   check(not button("Add answer"), "nor an answer to add")
+  check(button("Copy"), "a Copy button beside the page where it is changed")
+  local link = content.siteRuleLink
+  check(link and link:GetText() == "guildos.me/guild/us%3AAshen%20Vow/loot/rule", "the box holds that page: " .. tostring(link and link:GetText()))
   GuildOS.CompanionImport = realImport
   check(GuildOS:GetLootSystem("") == ownSys and LR:For() ~= siteRule, "with no site rule, the guild's own again")
 end
