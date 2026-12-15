@@ -978,6 +978,7 @@ end
 function BulkActions:Refresh()
     if self.hotkeyUI then GuildOS:SafeCall(self.hotkeyUI) end -- the key for Next: bound while a queue waits
     if self.uiRefresh then GuildOS:SafeCall(self.uiRefresh) end
+    if self.presetsUI then GuildOS:SafeCall(self.presetsUI) end   -- a preset's queue run on the Presets screen
     if self.marksUI then GuildOS:SafeCall(self.marksUI) end   -- the marks on the game's guild panel, when on
     -- Members removed while a queue ran are asked about once it is through, skipped or stopped (#426).
     local AD = GuildOS.AltDeparture

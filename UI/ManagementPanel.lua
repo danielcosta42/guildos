@@ -1416,7 +1416,7 @@ local function presetApplyText(preset, matches)
         or  format(L["Remove %d member(s) from the guild:"], #matches)
     return format(L["Apply preset \"%s\"?"], MP:Name(preset)) .. "\n"
         .. line .. " " .. list .. "\n\n"
-        .. L["They go to the Bulk actions queue: one click of Next each, the safe list and your rank's limits kept."]
+        .. L["They run right here, on this screen: one click of Next each, the safe list and your rank's limits kept."]
 end
 
 local function BuildPresetsSub(panel)
@@ -1514,13 +1514,21 @@ local function BuildPresetsSub(panel)
             return
         end
 
+        -- A preset's queue runs here (#1393): its row grows a runner at its foot, and no other Apply starts meanwhile.
+        local running = MP and MP:Running()
+        local BA = GuildOS.BulkActions
+        local busy = running ~= nil or (BA ~= nil and BA:Busy())
+        local runnerShown = false
         for idx, preset in ipairs(presets) do
             local matches = (MP and MP:GetMatches(preset)) or {}
             local expanded = panel.expanded[idx]
+            local mine = running == preset
 
-            -- Height: header line + controls line (+ preview rows when open).
+            -- Height: header line + controls line (+ preview rows when open) (+ the runner while its queue runs).
             local blockH = ROW_H + 24
             if expanded then blockH = blockH + math.max(1, #matches) * 18 + 4 end
+            local RUNNER_H = 58
+            if mine then blockH = blockH + RUNNER_H end
             local blk, reused = block("preset", content, "BackdropTemplate")
             if not reused then
                 blk:SetBackdrop({ bgFile = WHITE })
@@ -1617,6 +1625,7 @@ local function BuildPresetsSub(panel)
                 UI:SetButtonVariant(applyBtn, "primary")
             end
             applyBtn:SetPoint("TOPRIGHT", -8, cy)
+            if busy then applyBtn:Disable() else applyBtn:Enable() end
             applyBtn:SetScript("OnClick", function()
                 if not GuildOS:IsOfficer() then GuildOS:Print(L["Officers only."]) return end
                 local live = MP:GetMatches(preset)
@@ -1650,6 +1659,53 @@ local function BuildPresetsSub(panel)
                     end
                 end
             end
+
+            -- The runner (#1393): who the next press acts on and where the queue is, the secure Next docked here
+            -- (BulkNext.Borrow: the same one button, one member a press, ADR-0038), Stop; through, the summary and
+            -- Close. The chat lines that undo a press are Bulk actions' own, as from its tab.
+            if mine and BA then
+                runnerShown = true
+                local item = BA:Focus()
+                local pos, total = BA:Progress()
+                local progFS = text("runProgress", 11, C.text)
+                progFS:ClearAllPoints()
+                progFS:SetPoint("BOTTOMLEFT", 8, 34)
+                local slot = parts.Take("runSlot", function()
+                    local f = CreateFrame("Frame", nil, blk)
+                    f:SetSize(220, 24)
+                    return f
+                end)
+                slot:ClearAllPoints()
+                slot:SetPoint("BOTTOMLEFT", 8, 6)
+                local stopBtn, stopReused = button("runStop", L["Stop"], 70, 22)
+                if not stopReused then stopBtn:SetWidth(math.ceil(stopBtn.label:GetStringWidth() or 40) + 16) end
+                stopBtn:ClearAllPoints()
+                local closeBtn, closeReused = button("runClose", L["Close"], 70, 22)
+                if not closeReused then closeBtn:SetWidth(math.ceil(closeBtn.label:GetStringWidth() or 40) + 16) end
+                closeBtn:ClearAllPoints()
+                closeBtn:SetPoint("BOTTOMLEFT", 8, 7)
+                closeBtn:SetScript("OnClick", function() BA:Stop() end)
+                stopBtn:SetScript("OnClick", function() BA:Stop() GuildOS:Print(L["Bulk action stopped."]) end)
+                local BN = GuildOS.BulkNext
+                if item then
+                    local q = BA:Queue()
+                    local cr, cg, cb = classInk(item.class)
+                    local who = format("|cff%02x%02x%02x%s|r", cr * 255, cg * 255, cb * 255, item.name or "?")
+                    progFS:SetText(format(L["Next: %s (%s), %d of %d"], who, item.rankName or "?", pos, total)
+                        .. "  |cff" .. hex(C.label) .. BA:ActionText(q and q.action or "") .. "|r")
+                    if BN then BN.Borrow(slot); BN.SetLabel(BA:NextLabel()) end
+                    stopBtn:SetPoint("LEFT", slot, "RIGHT", 8, 0)
+                    stopBtn:Show()
+                    closeBtn:Hide()
+                else
+                    local c = BA:Counts()
+                    progFS:SetText(format(L["Bulk actions done: %d done, %d waiting for the roster, %d skipped."],
+                        c.done, c.sent, c.skipped))
+                    if BN then BN.Release(BN.Borrowed()) end
+                    stopBtn:Hide()
+                    closeBtn:Show()
+                end
+            end
             parts.End()
 
             yOff = yOff + blockH + 4
@@ -1657,8 +1713,19 @@ local function BuildPresetsSub(panel)
 
         pool.End()
         content:SetHeight(math.max(1, yOff))
+        -- No runner on screen: the Next button goes back to the Bulk actions tab's slot.
+        local BN = GuildOS.BulkNext
+        if not runnerShown and BN and BN.Borrowed() then BN.Release(BN.Borrowed()) end
     end
-    panel:HookScript("OnShow", function() if stale then refresh() end end)
+    panel:HookScript("OnShow", function() if stale or (GuildOS.ModPresets and GuildOS.ModPresets:Running()) then refresh() end end)
+    -- Leaving the screen keeps the queue (session state): Next goes back to the Bulk tab, and comes back here on return.
+    panel:HookScript("OnHide", function()
+        local BN = GuildOS.BulkNext
+        if BN and BN.Borrowed() then BN.Release(BN.Borrowed()) end
+    end)
+    if GuildOS.BulkActions then
+        GuildOS.BulkActions.presetsUI = function() if panel:IsVisible() then refresh() end end
+    end
 
     newBtn:SetScript("OnClick", function()
         panel.showChooser = not panel.showChooser

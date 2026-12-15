@@ -3922,7 +3922,7 @@ L["%s is approved. Queue their promotion in Bulk actions?"] = "%s 已通过。�
 L["Queue promotion"] = "加入晋升队列"
 L["Kept on this client only: this game has no officer channel to share it with the other officers."] = "仅保存在此客户端：此游戏没有官员频道可与其他官员共享。"
 L["trial"] = "试用"
-L["They go to the Bulk actions queue: one click of Next each, the safe list and your rank's limits kept."] = "他们会进入批量操作队列：每人点一次“下一个”，保留保护名单和你的军阶限制。"
+L["They run right here, on this screen: one click of Next each, the safe list and your rank's limits kept."] = "就在此界面执行：每位成员点击一次“下一个”，安全名单和你的会阶限制保持不变。"
 
 -- Master looter safety (#448, L1-L12)
 L["%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."] = "%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."
@@ -5455,3 +5455,11 @@ L["Recruits this week %d, last week %d (%s); last 90 days %d"] = "本周招募 %
 L["Top recruiters: %s"] = "招募最多：%s"
 L["No recruit with a known inviter in the guild log yet."] = "公会日志中还没有已知邀请人的新成员。"
 L["This week: posts %d, invites %d (%s). Recruits/day:"] = "本周：发布 %d，邀请 %d（%s）。每日招募："
+L["Keep recruitment quiet in dungeons, raids and battlegrounds"] = "在地下城、团队副本和战场中不弹出招募"
+L["No recruitment popup while you are inside an instance. It comes back once you are out."] = "身处副本时不会弹出招募窗口，离开后恢复。"
+
+-- Data/GroupActivities.lua (Forever: Blackrock Spire's wings)
+L["Lower Blackrock Spire"] = "黑石塔下层"
+L["LBRS"] = "LBRS"
+L["Upper Blackrock Spire"] = "黑石塔上层"
+L["UBRS"] = "UBRS"

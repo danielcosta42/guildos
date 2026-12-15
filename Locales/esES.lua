@@ -4043,7 +4043,7 @@ L["%s is approved. Queue their promotion in Bulk actions?"] = "%s ha sido aproba
 L["Queue promotion"] = "Poner ascenso en cola"
 L["Kept on this client only: this game has no officer channel to share it with the other officers."] = "Se guarda solo en este cliente: este juego no tiene canal de oficiales para compartirlo con los demás oficiales."
 L["trial"] = "prueba"
-L["They go to the Bulk actions queue: one click of Next each, the safe list and your rank's limits kept."] = "Van a la cola de Acciones masivas: un clic en Siguiente cada uno, respetando la lista segura y los límites de tu rango."
+L["They run right here, on this screen: one click of Next each, the safe list and your rank's limits kept."] = "Se ejecutan aquí mismo, en esta pantalla: un clic en Siguiente por miembro, respetando la lista segura y los límites de tu rango."
 
 -- Master looter safety (#448, L1-L12)
 L["%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."] = "%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."
@@ -5576,3 +5576,11 @@ L["Recruits this week %d, last week %d (%s); last 90 days %d"] = "Reclutas esta 
 L["Top recruiters: %s"] = "Quienes más reclutan: %s"
 L["No recruit with a known inviter in the guild log yet."] = "Aún no hay reclutas con un invitador conocido en el registro de hermandad."
 L["This week: posts %d, invites %d (%s). Recruits/day:"] = "Esta semana: publ. %d, invit. %d (%s). Reclutas/día:"
+L["Keep recruitment quiet in dungeons, raids and battlegrounds"] = "Silenciar el reclutamiento en mazmorras, bandas y campos de batalla"
+L["No recruitment popup while you are inside an instance. It comes back once you are out."] = "Ninguna ventana de reclutamiento mientras estés dentro de una instancia. Vuelve en cuanto salgas."
+
+-- Data/GroupActivities.lua (Forever: Blackrock Spire's wings)
+L["Lower Blackrock Spire"] = "Cumbre de Roca Negra inferior"
+L["LBRS"] = "LBRS"
+L["Upper Blackrock Spire"] = "Cumbre de Roca Negra superior"
+L["UBRS"] = "UBRS"

@@ -4042,7 +4042,7 @@ L["%s is approved. Queue their promotion in Bulk actions?"] = "%s est approuvé.
 L["Queue promotion"] = "Mettre la promotion en file"
 L["Kept on this client only: this game has no officer channel to share it with the other officers."] = "Gardé sur ce client seulement : ce jeu n'a pas de canal d'officiers pour le partager avec les autres officiers."
 L["trial"] = "essai"
-L["They go to the Bulk actions queue: one click of Next each, the safe list and your rank's limits kept."] = "Ils vont dans la file des Actions groupées : un clic sur Suivant chacun, la liste protégée et les limites de votre rang respectées."
+L["They run right here, on this screen: one click of Next each, the safe list and your rank's limits kept."] = "Ils s'exécutent ici même, sur cet écran : un clic sur Suivant par membre, la liste protégée et les limites de votre rang respectées."
 
 -- Master looter safety (#448, L1-L12)
 L["%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."] = "%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."
@@ -5575,3 +5575,11 @@ L["Recruits this week %d, last week %d (%s); last 90 days %d"] = "Recrues cette 
 L["Top recruiters: %s"] = "Meilleurs recruteurs : %s"
 L["No recruit with a known inviter in the guild log yet."] = "Aucune recrue avec un inviteur connu dans le journal de guilde pour l'instant."
 L["This week: posts %d, invites %d (%s). Recruits/day:"] = "Cette semaine : messages %d, invit. %d (%s). Recrues/jour :"
+L["Keep recruitment quiet in dungeons, raids and battlegrounds"] = "Garder le recrutement silencieux en donjon, raid et champ de bataille"
+L["No recruitment popup while you are inside an instance. It comes back once you are out."] = "Aucune fenêtre de recrutement tant que vous êtes dans une instance. Elle revient dès que vous en sortez."
+
+-- Data/GroupActivities.lua (Forever: Blackrock Spire's wings)
+L["Lower Blackrock Spire"] = "Pic Rochenoire inférieur"
+L["LBRS"] = "LBRS"
+L["Upper Blackrock Spire"] = "Pic Rochenoire supérieur"
+L["UBRS"] = "UBRS"

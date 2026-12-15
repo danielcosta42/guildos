@@ -278,8 +278,8 @@ for _, f in ipairs(SCREENS) do
   end
 end
 local ROUTED = {
-  ["UI/Salao.lua"] = { "noticeBg:SetColor(C.paperBox)", "C.paperShade.r", 'GuildOS:PaperInk("8a6a3a", C.label)' },
-  ["UI/Helpers.lua"] = { "fill:SetColor(C.paperBox)", "C.paperOff.r", "paper = C.paperOffInk" },
+  ["UI/Salao.lua"] = { "UI:PinnedNote(board", "C.paperShade.r", 'GuildOS:PaperInk("8a6a3a", C.label)' },
+  ["UI/Helpers.lua"] = { "fill:SetColor(C.paperBox)", "fill:SetColor(C.paperLight)", "C.paperOff.r", "paper = C.paperOffInk" },
   ["UI/FeaturePanels.lua"] = { "C.paperBox.r" }, ["UI/AchievementsPanel.lua"] = { "fill:SetColor(C.paperBox)" },
   ["UI/JournalPanel.lua"] = { "card.fill:SetColor(C.paperBox)" }, ["UI/Kit.lua"] = { "color or C.paperShade" },
   ["UI/CalendarPanel.lua"] = { "ROLE_FILL   = C.paperBox" },

@@ -416,6 +416,8 @@ do
   local keys = {}
   for i = 1, 12 do keys[i] = key(string.format("Recruta%02d", i)) end
   check(BA:StartList("promote", BA:ListFor(keys)) and #BA:Queue().items == 12, "a list of 12 queued from a screen")
+  -- The queue a preset's Apply starts (Officers' Room > Presets, #1393, ModPresets:ApplyPreset): this list queue.
+  check(not BA:Queue().explicit and BA:HotkeyWanted() == nil, "a screen's list (a preset's Apply): no key for Next")
   check(BA:HotkeyWanted() == nil, "a queue not set up in the Bulk panel arms no key (F8)")
   -- The trial's popup: "Queue promotion" (TrialTracker's OnAccept) while that list waits.
   printed = {}
@@ -645,6 +647,15 @@ do
     "out of combat, the tab's refresh makes it and docks it in its slot")
   BN.Dock()
   check(made == 1, "made once")
+  -- The Presets screen runs a preset's queue in place (#1393): it borrows the same button, then gives it back.
+  local presetSlot = obj()
+  BN.Borrow(presetSlot)
+  check(b.parent == presetSlot and b.shown and BN.Borrowed() == presetSlot and made == 1,
+    "a preset's runner docks the one secure Next in its own slot")
+  BN.Release(obj())
+  check(b.parent == presetSlot, "a release by another slot changes nothing")
+  BN.Release(presetSlot)
+  check(b.parent == slot and BN.Borrowed() == nil, "released: back in the Bulk panel's slot")
   events.PLAYER_REGEN_DISABLED.OnEvent(nil, "PLAYER_REGEN_DISABLED")
   check(not b.shown and b.parent ~= slot, "combat starts: it leaves the window")
   events.PLAYER_REGEN_ENABLED.OnEvent(nil, "PLAYER_REGEN_ENABLED")

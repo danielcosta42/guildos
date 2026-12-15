@@ -2,6 +2,57 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.16.14] - 2026-12-15
+
+### Fixed
+- The Hall's Notice board shows each notice as a pinned note, like the Notices tab: who posted it and when, and no more text cut at the bottom.
+
+
+## [2.16.13] - 2026-12-15
+
+### Fixed
+- Officers' Room › Presets: Apply now runs the preset right on the Presets screen (Next, progress, Stop) instead of taking you to Bulk actions.
+
+
+## [2.16.12] - 2026-12-14
+
+### Other
+- The Audit › Readiness list no longer draws two columns on top of each other.
+
+
+## [2.16.11] - 2026-12-14
+
+### Other
+- On WoW Forever, Upper Blackrock Spire now shows as its own 10-player entry (UBRS).
+
+
+## [2.16.10] - 2026-12-14
+
+### Other
+- The roster's GuildOS version column no longer shows ? for your own character.
+
+
+## [2.16.9] - 2026-12-14
+
+### Other
+- The GuildOS line on item tooltips now shows while you hold Shift (change it in Settings if you prefer it always on).
+- New installs keep the default guild button; you can turn on the GuildOS guild panel in Settings or onboarding.
+
+
+## [2.16.8] - 2026-12-14
+
+### Other
+- The "Left the guild" window no longer cuts off the days field in longer languages such as German.
+
+
+## [2.16.7] - 2026-12-14
+
+### Other
+- Raid signups no longer show someone twice when they appear on both the website list and an allied list.
+- New option keeps the recruitment popup quiet inside dungeons, raids and battlegrounds (on by default).
+- Addon-only events no longer list a player twice when officers' clients sync with different realm names; existing duplicates are cleaned up.
+
+
 ## [2.16.6] - 2026-12-10
 
 ### Other

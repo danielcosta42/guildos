@@ -26,6 +26,7 @@ UI.Salao = Salao
 local MAX_FOR_YOU  = 3
 local MAX_BOARD    = 3
 local MAX_NOTICES  = 3          -- the bulletin's newest notices under the notes, as 1.39.0 promised
+local NOTICE_LINES = 4          -- a notice on the board stops here with an ellipsis; the tooltip and the Notices tab say it all
 local MAX_FIRE     = 7          -- seven faces and the "+n" disc fill two rows of four
 local MAX_WALL     = 5
 local TWO_COLUMNS  = 700        -- from this content width the cards sit in two columns
@@ -679,20 +680,24 @@ function GuildOS:CreateSalaoPanel(panel)
     startFor:Hide()
     panel.startRaid, panel.startFor = start, startFor
 
-    -- The notice board: pinned notes, then the newest notices (MAX_NOTICES at most, newest first), each in a box
-    -- of the paper's darker shade. The boxes are made once and kept, so a refresh never makes frames.
+    -- The notice board: the events' pinned notes, then the newest notices (MAX_NOTICES at most, newest first) as
+    -- pinned notes too: the same note the Notices tab draws (UI:PinnedNote), with who posted it and when, and no
+    -- Remove (that stays on the tab). A long notice stops at NOTICE_LINES with an ellipsis and says the rest in a
+    -- tooltip. The notes are made once and kept, so a refresh never makes frames.
     board.notes = {}
     board.empty = text(board, 12, C.paperSoft)
     board.notices = {}
     for i = 1, MAX_NOTICES do
-        local notice = CreateFrame("Button", nil, board)
-        local noticeBg = GuildOS.Style:Nine(notice, "card", 5, "BACKGROUND", 1)
-        noticeBg:SetColor(C.paperBox)
-        notice.text = text(notice, 12, C.paperInk, "reading")
-        notice.text:SetPoint("TOPLEFT", 10, -7)
-        notice.text:SetPoint("TOPRIGHT", -10, -7)
-        notice.text:SetWordWrap(true)
+        local notice = UI:PinnedNote(board, { button = true })
         notice:SetScript("OnClick", function() if notice.run then notice.run() end end)
+        notice:SetScript("OnEnter", function(self)
+            if not self.full or self.full == "" then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(self.full, C.text.r, C.text.g, C.text.b, true)
+            if self.by and self.by ~= "" then GameTooltip:AddLine(self.by, C.textSoft.r, C.textSoft.g, C.textSoft.b) end
+            GameTooltip:Show()
+        end)
+        notice:SetScript("OnLeave", function() GameTooltip:Hide() end)
         notice:Hide()
         board.notices[i] = notice
     end
@@ -1024,20 +1029,34 @@ function GuildOS:CreateSalaoPanel(panel)
             board.empty:Hide()
             y = y + rows * (NOTE_H + NOTE_GAP)
         end
+        -- The notices: a row of their own under the events, in the same columns, each row as tall as its tallest.
+        local shown = 0
         for i, notice in ipairs(board.notices) do
             local bulletin = bulletins and bulletins[i]
             if bulletin then
-                notice:ClearAllPoints()
-                notice:SetPoint("TOPLEFT", CARD_PAD, -y)
-                notice:SetWidth(inner)
-                notice.text:SetText(bulletin.text or "")
-                notice:SetHeight(math.max(28, (notice.text:GetStringHeight() or 14) + 14))
+                shown = shown + 1
+                notice.fit = UI:FitPinnedNote(notice, noteW, bulletin.text, bulletin.meta, NOTICE_LINES)
+                notice.full, notice.by = bulletin.text, bulletin.meta
                 notice.run = open(bulletin)
-                notice:Show()
-                y = y + notice:GetHeight() + 8
             else
-                notice.run = nil
+                notice.run, notice.full, notice.by = nil, nil, nil
                 notice:Hide()
+            end
+        end
+        if shown > 0 then y = y + 4 end   -- room for the pins over the notices' top edge
+        local first = 1
+        for i = 1, shown do
+            local notice = board.notices[i]
+            local col = (i - 1) % perRow
+            notice:ClearAllPoints()
+            notice:SetPoint("TOPLEFT", CARD_PAD + col * (noteW + NOTE_GAP), -y)
+            notice:Show()
+            if col == perRow - 1 or i == shown then
+                local tall = 0
+                for j = first, i do tall = math.max(tall, board.notices[j].fit) end
+                for j = first, i do board.notices[j]:SetHeight(tall) end
+                y = y + tall + NOTE_GAP
+                first = i + 1
             end
         end
         return y + CARD_PAD - 8
