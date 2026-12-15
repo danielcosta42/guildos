@@ -209,6 +209,13 @@ os.exit = function(code)
     local info = debug.getinfo((level or 1) + 1, "S")
     return info and info.short_src or ""
   end
+  -- The recorder keeps only its KEEP slowest calls: the login's own (30-40 ms on a busy runner) could push this
+  -- file's timers out of the list and fail the checks by timing alone (#614 follow-up). They are set aside while the
+  -- checks run, on an empty list, and noted back after.
+  local held, heldAlloc = {}, {}
+  for _, r in ipairs(S:Top()) do held[#held + 1] = r end
+  for _, r in ipairs(S:AllocTop()) do heldAlloc[#heldAlloc + 1] = r end
+  S:Reset()
   local keep
   GuildOS.Timer.After(0, function()
     local t0 = os.clock()
@@ -224,6 +231,7 @@ os.exit = function(code)
   for _, r in ipairs(S:AllocTop()) do if r[2] == "timer tools/sv-size" then alloc = true end end
   check(keep and timed, "a direct C_Timer callback is timed under the file that started it")
   check(alloc, "the calls that allocated most are kept, with what they allocated")
+  S:Reset()
   -- A timer started by a tail call from a timed one (`return C_Timer.After(0, step)`, the export's warm-up does):
   -- named by the file of the call that started it, never this recorder's.
   local tailRan
@@ -235,9 +243,21 @@ os.exit = function(code)
     end)
   end)
   H.simSecond(H.SC.idle)
-  local tailName
-  for _, r in ipairs(S:Top()) do if r[1] >= 39 and r[2]:match("^timer ") then tailName = r[2] end end
-  check(tailRan and tailName == "timer tools/sv-size", "a timer started by a tail call is named by its file: " .. tostring(tailName))
+  -- Every timer the list holds now is one of the two above (the outer one too, when the runner made it 1 ms or more):
+  -- each named by this file, whatever each took.
+  local tailName, timers = nil, 0
+  for _, r in ipairs(S:Top()) do
+    if r[2]:match("^timer ") then
+      timers = timers + 1
+      if r[2] ~= "timer tools/sv-size" or not tailName then tailName = r[2] end
+    end
+  end
+  check(tailRan and timers > 0 and tailName == "timer tools/sv-size",
+    "a timer started by a tail call is named by its file: " .. tostring(tailName))
+  -- The login's calls back in the list as they were, for the report below.
+  S:Reset()
+  for i, r in ipairs(held) do S:Top()[i] = r end
+  for i, r in ipairs(heldAlloc) do S:AllocTop()[i] = r end
   -- The export's warm-up (2.16.1-perf4: a step of 2.6 s and 146 MB on the maintainer's client): with a part of the
   -- export far bigger than the build's data (a field of 200,000 values), no step over WARM_MS by much.
   local CE = GuildOS.Companion
