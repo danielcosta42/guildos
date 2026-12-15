@@ -1,4 +1,4 @@
-## [2.16.12] - 2026-12-14
+## [2.16.13] - 2026-12-15
 
-### Other
-- The Audit › Readiness list no longer draws two columns on top of each other.
+### Fixed
+- Officers' Room › Presets: Apply now runs the preset right on the Presets screen (Next, progress, Stop) instead of taking you to Bulk actions.

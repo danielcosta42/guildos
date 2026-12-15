@@ -3,8 +3,8 @@
 -- What's new opens with them at the first login with this version (Modules/Onboarding.lua).
 ----------------------------------------------------------------------
 GuildOS.RELEASE_NOTES = {
-    version = "2.16.12",
+    version = "2.16.13",
     lines = {
-        "The Audit › Readiness list no longer draws two columns on top of each other."
+        "Officers' Room › Presets: Apply now runs the preset right on the Presets screen (Next, progress, Stop) instead of taking you to Bulk actions."
     },
 }
