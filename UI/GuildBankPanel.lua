@@ -98,9 +98,7 @@ end
 -- The tooltip of an item, from its link string or id.
 local function showItemTooltip(owner, id, l)
     if not (id or l) then return end
-    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
-    GameTooltip:SetHyperlink(l or ("item:" .. id))
-    GameTooltip:Show()
+    GuildOS.UI:ShowItemTooltip(owner, l or id)   -- the shared hover (#543): shift compares
 end
 
 -- Shift-click puts the item's link in the chat box, as anywhere in the game.

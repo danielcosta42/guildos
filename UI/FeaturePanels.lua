@@ -1942,11 +1942,7 @@ local function BuildWishlistFrame()
 
         row:SetScript("OnEnter", function(self)
             self:SetBackdropColor(C.rowHover.r, C.rowHover.g, C.rowHover.b, C.rowHover.a)
-            if self.itemLink and self.itemLink ~= "" then
-                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                GameTooltip:SetHyperlink(self.itemLink)
-                GameTooltip:Show()
-            end
+            if self.itemLink and self.itemLink ~= "" then UI:ShowItemTooltip(self, self.itemLink) end
         end)
         row:SetScript("OnLeave", function(self)
             local bg = self.defaultBg
@@ -2526,6 +2522,8 @@ local function BuildPrioModal()
             prioDropdown:Hide()
             if LoadItem then LoadItem() end
         end)
+        -- The item under the pointer, before it is picked (#543).
+        UI:HoverItem(dr, function(self) return self.itemId end)
         prioDropdown.rows[i] = dr
         dr:Hide()
     end

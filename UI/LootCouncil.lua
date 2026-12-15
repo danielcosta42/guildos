@@ -61,6 +61,11 @@ local function build()
     title:SetPoint("TOP", 0, -8)
     f.itemText = UI:CreateText(f, "", 12, C.text.r, C.text.g, C.text.b)
     f.itemText:SetPoint("TOP", 0, -28)
+    -- The item being voted on shows itself on hover (#543): a frame over its name, as wide as the name.
+    f.itemHover = CreateFrame("Frame", nil, f)
+    f.itemHover:SetPoint("TOPLEFT", f.itemText, "TOPLEFT", -2, 2)
+    f.itemHover:SetPoint("BOTTOMRIGHT", f.itemText, "BOTTOMRIGHT", 2, -2)
+    UI:HoverItem(f.itemHover, function(self) return self.link end)
     f.statusText = UI:CreateText(f, "", 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
     f.statusText:SetPoint("TOP", 0, -46)
 
@@ -187,6 +192,7 @@ local function refresh()
         return
     end
     frame.itemText:SetText(view.link or "")
+    if frame.itemHover then frame.itemHover.link = view.link end
     frame.statusText:SetText(LC():StatusText(view))
     local rows = frame.rows
     if not rows then rows = {}; frame.rows = rows end
