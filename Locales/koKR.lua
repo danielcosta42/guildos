@@ -5455,3 +5455,11 @@ L["Lower Blackrock Spire"] = "검은바위 첨탑 하층"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "검은바위 첨탑 상층"
 L["UBRS"] = "UBRS"
+
+-- Notifications page and the popups held in instances (#612)
+L["Notifications"] = "알림"
+L["In dungeons, raids and battlegrounds"] = "던전, 공격대, 전장에서"
+L["Hold popups until I leave"] = "나갈 때까지 팝업 보류"
+L["GuildOS popups wait while you are inside and open one at a time once you are out. The raid start prompt still opens."] = "안에 있는 동안 GuildOS 팝업은 대기하고, 나가면 하나씩 열립니다. 공격대 시작 알림은 그래도 열립니다."
+L["Off: a call is a chat line."] = "끄기: 호출은 대화창 한 줄로 표시됩니다."
+L["A chat line instead of the popup while you are inside or fighting."] = "인스턴스 안이나 전투 중에는 팝업 대신 대화창 한 줄로 표시합니다."

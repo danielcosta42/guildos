@@ -24,6 +24,8 @@ local SUBS = {
     { key = "profile",   label = L["Profile"] },
     { key = "interface", label = L["Interface"] },
     { key = "chat",      label = L["Chat and alerts"] },
+    -- Every popup switch on one page (#612).
+    { key = "notifications", label = L["Notifications"] },
     { key = "modules",   label = L["Modules"] },
     { key = "rules",     label = L["Guild rules"] },
     { key = "data",      label = L["Data and support"] },
@@ -425,22 +427,18 @@ end
 ----------------------------------------------------------------------
 local PAGES = {}
 
-PAGES.profile = function(F)
-    F:Section(L["Your raid roles"])
-    local picker = GuildOS:CreateRolePicker(F.content)
-    F:Sync(function() if picker.refresh then picker.refresh() end end)   -- onboarding has a picker too
-    F:Row(picker, { h = 24, gap = 10 })
-    F:Note(L["Roles you're willing to play. Your guild's Raiders list picks this up automatically, so no officer has to set it."], { gap = 6 })
-
-    F:Section(L["Notices"])
-    F:Check(L["Show login digest"], L["What changed in the guild since your last login."],
-        function() return not (GuildOS.db.digest and GuildOS.db.digest.enabled == false) end,
-        function(checked)
-            GuildOS.db.digest = GuildOS.db.digest or {}
-            GuildOS.db.digest.enabled = checked
-        end)
-    F:Buttons({ { L["Show the digest now"], function() if GuildOS.Digest then GuildOS.Digest:Show() end end, w = 170 } },
-        { indent = NOTE_INDENT })
+-- Every popup switch, one page (#612): where they wait first, then each kind, then the Call to Arms.
+PAGES.notifications = function(F)
+    F:Section(L["In dungeons, raids and battlegrounds"])
+    F:Check(L["Hold popups until I leave"],
+        L["GuildOS popups wait while you are inside and open one at a time once you are out. The raid start prompt still opens."],
+        function() return GuildOS:InstanceQuietOn() end,
+        function(checked) GuildOS:SetInstanceQuietOn(checked) end)
+    -- The recruitment popup (officers' timer and members' auto recruit), per character, on by default.
+    F:Check(L["Keep recruitment quiet in dungeons, raids and battlegrounds"],
+        L["No recruitment popup while you are inside an instance. It comes back once you are out."],
+        function() return GuildOS:RecruitQuietInInstances() end,
+        function(checked) GuildOS:SetRecruitQuietInInstances(checked) end)
 
     -- The join, leave and alt popups (#539), each one switch for this character, on by default. The join and leave
     -- ones only ever open for officers; the alt one for everybody.
@@ -458,11 +456,36 @@ PAGES.profile = function(F)
             function(checked) GuildOS:SetPopupOn(kind, checked) end,
             { shown = kind ~= "alt" and officerOnly or nil })
     end
-    -- The recruitment popup (officers' timer and members' auto recruit), per character, on by default.
-    F:Check(L["Keep recruitment quiet in dungeons, raids and battlegrounds"],
-        L["No recruitment popup while you are inside an instance. It comes back once you are out."],
-        function() return GuildOS:RecruitQuietInInstances() end,
-        function(checked) GuildOS:SetRecruitQuietInInstances(checked) end)
+
+    -- The Call to Arms' own switches (the same ones as on its tab, Modules/CallToArms.lua).
+    local CTA = GuildOS.CallToArms
+    if CTA then
+        F:Section(L["Call to Arms"])
+        F:Check(L["Show popups"], L["Off: a call is a chat line."],
+            function() return CTA:PopupsOn() end,
+            function(checked) GuildOS:SetSetting("ctaPopups", checked and true or false) end)
+        F:Check(L["Quiet in instances and combat"], L["A chat line instead of the popup while you are inside or fighting."],
+            function() return CTA:QuietOn() end,
+            function(checked) GuildOS:SetSetting("ctaQuiet", checked and true or false) end)
+    end
+end
+
+PAGES.profile = function(F)
+    F:Section(L["Your raid roles"])
+    local picker = GuildOS:CreateRolePicker(F.content)
+    F:Sync(function() if picker.refresh then picker.refresh() end end)   -- onboarding has a picker too
+    F:Row(picker, { h = 24, gap = 10 })
+    F:Note(L["Roles you're willing to play. Your guild's Raiders list picks this up automatically, so no officer has to set it."], { gap = 6 })
+
+    F:Section(L["Notices"])
+    F:Check(L["Show login digest"], L["What changed in the guild since your last login."],
+        function() return not (GuildOS.db.digest and GuildOS.db.digest.enabled == false) end,
+        function(checked)
+            GuildOS.db.digest = GuildOS.db.digest or {}
+            GuildOS.db.digest.enabled = checked
+        end)
+    F:Buttons({ { L["Show the digest now"], function() if GuildOS.Digest then GuildOS.Digest:Show() end end, w = 170 } },
+        { indent = NOTE_INDENT })
 
     -- WoW: Forever's guild feed on guildos.me (issue #205), and the live guild map (#449): the member's own choice.
     if GuildOS.Journal or GuildOS.GuildMap or GuildOS.Family then F:Section(L["Privacy"]) end

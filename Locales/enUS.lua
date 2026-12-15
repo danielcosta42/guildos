@@ -3440,3 +3440,11 @@ L["Lower Blackrock Spire"] = "Lower Blackrock Spire"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Upper Blackrock Spire"
 L["UBRS"] = "UBRS"
+
+-- Notifications page and the popups held in instances (#612)
+L["Notifications"] = "Notifications"
+L["In dungeons, raids and battlegrounds"] = "In dungeons, raids and battlegrounds"
+L["Hold popups until I leave"] = "Hold popups until I leave"
+L["GuildOS popups wait while you are inside and open one at a time once you are out. The raid start prompt still opens."] = "GuildOS popups wait while you are inside and open one at a time once you are out. The raid start prompt still opens."
+L["Off: a call is a chat line."] = "Off: a call is a chat line."
+L["A chat line instead of the popup while you are inside or fighting."] = "A chat line instead of the popup while you are inside or fighting."

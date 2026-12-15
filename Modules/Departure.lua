@@ -17,7 +17,7 @@
 --     then warns on an invite and on a join as any ban does.
 -- Saving tells the other officers ("dh" on the audit domain, no free text in it): their window says "Handled by
 -- <officer>" and the happening leaves their list. A switch turns the popup off (Officers' Room › Safe list and
--- nicknames, Settings › Profile › Popups or /gos popups leave, per character since #539). Nothing here removes or
+-- nicknames, Settings › Notifications › Popups or /gos popups leave, per character since #539). Nothing here removes or
 -- bans anybody without the officer's click.
 --
 -- Welcome back: somebody the history knows as a former member joins: officers get a notice (date they left, days

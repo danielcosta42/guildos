@@ -5576,3 +5576,11 @@ L["Lower Blackrock Spire"] = "Cumbre de Roca Negra inferior"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Cumbre de Roca Negra superior"
 L["UBRS"] = "UBRS"
+
+-- Notifications page and the popups held in instances (#612)
+L["Notifications"] = "Notificaciones"
+L["In dungeons, raids and battlegrounds"] = "En mazmorras, bandas y campos de batalla"
+L["Hold popups until I leave"] = "Retener ventanas hasta que salga"
+L["GuildOS popups wait while you are inside and open one at a time once you are out. The raid start prompt still opens."] = "Las ventanas de GuildOS esperan mientras estás dentro y se abren de una en una al salir. El aviso de inicio de banda sigue abriéndose."
+L["Off: a call is a chat line."] = "Desactivado: una llamada es una línea de chat."
+L["A chat line instead of the popup while you are inside or fighting."] = "Una línea de chat en lugar de la ventana mientras estás dentro o en combate."

@@ -5455,3 +5455,11 @@ L["Lower Blackrock Spire"] = "黑石塔下層"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "黑石塔上層"
 L["UBRS"] = "UBRS"
+
+-- Notifications page and the popups held in instances (#612)
+L["Notifications"] = "通知"
+L["In dungeons, raids and battlegrounds"] = "在地城、團隊副本和戰場中"
+L["Hold popups until I leave"] = "離開前暫緩彈窗"
+L["GuildOS popups wait while you are inside and open one at a time once you are out. The raid start prompt still opens."] = "你在副本內時，GuildOS 彈窗會等待，離開後逐一彈出。團隊開始提示仍會彈出。"
+L["Off: a call is a chat line."] = "關閉：召集只顯示為一行聊天。"
+L["A chat line instead of the popup while you are inside or fighting."] = "在副本內或戰鬥中，用一行聊天代替彈窗。"
