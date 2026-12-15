@@ -102,9 +102,20 @@ Family.PENDING_TTL = 600    -- seconds a copy that could not be checked yet (ros
 Family.ONLINE_ASK = 20      -- seconds after an officer of ours comes online before asking (their addon loads first)
 Family.NOTICE_OK = { YOU_JOINED = true, YOU_CHANGED = true, YOU_LEFT = true, SUSPENDED = true, THROTTLED = true }
 Family.JOIN_REFUSED = { WRONG_PASSWORD = true, BANNED = true, INVALID_NAME = true, TOO_MANY_CHANNELS = true }
+Family.CHANNEL_CAP = 10     -- channels a character may be in: under it, a "too many channels" refusal is tried again
+Family.ECHO_WAIT  = 6       -- seconds a /g part we sent has to come back to us from the channel before it reads lost
+Family.ECHO_MAX   = 40      -- parts waiting for their echo at most
+Family.OLD_VERSION = "2.15.1"   -- clients older than this draw the shared /g in fewer chat addons (2.13.2, 2.15.1)
+-- Why a /g line of the family was not drawn here, or not delivered from here (the Family tab, /gos family status).
+Family.DROPS = { "code", "hidden", "ignored", "duplicate", "undrawn", "throttled", "lockdown", "unsent" }
 
-Family.stats = { sent = 0, unsent = 0, heard = 0, shown = 0, dropped = 0, withheld = 0, msgs = 0, msgDropped = 0 }
-Family.last = {}            -- [guild] = { t, who }: the last line heard of each guild this session
+Family.stats = { sent = 0, unsent = 0, heard = 0, shown = 0, dropped = 0, withheld = 0, msgs = 0, msgDropped = 0,
+                 drop = {}, echo = { sent = 0, confirmed = 0, lost = 0 } }
+for _, k in ipairs(Family.DROPS) do Family.stats.drop[k] = 0 end
+Family.last = {}            -- [guild] = { t, who }: the last line heard of each guild (db.familyLast keeps it, Family:LastHeard)
+Family.versions = {}        -- [speaker] = { v, g, t }: the version a "hi" said (2.16.15+), this session
+Family.versionsN = 0
+Family.pending = {}         -- /g parts sent and not echoed yet: { text, i, send, t }
 Family.heard = {}           -- [speaker] = { g = guild index, r = rank, t }: who said something on the channel
 Family.heardN = 0
 Family.handlers = {}
@@ -994,7 +1005,11 @@ function Family:_OnNotice(notice, channel)
     if base:lower() ~= name:lower() then return end
     -- Anything but a join, a change or a leave refuses what we send: our timer sends wait (#466).
     if notice == "THROTTLED" or not Family.NOTICE_OK[notice] then GuildOS.Compat.HoldChannel(name, clock()) end
-    if notice == "THROTTLED" then self._throttledAt = clock() return end
+    if notice == "THROTTLED" then
+        self._throttledAt = clock()
+        self:_Throttle()
+        return
+    end
     if notice == "YOU_JOINED" or notice == "YOU_CHANGED" or notice == "SUSPENDED" then self._joinError = nil return end
     if notice == "YOU_LEFT" then return end
     self:_Refuse(name, notice)
@@ -1009,6 +1024,17 @@ function Family:_Refuse(name, reason)
             and L["The family channel could not be joined: this character is in too many channels. Leave one and type /gos family join."]
             or L["The family channel refused this character. Type /gos family join to try again; if it stays, send /gos family status to the maintainer."]) .. "|r")
     end
+end
+
+-- A "too many channels" refusal holds while the character is in CHANNEL_CAP channels: once one is left (the channel
+-- list's update says so) it is lifted and the join tried again, with no /gos family join.
+function Family:_FreeSlot()
+    local e = self._joinError
+    if not (e and e.reason == "TOO_MANY_CHANNELS") then return false end
+    if #GuildOS.Compat.JoinedChannels() >= Family.CHANNEL_CAP then return false end
+    self._joinError, self._joinAt = nil, nil
+    if self._refusalSaid then self._refusalSaid.TOO_MANY_CHANNELS = nil end
+    return true
 end
 
 function Family:_OnSystem(msg)
@@ -1073,23 +1099,214 @@ function Family:Say(text, budget)
     local index = mine and self:ChannelIndex()
     if not index then return false end
     local most = budget and budget.left or Link.PartsPerPress()
-    if self:Throttled() then most = math.min(most, 1) end
+    if self:Throttled() or self:OnePerPress() then most = math.min(most, 1) end
     local ok, used = false, 0
-    for _, part in ipairs(Link.Split("G", Link.Code(mine), text, mine)) do
+    self._sendN = (self._sendN or 0) + 1
+    local send = self._sendN
+    for i, part in ipairs(Link.Split("G", Link.Code(mine), text, mine)) do
         if used >= most then
             self.stats.unsent = self.stats.unsent + 1
+            self:_Drop("unsent")
+        elseif GuildOS.Compat.InChatLockdown and GuildOS.Compat.InChatLockdown() then
+            used = used + 1
+            self.stats.unsent = self.stats.unsent + 1
+            self:_Drop("lockdown")   -- the game's own /g still went
         else
             used = used + 1
             if GuildOS.Compat.SendChannelMessage(part, index) then
                 ok = true
                 self.stats.sent = self.stats.sent + 1
+                self:_Await(part, i, send)
             else
-                self.stats.unsent = self.stats.unsent + 1   -- a lockdown: the game's own /g still went
+                self.stats.unsent = self.stats.unsent + 1
+                self:_Drop("unsent")
             end
         end
     end
     if budget then budget.left = math.max(0, budget.left - used) end
     return ok
+end
+
+----------------------------------------------------------------------
+-- What became of the shared /g: drops by reason, and our own parts' echo
+----------------------------------------------------------------------
+function Family:_Drop(reason)
+    local d = self.stats.drop
+    d[reason] = (d[reason] or 0) + 1
+end
+
+-- The player's /g goes in one channel line a key press: set by hand, or by the echo (a second part that never came
+-- back while the first did means the server takes one line a press on this client).
+function Family:OnePerPress()
+    local db = GuildOS.db
+    return db and type(db.familyPrefs) == "table" and db.familyPrefs.onePerPress == true or false
+end
+
+function Family:_SetOnePerPress(on)
+    local db = GuildOS.db
+    if not db then return end
+    db.familyPrefs = type(db.familyPrefs) == "table" and db.familyPrefs or {}
+    db.familyPrefs.onePerPress = on and true or nil
+end
+
+-- A part sent: it waits ECHO_WAIT seconds for the channel to give it back to us.
+function Family:_Await(part, i, send)
+    local P = Family.pending
+    if #P >= Family.ECHO_MAX then table.remove(P, 1) end
+    P[#P + 1] = { text = part, i = i, send = send, t = clock() }
+    self.stats.echo.sent = self.stats.echo.sent + 1
+    GuildOS.Compat.After(Family.ECHO_WAIT + 0.5, function() GuildOS:SafeCall(Family._Expire, Family) end)
+end
+
+-- Our own line came back from the channel: the part it is reached the others.
+function Family:_Echo(msg)
+    local P = Family.pending
+    for k = 1, #P do
+        if P[k].text == msg then
+            local e = table.remove(P, k)
+            self.stats.echo.confirmed = self.stats.echo.confirmed + 1
+            self._echoed = self._echoed or {}
+            self._echoed[e.send] = math.max(self._echoed[e.send] or 0, e.i)
+            return true
+        end
+    end
+    return false
+end
+
+-- The server said "throttled": the part sent last and not echoed is the one it dropped.
+function Family:_Throttle()
+    local P, t = Family.pending, clock()
+    for k = #P, 1, -1 do
+        if t - P[k].t <= 2 then
+            table.remove(P, k)
+            self:_Drop("throttled")
+            return true
+        end
+    end
+    return false
+end
+
+-- Parts past ECHO_WAIT with no echo read lost. A second part lost after its first came back: this client's key press
+-- carries one channel line, so the next /g goes in one (said once).
+function Family:_Expire(at)
+    local P, t = Family.pending, at or clock()
+    local k = 1
+    while k <= #P do
+        local e = P[k]
+        if t - e.t >= Family.ECHO_WAIT then
+            table.remove(P, k)
+            self.stats.echo.lost = self.stats.echo.lost + 1
+            if e.i >= 2 and self._echoed and (self._echoed[e.send] or 0) >= 1 and not self:OnePerPress() then
+                self:_SetOnePerPress(true)
+                GuildOS:Print("|cffFF9900" .. L["The second part of a long /g did not reach the family: from now on each /g goes to the family in one line."] .. "|r")
+            end
+        else
+            k = k + 1
+        end
+    end
+end
+
+-- The last /g heard from each family guild, kept across sessions (db.familyLast, one entry a guild of the family).
+function Family:_Heard(guild, who, t)
+    Family.last[guild] = { t = t, who = who }
+    local db = GuildOS.db
+    if not db then return end
+    local store = type(db.familyLast) == "table" and db.familyLast or {}
+    db.familyLast = store
+    store[guild] = { t = t, who = who }
+    local fam = self:Get()
+    if fam then
+        for g in pairs(store) do
+            if not Family.GuildOf(fam, g) then store[g] = nil end
+        end
+    end
+end
+
+function Family:LastHeard(guild)
+    local db = GuildOS.db
+    local e = db and type(db.familyLast) == "table" and db.familyLast[guild] or nil
+    if type(e) == "table" and tonumber(e.t) and type(e.who) == "string" then return e end
+    return Family.last[guild]
+end
+
+-- Who of each family guild is on the channel with Guild OS (heard this session), against who of OUR guild is online
+-- (the roster): { { guild, mine, onChannel, online, missing = { names } } }. The other guilds' online members are not
+-- known here: only who of them the channel heard.
+function Family:Coverage(roster)
+    local fam = self:Get()
+    if not fam then return {} end
+    local on = {}
+    for who, h in pairs(Family.heard) do
+        on[h.g] = on[h.g] or {}
+        on[h.g][who] = true
+    end
+    local me = link().Speaker(GuildOS.Compat.PlayerName() or "")
+    local out = {}
+    for _, g in ipairs(fam.guilds) do
+        local set = on[g.name] or {}
+        local row = { guild = g.name, mine = g.name == self._mineEntry or nil, onChannel = 0 }
+        if row.mine and self:ChannelIndex() and me ~= "" then set[me] = true end
+        for _ in pairs(set) do row.onChannel = row.onChannel + 1 end
+        if row.mine and type(roster) == "table" then
+            row.online, row.missing = 0, {}
+            for _, name in ipairs(roster) do
+                row.online = row.online + 1
+                if not set[name] then row.missing[#row.missing + 1] = name end
+            end
+            table.sort(row.missing)
+        end
+        out[#out + 1] = row
+    end
+    return out
+end
+
+-- Our guild's members online now, short names (the roster as the game holds it).
+function Family:OnlineRoster()
+    local out = {}
+    if not (GetNumGuildMembers and GetGuildRosterInfo) then return out end
+    local n = GetNumGuildMembers() or 0
+    for i = 1, n do
+        local name, _, _, _, _, _, _, _, online = GetGuildRosterInfo(i)
+        if online and type(name) == "string" and not GuildOS.Compat.IsSecret(name) then
+            out[#out + 1] = link().Speaker(name)
+        end
+    end
+    return out
+end
+
+-- Pure: the version a "hi" carries ("v:2.16.15", 2.16.15+), or nil. Older clients put none and skip the field.
+function Family.HiVersion(fields)
+    for i = 2, #(fields or {}) do
+        local v = type(fields[i]) == "string" and fields[i]:match("^v:([%d][%w%.%-]*)$")
+        if v and #v <= 24 then return v end
+    end
+    return nil
+end
+
+-- Pure: whether dotted version `a` is older than `b` (the numbers in order; a missing one is 0).
+function Family.Older(a, b)
+    local pa, pb = {}, {}
+    for n in tostring(a):gmatch("%d+") do pa[#pa + 1] = tonumber(n) end
+    for n in tostring(b):gmatch("%d+") do pb[#pb + 1] = tonumber(n) end
+    for i = 1, math.max(#pa, #pb) do
+        local x, y = pa[i] or 0, pb[i] or 0
+        if x ~= y then return x < y end
+    end
+    return false
+end
+
+-- Members heard on a version older than OLD_VERSION, or that said no version (older than 2.16.15): { { who, guild, v } }.
+function Family:Outdated()
+    local out = {}
+    for who, h in pairs(Family.heard) do
+        local e = Family.versions[who]
+        local v = e and e.v or nil
+        if not v or Family.Older(v, Family.OLD_VERSION) then
+            out[#out + 1] = { who = who, guild = h.g, v = v }
+        end
+    end
+    table.sort(out, function(a, b) return a.who < b.who end)
+    return out
 end
 
 -- The guild a family line came from, or nil: never ours (the game already drew our /g).
@@ -1104,7 +1321,10 @@ function Family:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseNa
     if not self:_Filter(chanBaseName) then return end
     if GuildOS.Compat.IsSecret(msg, author) or type(msg) ~= "string" or type(author) ~= "string" then return end
     local Link = link()
-    if Link.IsMe(author) then return end
+    if Link.IsMe(author) then
+        self:_Echo(msg)   -- our own /g back from the channel: it reached the others
+        return
+    end
     local job = Family.LineJob(msg)
     if job then return self:_OnAddon(job, author, true) end
     self.stats.heard = self.stats.heard + 1
@@ -1112,26 +1332,41 @@ function Family:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseNa
     local guild = kind == "G" and self:LineGuild(code, said)
     if not guild then
         self.stats.dropped = self.stats.dropped + 1
+        self:_Drop("code")
         return
     end
     local who = Link.Speaker(author)
-    Family.last[guild] = { t = now(), who = who }
-    if GuildOS.Compat.IsIgnored(author) then return end
+    self:_Heard(guild, who, now())
+    if GuildOS.Compat.IsIgnored(author) then
+        self:_Drop("ignored")
+        return
+    end
     if not self:Bridge() then
         self.stats.withheld = self.stats.withheld + 1
+        self:_Drop("hidden")
         return
     end
     if Family.Seen("fam", who, text, clock()) then
         self.stats.twice = (self.stats.twice or 0) + 1   -- drawn from the alliance's channel a moment ago
+        self:_Drop("duplicate")
         return
     end
-    self.stats.shown = self.stats.shown + 1
     local class
     if guid and GetPlayerInfoByGUID and not GuildOS.Compat.IsSecret(guid) then
         local _, c = GetPlayerInfoByGUID(guid)
         if type(c) == "string" and not GuildOS.Compat.IsSecret(c) then class = c end
     end
-    Link.DrawGuildLine(guild, author, text, class, lang, target, flags, lineID, guid)   -- where the player reads /g (#540)
+    -- Where the player reads /g (#540). None of the chat windows shows /g: the line is undrawn, said once.
+    local drawn = Link.DrawGuildLine(guild, author, text, class, lang, target, flags, lineID, guid)
+    if (tonumber(drawn) or 0) > 0 then
+        self.stats.shown = self.stats.shown + 1
+    else
+        self:_Drop("undrawn")
+        if not self._undrawnSaid then
+            self._undrawnSaid = true
+            GuildOS:Print("|cffFF9900" .. L["A family /g line could not be shown: no chat window here shows guild chat. Turn on Guild in a chat window's settings."] .. "|r")
+        end
+    end
     if GuildOS.GuildChat and GuildOS.GuildChat.AddAllied then
         GuildOS.GuildChat:AddAllied(guild, { n = who, m = text, c = class })
     end
@@ -1312,6 +1547,9 @@ function Family:SayHi(again)
     local fam = self:Get()
     if not fam or (self._hiSaid and not again) or not self:ChannelIndex() then return false end
     local fields = { (self:IsMain() and GuildOS:IsOfficer()) and tostring(self:MainOfficerMax()) or "-" }
+    -- The version, second (2.16.15+): an older client reads fields 2.. as "key@index" and skips this one.
+    local ver = type(GuildOS.VERSION) == "string" and GuildOS.VERSION:match("^[%d][%w%.%-]*$")
+    if ver and #ver <= 24 then fields[#fields + 1] = "v:" .. ver end
     local own, keys = self:SharedChars(), {}
     local mine = GuildOS:GetPlayerKey(GuildOS.Compat.PlayerName(), GuildOS:RealmName())
     for key in pairs(own) do keys[#keys + 1] = key end
@@ -1329,7 +1567,7 @@ end
 -- Pure on its arguments: the account a "hi" names, { [key] = guild name }, only when the sender is one of them.
 function Family.ReadAccount(fam, senderKey, fields)
     local out, has = {}, false
-    for i = 2, math.min(#(fields or {}), Family.ALT_MAX + 1) do
+    for i = 2, math.min(#(fields or {}), Family.ALT_MAX + 2) do   -- + the version (2.16.15+)
         local key, gi = tostring(fields[i]):match("^([^@]+)@(%d)$")
         local g = key and fam.guilds[tonumber(gi)]
         if g and #key <= 96 then
@@ -1341,9 +1579,18 @@ function Family.ReadAccount(fam, senderKey, fields)
     return has and out or nil
 end
 
-function Family:_OnHi(sender, _, _, fields)
+function Family:_OnHi(sender, guild, _, fields)
     local fam = self:Get()
     local db = GuildOS.db
+    local v = Family.HiVersion(fields)
+    if v then
+        local who = link().Speaker(sender)
+        if not Family.versions[who] then
+            if Family.versionsN >= Family.HEARD_MAX then Family.versions, Family.versionsN = {}, 0 end
+            Family.versionsN = Family.versionsN + 1
+        end
+        Family.versions[who] = { v = v, g = guild, t = now() }
+    end
     -- fields[1], the main officers' threshold a main's officer says, is read by nobody (MainOfficerMax): kept on the
     -- wire for the site's data or a check that can vouch for it.
     db.familyMainMax = nil
@@ -1829,8 +2076,13 @@ function Family:StatusReport(at)
     out[#out + 1] = string.format("family /g: %s · sent %d · unsent %d · heard %d · shown %d · dropped %d · hidden %d"
         .. " · messages sent %d, dropped %d · main officers 0-%d", self:Bridge() and "shown" or "hidden", s.sent,
         s.unsent, s.heard, s.shown, s.dropped, s.withheld, s.msgs, s.msgDropped, self:MainOfficerMax())
+    local d, parts = s.drop, {}
+    for _, k in ipairs(Family.DROPS) do parts[#parts + 1] = k .. " " .. (d[k] or 0) end
+    out[#out + 1] = "not shown / not delivered: " .. table.concat(parts, " · ")
+    out[#out + 1] = string.format("your /g echo: sent %d · confirmed %d · lost %d%s", s.echo.sent, s.echo.confirmed,
+        s.echo.lost, self:OnePerPress() and " · one line a key press" or "")
     for _, g in ipairs(fam.guilds) do
-        local last = Family.last[g.name]
+        local last = self:LastHeard(g.name)
         if g.name ~= self._mineEntry then
             out[#out + 1] = "  " .. g.name .. ": " .. (last and string.format("last /g %ds ago from %s", at - last.t, last.who)
                 or "not heard this session") .. (g.main and "" or (fam.ranks[g.name] and " · ranks mapped" or " · no ranks"))
@@ -1951,7 +2203,10 @@ function Family:Initialize()
         elseif event == "GUILD_ROSTER_UPDATE" then
             GuildOS:Coalesce("family.roster", Family.UI_GAP, function() GuildOS:SafeCall(Family._OnRoster, Family) end)
         elseif event == "CHANNEL_UI_UPDATE" then
-            GuildOS:Coalesce("family.join", Family.UI_GAP, function() GuildOS:SafeCall(Family.EnsureJoined, Family) end)
+            GuildOS:Coalesce("family.join", Family.UI_GAP, function()
+                GuildOS:SafeCall(Family._FreeSlot, Family)
+                GuildOS:SafeCall(Family.EnsureJoined, Family)
+            end)
         elseif not Family._started then
             Family._started = true
             for _, delay in ipairs({ 4, 10, 20 }) do
