@@ -71,8 +71,9 @@ def step(job, name):
 
 # ── beta.yml: a beta tag, a pre-release, nothing else ────────────────────
 beta_text, beta = workflow("beta.yml")
-check(set(beta["on"]) == {"push"} and set(beta["on"]["push"]) == {"tags"},
-      "the beta workflow runs on pushed tags only: no branches, pull requests or manual dispatch")
+check(set(beta["on"]) == {"push", "workflow_dispatch"} and set(beta["on"]["push"]) == {"tags"}
+      and beta["on"]["workflow_dispatch"] is None,
+      "the beta workflow runs on pushed tags and on release.yml's dispatch (no inputs): no branches or pull requests")
 tags = beta["on"]["push"]["tags"]
 check(tags == ["v*.*.*-beta.*"], "and only on vX.Y.Z-beta.N tags")
 for ref in ("v0.54.0-beta.1", "v1.0.0-beta.12"):
@@ -85,7 +86,9 @@ check(list(beta["jobs"]) == ["beta"], "one job")
 job = beta["jobs"]["beta"]
 check("permissions" not in job, "which does not widen its permissions")
 check(set(beta) == {"name", "on", "permissions", "jobs"}, "the workflow sets nothing else at its top level")
-check(set(job) == {"name", "runs-on", "steps"}, "the job has no condition, environment or permissions of its own")
+check(set(job) == {"name", "if", "runs-on", "steps"}, "the job has no environment or permissions of its own")
+check(job["if"] == "startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-beta.')",
+      "and builds only on a beta tag, so a dispatch on main or a stable tag makes nothing")
 check([s.get("name") for s in job["steps"]] == ["Checkout", "Stamp the beta version",
       "Package without uploading anywhere", "Create the GitHub pre-release"],
       "the steps run in this order: checkout, stamp, package, release")
@@ -217,25 +220,47 @@ for line in ("## Interface: 20506", "## Interface: 20506, 16000", "## Interface:
     done, _, _ = run_stamp("v0.54.0-beta.1", toc_before.replace(INTERFACES, line, 1))
     check(done.returncode != 0, "a committed %r fails the stamp step instead of shipping without 16001" % line)
 
-# ── The store flow stays as it was ──────────────────────────────────────
+# ── The store flow: Mondays, or a hotfix (issue #600) ───────────────────
 rel_text, rel = workflow("release.yml")
-check(set(rel["on"]) == {"push", "pull_request"} and set(rel["on"]["push"]) == {"branches"}
-      and rel["on"]["push"]["branches"] == ["main"], "release.yml runs on main and pull requests, never on a tag")
+check(set(rel["on"]) == {"push", "pull_request", "schedule", "workflow_dispatch"}
+      and set(rel["on"]["push"]) == {"branches"} and rel["on"]["push"]["branches"] == ["main"],
+      "release.yml runs on main, pull requests, its schedule and dispatch, never on a tag")
+check(rel["on"]["schedule"] == [{"cron": "0 15 * * 1"}], "the schedule is Monday, 12:00 in Brasília")
+check(set(rel["on"]["workflow_dispatch"]["inputs"]) == {"hotfix_reason"}, "a dispatch takes the hotfix reason")
+rjobs = rel["jobs"]
+check(list(rjobs) == ["lint", "plan", "beta", "release"], "lint, then the plan, then a beta or a stable release")
+check(rjobs["plan"]["needs"] == "lint" and "pull_request" in rjobs["plan"]["if"],
+      "nothing is planned before lint passes, nor for a pull request")
+check(rjobs["beta"]["needs"] == "plan" and rjobs["beta"]["if"] == "needs.plan.outputs.channel == 'beta'",
+      "the beta job runs only when the plan says beta")
+check(rjobs["release"]["needs"] == "plan" and rjobs["release"]["if"] == "needs.plan.outputs.channel == 'stable'",
+      "and the stable release, which dispatches publish.yml, only when it says stable")
+beta_job_text = yaml.safe_dump(rjobs["beta"])
+for forbidden in ("git push origin main", "CF_API_KEY", "WAGO_API_TOKEN", "CHANGELOG", "version.outputs"):
+    check(forbidden not in beta_job_text, "the beta job never touches %r" % forbidden)
+beta_dispatch = step(rjobs["beta"], "Trigger the beta workflows")
+check(beta_dispatch and "for (const workflow_id of ['beta.yml', 'publish.yml'])" in beta_dispatch["with"]["script"]
+      and "ref: '${{ steps.tag.outputs.tag }}'" in beta_dispatch["with"]["script"]
+      and "release_plan.py beta" in beta_job_text,
+      "it tags the next beta and dispatches, on that tag, beta.yml and publish.yml (the stores' beta channel)")
+check("release_plan.py version" in yaml.safe_dump(rjobs["release"]), "the stable bump comes from tools/release_plan.py")
 patterns = re.findall(r"grep -E '(\^v\[0-9\]\+[^']*)'", rel_text)
-check(len(patterns) == 2, "release.yml reads the latest tag in two places: the version bump and the changelog")
+check(len(patterns) == 1, "release.yml reads the latest tag itself once more: for the changelog")
 for p in patterns:
     check(re.match(p, "v0.54.0") and not re.match(p, "v0.54.0-beta.1"),
           "each of them sees store tags and skips beta tags (%s)" % p)
 latest = re.findall(r"LATEST=(\S.*)", rel_text)
-check(len(latest) == 3, "release.yml sets the latest tag in three places: two lookups and the fallback")
+check(len(latest) == 1, "release.yml sets the latest tag in one place, the changelog's lookup")
 for value in latest:
     value = value.strip()
     if value.startswith("$("):
         check("grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$'" in value, "every latest-tag lookup skips beta tags: %s" % value)
     else:
         check(re.fullmatch(r'"v\d+\.\d+\.\d+"', value) is not None, "and the fallback is a store version: %s" % value)
-check(rel_text.count("createWorkflowDispatch") == 1 and "ref: 'v${{ steps.version.outputs.next }}'" in rel_text,
-      "release.yml dispatches publish.yml only for the store tag it just made")
+stable_job_text = rel_text.split("\n  release:\n", 1)[1]
+check(rel_text.count("workflow_id: 'publish.yml'") == 1 and stable_job_text.count("createWorkflowDispatch") == 1
+      and "ref: 'v${{ steps.version.outputs.next }}'" in stable_job_text and "publish.yml" in stable_job_text,
+      "release.yml dispatches publish.yml only from the stable job, for the store tag it just made")
 pub_text, pub = workflow("publish.yml")
 check(set(pub["on"]) == {"workflow_dispatch"}, "publish.yml runs only when dispatched")
 pub_steps = pub["jobs"]["publish"]["steps"]
@@ -254,15 +279,57 @@ check(pub_steps[0].get("with", {}).get("persist-credentials") is False,
 # store job, which is what actually ships the addon, is checked to be exactly what it was.
 store = pub["jobs"]["publish"]
 check(list(pub["jobs"]) == ["publish", "github-release"], "publish.yml is the store job and the GitHub Release job")
-check([s.get("name") for s in store["steps"]] == ["Checkout", "Package and publish to CurseForge & Wago"],
-      "the store job is the two steps it always was")
+check([s.get("name") for s in store["steps"]] == ["Checkout", "Stamp the beta version",
+                                                 "Package and publish to CurseForge & Wago"],
+      "the store job is the two steps it always was, with the beta stamp between them")
 check(set(store) == {"name", "runs-on", "steps"}, "with no permissions, condition or dependency added to it")
-for s, keys in zip(store["steps"], ({"name", "uses", "with"}, {"name", "uses", "with", "env"})):
+pub_stamp = store["steps"][1]
+check(set(pub_stamp) == {"name", "if", "run"} and pub_stamp["if"] == "contains(github.ref_name, '-beta.')",
+      "the stamp runs only for a beta tag, so a stable upload is exactly what it was")
+for s, keys in zip([store["steps"][0], store["steps"][2]], ({"name", "uses", "with"}, {"name", "uses", "with", "env"})):
     check(set(s) == keys, "step %r keeps its keys: a continue-on-error would call a failed upload a success" % s.get("name"))
 check(set(pub) == {"name", "on", "jobs"}, "and no token widened over the whole workflow")
 check(pub_packager[0].get("env") == {"CF_API_KEY": "${{ secrets.CF_API_KEY }}",
                                      "WAGO_API_TOKEN": "${{ secrets.WAGO_API_TOKEN }}"},
       "its upload is given the store keys it always had")
+
+
+
+def run_pub_stamp(tag):
+    """publish.yml's beta stamp under bash, in a git repository with a stable tag and a fix after it."""
+    work = tempfile.mkdtemp(prefix="guildos-pubstamp-")
+    try:
+        os.makedirs(os.path.join(work, "Core"))
+        os.makedirs(os.path.join(work, "tools"))
+        for rel, text in (("GuildOS.toc", toc_before), (os.path.join("Core", "Config.lua"), config_before),
+                          ("RELEASE_NOTES.md", "the last stable release's notes\n"),
+                          (os.path.join("tools", "changelog_entry.py"), read("tools", "changelog_entry.py"))):
+            with open(os.path.join(work, rel), "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(text)
+        ident = ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"]
+        for args in (["init", "-q"], ["add", "-A"], ident + ["commit", "-q", "-m", "fix: before"], ["tag", "v1.0.0"],
+                     ident + ["commit", "-q", "--allow-empty", "-m", "fix: the crash on login"]):
+            check(subprocess.run([git] + args, cwd=work, capture_output=True).returncode == 0,
+                  "the temporary repository builds: git %s" % " ".join(args))
+        done = subprocess.run([bash, "-e", "-c", pub_stamp["run"]], cwd=work,
+                              env=dict(os.environ, GITHUB_REF_NAME=tag), capture_output=True, text=True)
+        out = {}
+        for rel in ("GuildOS.toc", os.path.join("Core", "Config.lua"), "RELEASE_NOTES.md"):
+            with open(os.path.join(work, rel), encoding="utf-8") as fh:
+                out[rel] = fh.read()
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return done, out
+
+
+done, out = run_pub_stamp("v1.0.1-beta.3")
+check(done.returncode == 0, "publish.yml's beta stamp runs cleanly: %s" % done.stderr.strip())
+check("## Version: 1.0.1-beta.3" in out["GuildOS.toc"] and out["GuildOS.toc"].split("\n", 1)[0] == INTERFACES,
+      "the store's beta file carries the beta's version and the committed interfaces")
+check('"1.0.1-beta.3"' in out[os.path.join("Core", "Config.lua")], "and so does GuildOS.VERSION")
+check("the crash on login" in out["RELEASE_NOTES.md"] and "last stable" not in out["RELEASE_NOTES.md"]
+      and "before" not in out["RELEASE_NOTES.md"],
+      "and its notes are what changed since the last stable release: %r" % out["RELEASE_NOTES.md"])
 
 ghjob = pub["jobs"]["github-release"]
 check(ghjob.get("needs") == "publish", "the GitHub Release starts after the stores, never beside them")
