@@ -5465,6 +5465,9 @@ L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "검은바위 첨탑 상층"
 L["UBRS"] = "UBRS"
 
+-- UI/FeaturePanels.lua, UI/BulkPanel.lua (#597)
+L["No raid recorded here yet. GuildOS records each raid you enter with the guild."] = "아직 기록된 공격대가 없습니다. GuildOS는 길드와 함께 입장하는 모든 공격대를 기록합니다."
+L["Undo"] = "실행 취소"
 -- Modules/Absences.lua, UI/AbsencesPanel.lua (guildos-web#1400)
 L["Away until %s"] = "%s까지 자리 비움"
 L["%s is away until %s: never removed or demoted while the absence runs."] = "%s님은 %s까지 자리 비움: 부재 중에는 절대 추방되거나 강등되지 않습니다."

@@ -938,6 +938,7 @@ local function BuildBanSub(panel)
     UI:SetButtonVariant(banBtn, "primary")
     banBtn:SetWidth(math.ceil(banBtn.label:GetStringWidth() or 60) + 24)
     formCard:Field(L["Temporary"] .. " (" .. L["days"] .. ")", daysBox, { w = 160, button = banBtn })
+    local banResult = formCard:Status()   -- the ban's result, under the button that made it (#597)
 
     local function doAdd()
         local n = strtrim(nameBox:GetText())
@@ -945,13 +946,15 @@ local function BuildBanSub(panel)
         local raw = strtrim(daysBox:GetText() or "")
         local d = tonumber(raw)
         if raw ~= "" and (not d or d < 0) then
-            GuildOS:Print(L["Enter a positive number of days for a temporary ban."])
+            banResult:Fail(L["Enter a positive number of days for a temporary ban."])
             return
         end
         if d and d > 0 then
-            GuildOS.BanList:Add(n, reasonBox:GetText(), d * 86400)
-        else
-            GuildOS.BanList:Add(n, reasonBox:GetText())
+            if GuildOS.BanList:Add(n, reasonBox:GetText(), d * 86400) then
+                banResult:Ok(L["Temp-banned "] .. n .. " (" .. d .. L[" days)"])
+            end
+        elseif GuildOS.BanList:Add(n, reasonBox:GetText()) then
+            banResult:Ok(L["Banned "] .. n)
         end
         nameBox:SetText(""); reasonBox:SetText(""); daysBox:SetText("")
         nameBox:ClearFocus(); reasonBox:ClearFocus(); daysBox:ClearFocus()
@@ -1432,6 +1435,8 @@ local function BuildPresetsSub(panel)
     local newBtn = UI:CreateButton(card, L["+ New"], 80, 24)
     newBtn:SetWidth(math.ceil(newBtn.label:GetStringWidth() or 40) + 24)
     card:Flow({ newBtn })
+    -- Apply's and Stop's result (#597), over the presets.
+    local presetResult = card:Status()
     local listHolder = card:Body(ROW_H * 4, { gap = 10 })
     local _, content = MakeScrollList(listHolder, "GuildOSMgmtPresetsScroll")
 
@@ -1629,9 +1634,10 @@ local function BuildPresetsSub(panel)
             applyBtn:SetPoint("TOPRIGHT", -8, cy)
             if busy then applyBtn:Disable() else applyBtn:Enable() end
             applyBtn:SetScript("OnClick", function()
-                if not GuildOS:IsOfficer() then GuildOS:Print(L["Officers only."]) return end
+                if not GuildOS:IsOfficer() then presetResult:Fail(L["Officers only."]) return end
                 local live = MP:GetMatches(preset)
-                if #live == 0 then GuildOS:Print(L["No members match this preset."]) return end
+                if #live == 0 then presetResult:Fail(L["No members match this preset."]) return end
+                presetResult:Clear()
                 GuildOS:ShowDialog("GUILDOS_MODPRESET_APPLY", presetApplyText(preset, live), nil,
                     { preset = preset, matches = live })
             end)
@@ -1687,7 +1693,7 @@ local function BuildPresetsSub(panel)
                 closeBtn:ClearAllPoints()
                 closeBtn:SetPoint("BOTTOMLEFT", 8, 7)
                 closeBtn:SetScript("OnClick", function() BA:Stop() end)
-                stopBtn:SetScript("OnClick", function() BA:Stop() GuildOS:Print(L["Bulk action stopped."]) end)
+                stopBtn:SetScript("OnClick", function() BA:Stop() presetResult:Say(L["Bulk action stopped."]) end)
                 local BN = GuildOS.BulkNext
                 if item then
                     local q = BA:Queue()

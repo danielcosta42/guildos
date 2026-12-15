@@ -454,6 +454,43 @@ function Card:Note(text, opts)
     return fs
 end
 
+-- The card's result line (#597, UI:CreateStatusLine): a row only while it shows, the board laid out again as
+-- it comes and goes. opts.gap, opts.indent. Returns the line (line:Ok, line:Fail, line:Clear).
+function Card:Status(opts)
+    opts = opts or {}
+    local line = UI:CreateStatusLine(self, opts.size)
+    local card = self
+    -- A success's way back (line:Ok's `act`, "Undo"): a quiet button at the line's right, for as long as it shows.
+    local actBtn
+    line.onChange = function()
+        if line.act and not actBtn then actBtn = Forms:SmallButton(card, "", "ghost") end
+        if actBtn then
+            actBtn:SetShown(line.act ~= nil)
+            if line.act then
+                actBtn.label:SetText(line.act[1] or "")
+                actBtn:SetWidth(math.ceil(num(actBtn.label:GetStringWidth(), 30)) + 16)
+                local fn = line.act[2]
+                actBtn:SetScript("OnClick", function() line:Clear(); if fn then fn() end end)
+            end
+        end
+        if card.board and card.board.width then card.board:Layout() end
+    end
+    self:Add(line, { gap = opts.gap, indent = opts.indent, shown = function() return line:Active() end,
+        place = function(_, w)
+            local bw = (line.act and actBtn) and (num(actBtn:GetWidth(), 40) + SP.UNIT * 2) or 0
+            line:SetWidth(math.max(1, w - bw))
+            local h = textHeight(line)
+            if bw > 0 then
+                actBtn:ClearAllPoints()
+                actBtn:SetPoint("LEFT", line, "RIGHT", SP.UNIT * 2, 0)
+                h = math.max(h, SP.HIT)
+            end
+            return h
+        end })
+    line.actButton = function() return actBtn end
+    return line
+end
+
 -- A frame that fills its row's width, `h` tall (more when it is the card's fill row: opts.fill). The body
 -- of a list: place a scroll frame or rows in it by its anchors. Returns the frame.
 function Card:Body(h, opts)

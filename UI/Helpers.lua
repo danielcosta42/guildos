@@ -619,6 +619,83 @@ function Helpers:CreateEmptyState(parent, glyph, width)
     return es
 end
 
+-- The result of an action, on the card where it was clicked (#597): the chat line stays as the history, and
+-- this says it where the player looks. line:Ok(text) prints `text` and shows it in green, gone after
+-- STATUS_OK_SECONDS; line:Fail(text) prints it and shows it in red until the next result or line:Clear().
+-- line:Active() says whether it shows; line.onChange(line), when set, runs on each change (a board lays out).
+-- `quiet` on Ok or Fail: shown, not printed (a result the chat already has). line:Say(text): neutral, soft ink.
+-- `act` on Ok, { text, onClick }: the way back (ui-ux-pro-max `undo-support`), kept until the next result or
+-- Clear, never on a timer: line.act;
+-- card:Status() draws it as a button beside the text. A text only: it never takes the
+-- focus (ui-ux-pro-max `toast-accessibility`), and a red one stays (`persistent-errors`).
+local STATUS_OK_SECONDS = 4
+Helpers.STATUS_OK_SECONDS = STATUS_OK_SECONDS
+-- Never the colour alone (ui-ux-pro-max `color-not-decorative-only`): a tick or a cross before the text.
+local STATUS_ICON = { ok = "|TInterface\\RAIDFRAME\\ReadyCheck-Ready:12:12|t ",
+    bad = "|TInterface\\RAIDFRAME\\ReadyCheck-NotReady:12:12|t ", mute = "" }
+Helpers.STATUS_ICON = STATUS_ICON
+function Helpers:CreateStatusLine(parent, size)
+    local line = self:CreateText(parent, "", size or SP.META)
+    line:SetJustifyH("LEFT")
+    line:SetWordWrap(true)
+    line:Hide()
+    line.gen = 0
+    local function changed(self)
+        if self.onChange then GuildOS:SafeCall(self.onChange, self) end
+    end
+    local function show(self, text, kind, quiet, act)
+        text = tostring(text or "")
+        if not quiet then GuildOS:Print(text) end
+        self.gen = self.gen + 1
+        self.kind = kind
+        self.act = act
+        self:SetTextColor(Helpers:InkFor(self, "status", kind))
+        self:SetText(STATUS_ICON[kind] .. (Helpers:OnPaper(self) and Helpers:PaperText(text, "paper") or text))
+        self:Show()
+        changed(self)
+    end
+    local function fade(self)
+        local gen = self.gen
+        GuildOS.Compat.After(STATUS_OK_SECONDS, function()
+            if self.gen == gen then self:Clear() end
+        end)
+    end
+    function line:Ok(text, quiet, act)
+        show(self, text, "ok", quiet, act)
+        -- One that carries a way back never goes on a timer (WCAG 2.2.1): the next result or Clear ends it.
+        if not act then fade(self) end
+    end
+    -- Neither a success nor an error (a queue stopped): the soft ink, no icon, gone as a success is.
+    function line:Say(text, quiet)
+        show(self, text, "mute", quiet)
+        fade(self)
+    end
+    function line:Fail(text, quiet)
+        show(self, text, "bad", quiet)
+    end
+    function line:Clear()
+        self.gen = self.gen + 1
+        if self.kind == nil then return end
+        self.kind, self.act = nil, nil
+        self:SetText("")
+        self:Hide()
+        changed(self)
+    end
+    function line:Active()
+        return self.kind ~= nil
+    end
+    return line
+end
+
+-- "x of y" as the roster says how many its filters leave (#597): `shown` in the strong ink, of `total`. The one
+-- way a filtered list counts. `surface`: the frame it is drawn on (the paper's ink or the wood's).
+function Helpers:CountOf(shown, total, surface)
+    local c = (surface and Helpers:OnPaper(surface)) and C.paperInk or { r = 0.965, g = 0.914, b = 0.812 }
+    local hex = string.format("|cff%02x%02x%02x", math.floor(c.r * 255 + 0.5), math.floor(c.g * 255 + 0.5),
+        math.floor(c.b * 255 + 0.5))
+    return string.format(GuildOS.L["%s of %d"], hex .. tostring(tonumber(shown) or 0) .. "|r", tonumber(total) or 0)
+end
+
 -- A red count (the Officers' Room's, an entry's): a small pill, hidden at zero. count:SetCount(n).
 function Helpers:CreateCount(parent)
     local f = CreateFrame("Frame", nil, parent)

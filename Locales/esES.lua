@@ -5586,6 +5586,9 @@ L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Cumbre de Roca Negra superior"
 L["UBRS"] = "UBRS"
 
+-- UI/FeaturePanels.lua, UI/BulkPanel.lua (#597)
+L["No raid recorded here yet. GuildOS records each raid you enter with the guild."] = "Aún no hay ninguna banda registrada aquí. GuildOS registra cada banda en la que entras con la hermandad."
+L["Undo"] = "Deshacer"
 -- Modules/Absences.lua, UI/AbsencesPanel.lua (guildos-web#1400)
 L["Away until %s"] = "Ausente hasta el %s"
 L["%s is away until %s: never removed or demoted while the absence runs."] = "%s está ausente hasta el %s: nunca se le expulsa ni degrada mientras dure la ausencia."

@@ -862,6 +862,8 @@ UI: `UI/RemindPanel.lua` — `GuildOS:BuildRemindSub(panel)`. Store: `GuildOS.db
 | `UI:CreateIcon(parent, size, iconPath)` | Bordered icon frame with inner texture |
 | `UI:SetIconQuality(iconFrame, quality)` | Sets icon border color to quality color |
 | `UI:CreateProgressBar(parent, width, height, ramp)` | Progress bar with frame:SetProgress(value) method. `textSoft` while in progress, ok when complete; `ramp = true` for scores that can be bad (ok ≥80%, warn ≥60%, danger below) |
+| `UI:CreateStatusLine(parent, size)` | #597: an action's result where it was clicked. `line:Ok(text, quiet)` prints it and shows it green for `UI.STATUS_OK_SECONDS` (4); `line:Fail(text, quiet)` prints it and shows it red until the next result; `line:Clear()`, `line:Active()`, `line.onChange(line)`. `quiet`: shown, not printed. On a card, `card:Status()` (UI/Forms.lua) adds it as a row only while it shows |
+| `UI:CountOf(shown, total, surface)` | #597: "x of y" as the roster counts a filtered list (`L["%s of %d"]`, `shown` in the strong ink of `surface`'s wood or paper). Every filtered list's count |
 
 ---
 

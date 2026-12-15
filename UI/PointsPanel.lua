@@ -349,8 +349,10 @@ function GuildOS:BuildLootAccounts(panel)
         return row
     end
 
-    local empty = UI:CreateText(standChild, "", 12, C.paperSoft.r, C.paperSoft.g, C.paperSoft.b)
-    empty:SetPoint("TOPLEFT", 4, -4)
+    -- No balance to list (#597): the standard empty state, centred under the header.
+    local empty = UI:CreateEmptyState(body, "0", 380)
+    empty:SetPoint("TOP", standScroll, "TOP", 0, -UI.SP.SECTION)
+    empty:Hide()
     local logEmpty = UI:CreateText(logChild, L["No history."], 12, C.paperSoft.r, C.paperSoft.g, C.paperSoft.b)
     logEmpty:SetPoint("TOPLEFT", 4, -4)
 
@@ -431,7 +433,7 @@ function GuildOS:BuildLootAccounts(panel)
             cfg.bossAward or 0, cfg.decayPct or 0, cfg.autoAward and L["on"] or L["off"]))
 
         if settingsOpen then
-            standScroll:Hide(); standHead:Hide()
+            standScroll:Hide(); standHead:Hide(); empty:Hide()
             setScroll:Show()
             drawSettings()
             return
@@ -508,8 +510,11 @@ function GuildOS:BuildLootAccounts(panel)
             row.cells.rank:SetTextColor(C.paperSoft.r, C.paperSoft.g, C.paperSoft.b)
         end
         for i = #list + 1, #standRows do standRows[i]:Hide() end
-        empty:SetText(account and L["Nobody on this account yet."] or L["No points recorded yet."])
         empty:SetShown(#list == 0)
+        if #list == 0 then
+            empty:SetWidth(math.max(200, math.min(380, standW - 8)))
+            empty:Set(account and L["Nobody on this account yet."] or L["No points recorded yet."])
+        end
         standChild:SetHeight(math.max(1, #list * ROW_H))
 
         if withLog then
