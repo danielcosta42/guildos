@@ -103,6 +103,7 @@ Nobody pastes anything.
    - "Online now" comes from the live in-game presence (the mesh and the channel), as a best effort, and
      says so.
    - Members who opted out (`optedOut`) are left out. Nobody's Discord appears.
+   - "Show Offline" unchecked hides the allied members not online now, as it does the guild's (#631).
 3. **Raids open to the alliance.** These already exist on the site (`Raid.allianceOpen`). `GOSALLY1` carries
    the open raids of the allied guilds: when, where, who leads and how many are going.
    - They show in the Salão's notice board and in Raids › Calendar.

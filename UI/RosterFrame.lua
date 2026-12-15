@@ -1738,10 +1738,10 @@ function GuildOS:CreateRosterPanel(parent, host)
         self.tipIndex = tipIndex
 
         -- From the alliance: the directory's rows instead of the guild's, read-only (AlliedEntries). Only the
-        -- search and the class filter them: the rest are the guild's.
+        -- search, the class and Show Offline filter them: the rest are the guild's.
         local allied = self.segment == "allied"
         if allied then
-            for _, entry in ipairs(UI.AlliedEntries(filter, levelMatch, self.classFilter)) do
+            for _, entry in ipairs(UI.AlliedEntries(filter, levelMatch, self.classFilter, not showOffline)) do
                 members[#members + 1] = entry
             end
         end
@@ -2256,10 +2256,11 @@ end
 ----------------------------------------------------------------------
 -- From the alliance (alianca.md §3.2): the allied guilds' members as rows of the Members table, read-only.
 -- `rank` is the member's guild, `isOnline` the best effort of the alliance channel (Alliance:OnlineNow).
--- The search, a level query and the class chip filter them as they do the guild's.
+-- The search, a level query, the class chip and Show Offline (`onlineOnly`) filter them as they do the
+-- guild's: unchecked, the members the alliance channel has not heard from stay out.
 ----------------------------------------------------------------------
 local ROLE_LABEL = { TANK = "Tank", HEALER = "Healer", DPS = "DPS" }
-function UI.AlliedEntries(filter, levelMatch, classFilter)
+function UI.AlliedEntries(filter, levelMatch, classFilter, onlineOnly)
     local out = {}
     local A = GuildOS.Alliance
     if not A then return out end
@@ -2270,6 +2271,7 @@ function UI.AlliedEntries(filter, levelMatch, classFilter)
             local classDisplay = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[m.class]) or m.class
             local short = m.name:match("^([^-]+)") or m.name
             local pass = not classFilter or m.class == classFilter
+            if pass and onlineOnly and not onNow[short:lower()] then pass = false end
             if pass and filter ~= "" then
                 if levelMatch then
                     pass = levelMatch(m.level or 0)

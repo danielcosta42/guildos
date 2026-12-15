@@ -206,6 +206,8 @@ function GuildOS:BuildLootAccounts(panel)
                 amountBox:SetText(""); noteBox:SetText(""); nameBox:ClearFocus()
             elseif why == "name" then
                 status:SetText("|cffFF4444" .. L["Type who first."] .. "|r")
+            elseif why == "badname" then
+                status:SetText("|cffFF4444" .. L["Type one player's name. For the whole raid, use Award Raid."] .. "|r")
             elseif why == "amount" then
                 status:SetText("|cffFF4444" .. L["Type how many points."] .. "|r")
             elseif why == "floor" then

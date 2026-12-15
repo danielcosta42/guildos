@@ -171,6 +171,9 @@ The Officers' Room groups:
 - **The mark follows the screen.** When a screen shows another sub-tab itself, the room marks and remembers
   that entry (`OnSubChanged`). Examples: Bank's right-click opens Requests; the Rule page's link opens
   Accounts.
+- **Accounts takes one player's name.** "Who" refuses what no WoW name can be ("*", "?", "@raid"…) and
+  points to Award Raid for the whole raid. A "*" standing saved by 2.16.14 or sent by an older client is
+  dropped from the standings and never reaches the site (#630, `Points.IsName`, tools/points-names.lua).
 - **A deep link to a refused sub-tab falls back to the default.** A member's `/gos open raids cores`, or a
   link to an absent module's page, lands on the screen's default sub-tab instead of opening nothing.
 - **A feature opened by name alone** lands on the sub-tab it opened on before (`UI.ROOM_PREFERRED`):

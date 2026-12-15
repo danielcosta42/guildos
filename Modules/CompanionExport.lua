@@ -786,12 +786,14 @@ local function pointsPool(core, tag, pool)
         local ts = tonumber(e.ts) or 0
         if ts > at then at = ts end
     end
+    local P = GuildOS.Points
     for key, s in pairs(pool.standings or {}) do
         if #standings >= BOOK_MAX.standings then break end
-        standings[#standings + 1] = {
+        -- A key no player has (a "*" typed as everyone, 2.16.14) never reaches the site.
+        if not (P and P.IsName) or P.IsName(key) then standings[#standings + 1] = {
             key = key, name = s.name or key, class = s.class or "",
             current = tonumber(s.current) or 0, earned = tonumber(s.earned) or 0, spent = tonumber(s.spent) or 0,
-        }
+        } end
     end
     table.sort(standings, function(a, b) return a.key < b.key end)
     return { core = core, tag = tag, mode = pool.mode or "dkp", at = math.floor(at), standings = standings }
