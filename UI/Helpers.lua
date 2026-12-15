@@ -623,9 +623,14 @@ end
 -- this says it where the player looks. line:Ok(text) prints `text` and shows it in green, gone after
 -- STATUS_OK_SECONDS; line:Fail(text) prints it and shows it in red until the next result or line:Clear().
 -- line:Active() says whether it shows; line.onChange(line), when set, runs on each change (a board lays out).
--- `quiet` on Ok or Fail: shown, not printed (a result the chat already has).
+-- `quiet` on Ok or Fail: shown, not printed (a result the chat already has). A text only: it never takes the
+-- focus (ui-ux-pro-max `toast-accessibility`), and a red one stays (`persistent-errors`).
 local STATUS_OK_SECONDS = 4
 Helpers.STATUS_OK_SECONDS = STATUS_OK_SECONDS
+-- Never the colour alone (ui-ux-pro-max `color-not-decorative-only`): a tick or a cross before the text.
+local STATUS_ICON = { ok = "|TInterface\\RAIDFRAME\\ReadyCheck-Ready:12:12|t ",
+    bad = "|TInterface\\RAIDFRAME\\ReadyCheck-NotReady:12:12|t " }
+Helpers.STATUS_ICON = STATUS_ICON
 function Helpers:CreateStatusLine(parent, size)
     local line = self:CreateText(parent, "", size or SP.META)
     line:SetJustifyH("LEFT")
@@ -641,7 +646,7 @@ function Helpers:CreateStatusLine(parent, size)
         self.gen = self.gen + 1
         self.kind = kind
         self:SetTextColor(Helpers:InkFor(self, "status", kind))
-        self:SetText(Helpers:OnPaper(self) and Helpers:PaperText(text, "paper") or text)
+        self:SetText(STATUS_ICON[kind] .. (Helpers:OnPaper(self) and Helpers:PaperText(text, "paper") or text))
         self:Show()
         changed(self)
     end

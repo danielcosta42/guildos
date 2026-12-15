@@ -101,7 +101,9 @@ local changes = 0
 line.onChange = function() changes = changes + 1 end
 
 line:Ok("Guild invite sent to Nyx.")
-check(line:IsShown() and line:Active() and line:GetText() == "Guild invite sent to Nyx.", "a success shows on the line")
+local OK, BAD = UI.STATUS_ICON.ok, UI.STATUS_ICON.bad
+check(line:IsShown() and line:Active() and line:GetText() == OK .. "Guild invite sent to Nyx.", "a success shows on the line, a tick first")
+check(OK:find("ReadyCheck-Ready", 1, true) and BAD:find("ReadyCheck-NotReady", 1, true), "a tick and a cross: never the colour alone")
 check(lastPrinted():find("Guild invite sent to Nyx.", 1, true), "and is printed: the chat keeps the history")
 check(near(line.color, C.ok.r, C.ok.g, C.ok.b), "in green")
 check(changes == 1, "the line says it changed")
@@ -112,15 +114,17 @@ check(changes == 2, "and says so")
 
 local n = #printed
 line:Fail("Enter a player name to invite.")
-check(line:IsShown() and near(line.color, C.danger.r, C.danger.g, C.danger.b), "an error shows in red")
+check(line:IsShown() and near(line.color, C.danger.r, C.danger.g, C.danger.b) and line:GetText() == BAD .. "Enter a player name to invite.",
+  "an error shows in red, a cross first")
+check(lastPrinted() == "|cffFFD700[GuildOS]|r Enter a player name to invite.", "the chat gets the text alone")
 check(#printed == n + 1, "and is printed")
 check(#timers == 0, "an error starts no timer: it stays")
 
 line:Ok("Banned Nyx")
-check(line:GetText() == "Banned Nyx" and near(line.color, C.ok.r, C.ok.g, C.ok.b), "the next result takes the error's place")
+check(line:GetText() == OK .. "Banned Nyx" and near(line.color, C.ok.r, C.ok.g, C.ok.b), "the next result takes the error's place")
 line:Fail("Officers only.")
 fire()   -- the success's timer, after an error took its place
-check(line:IsShown() and line:GetText() == "Officers only.", "an older success's timer never clears a newer result")
+check(line:IsShown() and line:GetText() == BAD .. "Officers only.", "an older success's timer never clears a newer result")
 
 line:Ok("A", true)
 check(lastPrinted() ~= "|cffFFD700[GuildOS]|r A", "quiet: shown, not printed (the chat already has it)")
