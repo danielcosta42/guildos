@@ -80,7 +80,7 @@ check(not read("Modules/ProfDirectory.lua"):find("profName = line and ProfDirect
 
 -- ── The publishing toggle reads as one word in French ───────────────────
 check(L["On"] == "active" and L["Off"] == "inactive", "Publication active / inactive")
-check(not read("UI/ManagementPanel.lua"):find('return L["Off"], C.textDim', 1, true) and L["Opted out"] == "Désinscrit",
+check(not read("UI/ManagementPanel.lua"):find('return L["Off"], C.textDim', 1, true) and L["Off rotation"] == "Hors rotation",
   "a member's engagement status has its own word, not the toggle's")
 
 print(("stored-names: %d checks passed"):format(checks))

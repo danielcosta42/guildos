@@ -2771,3 +2771,28 @@ The night's encounters already go up to the site (`sessions[].encounters`: id, n
 - (−) A trash corpse looted first after a kill is taken for the boss's (rare: the boss is looted at once); the site
   trusts an item only once two guilds saw it.
 - (−) Only the clients that open the boss's window record it; on Forever the master looter always does.
+
+---
+
+## ADR-0068 — The stores get the addon on Mondays; a merge makes a beta (issue #600)
+
+### Context
+Daniel's rule (2026-12-15): the addon ships only on Mondays, unless it is an important hotfix. `release.yml`
+released on every push to `main`, so merging was releasing.
+
+### Decision
+- A push to `main` tags `vX.Y.Z-beta.N` (the next stable version, the next N) and dispatches on it `beta.yml`
+  (GitHub pre-release) and `publish.yml` (CurseForge's and Wago's beta channel; Daniel, 2026-12-15). For a beta
+  tag `publish.yml` stamps the beta's version and writes the notes since the last stable release; its GitHub
+  Release job skips the tag, so the companion never installs a beta. `beta.yml` takes `workflow_dispatch` because a tag pushed with the job token
+  starts no workflow; it builds only on a beta tag ref.
+- The stable release (bump, CHANGELOG, `vX.Y.Z`, `publish.yml`) runs on the Monday schedule (12:00 Brasília),
+  by dispatch on a Monday, by dispatch with `hotfix_reason` on any day, or on the merge of a PR labelled
+  `hotfix`. The reason is on the tag and the bump commit.
+- `tools/release_plan.py` holds the decision and the version arithmetic; `tools/release_plan_test.py` tests it.
+
+### Consequences
+- (+) Merging is safe on any day; the rule no longer depends on who merges when.
+- (+) Every merge is installable as a beta, from GitHub or the stores' beta channel.
+- (−) Each merge is a public beta upload: a batch of merges makes a batch of beta files.
+- (−) A Monday without the schedule (GitHub skips or delays it) needs a manual dispatch.

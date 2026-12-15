@@ -85,12 +85,66 @@ function CoreManager:SpecRole(spec)
     return SPEC_ROLES[spec.role]
 end
 
--- The role a member starts in: on retail the one their scanned spec plays, when the class can
--- play it; otherwise, and on every other client, the class's own (issue #184).
+-- The role each classic talent tree plays, by its index in SpecChecker's tab order (tree 1, 2, 3),
+-- which is the order the Anniversary tabs and WoW: Forever's trait tree both read (issue #576).
+-- "feral" is a bear or a cat: TreeRole decides it from the member's own declared roles.
+CoreManager.TREE_ROLES = {
+    WARRIOR = { "mdps",   "mdps",  "tank"   },   -- Arms, Fury, Protection
+    PALADIN = { "healer", "tank",  "mdps"   },   -- Holy, Protection, Retribution
+    HUNTER  = { "rdps",   "rdps",  "rdps"   },
+    ROGUE   = { "mdps",   "mdps",  "mdps"   },
+    PRIEST  = { "healer", "healer", "rdps"  },   -- Discipline, Holy, Shadow
+    SHAMAN  = { "rdps",   "mdps",  "healer" },   -- Elemental, Enhancement, Restoration
+    MAGE    = { "rdps",   "rdps",  "rdps"   },
+    WARLOCK = { "rdps",   "rdps",  "rdps"   },
+    DRUID   = { "rdps",   "feral", "healer" },   -- Balance, Feral Combat, Restoration
+}
+
+-- Whether a member's declared roles (`prefRoles`, a list or a set, any case) include the tank.
+local function declaresTank(roles)
+    if type(roles) ~= "table" then return false end
+    for k, v in pairs(roles) do
+        if (type(v) == "string" and v:upper() == "TANK") or (type(k) == "string" and k:upper() == "TANK" and v) then
+            return true
+        end
+    end
+    return false
+end
+
+-- The core role a classic talent spec plays (Anniversary, WoW: Forever): the tree with the most
+-- points, read from the points themselves when the record has them, else its tree index. Nil for a
+-- retail record (it has a specID: SpecRole reads it), for a class with no trees here, and when no
+-- point is spent (issue #576).
+function CoreManager:TreeRole(cls, spec, prefRoles)
+    if type(spec) ~= "table" or spec.specID then return nil end
+    local roles = self.TREE_ROLES[cls]
+    if not roles then return nil end
+    local idx
+    if type(spec.points) == "table" then
+        local best = 0
+        for i = 1, 3 do
+            local p = tonumber(spec.points[i]) or 0
+            if p > best then best, idx = p, i end
+        end
+    end
+    idx = idx or tonumber(spec.treeIndex)
+    local role = idx and roles[idx]
+    if role == "feral" then return declaresTank(prefRoles) and "tank" or "mdps" end
+    return role
+end
+
+-- The role a member starts in: the one their scanned spec plays, when the class can play it — the
+-- client's spec on retail (issue #184), the talent tree with most points on the classic clients
+-- (issue #576) — else the class's own.
 function CoreManager:DefaultRole(cls, key)
-    if GuildOS.Client.isRetail and key then
-        local m = GuildOS.db and GuildOS.db.members and GuildOS.db.members[key]
-        local role = m and self:SpecRole(m.spec)
+    local m = key and GuildOS.db and GuildOS.db.members and GuildOS.db.members[key]
+    if m then
+        local role
+        if GuildOS.Client.isRetail then
+            role = self:SpecRole(m.spec)
+        else
+            role = self:TreeRole(cls, m.spec, m.prefRoles)
+        end
         local can = self.CLASS_ROLES[cls]
         if role and can and can[role] then return role end
     end
