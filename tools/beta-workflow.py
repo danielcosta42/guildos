@@ -71,8 +71,9 @@ def step(job, name):
 
 # ── beta.yml: a beta tag, a pre-release, nothing else ────────────────────
 beta_text, beta = workflow("beta.yml")
-check(set(beta["on"]) == {"push"} and set(beta["on"]["push"]) == {"tags"},
-      "the beta workflow runs on pushed tags only: no branches, pull requests or manual dispatch")
+check(set(beta["on"]) == {"push", "workflow_dispatch"} and set(beta["on"]["push"]) == {"tags"}
+      and beta["on"]["workflow_dispatch"] is None,
+      "the beta workflow runs on pushed tags and on release.yml's dispatch (no inputs): no branches or pull requests")
 tags = beta["on"]["push"]["tags"]
 check(tags == ["v*.*.*-beta.*"], "and only on vX.Y.Z-beta.N tags")
 for ref in ("v0.54.0-beta.1", "v1.0.0-beta.12"):
@@ -85,7 +86,9 @@ check(list(beta["jobs"]) == ["beta"], "one job")
 job = beta["jobs"]["beta"]
 check("permissions" not in job, "which does not widen its permissions")
 check(set(beta) == {"name", "on", "permissions", "jobs"}, "the workflow sets nothing else at its top level")
-check(set(job) == {"name", "runs-on", "steps"}, "the job has no condition, environment or permissions of its own")
+check(set(job) == {"name", "if", "runs-on", "steps"}, "the job has no environment or permissions of its own")
+check(job["if"] == "startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-beta.')",
+      "and builds only on a beta tag, so a dispatch on main or a stable tag makes nothing")
 check([s.get("name") for s in job["steps"]] == ["Checkout", "Stamp the beta version",
       "Package without uploading anywhere", "Create the GitHub pre-release"],
       "the steps run in this order: checkout, stamp, package, release")
@@ -217,25 +220,44 @@ for line in ("## Interface: 20506", "## Interface: 20506, 16000", "## Interface:
     done, _, _ = run_stamp("v0.54.0-beta.1", toc_before.replace(INTERFACES, line, 1))
     check(done.returncode != 0, "a committed %r fails the stamp step instead of shipping without 16001" % line)
 
-# ── The store flow stays as it was ──────────────────────────────────────
+# ── The store flow: Mondays, or a hotfix (issue #600) ───────────────────
 rel_text, rel = workflow("release.yml")
-check(set(rel["on"]) == {"push", "pull_request"} and set(rel["on"]["push"]) == {"branches"}
-      and rel["on"]["push"]["branches"] == ["main"], "release.yml runs on main and pull requests, never on a tag")
+check(set(rel["on"]) == {"push", "pull_request", "schedule", "workflow_dispatch"}
+      and set(rel["on"]["push"]) == {"branches"} and rel["on"]["push"]["branches"] == ["main"],
+      "release.yml runs on main, pull requests, its schedule and dispatch, never on a tag")
+check(rel["on"]["schedule"] == [{"cron": "0 15 * * 1"}], "the schedule is Monday, 12:00 in Brasília")
+check(set(rel["on"]["workflow_dispatch"]["inputs"]) == {"hotfix_reason"}, "a dispatch takes the hotfix reason")
+rjobs = rel["jobs"]
+check(list(rjobs) == ["lint", "plan", "beta", "release"], "lint, then the plan, then a beta or a stable release")
+check(rjobs["plan"]["needs"] == "lint" and "pull_request" in rjobs["plan"]["if"],
+      "nothing is planned before lint passes, nor for a pull request")
+check(rjobs["beta"]["needs"] == "plan" and rjobs["beta"]["if"] == "needs.plan.outputs.channel == 'beta'",
+      "the beta job runs only when the plan says beta")
+check(rjobs["release"]["needs"] == "plan" and rjobs["release"]["if"] == "needs.plan.outputs.channel == 'stable'",
+      "and the stable release, which dispatches publish.yml, only when it says stable")
+beta_job_text = yaml.safe_dump(rjobs["beta"])
+for forbidden in ("publish.yml", "git push origin main", "CF_API_KEY", "WAGO_API_TOKEN", "CHANGELOG"):
+    check(forbidden not in beta_job_text, "the beta job never touches %r" % forbidden)
+check("workflow_id: 'beta.yml'" in beta_job_text and "release_plan.py beta" in beta_job_text,
+      "it tags the next beta and dispatches beta.yml on it")
+check("release_plan.py version" in yaml.safe_dump(rjobs["release"]), "the stable bump comes from tools/release_plan.py")
 patterns = re.findall(r"grep -E '(\^v\[0-9\]\+[^']*)'", rel_text)
-check(len(patterns) == 2, "release.yml reads the latest tag in two places: the version bump and the changelog")
+check(len(patterns) == 1, "release.yml reads the latest tag itself once more: for the changelog")
 for p in patterns:
     check(re.match(p, "v0.54.0") and not re.match(p, "v0.54.0-beta.1"),
           "each of them sees store tags and skips beta tags (%s)" % p)
 latest = re.findall(r"LATEST=(\S.*)", rel_text)
-check(len(latest) == 3, "release.yml sets the latest tag in three places: two lookups and the fallback")
+check(len(latest) == 1, "release.yml sets the latest tag in one place, the changelog's lookup")
 for value in latest:
     value = value.strip()
     if value.startswith("$("):
         check("grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$'" in value, "every latest-tag lookup skips beta tags: %s" % value)
     else:
         check(re.fullmatch(r'"v\d+\.\d+\.\d+"', value) is not None, "and the fallback is a store version: %s" % value)
-check(rel_text.count("createWorkflowDispatch") == 1 and "ref: 'v${{ steps.version.outputs.next }}'" in rel_text,
-      "release.yml dispatches publish.yml only for the store tag it just made")
+stable_job_text = rel_text.split("\n  release:\n", 1)[1]
+check(rel_text.count("workflow_id: 'publish.yml'") == 1 and stable_job_text.count("createWorkflowDispatch") == 1
+      and "ref: 'v${{ steps.version.outputs.next }}'" in stable_job_text and "publish.yml" in stable_job_text,
+      "release.yml dispatches publish.yml only from the stable job, for the store tag it just made")
 pub_text, pub = workflow("publish.yml")
 check(set(pub["on"]) == {"workflow_dispatch"}, "publish.yml runs only when dispatched")
 pub_steps = pub["jobs"]["publish"]["steps"]
