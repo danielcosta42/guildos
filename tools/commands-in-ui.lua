@@ -90,7 +90,7 @@ local IN_UI = {
   offer       = { { "UI/TradeCouncil.lua", "GuildOS.TradeCouncil:Offer(" }, { "UI/LootWindow.lua", "GuildOS.TradeCouncil:Offer(link)" },
                   { "UI/LootWindow.lua", "GuildOS:ShowTradeCouncil()" } },
   web         = { { "UI/WebPanel.lua", "GuildOS:ShowWebString()" }, { "UI/WebPanel.lua", "co:SetEnabled(" } },
-  roster      = { { "UI/WebPanel.lua", 'L["Bring roster"]' } },
+  roster      = { { "UI/TonightPanel.lua", 'L["Bring roster"]' } },
   -- The Iniciar raide button, on the Web tab, the Now tab and the owner's prompt (issue #400).
   ["raid start"] = { { "UI/WebPanel.lua", "GuildOS.RaidStart:Click(" }, { "UI/Salao.lua", "UI:CreateRaidStepper(" } },
   exportatt   = { { "UI/SettingsPanel.lua", 'L["Test Attendance Export"]' } },

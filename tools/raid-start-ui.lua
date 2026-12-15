@@ -1,5 +1,5 @@
 -- The Iniciar raide button on screen (issue #400; the site's #603, spec 115): the owner's prompt, the Now tab's next
--- raid and the Web tab, run against the real UI/WebPanel.lua, UI/Agora.lua, Helpers and CompanionImport on
+-- raid and Raids › Tonight (#604), run against the real UI/WebPanel.lua, UI/TonightPanel.lua, UI/Agora.lua, Helpers and CompanionImport on
 -- tools/dashboard-layout.lua's stub frames (a method the stub does not know raises) under a WoW: Forever client.
 -- One label and one gate in all three: the step's label, greyed with the reason under it while it cannot run, never
 -- hidden in the prompt; "Raid ready" closes the prompt and is a state elsewhere; the Now tab shows the button only
@@ -68,6 +68,7 @@ dofile(ADDON .. "/Libs/LibDeflate.lua")
 dofile(ADDON .. "/Modules/CompanionExport.lua")
 dofile(ADDON .. "/Modules/CompanionImport.lua")
 dofile(ADDON .. "/UI/WebPanel.lua")
+dofile(ADDON .. "/UI/TonightPanel.lua")
 local Import, UI = GuildOS.CompanionImport, GuildOS.UI
 check(GuildOS.Client.game == "FOREVER" and GuildOS.Compat.PlayerName() == "Chehul Costa", "the stub is Chehul Costa on WoW: Forever")
 check(type(UI.CreateRaidStepper) == "function" and type(GuildOS.ShowRaidPrompt) == "function", "the button and the prompt exist")
@@ -173,7 +174,7 @@ GuildOS:ShowRaidPrompt(ONYXIA)
 check(p:IsVisible() and not GuildOS.Digest.frame:IsVisible(), "the prompt does not stack on the digest")
 p:Hide()
 
--- ── The Web tab ──────────────────────────────────────────────────────────────────────────────
+-- ── The Web tab: Publishing and First time? only; the planned raid is Raids › Tonight's (#604) ──────────
 reset()
 Import._webRaids = { ONYXIA }
 -- The address box of the first-run steps is an edit box, which the kit has not; it is not this test's.
@@ -184,14 +185,25 @@ UI.CreateInput = function(_, parent)
 end
 local host = kit.newFrame("Frame", UIParent)
 host:SetSize(800, 600)
-local web = GuildOS:CreateWebPanel(host)
+local webTab = GuildOS:CreateWebPanel(host)
+webTab:Hide()
+webTab:Show()
+flush()
+check(kit.button(webTab, "Invite (1)") == nil and kit.button(webTab, "Bring roster") == nil
+  and kit.button(webTab, "Fit to plan") == nil and webTab.cards.raid == nil, "the Web tab no longer draws the planned raid")
+
+-- ── Raids › Tonight (#604): the planned raid card moved here ──────────────────────────────────────
+local host2 = kit.newFrame("Frame", UIParent)
+host2:SetSize(800, 600)
+local web = GuildOS:CreateTonightPanel(host2)
 web:Hide()
 web:Show()
 flush()
-check(kit.button(web, "Invite (1)") ~= nil, "the Web tab has the button, with the step's label")
+check(web.state.source == "site" and web.state.planned, "a raid of the site in hand: Tonight shows it, with the planned raid")
+check(kit.button(web, "Invite (1)") ~= nil, "Tonight has the button, with the step's label")
 check(kit.button(web, "Invite") == nil and kit.button(web, "Groups") == nil, "in place of the Invite and Groups buttons")
-check(kit.button(web, "Bring roster") and kit.button(web, "Fit to plan") and kit.button(web, "Raid plan"),
-  "and keeps Bring roster, Fit to plan and Raid plan")
+check(kit.button(web, "Bring roster") and kit.button(web, "Fit to plan") and kit.button(web, "Sign up to a core"),
+  "and Bring roster, Fit to plan and Sign up to a core")
 check(web.state.enabled.start == true, "the panel's state says the button is on")
 fire(kit.button(web, "Invite (1)"), "OnClick")
 check(INVITED[1] == "Ana Lima", "its click invites: " .. table.concat(INVITED, ","))
@@ -202,12 +214,12 @@ check(web.state.enabled.start == false and web.state.reason == "Waiting for the 
 GROUP, RAID, LEADER = { { "Chehul", "Costa", 1 }, { "Ana", "Lima", 1 } }, true, true
 web:Refresh()
 local ready = kit.button(web, "Raid ready")
-check(ready ~= nil and not ready:IsEnabled(), "on the Web tab Raid ready is a state, off")
--- One Refresh lays the tab out once: the button's own repaint inside it does not lay it out again.
+check(ready ~= nil and not ready:IsEnabled(), "on Tonight Raid ready is a state, off")
+-- One Refresh lays the screen out once: the button's own repaint inside it does not lay it out again.
 local relayouts, relayout = 0, web.Relayout
 web.Relayout = function(...) relayouts = relayouts + 1; return relayout(...) end
 web:Refresh()
-check(relayouts == 1, "a Refresh lays the tab out once (" .. relayouts .. ")")
+check(relayouts == 1, "a Refresh lays the screen out once (" .. relayouts .. ")")
 -- A burst of group changes refreshes it once at once and once at its end; combat, at once.
 local refreshes, refresh = 0, web.Refresh
 web.Refresh = function(...) refreshes = refreshes + 1; return refresh(...) end
@@ -215,28 +227,43 @@ local onEvent = web.scripts.OnEvent
 onEvent(web, "GROUP_ROSTER_UPDATE")
 onEvent(web, "GROUP_ROSTER_UPDATE")
 onEvent(web, "GROUP_ROSTER_UPDATE")
-check(refreshes == 1, "three group changes in a row refresh the tab once now (" .. refreshes .. ")")
+check(refreshes == 1, "three group changes in a row refresh the screen once now (" .. refreshes .. ")")
 flush()
 check(refreshes == 2, "and once more when the burst ends (" .. refreshes .. ")")
 onEvent(web, "PLAYER_REGEN_DISABLED")
 check(refreshes == 3, "combat refreshes it at once")
 web.Refresh, web.Relayout = refresh, relayout
--- Nothing loaded: what to do about it, not that no raid starts now.
+-- Nothing loaded: the empty state, with the way to the Calendar; no planned raid card.
 reset()
 Import._webRaids, GuildOS.db.companionRoster = nil, nil
 web:Refresh()
-check(web.state.reason == "Import a roster first." and web.state.enabled.start == false,
-  "with nothing loaded the line says to import a roster: " .. tostring(web.state.reason))
--- The site's raids all another guild's: the line says whose.
+check(web.state.empty and not web.state.planned and not web.cards.raid:IsShown() and web.cards.empty:IsShown(),
+  "with nothing loaded Tonight is its empty state")
+check(web.cards.empty.action.label.text == "Open calendar" and web.cards.empty.text.text == "No raid planned yet. The calendar shows what is coming.",
+  "one sentence and Open calendar: " .. tostring(web.cards.empty.text.text))
+check(web.buttons.emptySignup:IsShown(), "and Sign up to a core under it")
+-- The site's raids all another guild's: the empty state says whose.
 Import._foreignLine = "The website's raids are for the guild Outra, not Chama."
 web:Refresh()
-check(web.state.reason == Import._foreignLine, "the site's raids for another guild: the line says so: " .. tostring(web.state.reason))
+check(web.cards.empty.text.text == Import._foreignLine, "the site's raids for another guild: the empty state says so: " .. tostring(web.cards.empty.text.text))
 -- With a roster in hand (one pasted, another guild's included), its own step says what stands in the way.
 GuildOS.db.companionRoster = ONYXIA
 GROUP, LEADER = { { "Chehul", "Costa" }, { "Ana", "Lima" } }, false
 web:Refresh()
 check(web.state.reason == "Only the group's leader or an assistant can invite.",
   "a roster in hand has the step's own reason, not the foreign line: " .. tostring(web.state.reason))
+-- ui-ux-pro-max (specs/tonight): one primary a screen, and Fit to plan / Bring roster never pre-disabled.
+check(web.buttons.start.variant == "primary" and web.buttons.signup.variant == "secondary",
+  "beside the planned raid, Iniciar raide is the one primary and Sign up to a core is secondary")
+check(web.buttons.trim:IsEnabled(), "Fit to plan stays on while it cannot run")
+local said = {}
+local realPrint = GuildOS.Print
+GuildOS.Print = function(_, msg) said[#said + 1] = msg end
+fire(web.buttons.trim, "OnClick")
+check(said[1] ~= nil and said[1] ~= "", "and its click says why: " .. tostring(said[1]))
+GuildOS.Print = realPrint
 Import._foreignLine, GuildOS.db.companionRoster = nil, nil
+web:Refresh()
+check(web.state.empty and web.buttons.signup.variant == "primary", "with no planned raid Sign up to a core is the primary again")
 
 print(string.format("raid-start-ui: %d checks passed", kit.count()))

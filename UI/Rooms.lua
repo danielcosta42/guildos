@@ -32,6 +32,9 @@ UI.ROOMS = {
         { id = "recruit",  label = L["Recruitment"],  feature = "recruitment", members = true },
     } },
     { id = "raids", label = L["Raids"], entries = {
+        -- The next raid, my answer, my tasks, the loot rule and Sign up to a core (specs/tonight, #604): the
+        -- room opens here. Core Sign-up, an action, is its button now, no longer an entry of the list.
+        { id = "tonight",   label = L["Tonight"],     feature = "raids", sub = "tonight" },
         { id = "calendar",  label = L["Calendar"],    feature = "guild", sub = "calendar" },
         { id = "sessions",  label = L["Sessions"],    feature = "raids", sub = "sessions" },
         { id = "raiders",   label = L["Raiders"],     feature = "raids", sub = "raiders" },
@@ -39,9 +42,6 @@ UI.ROOMS = {
         { id = "audit",     label = L["Audit"],       feature = "raids", sub = "audit" },
         { id = "raidtools", label = L["Raid Tools"],  feature = "raids", sub = "raidtools" },
         { id = "groups",    label = L["Groups"],      feature = "groups" },
-        -- Not a screen: the sign-up window, which the Raids bar's button opened before the rooms.
-        { id = "signup",    label = L["Core Sign-up"], feature = "raids",
-          run = function() if GuildOS.ShowCoreSignupFrame then GuildOS:ShowCoreSignupFrame() end end },
     } },
     { id = "members", label = L["Members"], entries = {
         { id = "roster", label = L["Members"], feature = "roster" },

@@ -404,8 +404,9 @@ O.TRACKS = {
             step{ id = "groups", ch = "raids", room = "raids", entry = "groups", anchor = { "groups.cards", "entry.raids.groups" },
                 title = L["Groups & LFG"],
                 body = L["Cards of who is looking and for what. Green means you fit. \"+ Form a group\" to post your own."] },
-            step{ id = "core", ch = "raids", room = "raids", entry = "calendar", anchor = { "entry.raids.signup" },
-                needs = { room = "raids", entry = "signup" },
+            -- Core Sign-up is Raids › Tonight's button (#604), no longer an entry of the room.
+            step{ id = "core", ch = "raids", room = "raids", entry = "tonight", anchor = { "tonight.signup", "entry.raids.tonight" },
+                needs = { room = "raids", entry = "tonight" },
                 title = L["Core sign-up"],
                 body = L["Want a seat in a raid core? This opens the sign-up window with your roles and availability."] },
             step{ id = "people", ch = "people", room = "members", entry = "roster", anchor = { "roster.search", "door.members" },

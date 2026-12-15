@@ -95,7 +95,19 @@ absent.veil = nil
 check(ids(UI:RoomEntries("salao")):find("veil", 1, true), "an event on: Secret Santa is a Salão entry")
 local saved = UI:RoomDefault("raids", "groups")
 check(saved.id == "groups", "a room opens on the entry it was left on")
-check(UI:RoomDefault("raids", "gone").id == "calendar", "else on its first")
+check(UI:RoomDefault("raids", "gone").id == "tonight", "else on its first, Tonight (#604)")
+-- Tonight (specs/tonight, #604): Raids' first entry, and Core Sign-up is its button, no longer an entry.
+local raidEntries = UI:RoomEntries("raids", true)
+check(raidEntries[1].id == "tonight" and raidEntries[1].feature == "raids" and raidEntries[1].sub == "tonight",
+  "Raids' first entry is Tonight, the raids hub's tonight sub-tab")
+check(not ids(raidEntries):find("signup", 1, true), "no Core Sign-up entry in Raids: " .. ids(raidEntries))
+room, entry = UI:RoomOf("raids", "tonight")
+check(room and room.id == "raids" and entry.id == "tonight", "a deep link to raids/tonight lands on Tonight")
+room, entry = UI:RoomOf("raids")
+check(room and entry.id == "sessions", "/gos open raids still lands on Sessions")
+local hasSub = false
+for _, s in ipairs(UI:GetFeature("raids").subs) do if s == "tonight" then hasSub = true end end
+check(hasSub, "the raids feature lists the tonight sub-tab")
 
 -- ── 5. Another addon's tab ─────────────────────────────────────────────
 UI:RegisterFeature({ id = "extra", label = "Extra", build = function() end })
@@ -105,8 +117,8 @@ check(ids(UI:RoomEntries("salao")):find("x:extra", 1, true), "listed after the S
 
 -- ── 6. An entry the window built no panel for ──────────────────────────
 function UI:HasPanel(id) return id ~= "groups" end
-check(ids(UI:RoomEntries("raids")) == "calendar,sessions,raiders,cores,audit,raidtools,signup", "an entry with no panel is not offered: " .. ids(UI:RoomEntries("raids")))
-check(UI:RoomDefault("raids", "groups").id == "calendar", "nor opened, even when it was saved")
+check(ids(UI:RoomEntries("raids")) == "tonight,calendar,sessions,raiders,cores,audit,raidtools", "an entry with no panel is not offered: " .. ids(UI:RoomEntries("raids")))
+check(UI:RoomDefault("raids", "groups").id == "tonight", "nor opened, even when it was saved")
 function UI:HasPanel(id) return id == "groups" end
 check(not UI:RoomAllowed("members"), "a room whose entries have no panel is not drawn")
 UI.HasPanel = nil

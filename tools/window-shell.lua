@@ -974,8 +974,8 @@ check(f.activeTab == "roster" and f.activeRoom == "members" and g.tab == "roster
   "clicking a room opens its entry, marks it and remembers it")
 check(not f.entryRow.shown, "a room with one entry draws no entries row")
 fire(tabOf(f, "raids"), "OnClick")
-check(f.entryRow.shown and f.activeRoom == "raids" and f.activeTab == "guild" and selected[#selected] == "CreateGuildHub:calendar",
-  "Raids opens on its first entry, the calendar, with the row of its entries")
+check(f.entryRow.shown and f.activeRoom == "raids" and f.activeTab == "raids" and selected[#selected] == "CreateRaidHubPanel:tonight",
+  "Raids opens on its first entry, Tonight (#604), with the row of its entries: " .. tostring(selected[#selected]))
 local raidsEntry
 for _, b in ipairs(f.entryTabs) do if b.shown and b.entry.id == "sessions" then raidsEntry = b end end
 fire(raidsEntry, "OnClick")
@@ -1061,20 +1061,10 @@ f:UpdateTabVisibility()
 -- One row only (#447): each screen's sub-tabs are its room's entries.
 check(UI:OpenWindow("raids") and f.activeRoom == "raids" and f.activeEntry.id == "sessions"
   and selected[#selected] == "CreateRaidHubPanel:sessions", "Raids by name opens on its first sub-tab, Sessions")
-local signupRan = false
-local realSignup = GuildOS.ShowCoreSignupFrame
-GuildOS.ShowCoreSignupFrame = function() signupRan = true end
-local signupBtn
-for _, b in ipairs(f.entryTabs) do if b.shown and b.entry.id == "signup" then signupBtn = b end end
-if not signupBtn then
-  fire(f.entryMore, "OnClick")
-  for _, item in ipairs(menuItems) do if item.text == "Core Sign-up" then item.func() end end
-else
-  fire(signupBtn, "OnClick")
-end
-check(signupRan and f.activeTab == "raids" and f.activeEntry.id == "sessions",
-  "Core Sign-up is an entry that opens the sign-up window and leaves the screen as it was")
-GuildOS.ShowCoreSignupFrame = realSignup
+-- Core Sign-up is Tonight's button now (#604), no longer an entry of the row or its More menu.
+local signupEntry = false
+for _, b in ipairs(f.entryTabs) do if b.shown and b.entry.id == "signup" then signupEntry = true end end
+check(not signupEntry, "Core Sign-up is no longer an entry of Raids (Tonight's button, #604)")
 officer = false
 f:UpdateTabVisibility()
 local coresListed = false

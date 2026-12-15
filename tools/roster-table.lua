@@ -1072,7 +1072,7 @@ do
     check(ran == before + 1, "and it opens the core sign-up")
     local tabs = 0
     for _, c in ipairs(subBar.children) do if c.kind == "Button" and c ~= btn then tabs = tabs + 1 end end
-    check(tabs == (officer and 5 or 4), who .. " sees " .. tabs .. " sub-tabs, and the button either way")
+    check(tabs == (officer and 6 or 5), who .. " sees " .. tabs .. " sub-tabs (Tonight first, #604), and the button either way")
     subBar:SetSize(4 + tabs * 112 + 8 + btn.w + 8, 28)
     flush()
     check(btn.shown, who .. ": still shown while it fits past the last tab")
