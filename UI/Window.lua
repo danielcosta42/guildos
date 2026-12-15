@@ -54,8 +54,9 @@ local PILL_GAP     = 6
 local SEARCH_H     = 44      -- the search strip under the pills (the mockup's .search): 8 above and below its field
 local SEARCH_FIELD = 28      -- its field, rounded to a pill
 local SIDE_W       = 190     -- a side room's bar of entries (the Officers' Room, #447): the mockup's .side-nav
-local SIDE_ROW     = 20      -- the side bar fits the default 620px window with every entry (twenty, with Absences)
-local SIDE_HEAD    = 20
+local SIDE_ROW     = 24      -- a side bar row: a 24px pointer target (WCAG 2.2 target size, ui-ux-pro-max, #599)
+local SIDE_HEAD    = 24      -- a group's heading, a button that folds its group: a 24px target too (#599)
+local SIDE_GAP     = 4       -- between one group and the next heading (the default window holds 15 open rows, 5 headings)
 local TAB_MIN_W    = 40
 local MORE_W       = 36
 local FOOT_H       = 24
@@ -351,6 +352,25 @@ local function showTabMenu(f, anchor, keys)
 end
 
 -- The entries that did not fit on the row, under its "»n".
+-- An entry switched off in Settings › Modules (ui-ux-pro-max empty-nav-state, #599): dimmed, and on hover and
+-- click the line that says where to turn it on.
+local OFF_ALPHA = 0.45
+local function offLine(entry)
+    local id = UI:SwitchedOff(entry.feature) and entry.feature or entry.needs
+    local def = id and UI:GetFeature(id)
+    return string.format(L["%s is off. Turn it on in Settings \226\128\186 Modules."], def and def.label or entry.label)
+end
+local function offTip(btn)
+    btn:HookScript("OnEnter", function(self)
+        if not (self.off and GameTooltip) then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine(self.entry.label, C.text.r, C.text.g, C.text.b)
+        GameTooltip:AddLine(offLine(self.entry), C.textSoft.r, C.textSoft.g, C.textSoft.b, true)
+        GameTooltip:Show()
+    end)
+    btn:HookScript("OnLeave", function(self) if self.off and GameTooltip then GameTooltip:Hide() end end)
+end
+
 local function showEntryMenu(f, anchor, entries)
     local items = {}
     for _, e in ipairs(entries) do
@@ -499,8 +519,8 @@ local function createWindow()
         function() if GuildOS.OpenBlizzardGuildUI then GuildOS:OpenBlizzardGuildUI() end end)
     f.searchButton, f.settingsButton, f.helpButton, f.blizzardButton = searchBtn, gearBtn, helpBtn, blizzBtn
 
-    -- Groups on the folded bar (#449): a round tool left of the fold, as small as it is there. It opens Raids ›
-    -- Groups, which unfolds the window (UI:OpenWindow); its tooltip says how many groups are open now.
+    -- Groups on the folded bar (#449): a round tool left of the fold, as small as it is there. It opens the Groups
+    -- room (#599), which unfolds the window (UI:OpenWindow); its tooltip says how many groups are open now.
     local groupsBtn = UI:TitleBarButton(bar, "tool", "Interface\\Icons\\INV_Misc_GroupNeedMore", BAR_TOOL)
     groupsBtn:SetScript("OnClick", function() UI:OpenWindow("groups") end)
     groupsBtn:HookScript("OnEnter", function(self)
@@ -513,7 +533,7 @@ local function createWindow()
             f.groupsTip = st
             GameTooltip:AddLine(S:GroupsSummary(st), 1, 1, 1)
         end
-        GameTooltip:AddLine(L["Click to find a group in Raids \226\128\186 Groups."], C.textSoft.r, C.textSoft.g, C.textSoft.b)
+        GameTooltip:AddLine(L["Click to find a group."], C.textSoft.r, C.textSoft.g, C.textSoft.b)
         GameTooltip:Show()
     end)
     groupsBtn:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -865,6 +885,8 @@ local function createWindow()
     -- Open a room's entry: its feature's panel, on the entry's sub-tab (or `sub`, a deep link's), with
     -- `filter` for the sub-tab that takes one. Remembered per room, so a room opens where it was left.
     function f:SelectEntry(roomId, entry, byUser, sub, filter)
+        -- Switched off in Settings (#599): it says so and opens Settings › Modules, where the switch is.
+        if byUser and entry and UI:EntryOff(entry) then return self:ShowEntryOff(entry) end
         if not (entry and UI:EntryAllowed(entry)) then return false end
         -- An action, not a screen (Core Sign-up): it runs, and the screen on show stays.
         if entry.run then
@@ -915,6 +937,26 @@ local function createWindow()
         g.entries = type(g.entries) == "table" and g.entries or {}
         g.entries[r2.id] = e2.id
         self:LayoutTabs()
+    end
+
+    -- A side bar's group folded or opened by its heading, remembered per room in the window's saved state.
+    function f:ToggleSideGroup(group)
+        local roomId = self.activeRoom
+        if not (roomId and group) then return end
+        local g = store()
+        g.sideFolded = type(g.sideFolded) == "table" and g.sideFolded or {}
+        g.sideFolded[roomId] = type(g.sideFolded[roomId]) == "table" and g.sideFolded[roomId] or {}
+        g.sideFolded[roomId][group] = not (self.sideFolded and self.sideFolded[group])
+        self:LayoutTabs()
+    end
+
+    -- An entry whose module is switched off: the line that says where to turn it on, and Settings › Modules.
+    function f:ShowEntryOff(entry)
+        GuildOS:Print(offLine(entry))
+        for _, e in ipairs(UI:RoomEntries("settings")) do
+            if e.id == "modules" then return self:SelectEntry("settings", e, true) end
+        end
+        return false
     end
 
     -- A room from its tab: the entry it was left on, else its first.
@@ -1102,9 +1144,15 @@ local function createWindow()
         w = w or self:GetWidth() or 0
         -- Only entries whose feature has a panel: a tab another addon registers after the window was built
         -- has none, and would be a button that does nothing.
-        local list = {}
-        for _, e in ipairs(self.activeRoom and UI:RoomEntries(self.activeRoom) or {}) do
-            if self.tabPanels[e.feature] then list[#list + 1] = e end
+        -- An entry switched off in Settings › Modules stays, dimmed, and says where to turn it on (`off`, #599).
+        local list, off = {}, {}
+        local nav, offs = {}, {}
+        if self.activeRoom then nav, offs = UI:RoomNav(self.activeRoom) end
+        for _, e in ipairs(nav) do
+            if self.tabPanels[e.feature] or (offs[e] and e.run) then
+                list[#list + 1] = e
+                off[e] = offs[e]
+            end
         end
         local room = self.activeRoom and UI:RoomById(self.activeRoom)
         local top, pad = self.layoutTop or 0, self.layoutPad or PAD
@@ -1117,17 +1165,32 @@ local function createWindow()
         end
         -- The side bar only while it fits: the content keeps a table's width beside it (medium and up), and the
         -- window is tall enough for every row; otherwise the room folds into the strip like any other.
-        local side = false
+        -- Its groups fold under their headings (progressive disclosure, #599): as the player left them, else as the
+        -- room says (`folded`: the Officers' Room's Maintenance and Guild). The open entry's group is always open;
+        -- a window too short for the rest folds the other groups from the last, for this layout only.
+        local side, folded = false, {}
         if room and room.side and #list > 0 and (self.band == "full" or self.band == "wide" or self.band == "medium") then
-            local need, groups, seen = 16, 0, {}
+            local groups, seen = {}, {}
             for _, e in ipairs(list) do
-                if e.group and not seen[e.group] then seen[e.group] = true; groups = groups + 1 end
-                need = need + SIDE_ROW
+                if e.group and not seen[e.group] then seen[e.group] = true; groups[#groups + 1] = e.group end
             end
-            need = need + groups * SIDE_HEAD + math.max(0, groups - 1) * 6
+            local mine = self.activeEntry and self.activeEntry.group
+            for _, gname in ipairs(groups) do folded[gname] = gname ~= mine and UI:SideFolded(room.id, gname) or false end
+            local function need()
+                local n = 16 + #groups * SIDE_HEAD + math.max(0, #groups - 1) * SIDE_GAP
+                for _, e in ipairs(list) do
+                    if not (e.group and folded[e.group]) then n = n + SIDE_ROW end
+                end
+                return n
+            end
             local room_h = (self:GetHeight() or 0) - (top + 2 * pad + EDGE + FOOT_H)
-            side = need <= room_h
+            for i = #groups, 1, -1 do
+                if need() <= room_h then break end
+                if groups[i] ~= mine then folded[groups[i]] = true end
+            end
+            side = need() <= room_h
         end
+        self.sideFolded = folded
         -- The search's results take the whole view: the side bar steps aside while they show.
         local searching = self:SearchShowing()
         self.searching = searching
@@ -1152,11 +1215,13 @@ local function createWindow()
                     btn.count = UI:CreateCount(btn)
                     btn.count:SetPoint("LEFT", btn.label, "RIGHT", 4, 0)
                     btn:SetScript("OnClick", function(b) f:SelectEntry(f.activeRoom, b.entry, true) end)
+                    offTip(btn)
                     self.entryTabs[i] = btn
                 end
-                btn.entry = entry
+                btn.entry, btn.off = entry, off[entry]
+                btn:SetAlpha(off[entry] and OFF_ALPHA or 1)
                 btn.label:SetText(entry.label)
-                btn.count:SetCount(countOf(entry))
+                btn.count:SetCount(off[entry] and 0 or countOf(entry))
                 widths[i] = math.max(TAB_MIN_W, math.ceil(btn.label:GetStringWidth()) + PILL_PAD
                     + (btn.count:IsShown() and (btn.count:GetWidth() + 4) or 0))
                 if self.activeEntry and self.activeEntry.id == entry.id then active = i end
@@ -1205,47 +1270,70 @@ local function createWindow()
             sideNav:SetPoint("TOPLEFT", EDGE + pad, -y0)
             sideNav:SetHeight(1)
             local y, group, nb, nh = 8, nil, 0, 0
+            -- A folded heading counts what waits under it.
+            local sums = {}
+            for _, e in ipairs(list) do
+                if e.group and not off[e] then sums[e.group] = (sums[e.group] or 0) + countOf(e) end
+            end
             for _, entry in ipairs(list) do
                 if entry.group and entry.group ~= group then
                     group = entry.group
                     nh = nh + 1
                     local h = self.sideHeads[nh]
                     if not h then
-                        h = sideNav:CreateFontString(nil, "OVERLAY")
-                        GuildOS:ApplyFont(h, 11, "sectionTitle")
-                        h:SetShadowOffset(0, 0)
-                        h:SetJustifyH("LEFT")
+                        -- A heading is a button: a click folds or opens its group, remembered per room.
+                        h = CreateFrame("Button", nil, sideNav)
+                        h:SetSize(SIDE_W - 16, SIDE_HEAD)
+                        h.icon = h:CreateTexture(nil, "ARTWORK")
+                        h.icon:SetSize(12, 12)
+                        h.icon:SetPoint("LEFT", 6, 0)
+                        h.label = h:CreateFontString(nil, "OVERLAY")
+                        GuildOS:ApplyFont(h.label, 11, "sectionTitle")
+                        h.label:SetShadowOffset(0, 0)
+                        h.label:SetJustifyH("LEFT")
+                        h.label:SetPoint("LEFT", h.icon, "RIGHT", 4, 0)
+                        h.count = UI:CreateCount(h)
+                        h.count:SetPoint("RIGHT", -8, 0)
+                        h:SetScript("OnClick", function(btn) f:ToggleSideGroup(btn.group) end)
                         self.sideHeads[nh] = h
                     end
-                    h:SetTextColor(C.gold2.r, C.gold2.g, C.gold2.b)
-                    h:SetText(group)
+                    local shut = folded[group] and true or false
+                    h.group, h.folded = group, shut
+                    h.icon:SetTexture(shut and "Interface\\Buttons\\UI-PlusButton-Up" or "Interface\\Buttons\\UI-MinusButton-Up")
+                    h.label:SetTextColor(C.gold2.r, C.gold2.g, C.gold2.b)
+                    h.label:SetText(group)
+                    h.count:SetCount(shut and (sums[group] or 0) or 0)
                     h:ClearAllPoints()
-                    h:SetPoint("TOPLEFT", 14, -(y + (nh > 1 and 6 or 0) + 4))
+                    h:SetPoint("TOPLEFT", 8, -(y + (nh > 1 and SIDE_GAP or 0)))
                     h:Show()
-                    y = y + SIDE_HEAD + (nh > 1 and 6 or 0)
+                    y = y + SIDE_HEAD + (nh > 1 and SIDE_GAP or 0)
                 end
+                if not (entry.group and folded[entry.group]) then
                 nb = nb + 1
                 local b = self.sideBtns[nb]
                 if not b then
                     b = UI:CreateTab(sideNav, "", SIDE_W - 16, true)
-                    b:SetHeight(SIDE_ROW - 2)
+                    b:SetHeight(SIDE_ROW)
                     b.label:ClearAllPoints()
                     b.label:SetPoint("LEFT", 10, 0)
                     b.label:SetJustifyH("LEFT")
                     b.count = UI:CreateCount(b)
                     b.count:SetPoint("RIGHT", -8, 0)
                     b:SetScript("OnClick", function(btn) f:SelectEntry(f.activeRoom, btn.entry, true) end)
+                    offTip(b)
                     self.sideBtns[nb] = b
                 end
-                b.entry = entry
+                b.entry, b.off = entry, off[entry]
+                b:SetAlpha(off[entry] and OFF_ALPHA or 1)
                 b.label:SetText(entry.label)
-                b.count:SetCount(countOf(entry))
+                b.count:SetCount(off[entry] and 0 or countOf(entry))
                 b:SetWidth(SIDE_W - 16)
                 b:ClearAllPoints()
                 b:SetPoint("TOPLEFT", 8, -y)
                 b:SetActive(self.activeEntry and self.activeEntry.id == entry.id or false)
                 b:Show()
                 y = y + SIDE_ROW
+                end
             end
             sideNav:SetHeight(y + 8)
             left = pad + SIDE_W + UI.GAP
@@ -1587,6 +1675,13 @@ local function createWindow()
             end
             for _, b in ipairs(f.sideBtns) do
                 if b:IsShown() and b.entry and b.entry.id == id then return b end
+            end
+            -- An entry folded away in the side bar: its group's heading.
+            local r = UI:RoomById(roomId)
+            for _, e in ipairs(r and r.entries or {}) do
+                if e.id == id and e.group then
+                    for _, h in ipairs(f.sideHeads) do if h:IsShown() and h.group == e.group then return h end end
+                end
             end
             for _, e in ipairs(f.entryOverflow or {}) do if e.id == id and entryMore:IsShown() then return entryMore end end
             return nil

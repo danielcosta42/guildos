@@ -3482,6 +3482,9 @@ L["Several messages: one is drawn at random for each welcome, never the same one
 L["(+%d more, one drawn at random each time)"] = "(+%d ещё, каждый раз выбирается случайное)"
 -- Modules/BulkActions.lua, UI/BulkPanel.lua (#420)
 L["Bulk actions"] = "Массовые действия"
+L["List"] = "Список"
+L["Maintenance"] = "Обслуживание"
+L["%s is off. Turn it on in Settings › Modules."] = "%s выключен. Включите его в Настройки › Модули."
 L["BULK ACTIONS"] = "МАССОВЫЕ ДЕЙСТВИЯ"
 L["Pick members by rules, then act on one per click of Next: the game lets a rank change or a removal come only from your click."] = "Выберите участников по правилам и обрабатывайте по одному за каждый щелчок «Далее»: игра разрешает менять звание или исключать только по вашему щелчку."
 L["Action"] = "Действие"
@@ -5135,7 +5138,7 @@ L["No group open right now"] = "Сейчас нет открытых групп"
 L["1 group open"] = "1 открытая группа"
 L["%d groups open"] = "Открытых групп: %d"
 L["Groups (%d open)"] = "Группы (открыто: %d)"
-L["Click to find a group in Raids › Groups."] = "Щёлкните, чтобы найти группу в разделе Рейды › Группы."
+L["Click to find a group."] = "Щёлкните, чтобы найти группу."
 L["Tell me when a group fits (my role, or a quest in my log)"] = "Сообщать, когда группа мне подходит (моя роль или задание из журнала)"
 
 -- The skins (Core/Style.lua, Settings > Interface, the welcome's look card)

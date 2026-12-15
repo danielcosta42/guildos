@@ -47,6 +47,9 @@ local FILTERS = {
     { key = "raid",    label = L["Raids"] },
     { key = "other",   label = L["Quests and more"] },
 }
+-- The panel's sub-tabs are its filters (#599): the Groups room's entries All, Dungeons, Raids, Quests and more.
+local SUB_OF = { all = "active", dungeon = "dungeon", raid = "raid", other = "other" }
+local CAT_OF = { active = "all", dungeon = "dungeon", raid = "raid", other = "other" }
 
 local function roleColor(letter)
     return (letter == "T" and C.info) or (letter == "H" and C.ok) or C.danger
@@ -559,13 +562,13 @@ end
 
 function GuildOS:CreateGroupsPanel(parent)
     local B, G, Cat, Q = GuildOS.LFGBoard, GuildOS.Groups, GuildOS.GroupActivities, GuildOS.GroupQuests
-    parent.activeSub = "active"
+    parent.activeSub = SUB_OF[B:Pref("filterCat") or "all"] or "active"
     local P = newPools()
     -- The forms' state (#449, option E): `form` is nil (the lists), "group" (forming one, in the left column)
     -- or "seek" (I am looking, in the right one). The rest is what the open form holds.
     local V = { form = nil, step = 1, cat = "dungeon", levelOnly = true, act = nil, need = { T = 0, H = 0, D = 0 },
                 start = 0, ttl = 3600, acts = {}, roles = "", chat = false, auto = false, hint = "",
-                quest = nil, quests = {}, share = false }
+                quest = nil, quests = {}, share = false, chips = true }
     local paint   -- forward: the handlers below repaint
     local openGroupForm, openSeekForm, closeForm   -- forward: the forms below
 
@@ -611,6 +614,9 @@ function GuildOS:CreateGroupsPanel(parent)
         local key = def.key
         b:SetScript("OnClick", function()
             B:SetPref("filterCat", key)
+            parent.activeSub = SUB_OF[key]
+            -- The room marks the entry of the filter now on screen.
+            if parent.OnSubChanged then parent.OnSubChanged(SUB_OF[key]) end
             paint()
         end)
         filterBtns[#filterBtns + 1] = { key = key, button = b }
@@ -689,7 +695,11 @@ function GuildOS:CreateGroupsPanel(parent)
             x = x + math.ceil(k.caption:GetStringWidth() or 40) + 24
         end
         local pills = { levelBtn }
-        for i = #filterBtns, 1, -1 do pills[#pills + 1] = filterBtns[i].button end
+        -- Opened from the Groups room the filters are its entries (#599): the chips give way.
+        for i = #filterBtns, 1, -1 do
+            filterBtns[i].button:SetShown(V.chips)
+            if V.chips then pills[#pills + 1] = filterBtns[i].button end
+        end
         local need = 0
         for _, b in ipairs(pills) do need = need + b:GetWidth() + 6 end
         local fy = (x + need <= SP.PAD + IW) and y or (y + SP.KPI + 8 + 8)
@@ -2500,16 +2510,25 @@ function GuildOS:CreateGroupsPanel(parent)
         content:SetHeight(math.max(1, y))
     end
 
-    -- Deep links (/gos avail, Call to Arms): a category opens the board on that filter.
+    -- Deep links (/gos avail, Call to Arms) and the Groups room's entries: a sub-tab opens the board on its
+    -- filter, "active" on all of them (#599). A category's own key is taken too.
     local function selectSub(key)
-        for _, def in ipairs(FILTERS) do
-            if def.key == key then B:SetPref("filterCat", key) end
+        local cat = CAT_OF[key] or (SUB_OF[key] and key)
+        if cat then
+            B:SetPref("filterCat", cat)
+            parent.activeSub = SUB_OF[cat]
         end
-        parent.activeSub = "active"
         scroll:SetVerticalScroll(0)
         GuildOS:SafeCall(paint)
     end
     parent.SelectSub = selectSub
+    -- The room's row stands for the chips while an entry names a filter (UI/Window.lua's SetActiveTab).
+    function parent.SetSubBarShown(v)
+        v = v and true or false
+        if V.chips == v then return end
+        V.chips = v
+        GuildOS:SafeCall(paint)
+    end
 
     for _, letter in ipairs(LETTERS) do
         myChips[letter]:SetScript("OnClick", function()
@@ -2540,7 +2559,8 @@ function GuildOS:CreateGroupsPanel(parent)
     -- The board's refresh hook: every change the modules make lands here.
     B.uiRefresh = paint
 
-    parent:SetScript("OnShow", function() selectSub("active") end)
+    -- Shown again, on the filter it was left on: the room's marked entry says the same.
+    parent:SetScript("OnShow", function() selectSub(SUB_OF[B:Pref("filterCat") or "all"] or "active") end)
     -- A form left open is closed with the tab: coming back shows the lists.
     parent:HookScript("OnHide", function() if V.form then closeForm(true) end end)
     local since = 0

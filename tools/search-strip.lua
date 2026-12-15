@@ -578,7 +578,9 @@ local contentTop = y(f.content)
 fire(f.searchButton, "OnClick")
 check(f.searchOpen and f.searchRow.shown and f.searchBox:HasFocus(), "the Search tool opens the strip, the field focused")
 check(f.searchButton.__pressed, "the tool shows it is open")
-check(f.entryRow.shown and y(f.searchRow) == y(f.entryRow) - 40, "the strip sits right under the pills: " .. tostring(y(f.searchRow)))
+-- The Workshop is a side room (#599): no row of pills, so the strip sits where the pills would.
+check(not f.entryRow.shown and f.sideNav.shown and y(f.searchRow) == y(f.entryRow),
+  "the strip sits right under the doors, the Workshop's entries in its side bar: " .. tostring(y(f.searchRow)))
 check(y(f.content) == contentTop - 44, "the screen moves down under the strip (" .. tostring(contentTop) .. " -> " .. tostring(y(f.content)) .. ")")
 check(f.searchBox.placeholder and f.searchBox.placeholder.text == "Search member, item, recipe or screen…",
   "its hint names what it finds")

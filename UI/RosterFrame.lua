@@ -1098,8 +1098,8 @@ function GuildOS:CreateRosterPanel(parent, host)
     tableArea:SetPoint("BOTTOMRIGHT", -SP.PAD, SP.PAD)
     host.tableArea = tableArea
 
-    -- The tools, on the title's line (the mockup's .head): "N of M", the search, Columns, Analytics and, for who
-    -- may invite, the invite field.
+    -- The tools, on the title's line (the mockup's .head): "N of M", the search, Columns, Export, Analytics and,
+    -- for who may invite, the invite field.
     local statsBar = CreateFrame("Frame", nil, listCard)
     statsBar:SetHeight(TOOL_H)
     host.statsBar = statsBar
@@ -1140,18 +1140,27 @@ function GuildOS:CreateRosterPanel(parent, host)
     end)
     host.analyticsBtn = analyticsBtn
 
+    -- The roster, attendance and loot as CSV or for Discord (#599): the chooser Settings › Data and support opens
+    -- too, where the officers who take the data out look for it.
+    local exportBtn = UI:CreateButton(statsBar, L["Export"], 70, CHIP_H)
+    exportBtn:SetScript("OnClick", function()
+        if GuildOS.ShowExportChooser then GuildOS:ShowExportChooser() end
+    end)
+    host.exportBtn = exportBtn
+
     local invite = InviteField(statsBar, host)
     host.inviteField = invite
 
     -- The tools left to right, placed by width as the table's columns are (#377): "N of M" takes what is left
     -- over and pushes the rest right; a narrow line drops it first, then Columns (a right click on the header
-    -- opens it too), Analytics, the invite field and the search box. The invite field is only for who may
+    -- opens it too), Export (Settings › Data and support has it too), Analytics, the invite field and the search box. The invite field is only for who may
     -- invite: Anniversary and retail (#256, #449), at a rank that invites; read again on every refresh.
     local TOOLBAR_GAP = 8
     local TOOLBAR = {
         { key = "result",    frame = resultText,   priority = 20, weight = 1, min = 50 },
         { key = "search",    frame = searchBox,    priority = 90 },
         { key = "columns",   frame = columnsBtn,   priority = 30 },
+        { key = "export",    frame = exportBtn,    priority = 40 },
         { key = "analytics", frame = analyticsBtn, priority = 50 },
         { key = "invite",    frame = invite,       priority = 70, invite = true },
     }

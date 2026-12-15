@@ -1457,6 +1457,9 @@ L["Several messages: one is drawn at random for each welcome, never the same one
 L["(+%d more, one drawn at random each time)"] = "(+%d more, one drawn at random each time)"
 -- Modules/BulkActions.lua, UI/BulkPanel.lua (#420)
 L["Bulk actions"] = "Bulk actions"
+L["List"] = "List"
+L["Maintenance"] = "Maintenance"
+L["%s is off. Turn it on in Settings › Modules."] = "%s is off. Turn it on in Settings › Modules."
 L["BULK ACTIONS"] = "BULK ACTIONS"
 L["Pick members by rules, then act on one per click of Next: the game lets a rank change or a removal come only from your click."] = "Pick members by rules, then act on one per click of Next: the game lets a rank change or a removal come only from your click."
 L["Action"] = "Action"
@@ -3116,7 +3119,7 @@ L["No group open right now"] = "No group open right now"
 L["1 group open"] = "1 group open"
 L["%d groups open"] = "%d groups open"
 L["Groups (%d open)"] = "Groups (%d open)"
-L["Click to find a group in Raids › Groups."] = "Click to find a group in Raids › Groups."
+L["Click to find a group."] = "Click to find a group."
 L["Tell me when a group fits (my role, or a quest in my log)"] = "Tell me when a group fits (my role, or a quest in my log)"
 
 -- The skins (Core/Style.lua, Settings > Interface, the welcome's look card)

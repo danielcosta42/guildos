@@ -3482,6 +3482,9 @@ L["Several messages: one is drawn at random for each welcome, never the same one
 L["(+%d more, one drawn at random each time)"] = "(+%d개 더, 매번 하나를 무작위로 선택)"
 -- Modules/BulkActions.lua, UI/BulkPanel.lua (#420)
 L["Bulk actions"] = "일괄 작업"
+L["List"] = "목록"
+L["Maintenance"] = "유지 관리"
+L["%s is off. Turn it on in Settings › Modules."] = "%s 기능이 꺼져 있습니다. 설정 › 모듈에서 켜세요."
 L["BULK ACTIONS"] = "일괄 작업"
 L["Pick members by rules, then act on one per click of Next: the game lets a rank change or a removal come only from your click."] = "규칙으로 길드원을 고른 뒤 다음을 누를 때마다 한 명씩 처리합니다. 게임은 등급 변경과 추방을 사용자의 클릭으로만 허용합니다."
 L["Action"] = "작업"
@@ -5135,7 +5138,7 @@ L["No group open right now"] = "지금 열린 파티 없음"
 L["1 group open"] = "열린 파티 1개"
 L["%d groups open"] = "열린 파티 %d개"
 L["Groups (%d open)"] = "그룹 (%d개 열림)"
-L["Click to find a group in Raids › Groups."] = "클릭하여 공격대 › 그룹에서 파티를 찾습니다."
+L["Click to find a group."] = "클릭하여 파티를 찾습니다."
 L["Tell me when a group fits (my role, or a quest in my log)"] = "나에게 맞는 파티가 열리면 알림 (내 역할 또는 퀘스트 목록의 퀘스트)"
 
 -- The skins (Core/Style.lua, Settings > Interface, the welcome's look card)

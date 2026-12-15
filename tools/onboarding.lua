@@ -344,7 +344,7 @@ check(O:MemberLine(NOW) == nil and GuildOSDB._onboard.chars["Ana-Realm"].gs.hidd
 -- ── 9. Help for this screen, the guides ─────────────────────────────────
 role = "officer"
 check(O:HelpFor("officers", "ban").ch == "mod" and O:HelpFor("officers", "ban").track == "officer", "the Ban List: the officers' Moderation chapter")
-check(O:HelpFor("raids", "groups").guide == "groups", "Groups: its guide")
+check(O:HelpFor("groups", "dungeon").guide == "groups", "Groups: its guide, on any of its entries")
 check(O:HelpFor("salao", "home").ch == "way", "the Hall: Find your way")
 role = "member"
 check(O:HelpFor("workshop", "cleanup").track == "member", "a member never lands in the officers' tour")

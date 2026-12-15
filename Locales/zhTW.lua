@@ -3482,6 +3482,9 @@ L["Several messages: one is drawn at random for each welcome, never the same one
 L["(+%d more, one drawn at random each time)"] = "（另有 %d 則，每次隨機選一則）"
 -- Modules/BulkActions.lua, UI/BulkPanel.lua (#420)
 L["Bulk actions"] = "批次操作"
+L["List"] = "列表"
+L["Maintenance"] = "維護"
+L["%s is off. Turn it on in Settings › Modules."] = "%s 已關閉。請在 設定 › 模組 中開啟。"
 L["BULK ACTIONS"] = "批次操作"
 L["Pick members by rules, then act on one per click of Next: the game lets a rank change or a removal come only from your click."] = "依規則挑選成員，然後每點一次「下一步」處理一人：遊戲只允許由你的點擊來變更階級或移除成員。"
 L["Action"] = "操作"
@@ -5135,7 +5138,7 @@ L["No group open right now"] = "目前沒有開放的隊伍"
 L["1 group open"] = "1 個開放隊伍"
 L["%d groups open"] = "%d 個開放隊伍"
 L["Groups (%d open)"] = "分組（%d 個開放）"
-L["Click to find a group in Raids › Groups."] = "點擊在「團隊 › 分組」中尋找隊伍。"
+L["Click to find a group."] = "點擊尋找隊伍。"
 L["Tell me when a group fits (my role, or a quest in my log)"] = "有適合我的隊伍時提醒我（我的職責或任務日誌中的任務）"
 
 -- The skins (Core/Style.lua, Settings > Interface, the welcome's look card)
