@@ -44,3 +44,6 @@ Tonight screen, in place of the Web tab); `tools/locales.lua` (eleven locales).
   The Iniciar raide stepper keeps its greyed state and reason line: it is shared with the prompt and the Salão
   and changing it is outside this item.
 - Tour: the Core sign-up step points at Tonight's button (`tonight.signup`).
+- UX review (2026-12-15): a raid of the guild's own calendar is answered on the card (Going, Tentative, Absent,
+  `Calendar:Rsvp`), Going the primary while unanswered, the answer given marked after. Text sizes use `UI.SP`
+  tokens. Follow-up after #606: the refusals go to the card's status line instead of chat.

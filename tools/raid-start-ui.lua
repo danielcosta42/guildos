@@ -266,4 +266,21 @@ Import._foreignLine, GuildOS.db.companionRoster = nil, nil
 web:Refresh()
 check(web.state.empty and web.buttons.signup.variant == "primary", "with no planned raid Sign up to a core is the primary again")
 
+-- A raid of the guild's own calendar, unanswered: Going, Tentative and Absent right here, Going the one primary.
+local keepAgora, keepCal = UI.Agora, GuildOS.Calendar
+local answered
+local ev = { id = "c9", title = "Karazhan", when = NOW + 3600, kind = "RAID" }
+UI.Agora = { NextRaid = function() return ev end }
+GuildOS.Calendar = { MyRsvp = function() return answered end, IsWebEvent = function() return false end,
+  WebEventId = function() return nil end, Rsvp = function(_, id, status) answered = { status = status, id = id } end }
+web:Refresh()
+local going, tent = web.buttons.answer[1], web.buttons.answer[3]
+check(web.state.source == "calendar" and going:IsShown() and going.variant == "primary" and web.buttons.signup.variant == "secondary",
+  "an unanswered calendar raid: Going is the primary, Sign up secondary")
+fire(tent, "OnClick")
+check(answered and answered.id == "c9" and answered.status == "no" and web.state.rsvp == "You said you're not coming",
+  "Absent answers the calendar raid, and the line follows: " .. tostring(web.state.rsvp))
+check(tent.variant == "primary" and going.variant == "secondary", "the answer given is the one marked")
+UI.Agora, GuildOS.Calendar = keepAgora, keepCal
+
 print(string.format("raid-start-ui: %d checks passed", kit.count()))

@@ -182,8 +182,8 @@ function Tonight:Raid(t)
         local r = cal.MyRsvp and cal:MyRsvp(ev)
         local status = type(r) == "table" and r.status or nil
         local text, warn = Tonight.RsvpText(status, web)
-        return { source = "calendar", event = ev, title = clean(ev.title or "?"), when = ev.when,
-                 rsvp = status, rsvpText = text, rsvpWarn = warn }
+        return { source = "calendar", event = ev, title = clean(ev.title or "?"), when = ev.when, web = web,
+                 rsvp = status, role = type(r) == "table" and r.role or nil, rsvpText = text, rsvpWarn = warn }
     end
     if roster then
         local title = roster.title
@@ -264,21 +264,21 @@ function GuildOS:CreateTonightPanel(parent, _win)
     ----------------------------------------------------------------
     -- TONIGHT: the raid, my answer, my tasks, the loot rule, my buttons
     ----------------------------------------------------------------
-    local title = paperText(nightCard, 13, INK)
+    local title = paperText(nightCard, UI.SP.BODY, INK)
     title:SetWordWrap(false)
-    local when  = paperText(nightCard, 11, SOFT)
-    local rsvp  = paperText(nightCard, 12, INK)
+    local when  = paperText(nightCard, UI.SP.META, SOFT)
+    local rsvp  = paperText(nightCard, UI.SP.BODY, INK)
     rsvp:SetWordWrap(true)
     local tasksHead = sectionTitle(nightCard, L["Your tasks"])
     local taskRows = {}
     for i = 1, TASK_ROWS do
-        local left, right = paperText(nightCard, 11, INK), paperText(nightCard, 11, SOFT)
+        local left, right = paperText(nightCard, UI.SP.META, INK), paperText(nightCard, UI.SP.META, SOFT)
         left:SetWordWrap(false)
         right:SetWordWrap(false)
         taskRows[i] = { left = left, right = right }
     end
     local tasksMore = paperText(nightCard, UI.SP.META, SOFT)
-    local loot = paperText(nightCard, 11, SOFT)
+    local loot = paperText(nightCard, UI.SP.META, SOFT)
     loot:SetWordWrap(true)
 
     -- Any member signs up to a core: the Core Sign-up entry's action, which this button took.
@@ -295,7 +295,21 @@ function GuildOS:CreateTonightPanel(parent, _win)
     local calBtn = UI:CreateButton(nightCard, L["Open calendar"], 110, BTN_H)
     calBtn:SetScript("OnClick", function() UI:OpenWindow("guild", "calendar") end)
     for _, b in ipairs({ signupBtn, planBtn, calBtn }) do fitWidth(b) end
-    panel.buttons = { signup = signupBtn, plan = planBtn, calendar = calBtn }
+    -- A raid of the guild's own calendar is answered right here, as on the Calendar (Going, Tentative, Absent): the
+    -- screen's primary while it is unanswered (ui-ux-pro-max `primary-action`). A site raid is answered on the site.
+    local answerBtns = {}
+    for _, a in ipairs({ { "yes", L["Going"] }, { "tentative", L["Tentative"] }, { "no", L["Absent"] } }) do
+        local b = UI:CreateButton(nightCard, a[2], 70, BTN_H)
+        fitWidth(b)
+        b.status = a[1]
+        b:SetScript("OnClick", function()
+            local raid, cal = panel.raid, GuildOS.Calendar
+            if raid and raid.event and cal and cal.Rsvp then cal:Rsvp(raid.event.id, b.status, raid.role) end
+            panel:Refresh()
+        end)
+        answerBtns[#answerBtns + 1] = b
+    end
+    panel.buttons = { signup = signupBtn, plan = planBtn, calendar = calBtn, answer = answerBtns }
     -- The tour's Core sign-up step points here (Modules/Onboarding.lua).
     if UI.RegisterTourAnchor then UI:RegisterTourAnchor("tonight.signup", signupBtn) end
 
@@ -303,14 +317,14 @@ function GuildOS:CreateTonightPanel(parent, _win)
     -- PLANNED RAID: the roster of the site, for whoever leads it (from Settings › Web)
     ----------------------------------------------------------------
     -- How many are coming, at the card's title's right in the soft ink.
-    local raidCount = paperText(raidCard, 11, SOFT)
+    local raidCount = paperText(raidCard, UI.SP.META, SOFT)
     raidCount:SetJustifyH("RIGHT")
     raidCount:SetPoint("TOPRIGHT", -CARD_PAD, -15)
     -- The composition, and the people who are not in it. Both are silent on a v1
     -- payload: an older site sends no `signups`, and inventing zeroes from that
     -- would report a raid nobody declined as one nobody wanted.
-    local raidRoles = paperText(raidCard, 11, SOFT)
-    local raidOut   = paperText(raidCard, 11, SOFT)
+    local raidRoles = paperText(raidCard, UI.SP.META, SOFT)
+    local raidOut   = paperText(raidCard, UI.SP.META, SOFT)
 
     -- Iniciar raide (issue #400): invite, convert, invite the rest and arrange, one click a step, on the raid of the
     -- window. The card's one primary. Under it, why it is off, or who was passed over for being offline (#371).
@@ -359,8 +373,8 @@ function GuildOS:CreateTonightPanel(parent, _win)
         -- Zeroed, not nil: a resize can reach Relayout before the first Refresh has ever run.
         local list = { head = sectionTitle(raidCard, headText), rows = {}, shown = 0, rest = 0 }
         for i = 1, LIST_ROWS do
-            local left  = paperText(raidCard, 11, INK)
-            local right = paperText(raidCard, 11, SOFT)
+            local left  = paperText(raidCard, UI.SP.META, INK)
+            local right = paperText(raidCard, UI.SP.META, SOFT)
             left:SetWordWrap(false)
             right:SetWordWrap(false)
             list.rows[i] = { left = left, right = right }
@@ -456,6 +470,14 @@ function GuildOS:CreateTonightPanel(parent, _win)
         end
         tasksMore:SetText(#tasks > shownTasks and string.format(L["+%d in the raid plan"], #tasks - shownTasks) or "")
         self.taskCount = shownTasks
+        local answering = raid ~= nil and raid.source == "calendar" and not raid.web
+        for _, b in ipairs(answerBtns) do
+            b:SetShown(answering)
+            -- Unanswered: Going is the primary; answered: the answer given is marked, as on the Calendar.
+            local primary = answering and ((raid.rsvp == nil and b.status == "yes") or raid.rsvp == b.status)
+            UI:SetButtonVariant(b, primary and "primary" or "secondary")
+        end
+        self.answering = answering
         local plan = site and GuildOS.RaidPlan and GuildOS.RaidPlan.Current and GuildOS.RaidPlan:Current()
         planBtn:SetShown(plan and true or false)
         calBtn:SetShown(raid ~= nil and not site)
@@ -496,7 +518,7 @@ function GuildOS:CreateTonightPanel(parent, _win)
         -- Default to refused: an enabled button that does nothing when clicked is the failure to avoid.
         -- Bring roster and Fit to plan stay on: their click says what stands in the way (ui-ux-pro-max
         -- `submit-not-pre-disabled`).
-        UI:SetButtonVariant(signupBtn, roster and "secondary" or "primary")
+        UI:SetButtonVariant(signupBtn, (roster or answering) and "secondary" or "primary")
         emptyBring:SetShown(publishing and not raid)
         emptySignup:SetShown(not raid)
         -- Shown before the steppers paint: a hidden button is not painted (the first Refresh after a roster came).
@@ -598,6 +620,11 @@ function GuildOS:CreateTonightPanel(parent, _win)
         y = y + GAP
         place(nightCard, rsvp, y); rsvp:SetWidth(inner)
         y = y + textH(rsvp)
+        if self.answering then
+            y = y + 4
+            buttonRow(nightCard, y, answerBtns)
+            y = y + BTN_H + 4
+        end
         local nTasks = self.taskCount or 0
         tasksHead:SetShown(nTasks > 0)
         tasksHead.rule:SetShown(nTasks > 0)
