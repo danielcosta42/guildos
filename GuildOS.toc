@@ -185,6 +185,7 @@ UI\Tour.lua
 UI\StylePreview.lua
 UI\Layout.lua
 UI\WebPanel.lua
+UI\TonightPanel.lua
 UI\RaidPlanPanel.lua
 UI\FeatureRegistry.lua
 UI\Rooms.lua

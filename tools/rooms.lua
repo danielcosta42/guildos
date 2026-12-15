@@ -95,7 +95,19 @@ absent.veil = nil
 check(ids(UI:RoomEntries("salao")):find("veil", 1, true), "an event on: Secret Santa is a Salão entry")
 local saved = UI:RoomDefault("raids", "raidtools")
 check(saved.id == "raidtools", "a room opens on the entry it was left on")
-check(UI:RoomDefault("raids", "gone").id == "calendar", "else on its first")
+check(UI:RoomDefault("raids", "gone").id == "tonight", "else on its first, Tonight (#604)")
+-- Tonight (specs/tonight, #604): Raids' first entry, and Core Sign-up is its button, no longer an entry.
+local raidEntries = UI:RoomEntries("raids", true)
+check(raidEntries[1].id == "tonight" and raidEntries[1].feature == "raids" and raidEntries[1].sub == "tonight",
+  "Raids' first entry is Tonight, the raids hub's tonight sub-tab")
+check(not ids(raidEntries):find("signup", 1, true), "no Core Sign-up entry in Raids: " .. ids(raidEntries))
+room, entry = UI:RoomOf("raids", "tonight")
+check(room and room.id == "raids" and entry.id == "tonight", "a deep link to raids/tonight lands on Tonight")
+room, entry = UI:RoomOf("raids")
+check(room and entry.id == "sessions", "/gos open raids still lands on Sessions")
+local hasSub = false
+for _, s in ipairs(UI:GetFeature("raids").subs) do if s == "tonight" then hasSub = true end end
+check(hasSub, "the raids feature lists the tonight sub-tab")
 
 -- ── 5. Another addon's tab ─────────────────────────────────────────────
 UI:RegisterFeature({ id = "extra", label = "Extra", build = function() end })
@@ -152,8 +164,8 @@ do
   for feature in (body or ""):gmatch("OpenWindow%(\"(%a+)\"") do
     check(UI:RoomOf(feature) ~= nil, "the minimap menu's window " .. feature .. " is in a room")
   end
-  check(table.concat(actions, ",") == "raids.signup,members.map,members.pug,officers.requests",
-    "the actions: Core Sign-up, the Guild Map, the pug inspector, the join requests: " .. table.concat(actions, ","))
+  check(table.concat(actions, ",") == "members.map,members.pug,officers.requests",
+    "the actions (Core Sign-up is Tonight's button, #604): the Guild Map, the pug inspector, the join requests: " .. table.concat(actions, ","))
   check(ids(UI:RoomEntries("members")) == "roster,map,pug", "Members: the list, the Guild Map, Do I know this pug?")
   check(UI:RoomEntries("members")[1].label == "List", "the roster's entry is the List")
   check(UI:RoomEntries("officers")[1].id == "requests" and UI:RoomEntries("officers")[1].group == "Recruitment",
