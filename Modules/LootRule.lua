@@ -1429,6 +1429,15 @@ local function legacySettings(coreName)
     return legacy
 end
 
+-- The guild's rule as saved on guildos.me (guildos-web #1415, #613), or nil: while the site sends one, it is the
+-- guild's rule in game, read-only here, over the one officers kept in game (`settings.lootRule`). A core's own rule
+-- and the raid night's still come first. Also its stamp (seconds) and the guild's key on the site (for the link).
+function LootRule:SiteGuild()
+    local I = GuildOS.CompanionImport
+    if not (I and I.SiteGuildRule) then return nil end
+    return I:SiteGuildRule()
+end
+
 -- The rule of a core, or of the guild ("" or nil), in this order (issue #338): the core's own rule,
 -- else the ready-made rule of the core's own loot system, else the guild's rule, else the ready-made
 -- rule of the guild's loot system. A core that chose nothing follows the guild; a kept rule this
@@ -1442,6 +1451,8 @@ function LootRule:For(coreName)
         local sys = CM:GetLootSystem(coreName)
         if sys and GuildOS:IsLootSystemHere(sys) then return self:FromLegacy(sys, legacySettings(coreName)) end
     end
+    local site = self:SiteGuild()
+    if site then return site end
     local s = GuildOS.db and GuildOS.db.settings
     if s and s.lootRule and self:Validate(s.lootRule) then return s.lootRule end
     return self:FromLegacy(GuildOS.GetLootSystem and GuildOS:GetLootSystem("") or "rolls", legacySettings(coreName))
@@ -2006,6 +2017,8 @@ function LootRule:Stamp()
         local sys = CM:GetLootSystem(coreName)
         if sys and GuildOS:IsLootSystemHere(sys) then return 0 end
     end
+    local site, siteAt = self:SiteGuild()
+    if site then return siteAt or 0 end
     local s = GuildOS.db and GuildOS.db.settings
     if s and s.lootRule and self:Validate(s.lootRule) then return tonumber(s.lootRuleAt) or 0 end
     return 0
@@ -2130,6 +2143,8 @@ function LootRule:Set(rule, coreName)
         local ok, why = self:Validate(rule)
         if not ok then return false, why end
     end
+    -- The guild's rule is the site's while it sends one (#613): it is changed on guildos.me.
+    if (coreName == nil or coreName == "") and self:SiteGuild() then return false, "site" end
     if coreName ~= nil and coreName ~= "" then
         local CM = GuildOS.CoreManager
         if not (coreOrNil(coreName) and CM and CM.SetLootRule and CM:SetLootRule(coreName, rule)) then
