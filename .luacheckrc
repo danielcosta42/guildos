@@ -39,6 +39,7 @@ globals = {
     -- Key binding labels (Bindings.xml)
     "BINDING_HEADER_GUILDOS",
     "BINDING_NAME_GUILDOS_TOGGLE",
+    "BINDING_NAME_GUILDOS_SEARCH",
     "StaticPopupDialogs",  -- GuildManager registers confirmation dialogs
 }
 
