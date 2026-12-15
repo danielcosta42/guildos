@@ -1883,9 +1883,9 @@ function GuildOS:CreateGroupsPanel(parent)
     startValues[#startValues + 1] = "at"
     -- The start a typed clock time gives now, and what the line under it says: nil and the reason when it is none.
     local function clockStart()
-        local text = V.startAt or ""
-        if text:match("^%s*$") then return nil, L["Type the start time, e.g. 21:30."] end
-        local secs = G.SecondsUntilClock(text, GetServerTime())
+        local typed = V.startAt or ""
+        if typed:match("^%s*$") then return nil, L["Type the start time, e.g. 21:30."] end
+        local secs = G.SecondsUntilClock(typed, GetServerTime())
         if not secs then return nil, L["Type the time as HH:MM."] end
         if secs > G.AT_MAX then return nil, L["Up to 1h50 ahead. For later, add it to the Calendar."] end
         return secs
