@@ -5584,6 +5584,25 @@ L["LBRS"] = "UBS"
 L["Upper Blackrock Spire"] = "Obere Schwarzfelsspitze"
 L["UBRS"] = "OBS"
 
+-- Alliance chat: the guild's name on allied /g lines (#589)
+L["Guild name on allied /g: full name"] = "Gildenname in verbündetem /g: voller Name"
+L["Guild name on allied /g: short code"] = "Gildenname in verbündetem /g: Kürzel"
+L["Guild name on allied /g: hidden"] = "Gildenname in verbündetem /g: ausgeblendet"
+L["Preview: %s"] = "Vorschau: %s"
+L["Name: hello!"] = "Name: Hallo!"
+
+-- Cores: where a linked core is edited (#550)
+L["Name and description of this core are edited on guildos.me (your guild › Cores) or with /core edit on Discord."] = "Name und Beschreibung dieses Cores bearbeitest du auf guildos.me (deine Gilde › Cores) oder mit /core edit auf Discord."
+L["This core exists only in the game. To have it on the site, adopt it: guildos.me › your guild › Cores › Adopt on Discord."] = "Dieser Core existiert nur im Spiel. Um ihn auf die Seite zu holen, übernimm ihn: guildos.me › deine Gilde › Cores › Auf Discord übernehmen."
+L["Shows the address to copy: the game opens no links."] = "Zeigt die Adresse zum Kopieren: das Spiel öffnet keine Links."
+
+-- Groups: start at a clock time (#542)
+L["starts %s (in %dm)"] = "beginnt %s (in %d Min.)"
+L["At a time..."] = "Zu einer Uhrzeit..."
+L["Type the start time, e.g. 21:30."] = "Gib die Startzeit ein, z. B. 21:30."
+L["Type the time as HH:MM."] = "Gib die Zeit als HH:MM ein."
+L["Up to 1h50 ahead. For later, add it to the Calendar."] = "Bis zu 1 Std. 50 im Voraus. Für später trag es in den Kalender ein."
+L["Starts at %s, in %d min. The listing stays up until it has started."] = "Beginnt um %s, in %d Min. Der Eintrag bleibt stehen, bis es losgeht."
 -- Modules/GuildBank.lua, UI/SettingsPanel.lua (#555: the bank tax's price source)
 L["Auction, else vendor"] = "Auktion, sonst Händler"
 L["Auction only"] = "Nur Auktion"

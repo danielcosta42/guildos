@@ -5464,6 +5464,25 @@ L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "黑石塔上層"
 L["UBRS"] = "UBRS"
 
+-- Alliance chat: the guild's name on allied /g lines (#589)
+L["Guild name on allied /g: full name"] = "盟友 /g 中的公會名：全名"
+L["Guild name on allied /g: short code"] = "盟友 /g 中的公會名：縮寫"
+L["Guild name on allied /g: hidden"] = "盟友 /g 中的公會名：隱藏"
+L["Preview: %s"] = "預覽：%s"
+L["Name: hello!"] = "名字：你好！"
+
+-- Cores: where a linked core is edited (#550)
+L["Name and description of this core are edited on guildos.me (your guild › Cores) or with /core edit on Discord."] = "這個 core 的名稱和簡介在 guildos.me（你的公會 › Cores）或 Discord 的 /core edit 中編輯。"
+L["This core exists only in the game. To have it on the site, adopt it: guildos.me › your guild › Cores › Adopt on Discord."] = "這個 core 只存在於遊戲中。要放到網站上，請接管它：guildos.me › 你的公會 › Cores › 在 Discord 中接管。"
+L["Shows the address to copy: the game opens no links."] = "顯示可複製的網址：遊戲無法開啟連結。"
+
+-- Groups: start at a clock time (#542)
+L["starts %s (in %dm)"] = "%s 開始（%d 分鐘後）"
+L["At a time..."] = "指定時間..."
+L["Type the start time, e.g. 21:30."] = "輸入開始時間，例如 21:30。"
+L["Type the time as HH:MM."] = "請按 HH:MM 輸入時間。"
+L["Up to 1h50 ahead. For later, add it to the Calendar."] = "最多提前 1 小時 50 分。更晚請加到行事曆。"
+L["Starts at %s, in %d min. The listing stays up until it has started."] = "%s 開始，%d 分鐘後。開始前列表一直保留。"
 -- Modules/GuildBank.lua, UI/SettingsPanel.lua (#555: the bank tax's price source)
 L["Auction, else vendor"] = "拍賣場，否則商人"
 L["Auction only"] = "僅拍賣場"

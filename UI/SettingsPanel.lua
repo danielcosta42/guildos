@@ -817,6 +817,29 @@ PAGES.chat = function(F, isOfficer)
         F:Sync(function() out[1].label:SetText(GuildOS.AllianceChat:ChatFrameLabel()) end)
         F:Note(L["Automatic: every chat window that shows guild chat. With Chattynator a number is its window: the lines go to the tabs there that show guild chat. With Ellesmere Chat they are printed where it shows them. Also /gos ally gframe."],
             { shown = alliedShown })
+        -- The guild's name in front of each allied and family /g line (#589): full, a short code or none, with a line
+        -- showing how it will read, so the player sees the choice before the next line comes in.
+        local tagOut = F:Buttons({ { GuildOS.AllianceChat:GuildTagLabel(), function()
+            GuildOS.AllianceChat:NextGuildTag()
+            F:Refresh()
+        end, w = 260 } }, { shown = alliedShown })
+        local preview = F:Note("", { shown = alliedShown })
+        F:Sync(function()
+            tagOut[1].label:SetText(GuildOS.AllianceChat:GuildTagLabel())
+            if preview and preview.SetText then
+                local sample = L["Allied guild"]
+                -- An allied guild this client knows, so the preview names a real one; else the generic name.
+                local A = GuildOS.Alliance
+                local ok, list = pcall(function() return A and A.Guilds and A:Guilds() end)
+                if ok and type(list) == "table" then
+                    for _, g in ipairs(list) do
+                        if not g.mine and type(g.name) == "string" and g.name ~= "" then sample = g.name break end
+                    end
+                end
+                local tag = GuildOS.AllianceChat:TagFor(sample)
+                preview:SetText(string.format(L["Preview: %s"], (tag and ("[" .. tag .. "] ") or "") .. L["Name: hello!"]))
+            end
+        end)
         -- Chattynator's tab of guild chat alone takes no addon lines until GuildOS is ticked in its filter.
         local function chattyWarning()
             local link = GuildOS.AllianceLink
