@@ -1630,6 +1630,21 @@ local function drawContextMenu(m)
             mark:SetPoint("LEFT", 4, 0)
             mark:SetVertexColor(C.gold2.r, C.gold2.g, C.gold2.b, 1)
             row.mark = mark
+            -- A ticked line says so with a tick, not only the gold mark and the wash (#591's review: a state is
+            -- never told by colour or position alone). The game's own tick, as the finder's chips draw it.
+            local tick = row:CreateTexture(nil, "OVERLAY")
+            tick:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+            tick:SetSize(16, 16)
+            tick:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+            row.tick = tick
+            -- A heading's rule: one line under it, so the name reads apart from the actions below.
+            local rule = row:CreateTexture(nil, "ARTWORK")
+            rule:SetTexture(WHITE)
+            rule:SetHeight(1)
+            rule:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 4, 0)
+            rule:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -4, 0)
+            rule:SetVertexColor(C.line.r, C.line.g, C.line.b, 1)
+            row.rule = rule
             m.rows[i] = row
         end
         row:ClearAllPoints()
@@ -1638,6 +1653,8 @@ local function drawContextMenu(m)
         row.label:SetText(e.text or "")
         local on = (not e.title and e.checked ~= nil) and contextChecked(e) or false
         row.mark:SetShown(on)
+        row.tick:SetShown(on)
+        row.rule:SetShown(e.title and i < #entries or false)
         row.ink = e.title and C.gold2 or C.text
         -- A heading: the soft gold, no wash under the cursor, no click.
         row:Enable()
@@ -1655,7 +1672,8 @@ local function drawContextMenu(m)
             if e.func then GuildOS:SafeCall(e.func) end
         end)
         row:Show()
-        w = math.max(w, math.ceil(tonumber(row.label:GetStringWidth()) or 0) + 30)
+        -- Room for the tick at the right of a line that can carry one.
+        w = math.max(w, math.ceil(tonumber(row.label:GetStringWidth()) or 0) + 30 + ((e.checked ~= nil) and 20 or 0))
     end
     for i = #entries + 1, #m.rows do m.rows[i]:Hide() end
     m:SetSize(w + 2 * DROPDOWN_PAD, math.max(1, #entries) * DROPDOWN_ROW_H + 2 * DROPDOWN_PAD)

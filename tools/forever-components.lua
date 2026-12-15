@@ -496,6 +496,9 @@ check(UI:ContextMenuEntries() and #UI:ContextMenuEntries() == 3, "the same frame
 check(ctxRows[1].mouse == false, "a heading takes no click")
 ctxRows[3]:Fire("OnClick")
 check(menuOn == true and ctxMenu.shown and ctxRows[3].mark.shown, "a kept-open tick flips, the menu stays, the tick redrawn")
+check(ctxRows[3].tick and ctxRows[3].tick.shown, "a ticked line shows the tick glyph, not only the gold mark")
+check(ctxRows[2].tick and not ctxRows[2].tick.shown, "a button line has no tick")
+check(ctxRows[1].rule and ctxRows[1].rule.shown and not ctxRows[2].rule.shown, "a heading has its rule under it; a button has none")
 ctxRows[2]:Fire("OnClick")
 check(menuClicks == 1 and not ctxMenu.shown, "a button runs its function and closes the menu")
 check(UI:ShowContextMenu(anchorBtn, function() end) == false and UI:ContextMenuEntries() == nil,
