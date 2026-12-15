@@ -243,8 +243,11 @@ end
 -- How a call reaches this player: a popup, a chat line only, or nothing. A line the caller
 -- already put in guild chat is not printed again. Popups from several officers at once are
 -- one popup and lines for the rest.
--- In an instance or in combat, with quiet on: chat lines, not popups.
+-- In an instance or in combat, with quiet on: chat lines, not popups. Where the popup queue holds every popup
+-- (in a dungeon, raid or battleground with that switch on, #612) a call is a line too: it would only open once the
+-- player is out, too late to answer.
 function CTA:Quiet()
+    if GuildOS.PopupsHeldNow and GuildOS:PopupsHeldNow() then return true end
     return self:QuietOn() and ((IsInInstance and select(2, IsInInstance()) ~= "none")
         or (InCombatLockdown and InCombatLockdown())) and true or false
 end

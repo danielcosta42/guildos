@@ -28,7 +28,7 @@ local function officer() return GuildOS:IsOfficer() and true or false end
 -- players use anyway) in it.
 Search.SETTINGS_SECTIONS = {
     { sub = "profile",   label = L["Your raid roles"], words = L["role, tank, healer, dps, spec"] },
-    { sub = "profile",   label = L["Notices"], words = L["login, digest, popup, notification, version"] },
+    { sub = "profile",   label = L["Notices"], words = L["login, digest, version"] },
     { sub = "profile",   label = L["Privacy"], cond = function() return GuildOS.Journal ~= nil or GuildOS.GuildMap ~= nil end,
       words = L["share, location, map, journal, hide, alliance, allies"] },
     { sub = "profile",   label = L["Birthday"], cond = function() return GuildOS.Birthdays ~= nil end },
@@ -46,6 +46,13 @@ Search.SETTINGS_SECTIONS = {
       words = L["mention, my name, ping, sound, watch word"] },
     { sub = "chat",      label = L["Groups"], cond = function() return GuildOS.db and GuildOS.db.lfgPrefs ~= nil end,
       words = L["lfg, looking for group, dungeon"] },
+    -- Every popup switch (#612).
+    { sub = "notifications", label = L["In dungeons, raids and battlegrounds"],
+      words = L["popup, notification, instance, dungeon, raid, battleground, hold, quiet, recruitment"] },
+    { sub = "notifications", label = L["Popups"],
+      words = L["popup, notification, join, leave, alt, welcome, departure"] },
+    { sub = "notifications", label = L["Call to Arms"], cond = function() return GuildOS.CallToArms ~= nil end,
+      words = L["popup, notification, call to arms, rally, quiet"] },
     { sub = "modules",   label = L["Window tabs"], words = L["module, tab, turn off, disable, enable"] },
     { sub = "rules",     label = L["Who is an officer in GuildOS"], words = L["rank, officer, permission"] },
     { sub = "rules",     label = L["Calendar events"], words = L["event, raid, signup, invite"] },

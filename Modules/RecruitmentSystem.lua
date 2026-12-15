@@ -996,7 +996,14 @@ function Recruitment:_DropPending(member)
         -- Not shown yet (combat, another popup first): it never comes.
         if GuildOS.CancelWhenClear then GuildOS:CancelWhenClear("welcome") end
     end
-    self:ShowWelcomePopup()
+    -- With none left the window closes; the one on screen is redrawn; one not shown yet goes through the queue,
+    -- never straight onto the screen inside an instance or a fight (#612).
+    local f = self.welcomePopup
+    if #list == 0 or (f and f.IsShown and f:IsShown()) then
+        self:ShowWelcomePopup()
+    else
+        GuildOS:ShowWhenClear("welcome", function() self:ShowWelcomePopup(); return self.welcomePopup end)
+    end
     return true
 end
 

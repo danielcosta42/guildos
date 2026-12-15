@@ -104,6 +104,7 @@ UI.ROOMS = {
         { id = "profile",   label = L["Profile"],          feature = "settings", sub = "profile" },
         { id = "interface", label = L["Interface"],        feature = "settings", sub = "interface" },
         { id = "chat",      label = L["Chat and alerts"],  feature = "settings", sub = "chat" },
+        { id = "notifications", label = L["Notifications"], feature = "settings", sub = "notifications" },
         { id = "modules",   label = L["Modules"],          feature = "settings", sub = "modules" },
         { id = "rules",     label = L["Guild rules"],      feature = "settings", sub = "rules" },
         { id = "data",      label = L["Data and support"], feature = "settings", sub = "data" },
