@@ -2789,6 +2789,8 @@ released on every push to `main`, so merging was releasing.
 - The stable release (bump, CHANGELOG, `vX.Y.Z`, `publish.yml`) runs on the Monday schedule (12:00 Brasília),
   by dispatch on a Monday, by dispatch with `hotfix_reason` on any day, or on the merge of a PR labelled
   `hotfix`. The reason is on the tag and the bump commit.
+- Versions (issue #622): the Monday release is the next minor (breaking: major), a hotfix the next patch, and the
+  betas are the next weekly's (`2.17.0-beta.N` after `2.16.14`; after `2.17.0` or `2.17.1`, `2.18.0-beta.N`).
 - `tools/release_plan.py` holds the decision and the version arithmetic; `tools/release_plan_test.py` tests it.
 
 ### Consequences
