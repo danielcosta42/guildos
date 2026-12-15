@@ -90,10 +90,11 @@ function CreateFrame(_, _, parent)
   function fr:IsMouseOver() return self.mouseOver end
   function fr:SetFrameLevel(l) self.level = l end
   function fr:GetFrameLevel() return self.level end
-  function fr:EnableMouse() end
+  function fr:EnableMouse(v) self.mouse = v end
+  function fr:IsShown() return self.shown end
   function fr:SetChecked(v) self.checked = v end
   for _, name in ipairs({ "SetTextInsets", "SetTextColor", "SetJustifyH", "SetAutoFocus", "SetMultiLine", "SetNumeric",
-                          "SetMaxLetters", "SetFont", "RegisterForClicks" }) do
+                          "SetMaxLetters", "SetFont", "RegisterForClicks", "SetFrameStrata", "SetClampedToScreen" }) do
     fr[name] = fr[name] or function() end
   end
   function fr:GetText() return self.text or "" end
@@ -103,7 +104,8 @@ function CreateFrame(_, _, parent)
 end
 
 local fades = {}
-UIFrameFadeIn = function(frame, duration) fades[#fades + 1] = { frame = frame, duration = duration } end
+-- The game's fade is never used: it taints its shared fade list (#538). Helpers:FadeIn is watched below.
+UIFrameFadeIn = function() error("UIFrameFadeIn called: it taints the game's FADEFRAMES (#538)") end
 STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
 GuildOS = {
   Dialogs = {},   -- Core/Core.lua's, which Core/Style.lua writes its reload question into (#315)
@@ -115,6 +117,13 @@ dofile(ADDON .. "/Core/Style.lua")
 dofile(ADDON .. "/UI/Spacing.lua")
 dofile(ADDON .. "/UI/Helpers.lua")
 local UI, C, F = GuildOS.UI, GuildOS.Colors, GuildOS.Fonts
+do
+  local realFade = UI.FadeIn
+  UI.FadeIn = function(self, frame, duration)
+    fades[#fades + 1] = { frame = frame, duration = duration }
+    return realFade(self, frame, duration)
+  end
+end
 
 local EPS = 1e-6
 local function near(a, b) return math.abs(a - b) < EPS end
@@ -432,5 +441,64 @@ check(long.w == 22 * 6 + 16, "a shorter label never shrinks it, so a layout's ow
 check(long.label.text == "ok", "the label still takes its text")
 check(UI:CreateTab(parent, "Caixa de entrada", 90).w == 16 * 6 + 16, "a tab grows to its label too")
 check(UI:CreateButton(parent, "", 22, 22).w == 22, "an empty label leaves an icon button alone")
+
+
+-- ── The addon's own context menu (#538): Compat.ShowMenu's menu where the client has no Menu system ──
+GuildOS.SafeCall = GuildOS.SafeCall or function(_, fn, ...) return pcall(fn, ...) end
+UIParent = UIParent or CreateFrame("Frame")
+function GetCursorPosition() return 100, 200 end
+local named = {}
+do
+  local make = CreateFrame
+  CreateFrame = function(kind, name, par, template)
+    local fr = make(kind, name, par, template)
+    if name then named[name] = fr end
+    fr.template = template
+    return fr
+  end
+end
+-- Its rows (Helpers:MenuRow on the menu's frame), in the order they are made.
+local rowsByText, ctxRows = {}, {}
+do
+  local realRow = UI.MenuRow
+  UI.MenuRow = function(self, par, h)
+    local r = realRow(self, par, h)
+    if par ~= nil and par == named.GuildOSContextMenu then ctxRows[#ctxRows + 1] = r end
+    return r
+  end
+end
+local menuOn, menuClicks = false, 0
+local function menuDraw(add)
+  add({ text = "Ranks", title = true })
+  add({ text = "Go", func = function() menuClicks = menuClicks + 1 end })
+  add({ text = "Keep", keepOpen = true, checked = function() return menuOn end, func = function() menuOn = not menuOn end })
+end
+local anchorBtn = CreateFrame("Button")
+check(UI:ShowContextMenu(anchorBtn, menuDraw) == true, "the menu opens")
+local ctxMenu = named.GuildOSContextMenu
+check(ctxMenu and ctxMenu.shown and ctxMenu.template ~= "UIDropDownMenuTemplate", "its frame is the addon's own")
+check(ctxMenu.points[1][1] == "TOPLEFT" and ctxMenu.points[1][2] == anchorBtn, "under the button")
+local entries = UI:ContextMenuEntries()
+check(entries and #entries == 3 and entries[1].title, "it holds the three lines")
+local function collect()
+  rowsByText = {}
+  for _, fr in pairs(ctxRows) do rowsByText[fr.label.text] = fr end
+end
+UI:CloseContextMenu()
+check(not ctxMenu.shown, "it closes")
+UI:ShowContextMenu("cursor", function(add) menuDraw(add); add({ text = "Cancel" }) end, 3, -3)
+collect()
+check(rowsByText.Cancel ~= nil, "a fourth line gets a row")
+check(ctxMenu.points[1][2] == UIParent and ctxMenu.points[1][4] == 103 and ctxMenu.points[1][5] == 197,
+  "at the cursor, with the caller's offset")
+UI:ShowContextMenu(anchorBtn, menuDraw)
+check(UI:ContextMenuEntries() and #UI:ContextMenuEntries() == 3, "the same frame, redrawn with three lines")
+check(ctxRows[1].mouse == false, "a heading takes no click")
+ctxRows[3]:Fire("OnClick")
+check(menuOn == true and ctxMenu.shown and ctxRows[3].mark.shown, "a kept-open tick flips, the menu stays, the tick redrawn")
+ctxRows[2]:Fire("OnClick")
+check(menuClicks == 1 and not ctxMenu.shown, "a button runs its function and closes the menu")
+check(UI:ShowContextMenu(anchorBtn, function() end) == false and UI:ContextMenuEntries() == nil,
+  "a menu with no lines does not open")
 
 io.write(string.format("forever-components: %d checks passed\n", checks))
