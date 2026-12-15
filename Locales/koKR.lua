@@ -981,6 +981,7 @@ L["Open it anytime with /guildos, the minimap button, or a key binding. Click an
 L["Open it anytime with /guildos, the minimap button, or a key binding. Click any guildmate to see their full character — gear, spec and professions."] = "/guildos, 미니맵 버튼, 단축키로 언제든 열 수 있습니다. 길드원을 클릭하면 장비, 특성, 전문 기술 등 캐릭터 전체 정보를 볼 수 있습니다."
 L["Open loot window as Master Looter to announce items."] = "전리품 담당자로 전리품 창을 열어 아이템을 공지하세요."
 L["Open or close GuildOS"] = "GuildOS 열기/닫기"
+L["Search in GuildOS"] = "GuildOS에서 검색"
 L["Open the ban list"] = "차단 목록 열기"
 L["Open the live guild map"] = "실시간 길드 지도 열기"
 L["Open the loot wishlist"] = "전리품 위시리스트 열기"

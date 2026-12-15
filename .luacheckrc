@@ -37,6 +37,7 @@ globals = {
     -- Key binding labels (Bindings.xml)
     "BINDING_HEADER_GUILDOS",
     "BINDING_NAME_GUILDOS_TOGGLE",
+    "BINDING_NAME_GUILDOS_SEARCH",
 }
 
 -- Globals that the addon READS (WoW environment)
