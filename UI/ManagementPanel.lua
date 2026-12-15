@@ -62,6 +62,17 @@ local function classInk(class)
     return GuildOS:GetClassColor(class)
 end
 
+-- What a member's row says after its one-click button (ADR-0068): "sent", "not confirmed, check it", "Promoted
+-- to <rank>"..., in its status ink, or "" for nothing.
+local function RowStatus(fullName)
+    local GM = GuildOS.GuildManager
+    if not GM.RowStatus then return "" end
+    local text, ink = GM:RowStatus(fullName)
+    if not text then return "" end
+    local c = C[ink or "textSoft"] or C.textSoft
+    return "|cff" .. hex(c) .. text .. "|r"
+end
+
 -- A row's tan rule along its bottom, the paper's table line, in place of the wood's stripes.
 local function rule(row)
     if Kit then Kit:Rule(row) end
@@ -254,7 +265,7 @@ end
 local function BuildRanksSub(panel)
     local board = UI:CreateBoard(panel, { name = "GuildOSMgmtRanksBoard" })
     local card = board:Card(L["Ranks"], { fill = true })
-    card:Note(L["Rank changes are Blizzard-protected: the arrow buttons open the official guild panel for you to confirm."])
+    card:Note(L["The arrows promote or demote one rank in one click: the button runs the game's own command for that member."])
     local listHolder = ListBody(card, { { L["Member"], COL_NAME }, { L["Rank"], COL_RANK }, { L["Level"], COL_LVL } })
 
     local empty = UI:CreateText(listHolder, L["Roster empty or unavailable."], 11, C.silver.r, C.silver.g, C.silver.b)
@@ -269,18 +280,17 @@ local function BuildRanksSub(panel)
         MemberCells(row)
         -- Demote one step (higher rankIndex), promote one (lower). Shown where the rank may: small quiet
         -- buttons at the row's right (the mockup's ▲ ▼).
+        -- One click each (ADR-0068): UI/RankButtons.lua lays the secure button that runs the game's line over them.
         row.downBtn = UI:CreateButton(row, "|TInterface\\BUTTONS\\Arrow-Down-Up:14:14|t", 26, 20)
         row.downBtn:SetPoint("RIGHT", -2, 0)
-        row.downBtn:SetScript("OnClick", function()
-            GuildOS.GuildManager:Demote(row.member.fullName)
-            GuildOS.GuildManager:RefreshUI()
-        end)
+        GuildOS.RankButtons:Attach(row.downBtn, "demote")
         row.upBtn = UI:CreateButton(row, "|TInterface\\BUTTONS\\Arrow-Up-Up:14:14|t", 26, 20)
         row.upBtn:SetPoint("RIGHT", -32, 0)
-        row.upBtn:SetScript("OnClick", function()
-            GuildOS.GuildManager:Promote(row.member.fullName)
-            GuildOS.GuildManager:RefreshUI()
-        end)
+        GuildOS.RankButtons:Attach(row.upBtn, "promote")
+        -- What the last click did ("Promoted to <rank>"), left of the arrows.
+        row.statusFS = UI:CreateText(row, "", UI.SP.META)
+        row.statusFS:SetPoint("RIGHT", -64, 0)
+        row.statusFS:SetJustifyH("RIGHT")
         return row
     end
 
@@ -291,8 +301,13 @@ local function BuildRanksSub(panel)
         row:SetBackdropColor(alt.r, alt.g, alt.b, alt.a)
         FillMember(row, m)
         row.nameFS:SetAlpha(m.online and 1 or 0.7)
-        row.downBtn:SetShown(canDemote)
-        row.upBtn:SetShown(canPromote)
+        local GM = GuildOS.GuildManager
+        local busy = GM.RowBusy and GM:RowBusy(m.fullName)
+        row.downBtn:SetShown(canDemote and not busy)
+        row.upBtn:SetShown(canPromote and not busy)
+        GuildOS.RankButtons:Set(row.downBtn, m)
+        GuildOS.RankButtons:Set(row.upBtn, m)
+        row.statusFS:SetText(RowStatus(m.fullName))
     end
 
     local list = MakeVirtualList(listHolder, "GuildOSMgmtRanksScroll", ROW_H + 2, createRow, fillRow)
@@ -311,6 +326,7 @@ local function BuildRanksSub(panel)
                 members[#members + 1] = {
                     name = name:match("^([^-]+)") or name,
                     fullName = name,
+                    key = GuildOS:KeyOfRosterName(name),
                     rankName = rankName or "?",
                     rankIndex = rankIndex or 0,
                     level = level or 0,
@@ -377,8 +393,14 @@ local function BuildInactiveSub(panel)
         row.seenFS:SetWidth(COL_DAYS - COL_NAME - 8)
         row.seenFS:SetJustifyH("LEFT")
         row.seenFS:SetWordWrap(false)
-        row.kickBtn:SetScript("OnClick", function()
-            GuildOS.GuildManager:ConfirmKick(row.member.fullName)
+        -- One click and its confirmation (ADR-0068): the first click asks, the secure Confirm then removes.
+        row.statusFS = UI:CreateText(row, "", UI.SP.META)
+        row.statusFS:SetPoint("RIGHT", row.kickBtn, "LEFT", -8, 0)
+        row.statusFS:SetJustifyH("RIGHT")
+        GuildOS.RankButtons:Attach(row.kickBtn, "remove", function(asking)
+            if row.member then
+                row.statusFS:SetText(asking and L["Remove from guild"] or RowStatus(row.member.fullName))
+            end
         end)
         return row
     end
@@ -392,7 +414,10 @@ local function BuildInactiveSub(panel)
         local daysColor = m.daysOffline >= 60 and C.red or C.warn
         row.daysFS:SetText(m.daysOffline .. L["d offline"])
         row.daysFS:SetTextColor(daysColor.r, daysColor.g, daysColor.b)
-        row.kickBtn:SetShown(canKick)
+        local GM = GuildOS.GuildManager
+        row.kickBtn:SetShown(canKick and not (GM.RowBusy and GM:RowBusy(m.fullName)))
+        GuildOS.RankButtons:Set(row.kickBtn, m)
+        row.statusFS:SetText(GuildOS.RankButtons:Confirming(row.kickBtn) and L["Remove from guild"] or RowStatus(m.fullName))
         local seen = RM and m.seen and RM.SeenText(m.seen) or ""
         row.seenFS:SetText(seen)
         row.nameFS:ClearAllPoints()
@@ -469,6 +494,7 @@ local function BuildSuggestSub(panel)
     local promos = promoCard:Rows(function(holder)
         local row = Forms:TodoRow(holder)
         row.promo = Forms:SmallButton(row.right, L["Promote"], "primary")
+        GuildOS.RankButtons:Attach(row.promo, "promote")   -- one click (ADR-0068)
         row:Right({ row.promo })
         return row
     end, function(row, m)
@@ -476,14 +502,12 @@ local function BuildSuggestSub(panel)
         local cr, cg, cb = classInk(m.class)
         row.title:SetText(m.name)
         row.title:SetTextColor(cr, cg, cb)
-        row.sub:SetText((m.rankName or "?") .. "  ·  " .. format(L["%d%% attendance"], m.attendance))
-        local fullName = m.fullName
-        row.promo:SetShown(canPromote)
-        row.promo:SetScript("OnClick", function()
-            GuildOS.GuildManager:Promote(fullName)
-            GuildOS.GuildManager:RefreshUI()
-        end)
+        local status = RowStatus(m.fullName)
+        row.sub:SetText(status ~= "" and status or ((m.rankName or "?") .. "  ·  " .. format(L["%d%% attendance"], m.attendance)))
+        local GM = GuildOS.GuildManager
+        row.promo:SetShown(canPromote and not (GM.RowBusy and GM:RowBusy(m.fullName)))
         row:Right()
+        GuildOS.RankButtons:Set(row.promo, m)
     end, { empty = L["No candidates (high attendance) right now."] })
 
     -- Long in their rank (specs/salao/manutencao-roster.md): only for a rank that may promote.
@@ -492,6 +516,7 @@ local function BuildSuggestSub(panel)
     local stuck = stuckCard:Rows(function(holder)
         local row = Forms:TodoRow(holder)
         row.promo = Forms:SmallButton(row.right, L["Promote"], "primary")
+        GuildOS.RankButtons:Attach(row.promo, "promote")   -- one click (ADR-0068)
         row:Right({ row.promo })
         return row
     end, function(row, m)
@@ -499,13 +524,13 @@ local function BuildSuggestSub(panel)
         local cr, cg, cb = classInk(m.class)
         row.title:SetText(m.name)
         row.title:SetTextColor(cr, cg, cb)
-        row.sub:SetText((m.rankName or "?") .. "  ·  " .. (m.est and "~" or "") .. format(L["%d days in rank"], m.rankDays))
-        local fullName = m.fullName
-        row.promo:SetScript("OnClick", function()
-            GuildOS.GuildManager:Promote(fullName)
-            GuildOS.GuildManager:RefreshUI()
-        end)
+        local status = RowStatus(m.fullName)
+        row.sub:SetText(status ~= "" and status
+            or ((m.rankName or "?") .. "  ·  " .. (m.est and "~" or "") .. format(L["%d days in rank"], m.rankDays)))
+        local GM = GuildOS.GuildManager
+        row.promo:SetShown(not (GM.RowBusy and GM:RowBusy(m.fullName)))
         row:Right()
+        GuildOS.RankButtons:Set(row.promo, m)
     end, { empty = L["Nobody has been in their rank that long."] })
 
     refresh = function()

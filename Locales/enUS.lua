@@ -3431,6 +3431,12 @@ L["Spike recorder on for this session: type /gos debug spikes again to see Guild
 L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"
 L["Nothing over 1 ms yet."] = "Nothing over 1 ms yet."
 L["Last logout or /reload: the companion export took %.0f ms."] = "Last logout or /reload: the companion export took %.0f ms."
+
+-- UI/RankButtons.lua, UI/ManagementPanel.lua: one-click rank buttons (ADR-0068)
+L["The arrows promote or demote one rank in one click: the button runs the game's own command for that member."] = "The arrows promote or demote one rank in one click: the button runs the game's own command for that member."
+L["Promoted to %s"] = "Promoted to %s"
+L["Demoted to %s"] = "Demoted to %s"
+L["The game locks this button in combat. Try again when the fight ends."] = "The game locks this button in combat. Try again when the fight ends."
 L["Their surname is not known here: a whisper could reach somebody else."] = "Their surname is not known here: a whisper could reach somebody else."
 L["No report"] = "No report"
 L["Off rotation"] = "Off rotation"
@@ -3452,6 +3458,10 @@ L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Upper Blackrock Spire"
 L["UBRS"] = "UBRS"
 
+-- UI/RankButtons.lua: the one Next button lent to a row (ADR-0068)
+L["A bulk queue is waiting for its Next. Finish or stop it first."] = "A bulk queue is waiting for its Next. Finish or stop it first."
+L["Click again: the game runs the change on this click."] = "Click again: the game runs the change on this click."
+L["%s declared an absence: never demoted or removed while it runs."] = "%s declared an absence: never demoted or removed while it runs."
 -- Notifications page and the popups held in instances (#612)
 L["Notifications"] = "Notifications"
 L["In dungeons, raids and battlegrounds"] = "In dungeons, raids and battlegrounds"

@@ -2772,9 +2772,63 @@ The night's encounters already go up to the site (`sessions[].encounters`: id, n
   trusts an item only once two guilds saw it.
 - (−) Only the clients that open the boss's window record it; on Forever the master looter always does.
 
+## ADR-0068 — One-click Promote, Demote and Remove on the Officers' Room's rows (amends ADR-0038's one-member path)
+
+### Context
+Members > Suggestions (promotion candidates, long in rank), Ranks (the arrows) and Inactivity (Remove) acted through
+`GuildManager:QueueRankAction`: a Bulk actions queue of one member, then the Bulk tab opened on its Next. Officers
+read "Promote" as "sends me to Bulk actions": two screens and two clicks for one member. `GuildPromote`, `GuildDemote`
+and `GuildUninvite` stay protected (ADR-0010); what the game takes is its own /gpromote, /gdemote, /gremove run by a
+secure action button the player clicks (ADR-0038, measured on WoW: Forever in ADR-0046).
+
+### Decision
+- **Each row's button is the secure button** (`UI/RankButtons.lua`): over the row's own button (its face, as drawn
+  before) lies a `SecureActionButtonTemplate` styled the same, `type=macro`, `macrotext` the game's line for that
+  member (`Compat.GuildRankCommand`, the same name form Bulk actions writes). Its attribute is set as the row is
+  filled, out of combat, and set again on every refresh (rows are reused); its PreClick writes the line of that click
+  only after the checks (`GuildManager:ArmRow`), its PostClick clears it.
+- **The checks are Bulk actions'**: `Compat.CanGuild*` (`BulkActions:Allowed`), `BulkActions.Eligible` (never oneself,
+  a rank at or above one's own, a promotion to one's own rank, a demotion below the last, a safe member demoted or
+  removed), the member read again by the whole name the roster gave, their rank still the row's, and never a second
+  click on a member the roster has not shown changed. Suggestions' "long in rank" card still shows only where the
+  rank may promote (`stuckOn`).
+- **After the click** the row reads "sent"; on `GUILD_ROSTER_UPDATE` the change is done and goes to the Roster Log as
+  Bulk actions logs it (`BulkActions:LogConfirmed`, now shared by its Confirm), and the row says "Promoted to <rank>"
+  ("Demoted to <rank>"; a removal says "Removed" in chat, the member being gone from the list) for 4 s, then the
+  member leaves the candidates for the session. No change 10 s after the click: "not confirmed, check it". The chat
+  gives the line that undoes it, as after a Bulk press (ADR-0066). A removal also asks about the member's alts
+  (AltDeparture), as the queue did.
+- **Remove keeps a confirmation**: the face's first click (insecure) turns it into the secure "Confirm" for 6 s; only
+  that click removes. No dialog of ours reaches a secure button (ADR-0066).
+- **Combat**: made, docked and given its line out of combat only. On `PLAYER_REGEN_DISABLED` every secure button leaves
+  its row (parented to UIParent, hidden), so the window and its rows stay free to move and hide in combat; the face
+  shows disabled, its tooltip saying the game locks it in combat. Back on `PLAYER_REGEN_ENABLED`.
+- **The old path stays** where a secure button cannot run the line: `Compat.SecureGuildMacro(action)` false, or a
+  blocked-action event for a rank function of GuildOS during a row's click. That member is then queued in Bulk
+  actions (`QueueRankAction`, its button or its copy box) and the rows do so for the rest of the session. Menus,
+  popups, presets, Discipline and `/gos` commands keep queueing; Bulk actions stays the way to act on many.
+- **Clients**: `Compat.SecureGuildMacro` is true for promote, demote and remove on TBC Anniversary, WoW: Forever and
+  retail, so every client gets the one-click rows. A click is the hardware event the template needs; no key is bound.
+  Measured in game on Forever only (ADR-0046); on Anniversary and retail it is the path Bulk actions' Next already
+  uses there, not yet measured in game (ADR-0038), with the blocked-click fallback above.
+
+### Consequences
+- (+) One click per member from the screen that suggested them, with the same checks and the same log as Bulk actions.
+- (+) A blocked client falls back by itself to the queue, for the session.
+- (−) A member the roster has not shown changed cannot be clicked again until it does (as in Bulk actions).
+- (−) Not measured in game on Anniversary and retail yet (same as Bulk actions' Next there).
+
+**Amended (#574 merged with #584, 15/12/2026): one secure button, not two.** The rows no longer make a secure twin of
+their own. Bulk actions' Next (`GuildOSBulkNext`, UI/BulkPanel.lua) is the only secure button that runs a rank line:
+a preset's queue borrows it on its row (`BulkNext.Borrow`), and a member row borrows it over its own button as the
+pointer comes on (`BulkNext.Lend`, with the row's own `arm`/`after`: `GuildManager:ArmRow` / `AfterRowClick`). One
+hardware click, one member, one change; never a batch. A queue that waits for its Next is never interrupted: the rows
+do not take the button and their faces say why. The loan ends as combat starts (BulkNext's own handler) and when the
+pointer leaves. A removal's first click lends it as "Confirm" at the face's right for 6 s. A member with a declared
+absence (Modules/Absences.lua, guildos-web#1400) is never demoted or removed from a row; promotion stays allowed.
 ---
 
-## ADR-0068 — The stores get the addon on Mondays; a merge makes a beta (issue #600)
+## ADR-0069 — The stores get the addon on Mondays; a merge makes a beta (issue #600)
 
 ### Context
 Daniel's rule (2026-12-15): the addon ships only on Mondays, unless it is an important hotfix. `release.yml`

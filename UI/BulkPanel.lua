@@ -67,11 +67,21 @@ local function ensure()
     nextBtn:Hide()
     GuildOS.Compat.SecureClicks(nextBtn)
     GuildOS.Compat.SetSecureMacro(nextBtn, "")
+    -- The one secure button runs either a queue's next member (Bulk actions, a preset) or, lent to an Officers' Room
+    -- row (UI/RankButtons.lua, ADR-0068), that row's member: whoever holds it arms the line of this one click.
     nextBtn:SetScript("PreClick", function(self, _, down)
-        GuildOS.Compat.SetSecureMacro(self, GuildOS.BulkActions and GuildOS.BulkActions:Arm(down) or "")
+        local owner = GuildOS.BulkNext and GuildOS.BulkNext.Owner()
+        local line
+        if owner then line = owner.arm(down) else line = GuildOS.BulkActions and GuildOS.BulkActions:Arm(down) end
+        GuildOS.Compat.SetSecureMacro(self, line or "")
     end)
     nextBtn:SetScript("PostClick", function(self, _, down)
-        if GuildOS.BulkActions then GuildOS:SafeCall(GuildOS.BulkActions.AfterClick, GuildOS.BulkActions, down) end
+        local owner = GuildOS.BulkNext and GuildOS.BulkNext.Owner()
+        if owner then
+            GuildOS:SafeCall(owner.after, down)
+        elseif GuildOS.BulkActions then
+            GuildOS:SafeCall(GuildOS.BulkActions.AfterClick, GuildOS.BulkActions, down)
+        end
         GuildOS.Compat.SetSecureMacro(self, "")
     end)
     return nextBtn
@@ -87,13 +97,28 @@ local slot   -- where the panel shows the button, once built
 -- A slot on another screen that runs a queue in place (Officers' Room > Presets, #1393): while it holds the button,
 -- the button docks there; released, it goes back to the Bulk panel's. The same one secure button either way.
 local borrowed
+-- A row that borrows the button (UI/RankButtons.lua) brings its own click: { arm(down) -> line, after(down), label,
+-- variant, confirm }. nil while a queue (the Bulk panel's or a preset's) holds it, as before.
+local owner
+local resized   -- a row's loan sized the button to its own: the queue's size comes back at the next dock
 local hotkeyOwner, boundKey   -- our own frame holding the key for Next, and the key bound now (syncHotkey)
 local function dock()
     local at = borrowed or slot
     if not (ensure() and at) or GuildOS.Compat.InCombat() then return end
-    nextBtn:SetParent(at)
+    nextBtn:SetParent(owner and at:GetParent() or at)
     nextBtn:ClearAllPoints()
-    nextBtn:SetPoint("LEFT", at, "LEFT", 0, 0)
+    if owner and owner.confirm then
+        -- A removal's Confirm: at the row button's right, as wide as its word.
+        nextBtn:SetPoint("RIGHT", at, "RIGHT", 0, 0)
+        nextBtn:SetSize(math.ceil(nextBtn.label:GetStringWidth() or 40) + 16, at:GetHeight() or 20)
+    elseif owner then
+        -- Over the row's own button, the same size: the officer clicks where the button already was.
+        nextBtn:SetAllPoints(at)
+    else
+        if resized then nextBtn:SetSize(NEXT_W, 24); resized = false end
+        nextBtn:SetPoint("LEFT", at, "LEFT", 0, 0)
+    end
+    if owner then resized = true; nextBtn:SetFrameLevel((at:GetFrameLevel() or 1) + 3) end
     nextBtn:Show()
 end
 local function undock()
@@ -112,13 +137,34 @@ GuildOS.BulkNext = {
     SetSlot = function(f) slot = f end,
     Dock = function() dock() end,
     -- Borrow: dock the button in `f` until Release(f) (a slot on the Presets screen). Out of combat only, as Dock.
-    Borrow = function(f) borrowed = f; dock() end,
+    Borrow = function(f) borrowed, owner = f, nil; dock() end,
+    -- Lend: an Officers' Room row (UI/RankButtons.lua) takes the button over its own, with its own click `o`. Only
+    -- when no queue holds it (no queue waits, nothing borrowed) and out of combat: a queue is never interrupted.
+    -- Returns true when lent. Release(f) gives it back, with the queue's look again.
+    Lend = function(f, o)
+        if GuildOS.Compat.InCombat() or not ensure() then return false end
+        if borrowed and borrowed ~= f then return false end
+        local BA = GuildOS.BulkActions
+        if not owner and BA and BA.Busy and BA:Busy() then return false end
+        borrowed, owner = f, o
+        if o.label then nextBtn.label:SetText(o.label) end
+        UI:SetButtonVariant(nextBtn, o.variant or "secondary")
+        dock()
+        return true
+    end,
     Release = function(f)
         if borrowed ~= f then return end
-        borrowed = nil
+        local lent = owner ~= nil
+        borrowed, owner = nil, nil
+        if lent and nextBtn then
+            UI:SetButtonVariant(nextBtn, "primary")
+            setNextLabel(GuildOS.BulkActions and GuildOS.BulkActions.NextLabel and GuildOS.BulkActions:NextLabel() or L["Next"])
+        end
+        if GuildOS.Compat.InCombat() then return end
         if slot then dock() else undock() end
     end,
     Borrowed = function() return borrowed end,
+    Owner = function() return owner end,
     SetLabel = function(text) setNextLabel(text) end,
     Button = function() return nextBtn end,
     BoundKey = function() return boundKey end,
@@ -149,6 +195,13 @@ GuildOS.Compat.RegisterEvent(combat, "PLAYER_REGEN_ENABLED")
 combat:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_REGEN_DISABLED" then
         dropHotkey()
+        -- A row's loan ends as combat starts (the row says why); a queue's borrow stays, docked again after.
+        if owner then
+            local f = borrowed
+            borrowed, owner = nil, nil
+            if nextBtn then UI:SetButtonVariant(nextBtn, "primary") end
+            if f and f.__rankReleased then GuildOS:SafeCall(f.__rankReleased) end
+        end
         undock()
     else
         dock()

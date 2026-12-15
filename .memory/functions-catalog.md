@@ -643,7 +643,7 @@ Removed: `Compat.NewTimer`.
 | `GuildManager:GetRankIndex(name)` | Current 0-based rank index for a player name |
 | `GuildManager:GetRanks()` | Ordered `{index, name}` rank list (GuildControl 1-based → 0-based) |
 | `GuildManager:GetRankName(rankIndex)` | Display name for a 0-based rank index |
-| `GuildManager:Promote(name)` / `:Demote(name)` / `:SetRank(name)` / `:Kick(name)` | **Protected** in Classic — route to `_protectedNotice` handoff, do NOT call the restricted API |
+| `GuildManager:Promote(name)` / `:Demote(name)` / `:Kick(name)` / `:QueueRankAction(action, name, key, target)` | **Protected** in the game: a one-member Bulk actions queue (ADR-0038), never the restricted API; the Officers' Room rows act in one click instead (ADR-0068) |
 | `GuildManager:OpenNativeGuild()` | Opens Blizzard's native guild panel through `GuildOS:OpenBlizzardGuildUI` (Blizzard's toggle with the hijack suppressed); false when that is missing (handoff target) |
 | `GuildManager:_protectedNotice(actionLabel, name)` | Prints "protegido pela Blizzard" notice + opens native panel; returns false |
 | `GuildManager:SetMOTD(text)` / `:SetGuildInfo(text)` | Sets MOTD / Guild Info, permission-gated, logged (not protected) |
@@ -656,6 +656,10 @@ Removed: `Compat.NewTimer`.
 | `GuildManager:GetLog()` / `:ClearLog()` | Returns log newest-first / wipes it |
 | `GuildManager:RefreshUI()` | Refreshes roster + active management sub-panel after an action |
 | `GuildManager:ConfirmSetRank(name)` / `:ConfirmKick(name)` | Call-site entry points → `_protectedNotice` handoff |
+| `GuildManager:RowSecure(action)` / `:RowLine(action, fullName)` | (ADR-0068) Whether the Officers' Room's member rows run `action` from their own secure button (Compat.SecureGuildMacro, no block this session); the line a row's button carries as it is drawn ("" when it may not) |
+| `GuildManager.RowCheck(action, m, wantRank, ctx, allowed, pending)` / `.RowDone(action, from, present, rank)` / `.RowStatusText(e, rankName)` | Pure (ADR-0068): a click's line after Bulk actions' checks, or why not; whether the roster shows it done; what the row says ("sent", "not confirmed, check it", "Promoted to <rank>") |
+| `GuildManager:ArmRow(action, fullName, rank, down)` / `:AfterRowClick(down)` / `:OnRowBlocked(event, arg1, arg2)` | (ADR-0068) A row button's PreClick and PostClick; a block during the click queues the member in Bulk actions and the rows from then on |
+| `GuildManager:ConfirmRows()` / `:RowStatus(fullName)` / `:RowActed(fullName)` / `:RowBusy(fullName)` | (ADR-0068) GUILD_ROSTER_UPDATE: a row's change done and logged (`BulkActions:LogConfirmed`), or unconfirmed after 10 s; what the row shows; whether it leaves the candidates / hides its button |
 
 ---
 
@@ -675,6 +679,7 @@ Removed: `Compat.NewTimer`.
 | `BulkActions:HotkeySetting()` / `:SetHotkey(key)` / `:HotkeyWanted()` | The key for Next (`bulkHotkey`, F8 by default, `HOTKEYS` or `HOTKEY_OFF`); the key to bind now (an `explicit` queue waiting, not typed, out of combat; ADR-0066), bound by UI/BulkPanel.lua as an override |
 | `BulkActions:Typed()` / `:CommandNext()` / `:Command(rest)` | Whether the line goes to the copy box to type (a blocked click, or Compat.SecureGuildMacro false); `/gos bulk` next, skip, stop |
 | `BulkActions:Confirm()` / `:OnBlocked(event, arg1)` | GUILD_ROSTER_UPDATE: a change the roster shows is done and logged once; a block right after a click turns typed mode on |
+| `BulkActions:LogConfirmed(action, item, rank)` | A confirmed change to the Roster Log unless the game's own guild line already logged it; Confirm and the one-click row buttons (ADR-0068) |
 
 | `BulkActions.Toward(rank, action, target)` / `.GroupMatch(members, group, mainKey, action, target, ctx)` | Pure (#424): a step left toward the target rank; a group's alts (never the main) short of it that Eligible allows |
 | `BulkActions:StartGroup(key, action, target)` / `:StartGroupAndSay(...)` / `:CommandGroup(rest)` | A queue taking a member's alts to the main's rank (or `target`), one step per click, re-queued until there; `/gos altgroup` |
@@ -684,6 +689,14 @@ Removed: `Compat.NewTimer`.
 | `BulkActions:Focus()` / `:Progress()` | The member acted on now (the box's while it waits, else Current's); its step and the total |
 | `BulkActions.MarkKind(item, focus)` / `:Marks()` / `.ByShort(marks)` / `.RowMark(marks, byShort, indexName, guildIndex, text)` | Pure (ADR-0046): the label beside a queued member in the game's guild panel ("next", "pending", "sent", "done") and which row it belongs to |
 | `BulkActions:GuildMarksOn()` / `:SetGuildMarks(on)` | The Bulk panel's opt-in (`bulkGuildMarks`) for UI/BulkGuildMarks.lua |
+
+## UI/RankButtons.lua — GuildOS.RankButtons (one-click row buttons; ADR-0068)
+
+| Function | Description |
+|---|---|
+| `RankButtons:Attach(face, action, onConfirm)` | Makes a row's button a one-click promote/demote/remove: the ONE secure Next (`BulkNext.Lend`) is lent over it as the pointer comes on, never while a queue holds it; a removal's first click lends it as Confirm at the face's right for 6 s; without the secure path the face queues in Bulk actions |
+| `RankButtons:Set(face, m)` / `:Confirming(face)` / `:Holder()` | On each fill: a reused row gives the button back; in combat or while a queue waits, the face is disabled with the reason; whether a removal waits for its Confirm; which face holds the button |
+| `BulkNext.Lend(f, owner)` / `.Owner()` | UI/BulkPanel.lua: lends the one secure Next to a row with its own click (`arm(down)`, `after(down)`), out of combat and only when no queue holds it; `Release(f)` gives it back with the queue's look |
 
 ## AltDeparture.lua — GuildOS.AltDeparture (somebody with alts removed or gone, #426; ADR-0041)
 
