@@ -859,6 +859,7 @@ local function ruleTabSig(content, scope)
     add(LR:For(scope ~= "" and scope or nil)); add(LR:For(nil)); add(LR.Night and LR:Night())
     add(self.db and self.db.companionRoster and self.db.companionRoster.lootRule)
     add(self:GetLootSystem("")); add(scope ~= "" and CM and CM:GetLootSystem(scope))
+    add(LR.SiteGuild and LR:SiteGuild())
     add(LR.SavedAt and LR:SavedAt(scope)); add(LR.IsCustom and LR:IsCustom(scope ~= "" and scope or nil))
     add(LM and LM.LootSettings and LM:LootSettings(scope)); add(CM and CM.GetLootConfig and CM:GetLootConfig(scope))
     add(self.LootSystemActive and self:LootSystemActive())
@@ -946,6 +947,9 @@ function GuildOS:RefreshLootRuleTab(content, scope)
         end
         if type(siteRule) ~= "table" then siteRule = nil end
     end
+    -- The guild's rule saved on guildos.me (#613): the guild's rule in game, read-only here.
+    local siteGuild = scope == "" and LR.SiteGuild and LR:SiteGuild() or nil
+    if siteGuild then siteRule = siteGuild end
     local inForce = GuildOS:GetLootSystem(scope)
     local rule = siteRule or LR:For(scope)
 
@@ -953,7 +957,8 @@ function GuildOS:RefreshLootRuleTab(content, scope)
     local modelCard, model = card(L["1 · Model"], 0, below, leftW)
     y = 0
     if siteRule then
-        y = paragraph(model, L["This core's loot rule is set on guildos.me, which sends it with the raid's roster."], y, 0, 11, C.label)
+        y = paragraph(model, siteGuild and L["The guild's loot rule is set on guildos.me: change it there."]
+            or L["This core's loot rule is set on guildos.me, which sends it with the raid's roster."], y, 0, 11, C.label)
         y = paragraph(model, string.format(L["Model: %s"], LR:ModelName(siteRule)), y, 0, 12, C.text)
     elseif isOfficer then
         -- The site's rule wins on raid night; the system chosen here plays only when the site sends none

@@ -548,4 +548,30 @@ GuildOSInbox = { FIXTURE, ALLY }
 Link:SyncSite()
 check(A:Get() == nil and #A:Directory() == 0 and #A:OpenRaids() == 0, "the guild left: no alliance, no directory, no raids")
 
+-- ── The guild's loot rule saved on the site (GOSGILD1 lootRule, guildos-web #1415, #613) ─────────────────
+do
+  fresh()
+  local realLR = GuildOS.LootRule
+  GuildOS.LootRule = { Validate = function(_, r) return type(r) == "table" and r.model == "dkp" end }
+  local function gild(extra)
+    local t = { fmt = "GOSGILD1", v = 1, guild = "Ashen Vow", at = NOW - 3600 }
+    for k, v in pairs(extra) do t[k] = v end
+    return pack("GOSGILD1", t)
+  end
+  GuildOSInbox = { gild({}) }
+  check(Import:SiteGuildRule() == nil, "a block with no rule: the guild keeps its own")
+  GuildOSInbox = { gild({ lootRule = { model = "dkp", v = 1 }, lootRuleAt = 1790000000 }) }
+  local rule, at = Import:SiteGuildRule()
+  check(type(rule) == "table" and rule.model == "dkp" and at == 1790000000, "the site's rule reads, with when it was saved")
+  GuildOSInbox = { gild({ lootRule = { model = "nope" } }) }
+  check(Import:SiteGuildRule() == nil, "a rule this client cannot play whole is left out")
+  GuildOSInbox = { gild({ lootRule = "council" }) }
+  check(Import:SiteGuildRule() == nil, "and one that is not a rule at all")
+  GuildOSInbox = { gild({ lootRule = { model = "dkp", v = 1 } }) }
+  GUILD = "Outra Guilda"
+  check(Import:SiteGuildRule() == nil, "never another guild's")
+  GUILD = "Ashen Vow"
+  GuildOS.LootRule = realLR
+end
+
 print(("guild-block: %d checks passed"):format(checks))

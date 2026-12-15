@@ -614,4 +614,30 @@ check(not button("Follow the guild") and not button("Roll") and not button("Impo
 local src = assert(io.open(ADDON .. "/UI/CorePanel.lua", "rb")):read("*a")
 check(not src:find("lootMethod", 1, true) and not src:find("METHOD_CYCLE", 1, true), "nothing in the panel saves the loot method of before")
 
+-- The guild's rule saved on guildos.me (#613): while the site sends one (GOSGILD1 lootRule), it is the guild's
+-- rule in game, read-only; with none, the guild's own rule and system come back as they were.
+do
+  local siteRule = LR:FromLegacy("dkp", {})
+  check(LR:Validate(siteRule), "a site rule this client reads whole")
+  local realImport = GuildOS.CompanionImport
+  local ownSys = GuildOS:GetLootSystem("")
+  GuildOS.CompanionImport = setmetatable({ SiteGuildRule = function() return siteRule, 1790000000 end },
+    { __index = realImport })
+  check(LR:For() == siteRule and LR:For("") == siteRule, "the guild's rule is the site's")
+  check(GuildOS:BaseLootSystem("") == LR:SystemOf(siteRule), "and the guild's system is the one it plays")
+  check(LR:Stamp() == 1790000000 or LR:Night() or (CM:GetActiveName() or "") ~= "", "stamped with when the site saved it")
+  local ok, why = LR:Set(nil)
+  check(ok == false and why == "site", "the guild's rule is not changed in game")
+  check(GuildOS:SetLootSystem("rolls") == false, "nor the guild's system")
+  widgets, buttons, dropdowns = {}, {}, {}
+  drew, problem = pcall(GuildOS.RefreshLootRuleTab, GuildOS, content, "")
+  check(drew, "the guild's Rule tab draws with the site's rule (" .. tostring(problem) .. ")")
+  for _, sys in ipairs(GuildOS:LootSystemsHere()) do
+    check(not button(GuildOS:LootSystemLabel(sys)), "and offers no system to pick: " .. sys.key)
+  end
+  check(not button("Add answer"), "nor an answer to add")
+  GuildOS.CompanionImport = realImport
+  check(GuildOS:GetLootSystem("") == ownSys and LR:For() ~= siteRule, "with no site rule, the guild's own again")
+end
+
 print(("loot-cores: %d checks passed"):format(checks))

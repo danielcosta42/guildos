@@ -949,6 +949,23 @@ function Import:GuildBlock()
     return nil
 end
 
+-- The GOSGILD1's lootRule (guildos-web #1415, this repo's #613): the guild's loot rule as saved on the site,
+-- the one source of the guild's rule while the site sends one. A copy bounded as a raid's is (ReadLootRule) and
+-- read whole by LootRule:Validate, or nil: with none, or one this client cannot play, the guild's own rule stays.
+-- Returns the rule and when it was saved (seconds, 0 when the site said nothing). Decoded once per block.
+function Import:SiteGuildRule()
+    local block = self:GuildBlock()
+    if not block or block.lootRule == nil then return nil end
+    if self._siteRuleOf ~= block then
+        local rule = Import.ReadLootRule(block.lootRule)
+        local LR = GuildOS.LootRule
+        if not (type(rule) == "table" and LR and LR:Validate(rule)) then rule = nil end
+        self._siteRuleOf, self._siteRule = block, rule
+        self._siteRuleAt = rule and math.floor(GuildOS.Finite(block.lootRuleAt) or 0) or nil
+    end
+    return self._siteRule, self._siteRuleAt
+end
+
 -- The inbox's GOSRECR1 (specs/071 in guildos-web): every guild recruiting in this client's game, public
 -- and written with or without a token, so it is read whether the companion is on in game or not. Decoded
 -- once per string, as the block is. Nil with none, a damaged one, one for the other game (a client folder
