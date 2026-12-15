@@ -605,7 +605,6 @@ L["Guild is recruiting"] = "公會招募中"
 L["Guild polls"] = "公會投票"
 L["Guild rank info not available. Open the Guild panel first."] = "無法取得公會階級資訊。請先開啟公會面板。"
 L["Guild ranks below can add/remove members and accept sign-ups (officers always can)."] = "以下公會階級可以新增/移除成員並接受報名（幹部一律可以）。"
-L["Guild: Posts %d  Invites %d  Joined %d  Conv %d%%"] = "公會：發文 %d  邀請 %d  加入 %d  轉換率 %d%%"
 L["GuildOS won't touch loot: no roll popups, wishlists, or history. Pick this if your guild distributes loot with Gargul, RCLootCouncil, etc."] = "GuildOS 不會介入戰利品：沒有擲骰彈窗、願望單或紀錄。若你的公會使用 Gargul、RCLootCouncil 等插件分配戰利品，請選這個。"
 L["Guildmate"] = "公會成員"
 L["Guildmates in your zone"] = "你所在區域的公會成員"
@@ -1732,7 +1731,6 @@ L["trial, joined >= %dd, attendance < %d%%"] = "試用，加入 >= %d天，出�
 L["unconfirmed: "] = "未確認時： "
 L["unknown error"] = "未知錯誤"
 L["unknown guild"] = "未知公會"
-L["vs last week: invites %s, joins %s"] = "與上週相比：邀請 %s，加入 %s"
 L["waiting for your approval on the site"] = "等待你在網站上核准"
 L["well-fed"] = "已飽和"
 L["wishlist #%d"] = "願望單 #%d"
@@ -1933,7 +1931,6 @@ L["|cffFF8800[Call to Arms]|r %s: %s |cff888888(%s, %s)|r"] = "|cffFF8800【集�
 
 -- Professions the roster stores in English, shown in this language (#114)
 L["Jewelcrafting"] = "珠寶設計"
-L["Opted out"] = "未參與"
 L["Poisons"] = "毒藥"
 
 -- Interface styles (#122)
@@ -5447,6 +5444,17 @@ L["Spike recorder on for this session: type /gos debug spikes again to see Guild
 L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "記錄開始以來 GuildOS 最慢的呼叫（毫秒，內容，多少秒前）："
 L["Nothing over 1 ms yet."] = "還沒有超過 1 毫秒的呼叫。"
 L["Last logout or /reload: the companion export took %.0f ms."] = "上次登出或 /reload：companion 匯出耗時 %.0f 毫秒。"
+L["No report"] = "無回報"
+L["Off rotation"] = "不在輪替中"
+L["Recruited"] = "招募人數"
+L["Posts and invites are self-reported by members running Guild OS; Joined (this week) and Recruited (90 days) come from the game's guild log."] = "發布與邀請由使用 Guild OS 的成員自行回報；已加入（本週）與招募人數（90 天）來自遊戲的公會日誌。"
+L["Off rotation: the member skips the recruitment-post rotation; their invites and recruits still count."] = "不在輪替中：該成員不參與招募發布輪替；其邀請與招募仍會計入。"
+L["Recruits: unknown on this client."] = "招募：此客戶端未知。"
+L["This client cannot read the game's guild log, and no inviter has reached the audit log yet, so who recruited whom is not known here."] = "此客戶端無法讀取遊戲的公會日誌，稽核日誌中也還沒有邀請人，因此這裡不知道誰招募了誰。"
+L["Recruits this week %d, last week %d (%s); last 90 days %d"] = "本週招募 %d，上週 %d（%s）；最近 90 天 %d"
+L["Top recruiters: %s"] = "招募最多：%s"
+L["No recruit with a known inviter in the guild log yet."] = "公會日誌中還沒有已知邀請人的新成員。"
+L["This week: posts %d, invites %d (%s). Recruits/day:"] = "本週：發布 %d，邀請 %d（%s）。每日招募："
 L["Keep recruitment quiet in dungeons, raids and battlegrounds"] = "在地城、團隊副本和戰場中不彈出招募"
 L["No recruitment popup while you are inside an instance. It comes back once you are out."] = "身處副本時不會彈出招募視窗，離開後恢復。"
 

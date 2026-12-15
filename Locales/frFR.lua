@@ -987,8 +987,6 @@ L["Active"] = "actif"
 L["Paused"] = "en pause"
 L["Off"] = "inactive"
 L["No recruitment activity yet."] = "Aucune activit\195\169 de recrutement."
-L["Guild: Posts %d  Invites %d  Joined %d  Conv %d%%"] = "Guilde: Posts %d  Invit %d  Arriv\195\169s %d  Conv %d%%"
-L["vs last week: invites %s, joins %s"] = "vs semaine derni\195\168re: invit %s, arriv\195\169es %s"
 
 -- Modules/RecruitScanner.lua (/gos scout)
 L["Recruit Scanner"] = "Scanner de Recrutement"
@@ -2053,7 +2051,6 @@ L["|cffFF8800[Call to Arms]|r %s: %s |cff888888(%s, %s)|r"] = "|cffFF8800[Appel 
 
 -- Professions the roster stores in English, shown in this language (#114)
 L["Jewelcrafting"] = "Joaillerie"
-L["Opted out"] = "Désinscrit"
 L["Poisons"] = "Poisons"
 
 -- Interface styles (#122)
@@ -5567,6 +5564,17 @@ L["Spike recorder on for this session: type /gos debug spikes again to see Guild
 L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "Les appels les plus lents de GuildOS depuis le début de l'enregistrement (ms, quoi, il y a secondes) :"
 L["Nothing over 1 ms yet."] = "Rien au-dessus de 1 ms pour l'instant."
 L["Last logout or /reload: the companion export took %.0f ms."] = "Dernière déconnexion ou /reload : l'export du companion a pris %.0f ms."
+L["No report"] = "Aucun rapport"
+L["Off rotation"] = "Hors rotation"
+L["Recruited"] = "Recrutés"
+L["Posts and invites are self-reported by members running Guild OS; Joined (this week) and Recruited (90 days) come from the game's guild log."] = "Les messages et les invitations sont déclarés par les membres qui utilisent Guild OS ; A rejoint (cette semaine) et Recrutés (90 jours) viennent du journal de guilde du jeu."
+L["Off rotation: the member skips the recruitment-post rotation; their invites and recruits still count."] = "Hors rotation : le membre ne participe pas à la rotation des messages de recrutement ; ses invitations et ses recrues comptent toujours."
+L["Recruits: unknown on this client."] = "Recrues : inconnu sur ce client."
+L["This client cannot read the game's guild log, and no inviter has reached the audit log yet, so who recruited whom is not known here."] = "Ce client ne peut pas lire le journal de guilde du jeu, et aucun inviteur n'est encore arrivé dans le journal d'audit : ici, on ne sait pas qui a recruté qui."
+L["Recruits this week %d, last week %d (%s); last 90 days %d"] = "Recrues cette semaine %d, semaine dernière %d (%s) ; 90 derniers jours %d"
+L["Top recruiters: %s"] = "Meilleurs recruteurs : %s"
+L["No recruit with a known inviter in the guild log yet."] = "Aucune recrue avec un inviteur connu dans le journal de guilde pour l'instant."
+L["This week: posts %d, invites %d (%s). Recruits/day:"] = "Cette semaine : messages %d, invit. %d (%s). Recrues/jour :"
 L["Keep recruitment quiet in dungeons, raids and battlegrounds"] = "Garder le recrutement silencieux en donjon, raid et champ de bataille"
 L["No recruitment popup while you are inside an instance. It comes back once you are out."] = "Aucune fenêtre de recrutement tant que vous êtes dans une instance. Elle revient dès que vous en sortez."
 

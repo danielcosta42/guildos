@@ -1064,6 +1064,11 @@ Forever only (`Modules/Look.lua` returns at once on Anniversary).
 |---|---|
 | `RecruitEngagement:GetAggregate(now)` | Rows and totals for the engagement screen: the reports received over GUILD, with the viewer's own built locally by `_OwnPacket` (CommSystem drops one's own messages, so the echo never carried it; issue #51). Shown, never stored |
 | `RecruitEngagement:BroadcastStats()` | Sends `_OwnPacket` over GUILD (`RECRUIT_STATS`), answering a REQUEST |
+| `RecruitEngagement:NoteInvite(by, target, t, tol)` | Keeps one invite the guild's record shows (the game's Guild Log through `GuildEventLog:Merge`, or this client's own "You have invited X" line, `_OnSystem`) in `db.recruitSeenInvites`, 90 days, the same invite seen twice once |
+| `RecruitEngagement:_Recruits(events, now, keyOf)` | Pure: per inviter, the audit log's `join` lines that name an `author` (this week, last week, 90 days, by day), each member's join once; and whether any inviter is known |
+| `RecruitEngagement:_SeenInvites(list, now, keyOf)` / `_AddSeenInvite(list, inv, now)` | Pure: invites per inviter by week; add with dedupe (inviter, member, within the tolerance), 90 days, cap 1000 |
+| `RecruitEngagement:_Aggregate(store, now, ev)` | Pure: rows for every member who reported or whom the guild log credits; invites and joins the greater of self-report and log (never the sum), `recruited` the 90-day total; sorted by `recruited`; totals with `top` recruiters. `GetAggregate` adds `totals.noLog` (no inviter known and `Compat.HasGuildEventLog` false) |
+| `GuildEventLog.Events(list, now, norm)` | Also returns every invite of the log (`{ by, target, t, tol }`) as its second value, which `Merge` hands to `NoteInvite` |
 
 ## Style.lua — GuildOS.Style (issue #122)
 
