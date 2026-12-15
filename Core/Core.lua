@@ -1012,6 +1012,8 @@ local MODULE_START = {
     { "CalendarSnapshot" },
     -- Each member's birthday and join anniversary (issue #428): drawn on the calendar, never stored as events.
     { "Birthdays" },
+    -- A member's declared absence (guildos-web#1400): kept out of removals and the attendance denominator while away.
+    { "Absences" },
     { "Milestones" },
     -- WoW: Forever only (issue #205): what happened to me, for the guild's feed on guildos.me.
     { "Journal", feature = "journal" },

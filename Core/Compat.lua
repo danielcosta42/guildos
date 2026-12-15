@@ -2407,26 +2407,25 @@ end
 
 -- The addon's own small menus (the roster's right-click, the finder's chips, the raiders' ranks, the family's Send;
 -- #538). Where the client has the game's Menu system (MenuUtil: retail 11, WoW: Forever's retail-style UI) the menu
--- is one of its context menus, made for this opening and thrown away; only where it has not are the old shared
--- UIDropDownMenu lists used. Those lists (DropDownList1, UIDROPDOWNMENU_OPEN_MENU, UIDROPDOWNMENU_MENU_LEVEL...)
--- are global and the game's own frames use them too: an addon's Initialize / ToggleDropDownMenu taints them, as an
--- addon's StaticPopup did the popups (#315), and a later secure use of them is blocked, blamed on whoever touched
--- them last.
+-- is one of its context menus, made for this opening and thrown away; where it has not, the addon's own menu
+-- (UI:ShowContextMenu, frames of its own). Never the old shared UIDropDownMenu lists (DropDownList1,
+-- UIDROPDOWNMENU_OPEN_MENU, UIDROPDOWNMENU_MENU_LEVEL...): they are global and the game's own unit menus use them
+-- too; an addon's Initialize / ToggleDropDownMenu taints them, as an addon's StaticPopup did the popups (#315), and
+-- a later secure use of them is blocked, blamed on whoever touched them last.
 --
 -- `drawMenu(add)` is asked each time the menu is drawn and calls add(entry) for each line, in order:
 --   { text, title = true }                      a heading
 --   { text, func }                              a button (no func: a line that only closes, "Cancel")
 --   { text, func, checked = bool|fn, radio?, keepOpen? }   a tick (a radio with `radio`): `checked` read at each
 --     draw, func on a click; `keepOpen` leaves the menu open (the tick redrawn)
--- `name` is the old menu's frame, made on the first use there; `anchor` a frame or "cursor" (the old menu only:
--- the game's context menu opens at the cursor). True when a menu opened.
-local oldMenus = {}
+-- `name` names the menu (kept for the callers; the addon's own menu is one shared frame); `anchor` a frame or
+-- "cursor" (the addon's own menu only: the game's context menu opens at the cursor). True when a menu opened.
 local function checkedOf(e)
     local c = e.checked
     if type(c) == "function" then c = c() end
     return c and true or false
 end
-function Compat.ShowMenu(name, anchor, drawMenu, x, y)
+function Compat.ShowMenu(_name, anchor, drawMenu, x, y)
     if type(drawMenu) ~= "function" then return false end
     local MU = rawget(_G, "MenuUtil")
     if type(MU) == "table" and type(MU.CreateContextMenu) == "function" then
@@ -2453,33 +2452,13 @@ function Compat.ShowMenu(name, anchor, drawMenu, x, y)
         end)
         if ok then return true end
     end
-    if not (UIDropDownMenu_Initialize and UIDropDownMenu_CreateInfo and UIDropDownMenu_AddButton and ToggleDropDownMenu) then
-        return false
+    -- No Menu system: the addon's own menu (UI/Helpers.lua), never the game's UIDropDownMenu (#538).
+    local UI = rawget(GuildOS, "UI")
+    if type(UI) == "table" and type(UI.ShowContextMenu) == "function" then
+        local ok, shown = pcall(UI.ShowContextMenu, UI, anchor, drawMenu, x, y)
+        return ok and shown and true or false
     end
-    local f = oldMenus[name]
-    if not f then
-        f = CreateFrame("Frame", name, UIParent, "UIDropDownMenuTemplate")
-        oldMenus[name] = f
-    end
-    UIDropDownMenu_Initialize(f, function(_, level)
-        drawMenu(function(e)
-            if type(e) ~= "table" then return end
-            local info = UIDropDownMenu_CreateInfo()
-            info.text, info.func = e.text, e.func
-            if e.title then
-                info.isTitle, info.notCheckable = true, true
-            elseif e.checked ~= nil then
-                info.checked = checkedOf(e)
-                if not e.radio then info.isNotRadio = true end
-                if e.keepOpen then info.keepShownOnClick = true end
-            else
-                info.notCheckable = true
-            end
-            UIDropDownMenu_AddButton(info, level)
-        end)
-    end, "MENU")
-    ToggleDropDownMenu(1, nil, f, anchor or "cursor", x or 0, y or 0)
-    return true
+    return false
 end
 
 -- Does a chat frame show a message group ("GUILD")? Retail moved the check to ChatFrameUtil; a client with

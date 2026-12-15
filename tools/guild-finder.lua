@@ -401,12 +401,17 @@ press("Any language")
 check(GuildOSDB.guildFinder.locale == "pt", "a click on the chip goes forward to the first language")
 check(finder.index == 1, "a filter sends the deck back to its first card")
 
--- a chip is a real drop-down where the client has one
+-- a chip is a real drop-down: the addon's own menu where the client has no Menu system (#538), never UIDropDownMenu
 local menuItems, menuAnchor
-function UIDropDownMenu_Initialize(frame, fn) frame.initFn = fn end
-function UIDropDownMenu_CreateInfo() return {} end
-function UIDropDownMenu_AddButton(info) menuItems[#menuItems + 1] = info end
-function ToggleDropDownMenu(_, _, frame, anchor) menuItems = {}; menuAnchor = anchor; frame.initFn(frame, 1) end
+GuildOS.UI.ShowContextMenu = function(_, anchor, draw)
+  menuItems, menuAnchor = {}, anchor
+  draw(function(e)
+    local c = e.checked
+    if type(c) == "function" then c = c() end
+    menuItems[#menuItems + 1] = { text = e.text, func = e.func, checked = c and true or false }
+  end)
+  return true
+end
 press("Any day")
 check(menuAnchor == buttons["Any day"] and #menuItems == 8, "a click on a chip opens its menu under it: any, and the seven days")
 check(menuItems[1].text == "Any day" and menuItems[1].checked == true and menuItems[4].text == "Tue" and menuItems[4].checked == false, "any is ticked while no day is picked")
@@ -420,7 +425,7 @@ press("Any language", "RightButton")
 check(GuildOSDB.guildFinder.locale == false, "a right click still steps back, menu or not")
 GF:SetFilter("locale", "pt")
 menuItems = nil
-UIDropDownMenu_Initialize, ToggleDropDownMenu = nil, nil
+GuildOS.UI.ShowContextMenu = nil
 press("Any day")
 check(GuildOSDB.guildFinder.day == 0, "with no drop-down in the client the chip cycles to the next value")
 GF:SetFilter("day", nil)
