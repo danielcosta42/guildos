@@ -1856,6 +1856,8 @@ end
 --- Whether the recruitment popup holds back now: the switch is on and the player is inside an instance (a secret
 --- answer counts as inside, Compat.InstanceState).
 function GuildOS:RecruitPopupQuietNow()
+    -- Every popup held inside (#612): the recruitment one is quiet there too, whatever its own switch says.
+    if self.PopupsHeldNow and self:PopupsHeldNow() then return true end
     if not self:RecruitQuietInInstances() then return false end
     local inside = self.Compat.InstanceState and self.Compat.InstanceState()
     return inside == true

@@ -241,7 +241,8 @@ function Form:Note(text, opts)
 end
 
 -- A checkbox, its explanation under the label. `set` gets true or false; the page re-syncs after it,
--- so a sub-option greys out with its parent. opts: indent, enabled (a function), shown.
+-- so a sub-option greys out with its parent. opts: indent, enabled (a function), shown, disabledReason (a string,
+-- shown in a tooltip while the box is greyed out).
 function Form:Check(label, desc, get, set, opts)
     opts = opts or {}
     local indent = opts.indent or 0
@@ -255,6 +256,16 @@ function Form:Check(label, desc, get, set, opts)
     cb.onChanged = function(_, checked)
         set(checked and true or false)
         self:Refresh()
+    end
+    if opts.disabledReason and cb.HookScript then
+        cb:HookScript("OnEnter", function(box)
+            if box.IsEnabled and not box:IsEnabled() and GameTooltip then
+                GameTooltip:SetOwner(box, "ANCHOR_RIGHT")
+                GameTooltip:SetText(opts.disabledReason, 1, 0.82, 0.5, 1, true)
+                GameTooltip:Show()
+            end
+        end)
+        cb:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
     end
     self:Sync(function()
         cb:SetChecked(get() and true or false)
@@ -431,14 +442,17 @@ local PAGES = {}
 PAGES.notifications = function(F)
     F:Section(L["In dungeons, raids and battlegrounds"])
     F:Check(L["Hold popups until I leave"],
-        L["GuildOS popups wait while you are inside and open one at a time once you are out. The raid start prompt still opens."],
+        L["GuildOS popups wait while you are inside and open one at a time once you are out. The raid start prompt still opens; a Call to Arms becomes a chat line."],
         function() return GuildOS:InstanceQuietOn() end,
         function(checked) GuildOS:SetInstanceQuietOn(checked) end)
-    -- The recruitment popup (officers' timer and members' auto recruit), per character, on by default.
+    -- The recruitment popup (officers' timer and members' auto recruit), per character, on by default. Held already
+    -- while the switch above is on (RecruitPopupQuietNow): shown ticked and greyed out then.
     F:Check(L["Keep recruitment quiet in dungeons, raids and battlegrounds"],
         L["No recruitment popup while you are inside an instance. It comes back once you are out."],
-        function() return GuildOS:RecruitQuietInInstances() end,
-        function(checked) GuildOS:SetRecruitQuietInInstances(checked) end)
+        function() return GuildOS:InstanceQuietOn() or GuildOS:RecruitQuietInInstances() end,
+        function(checked) GuildOS:SetRecruitQuietInInstances(checked) end,
+        { enabled = function() return not GuildOS:InstanceQuietOn() end,
+          disabledReason = L["Already held by 'Hold popups until I leave'."] })
 
     -- The join, leave and alt popups (#539), each one switch for this character, on by default. The join and leave
     -- ones only ever open for officers; the alt one for everybody.
@@ -464,7 +478,7 @@ PAGES.notifications = function(F)
         F:Check(L["Show popups"], L["Off: a call is a chat line."],
             function() return CTA:PopupsOn() end,
             function(checked) GuildOS:SetSetting("ctaPopups", checked and true or false) end)
-        F:Check(L["Quiet in instances and combat"], L["A chat line instead of the popup while you are inside or fighting."],
+        F:Check(L["Quiet in instances and combat"], L["A chat line instead of the popup while you are fighting, and inside instances when Hold is off."],
             function() return CTA:QuietOn() end,
             function(checked) GuildOS:SetSetting("ctaQuiet", checked and true or false) end)
     end
