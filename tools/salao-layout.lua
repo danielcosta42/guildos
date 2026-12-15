@@ -158,10 +158,13 @@ local function chars(s) local _, n = plain(s):gsub("[^\128-\191]", ""); return n
 -- its text is tried with the wider face too ("Use the game's font", Settings > Interface).
 local function charW(fs) return fs.font == STANDARD_TEXT_FONT and 7 or 6 end
 function M:GetStringWidth() return chars(self.text) * charW(self) end
+function M:SetMaxLines(n) self.maxLines = n end
 function M:GetStringHeight()
   if (self.text or "") == "" then return 0 end
   if self.wordWrap == false or (self.w or 0) <= 0 then return 12 end
-  return math.ceil(chars(self.text) * charW(self) / self.w) * 12
+  local lines = math.ceil(chars(self.text) * charW(self) / self.w)
+  if self.maxLines and self.maxLines > 0 then lines = math.min(lines, self.maxLines) end
+  return lines * 12
 end
 
 -- ── A client ─────────────────────────────────────────────────────────────
@@ -428,7 +431,7 @@ local function run(style, gameFont)
   -- the card is as tall as all three at both widths, each box under the one before.
   local keepB, keepDbB = GuildOS.Bulletin, GuildOS.db.bulletin
   GuildOS.db.bulletin = {}
-  GuildOS.Bulletin = { Active = function(_, _, limit)
+  GuildOS.Bulletin = { MetaText = function() return "Ann · 12/14 23:36" end, Active = function(_, _, limit)
     local all = {}
     for i = 1, 4 do all[i] = { ts = NOW - i, text = "Notice " .. i .. string.rep(" a long line of text", i) } end
     local out = {}
@@ -442,12 +445,40 @@ local function run(style, gameFont)
     local nb = cards.board.notices
     check(#nb == 3 and nb[1].shown and nb[2].shown and nb[3].shown and nb[1].text.text:find("^Notice 1")
       and nb[3].text.text:find("^Notice 3"), style .. " @" .. w .. ": the board shows the three newest notices")
-    check(nb[2].points[1][3] < nb[1].points[1][3] - nb[1].h + 1 and nb[3].points[1][3] < nb[2].points[1][3] - nb[2].h + 1,
-      style .. " @" .. w .. ": each notice under the one before, never over it")
-    check(-nb[3].points[1][3] + nb[3].h <= cards.board.h, style .. " @" .. w .. ": the card is tall enough for all three")
+    -- Pinned notes like the Notices tab's: the same columns as the events, never over each other.
+    local function box(f) local p = f.points[1]; return p[2], -p[3], p[2] + f.w, -p[3] + f.h end
+    for a = 1, 3 do
+      for b = a + 1, 3 do
+        local ax1, ay1, ax2, ay2 = box(nb[a])
+        local bx1, by1, bx2, by2 = box(nb[b])
+        check(ax2 <= bx1 or bx2 <= ax1 or ay2 <= by1 or by2 <= ay1,
+          style .. " @" .. w .. ": notices " .. a .. " and " .. b .. " never over each other")
+      end
+    end
+    local lowest = 0
+    for _, n in ipairs(cards.board.notes) do if n.shown then local _, _, _, y2 = box(n); lowest = math.max(lowest, y2) end end
+    for i = 1, 3 do
+      local _, y1, _, y2 = box(nb[i])
+      check(y1 >= lowest, style .. " @" .. w .. ": notice " .. i .. " under the events' notes")
+      check(y2 <= cards.board.h, style .. " @" .. w .. ": the card is tall enough for notice " .. i)
+      -- The box follows the wrapped text: its padding on top and under the meta line, never a clipped last line.
+      local need = 12 + nb[i].text:GetStringHeight() + 6 + nb[i].meta:GetStringHeight() + 10
+      check(nb[i].h >= need and nb[i].text.w > 0,
+        style .. " @" .. w .. ": notice " .. i .. " is as tall as its wrapped text and its meta (" .. nb[i].h .. " >= " .. need .. ")")
+      check(nb[i].meta.text == "Ann · 12/14 23:36", style .. " @" .. w .. ": notice " .. i .. " says who posted it and when")
+      check(nb[i].pin ~= nil and nb[i].del == nil, style .. " @" .. w .. ": a pin, and no Remove on the Hall")
+    end
     nb[2].scripts.OnClick(nb[2])
     check(kit.opened[1] == "guild" and kit.opened[2] == "bulletin", style .. ": a notice opens the bulletin")
   end
+  -- A notice longer than the board holds stops at four lines with the rest in its tooltip, never clipped.
+  GuildOS.Bulletin = { MetaText = function() return "Ann · 12/14 23:36" end,
+    Active = function() return { { ts = NOW, text = string.rep("a very long notice ", 60) .. "end" } } end }
+  P.Refresh()
+  local long = cards.board.notices[1]
+  check(long.shown and long.text:GetStringHeight() <= 4 * 12 and long.full == string.rep("a very long notice ", 60) .. "end"
+    and long.h >= 12 + long.text:GetStringHeight() + 6 + long.meta:GetStringHeight() + 10,
+    style .. ": a long notice stops at four lines, the box around them, the whole text kept for its tooltip")
   GuildOS.Bulletin = { Active = function() return { { ts = NOW, text = "Only one" } } end }
   P.Refresh()
   check(cards.board.notices[1].shown and not cards.board.notices[2].shown and not cards.board.notices[3].shown,
