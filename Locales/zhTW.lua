@@ -982,6 +982,7 @@ L["Open it anytime with /guildos, the minimap button, or a key binding. Click an
 L["Open it anytime with /guildos, the minimap button, or a key binding. Click any guildmate to see their full character — gear, spec and professions."] = "隨時可用 /guildos, 小地圖按鈕或快捷鍵開啟。點擊任一公會成員即可查看完整角色資料 — 裝備、天賦與專業技能。"
 L["Open loot window as Master Looter to announce items."] = "以分配者身分開啟拾取視窗以通報物品。"
 L["Open or close GuildOS"] = "開啟或關閉 GuildOS"
+L["Search in GuildOS"] = "在 GuildOS 中搜尋"
 L["Open the ban list"] = "開啟黑名單"
 L["Open the live guild map"] = "開啟即時公會地圖"
 L["Open the loot wishlist"] = "開啟戰利品願望單"

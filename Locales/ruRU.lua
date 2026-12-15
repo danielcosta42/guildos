@@ -982,6 +982,7 @@ L["Open it anytime with /guildos, the minimap button, or a key binding. Click an
 L["Open it anytime with /guildos, the minimap button, or a key binding. Click any guildmate to see their full character — gear, spec and professions."] = "Открывайте его в любой момент через /guildos, кнопку у миникарты или назначенную клавишу. Нажмите на любого согильдийца, чтобы увидеть его персонажа целиком — экипировку, специализацию и профессии."
 L["Open loot window as Master Looter to announce items."] = "Откройте окно добычи как ответственный за добычу, чтобы объявить предметы."
 L["Open or close GuildOS"] = "Открыть или закрыть GuildOS"
+L["Search in GuildOS"] = "Поиск в GuildOS"
 L["Open the ban list"] = "Открыть чёрный список"
 L["Open the live guild map"] = "Открыть карту гильдии в реальном времени"
 L["Open the loot wishlist"] = "Открыть вишлист добычи"

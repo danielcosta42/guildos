@@ -72,6 +72,7 @@ local RAQUO        = "\194\187"
 
 BINDING_HEADER_GUILDOS = "GuildOS"
 BINDING_NAME_GUILDOS_TOGGLE = L["Open or close GuildOS"]
+BINDING_NAME_GUILDOS_SEARCH = L["Search in GuildOS"]
 
 local function round(n) return math.floor(n + 0.5) end
 
@@ -1690,6 +1691,18 @@ function UI:OpenSearch(text)
     if store().collapsed or f.band == "bar" then f:ToggleCollapsed() end
     f:OpenSearch(text)
     return true
+end
+
+-- The key "Search in GuildOS" (Bindings.xml, Search:Focus): the window with its search strip open and focused.
+-- A strip already open keeps its query and gets the focus back, so the key never wipes a search.
+function UI:FocusSearch()
+    local f = self:GetMainWindow()
+    if not f then return false end
+    if f:IsShown() and f.searchOpen and f.band ~= "bar" and not store().collapsed then
+        f.searchBox:SetFocus()
+        return true
+    end
+    return self:OpenSearch("")
 end
 
 function UI:ToggleMain()

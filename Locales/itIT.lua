@@ -2166,6 +2166,7 @@ L["the game has never seen this character"] = "il gioco non ha mai visto questo 
 
 -- UI/Window.lua
 L["Open or close GuildOS"] = "Apri o chiudi GuildOS"
+L["Search in GuildOS"] = "Cerca in GuildOS"
 L["Core Sign-up"] = "Iscrizione al core"
 L["Blizzard"] = "Blizzard"
 L["Enter a player name to invite."] = "Inserisci il nome di un giocatore da invitare."
