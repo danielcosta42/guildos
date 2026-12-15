@@ -73,8 +73,10 @@ chat (causas C1 a C8, U1 a U3): https://claude.ai/artifact/TzHCcWhHmAnqtHPqH9MTu
 
 - **Uma entrada só:** Salão › Aliança, para todos, com as abas Visão geral, Gestão, Família (numa família) e Código e
   bans (oficiais). A entrada da Sala dos Oficiais abre a Gestão. A entrada Família do Salão sai.
-- **Quem decide no jogo:** o GM. O site só aceita os pedidos da exportação do próprio GM. Oficiais e membros veem tudo
-  em leitura, com a frase de que o GM muda no jogo e oficiais no site.
+- **Quem decide no jogo (Daniel, 2026-12-15):** o GM e os oficiais com permissão. O site aceita os pedidos da exportação
+  do próprio GM ou do código de um oficial que decide pela guilda no site (GUILD_MANAGE, PERMISSIONS_MANAGE ou Manage
+  Server no servidor principal; guildos-web `codeOwnerDecides`), e diz isso no `allianceDesk.decides`; o addon libera os
+  cartões ao personagem oficial desse dono (`Desk.Decides`). Os demais veem tudo em leitura, com a frase de quem decide.
 - **Estados:** sem aliança (criar, tenho um código), convite pendente (aceitar, recusar), membro, líder, modo família,
   família dentro de uma aliança aberta (bloco).
 - **Pedidos:** `GOSCOMP1.allianceOps`, até 10 por envio, cada `{ id, at, op, ... }`, guardados em `db.allianceOps` até a

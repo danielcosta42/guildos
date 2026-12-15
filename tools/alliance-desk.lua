@@ -80,7 +80,16 @@ check(n == 1 and D:Waiting("items").items.chat == true, "a second items change r
 for i = 1, 12 do D:Ask("invite", { guild = "G" .. i }) end
 check(#D:ForExport() == D.MAX_OPS and D:ForExport()[1].id == id, "at most 10 a upload, oldest first")
 gm = false
-check(D:ForExport() == nil and select(2, D:Ask("leave")) == "not-yours", "nobody but the guild master asks or exports")
+check(D:ForExport() == nil and select(2, D:Ask("leave")) == "not-yours", "an officer the site has not cleared neither asks nor exports")
+-- An officer with the permission (the site's desk says the code's owner decides): asks and exports like the guild master.
+inbox = { allianceDesk = { decides = true } }
+check(D:CanDecide() == true and D:ForExport() ~= nil, "an officer with the permission decides")
+officer = false
+check(D:CanDecide() == false, "a member is never cleared, whatever the desk says")
+officer = true
+inbox = { allianceDesk = { decides = "yes" } }
+check(D:CanDecide() == false, "only a real true clears")
+inbox = {}
 gm = true
 
 -- ── The desk ───────────────────────────────────────────────────────────

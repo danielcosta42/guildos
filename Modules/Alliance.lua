@@ -26,7 +26,7 @@ Alliance.GUILD_NAME_MAX = 48
 -- Seconds a speaker heard on the alliance channel counts as online now.
 Alliance.ONLINE_FOR     = 15 * 60
 -- What `/gos ally create|invite|leave` (and the pact's other verbs) answer now.
-Alliance.MOVED          = L["Create, invite and leave under Alliance › Manage (the guild master), or on guildos.me."]
+Alliance.MOVED          = L["Create, invite and leave under Alliance › Manage (the guild master or an officer with the permission), or on guildos.me."]
 
 -- A name without its realm. On WoW: Forever a sender's hyphen is the surname's space: Ambiguate cut "Ana-Costa" to
 -- "Ana", so GuildOS:ShortName gives the whole "Ana Costa" there.

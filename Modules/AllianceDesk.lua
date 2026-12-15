@@ -7,8 +7,9 @@
 -- master's own export (GOSCOMP1.allianceOps), and the site applies it with the same rules as its own screens and
 -- answers it on the desk (GOSGILD1.allianceDesk) of an officer's code. Family mode stays configured on the site.
 --
---   * WHO ASKS: the guild master. The site takes the requests only from the guild master's own export (rank 0 on
---     the upload's roster) carried by an officer's code; anybody else's are never sent (Desk:CanDecide).
+--   * WHO ASKS: the guild master, and an officer with the permission. The site takes the requests from the guild
+--     master's own export (rank 0 on the upload's roster) carried by an officer's code, or from the code of an
+--     officer who decides for the guild (the desk's `decides`); anybody else's are never sent (Desk:CanDecide).
 --   * THE QUEUE (db.allianceOps, the guild's): each request { id, at, op, ... } waits until the desk answers its
 --     id, or for STALE seconds (the site refuses one older than 7 days, never runs it late). The export carries the
 --     oldest MAX_OPS at a time. A second change of the same switches (items, share) replaces one still waiting.
@@ -124,11 +125,14 @@ function Desk:Store()
     return s
 end
 
--- Who decides for the guild from the game (Desk.Decides). Today the guild master only: the site takes requests from
--- the guild master's own export and nobody else's. Letting officers with a permission in is this one rule plus the
--- site's check (guildos-web alliance-ops fromGuildMaster).
+-- Who decides for the guild from the game (Desk.Decides): the guild master, and an officer whose companion code
+-- belongs to someone who decides for the guild on the site (Daniel, 2026-12-15: GM and officers with the permission).
+-- The site says so on the desk (`decides`, guildos-web codeOwnerDecides: GUILD_MANAGE, PERMISSIONS_MANAGE or Manage
+-- Server on the guild's primary Discord server) and takes that officer's requests by the same rule.
 function Desk.Decides()
-    return GuildOS:IsGuildMaster() == true
+    if GuildOS:IsGuildMaster() == true then return true end
+    local desk = Desk:Current()
+    return desk ~= nil and desk.decides == true and GuildOS:IsOfficer() == true
 end
 
 -- Whether this client may ask the site for a change, on the guild the character logged in with.
@@ -191,7 +195,7 @@ end
 -- over alone. Nil when there is none.
 function Desk.Read(v)
     if type(v) ~= "table" then return nil end
-    local out = { invites = {}, replies = {}, sent = {} }
+    local out = { invites = {}, replies = {}, sent = {}, decides = v.decides == true or nil }
     for i = 1, math.min(type(v.invites) == "table" and #v.invites or 0, 10) do
         local e = v.invites[i]
         if type(e) == "table" then

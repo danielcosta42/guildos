@@ -231,7 +231,7 @@ setCode(line)
 for _, verb in ipairs({ "create NUC Nucleo", "invite Zed", "leave", "join X-1", "code", "amb add Bob" }) do
   printed = {}
   A:HandleCommand(verb)
-  check(#printed == 1 and printed[1] == "Create, invite and leave under Alliance › Manage (the guild master), or on guildos.me.", "/gos ally " .. verb .. ": the migration line")
+  check(#printed == 1 and printed[1] == "Create, invite and leave under Alliance › Manage (the guild master or an officer with the permission), or on guildos.me.", "/gos ally " .. verb .. ": the migration line")
 end
 printed = {}
 A:HandleCommand("")
