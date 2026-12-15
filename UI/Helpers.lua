@@ -1901,6 +1901,52 @@ function Helpers:CreateMetricChip(parent, value, caption, size)
 end
 
 -- Tooltip on hover: a paper title and white lines.
+-- A pinned note (the Salão's .pinn): cream, a red pin on its top edge, the notice in the reading face and who
+-- posted it and when under it. The Notices tab and the Hall's board draw a guild notice with this one builder, so
+-- the two read the same. `opts.button` makes it clickable (the Hall opens the Notices tab from it).
+Helpers.PIN_TOP, Helpers.PIN_SIDE, Helpers.PIN_GAP, Helpers.PIN_BOTTOM = 12, 10, 6, 10
+function Helpers:PinnedNote(parent, opts)
+    local n = CreateFrame((opts and opts.button) and "Button" or "Frame", nil, parent)
+    local shade = Style:Nine(n, "shadow", 12, "BACKGROUND", 0, { -6, -5, -8, -10 })
+    shade:SetRGBA(0, 0, 0, 0.25)
+    local fill = Style:Nine(n, "card", 3, "BACKGROUND", 1)
+    fill:SetColor(C.paperLight)
+    n.pin = Style:Texture(n, "orb", "OVERLAY", 1)
+    n.pin:SetSize(11, 11)
+    n.pin:SetPoint("CENTER", n, "TOP", 0, 0)
+    n.pin:SetVertexColor(0.85, 0.2, 0.15, 1)
+    local function fs(size, color, role)
+        local f = n:CreateFontString(nil, "OVERLAY")
+        GuildOS:ApplyFont(f, size, role)
+        f:SetShadowOffset(0, 0)
+        f:SetTextColor(color.r, color.g, color.b)
+        f:SetJustifyH("LEFT")
+        f:SetWordWrap(true)
+        return f
+    end
+    n.text = fs(13, C.paperInk, "reading")
+    n.text:SetPoint("TOPLEFT", Helpers.PIN_SIDE, -Helpers.PIN_TOP)
+    n.meta = fs(11, C.paperSoft)
+    n.meta:SetPoint("TOPLEFT", n.text, "BOTTOMLEFT", 0, -Helpers.PIN_GAP)
+    return n
+end
+
+-- Fills a pinned note at `width` and answers its height. The text's width is set before it is measured, so a
+-- wrapped notice is measured at the lines it really takes (a box sized before its text knew its width cut the
+-- second line). `maxLines` caps the text, with an ellipsis; `reserve` keeps room on the meta line (Remove).
+function Helpers:FitPinnedNote(n, width, body, meta, maxLines, reserve)
+    local inner = math.max(40, width - 2 * Helpers.PIN_SIDE)
+    n:SetWidth(width)
+    n.text:SetWidth(inner)
+    if maxLines and n.text.SetMaxLines then n.text:SetMaxLines(maxLines) end
+    n.text:SetText(body or "")
+    n.meta:SetWidth(math.max(20, inner - (reserve or 0)))
+    n.meta:SetText(meta or "")
+    local h = Helpers.PIN_TOP + (n.text:GetStringHeight() or 14) + Helpers.PIN_GAP + (n.meta:GetStringHeight() or 12)
+        + Helpers.PIN_BOTTOM
+    return math.ceil(h)
+end
+
 function Helpers:AddTooltip(frame, title, lines)
     frame:EnableMouse(true)
     frame:SetScript("OnEnter", function(self)
