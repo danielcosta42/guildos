@@ -4046,7 +4046,7 @@ L["%s is approved. Queue their promotion in Bulk actions?"] = "%s ha sido aproba
 L["Queue promotion"] = "Poner ascenso en cola"
 L["Kept on this client only: this game has no officer channel to share it with the other officers."] = "Se guarda solo en este cliente: este juego no tiene canal de oficiales para compartirlo con los demás oficiales."
 L["trial"] = "prueba"
-L["They go to the Bulk actions queue: one click of Next each, the safe list and your rank's limits kept."] = "Van a la cola de Acciones masivas: un clic en Siguiente cada uno, respetando la lista segura y los límites de tu rango."
+L["They run right here, on this screen: one click of Next each, the safe list and your rank's limits kept."] = "Se ejecutan aquí mismo, en esta pantalla: un clic en Siguiente por miembro, respetando la lista segura y los límites de tu rango."
 
 -- Master looter safety (#448, L1-L12)
 L["%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."] = "%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."

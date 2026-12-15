@@ -1906,7 +1906,7 @@ L["%s is approved. Queue their promotion in Bulk actions?"] = "%s is approved. Q
 L["Queue promotion"] = "Queue promotion"
 L["Kept on this client only: this game has no officer channel to share it with the other officers."] = "Kept on this client only: this game has no officer channel to share it with the other officers."
 L["trial"] = "trial"
-L["They go to the Bulk actions queue: one click of Next each, the safe list and your rank's limits kept."] = "They go to the Bulk actions queue: one click of Next each, the safe list and your rank's limits kept."
+L["They run right here, on this screen: one click of Next each, the safe list and your rank's limits kept."] = "They run right here, on this screen: one click of Next each, the safe list and your rank's limits kept."
 
 -- Master looter safety (#448, L1-L12)
 L["%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."] = "%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."

@@ -3925,7 +3925,7 @@ L["%s is approved. Queue their promotion in Bulk actions?"] = "%s 님이 승인�
 L["Queue promotion"] = "승급 대기"
 L["Kept on this client only: this game has no officer channel to share it with the other officers."] = "이 클라이언트에만 저장됩니다: 이 게임에는 다른 간부와 공유할 간부 채널이 없습니다."
 L["trial"] = "수습"
-L["They go to the Bulk actions queue: one click of Next each, the safe list and your rank's limits kept."] = "일괄 작업 대기열로 갑니다: 한 명당 다음을 한 번씩 클릭하며, 보호 목록과 등급 제한이 지켜집니다."
+L["They run right here, on this screen: one click of Next each, the safe list and your rank's limits kept."] = "바로 이 화면에서 진행됩니다: 멤버마다 다음을 한 번씩 누르며, 안전 목록과 내 등급의 제한은 그대로 지켜집니다."
 
 -- Master looter safety (#448, L1-L12)
 L["%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."] = "%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."
