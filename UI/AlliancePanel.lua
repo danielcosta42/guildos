@@ -245,8 +245,8 @@ local function BuildChat(panel)
         refresh()
     end)
     gchatBtn:SetScript("OnClick", function()
-        local p = CHAT() and CHAT():Prefs()
-        if p then p.guildBridge = not p.guildBridge end
+        local chat = CHAT()
+        if chat then chat:SetShown("alliance", chat:Route("alliance") == "off") end
         refresh()
     end)
 
@@ -260,7 +260,7 @@ local function BuildChat(panel)
 
         local prefs = chat:Prefs()
         sysBtn.label:SetText(prefs.system and L["Events: on"] or L["Events: off"])
-        gchatBtn.label:SetText(prefs.guildBridge and L["Allied /g: shown"] or L["Allied /g: hidden"])
+        gchatBtn.label:SetText(chat:Route("alliance") ~= "off" and L["Allied /g: shown"] or L["Allied /g: hidden"])
         -- Where the room stands (#449): a refusal by the server is said with its fix, never as "connecting".
         local state, err = chat:State()
         status:SetText(state == "joined" and L["Connected to the alliance room."]
@@ -778,11 +778,602 @@ local function BuildSetup(panel)
 end
 
 ----------------------------------------------------------------------
+-- Salão › Alliance › Manage (#617, specs/alianca-unificada): the open alliance managed from the game
+----------------------------------------------------------------------
+-- What the guild master asks goes to guildos.me on the companion's next upload (Modules/AllianceDesk.lua); the
+-- screen says what waits and what the site refused (ui-ux-pro-max: state-clarity, persistent-errors). Every other
+-- member sees the same cards read-only, with no button they cannot use (read-only-distinction). One primary action
+-- per card (primary-action); leaving, removing and dissolving ask first in a danger dialog (confirmation-dialogs,
+-- destructive-emphasis). The chats' routes are each player's, on this character (user-preferences).
+local DESK_INVITES = 3     -- invites to this guild drawn at once
+local DESK_SENT = 5        -- sent invites listed, each with its Cancel
+local DESK_ROW_H = 22      -- a row of the share table
+local COMPANION_URL = "https://guildos.me/download"
+
+local function deskDialogs()
+    local D = GuildOS.Dialogs
+    if not D or D.GUILDOS_ALLY_LEAVE then return end
+    local function ask(op, field)
+        return function(self, data)
+            data = data or (self and self.data)
+            local Desk = GuildOS.AllianceDesk
+            if not Desk or type(data) ~= "table" then return end
+            local id, why = Desk:Ask(op, field and { guild = data.guild } or nil)
+            if data.after then data.after(id, why) end
+        end
+    end
+    D.GUILDOS_ALLY_LEAVE = {
+        text = L["Leave %s? The alliance's chat and bans stop for your guild. Coming back takes a new invite."],
+        button1 = L["Leave the alliance"], button2 = L["Stay"], danger = true,
+        OnAccept = ask("leave"), timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+    D.GUILDOS_ALLY_DISSOLVE = {
+        text = L["Dissolve %s? Every guild leaves it and its chat stops."],
+        button1 = L["Dissolve"], button2 = L["Cancel"], danger = true, irreversible = true,
+        OnAccept = ask("dissolve"), timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+    D.GUILDOS_ALLY_REMOVE = {
+        text = L["Remove %s from the alliance? Its chat with you stops, and coming back takes a new invite."],
+        button1 = L["Remove"], button2 = L["Cancel"], danger = true,
+        OnAccept = ask("remove", true), timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+end
+
+local function BuildDesk(panel, host)
+    local Forms = GuildOS.Forms
+    local DESK = function() return GuildOS.AllianceDesk end
+    local CHAT = function() return GuildOS.AllianceChat end
+    local board = UI:CreateBoard(panel, { name = "GuildOSAllianceDeskBoard" })
+    -- form: the form open on the empty state ("create" or "code"); decide: this client may ask the site.
+    local st = { form = nil, decide = false, mode = "none", family = false, site = nil, invites = {}, sent = {},
+                 pending = {}, refusals = {}, companion = "on", waitJoin = nil, pasted = false, familyMain = false }
+    local refresh
+    local shareSeen = {}   -- the switches drawn: the queued change over the site's
+    local function textRow(card, size, ink, opts)
+        opts = opts or {}
+        local fs = UI:CreateText(card, "", size or UI.SP.META, (ink or P.text).r, (ink or P.text).g, (ink or P.text).b)
+        fs:SetJustifyH("LEFT")
+        fs:SetWordWrap(true)
+        card:Add(fs, { gap = opts.gap, shown = opts.shown, place = function(f, w)
+            f:SetWidth(math.max(1, w))
+            return math.ceil(tonumber(f:GetStringHeight()) or 14)
+        end })
+        return fs
+    end
+    local function said(line, id, why)
+        if id then
+            line:Ok(L["Waiting for the companion: it goes to guildos.me on the next upload (logout or /reload)."])
+        else
+            line:Fail(DESK().WhyText(why))
+        end
+        refresh()
+    end
+    local hasSite = function() return st.site ~= nil end
+    local deciding = function() return st.decide end
+
+    -- What waits for the companion, and the companion's state (the mock's section 2).
+    local waitCard = board:Card(L["Waiting for the companion"], { span = true,
+        shown = function() return #st.pending > 0 or (st.decide and st.companion ~= "on") end })
+    local waitFS = textRow(waitCard, 12)
+    local waitHint = textRow(waitCard, UI.SP.META, P.textSoft)
+    -- Where the companion is, in a box that selects itself (the game opens no link): Ctrl+C copies it.
+    local urlBox = makeInput(waitCard, 260)
+    urlBox:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    urlBox:SetScript("OnMouseUp", function(self) self:SetFocus(); self:HighlightText() end)
+    urlBox:SetScript("OnTextChanged", function(self, user) if user then self:SetText(COMPANION_URL); self:HighlightText() end end)
+    waitCard:Field(L["Get the companion (Ctrl+C copies)"], urlBox, { shown = function() return st.companion == "none" end })
+
+    -- What the site refused, in the red ink until dismissed (persistent-errors).
+    local refusedCard = board:Card(L["Refused by guildos.me"], { span = true, shown = function() return #st.refusals > 0 end })
+    local refusedFS = textRow(refusedCard, 12, P.red)
+    local dismissBtn = Forms:Button(refusedCard, L["Dismiss"])
+    refusedCard:Actions({ dismissBtn })
+
+    -- State A: no alliance (empty-states: what it is, and the one way in).
+    local aloneCard = board:Card(L["Alliance"], { col = 1,
+        shown = function() return not hasSite() and st.form == nil and not st.family end })
+    local aloneFS = textRow(aloneCard, 12)
+    local aloneSoft = textRow(aloneCard, UI.SP.META, P.textSoft)
+    local codeBtn = Forms:Button(aloneCard, L["I have a code"])
+    local createBtn = Forms:Button(aloneCard, L["Create alliance"], "primary")
+    aloneCard:Actions({ codeBtn, createBtn }, { shown = function() return st.decide and not st.waitJoin and not st.pasted end })
+
+    -- Create: the name, the tag and what the alliance shares from the start (progressive-disclosure).
+    local createCard = board:Card(L["Create alliance"], { col = 1, shown = function() return st.form == "create" end })
+    local nameBox = makeInput(createCard, 220)
+    local tagBox = makeInput(createCard, 90)
+    createCard:Pair(Forms:MakeField(createCard, L["Name (2 to 48 characters)"], nameBox),
+        Forms:MakeField(createCard, L["Tag (letters and numbers)"], tagBox), { split = 0.65 })
+    createCard:Note(L["What the alliance shares (the leader changes it later):"], { gap = 8 })
+    local startChecks = {}
+    for _, item in ipairs({ "chat", "room", "raids", "bans", "crafters", "directory", "map" }) do
+        local chk = createCard:Check(GuildOS.AllianceDesk and GuildOS.AllianceDesk.ITEM_LABEL[item] or item, nil, { gap = 2 })
+        startChecks[item] = chk.checkbox or chk
+    end
+    local createLine = createCard:Status()
+    local createCancel = Forms:Button(createCard, L["Cancel"])
+    local createGo = Forms:Button(createCard, L["Create"], "primary")
+    createCard:Actions({ createCancel, createGo })
+
+    -- "I have a code": an open invite's code, from another guild's officer.
+    local codeCard = board:Card(L["I have a code"], { col = 1, shown = function() return st.form == "code" end })
+    local codeBox = makeInput(codeCard, 220)
+    codeCard:Field(L["Invite code"], codeBox, { hint = L["The guild that invites you gives it on guildos.me or in the game."] })
+    local codeLine = codeCard:Status()
+    local codeCancel = Forms:Button(codeCard, L["Cancel"])
+    local codeGo = Forms:Button(codeCard, L["Accept and join"], "primary")
+    codeCard:Actions({ codeCancel, codeGo })
+
+    -- State B: invites named for this guild.
+    local inviteCards = {}
+    for i = 1, DESK_INVITES do
+        local c = board:Card(L["Invite to an alliance"], { col = 2,
+            shown = function() return not hasSite() and st.invites[i] ~= nil and not st.waitJoin end })
+        c.fs = textRow(c, 12)
+        c.soft = textRow(c, UI.SP.META, P.textSoft)
+        c.line = c:Status()
+        c.decline = Forms:Button(c, L["Decline"])
+        c.accept = Forms:Button(c, L["Accept and join"], "primary")
+        c:Actions({ c.decline, c.accept }, { shown = deciding })
+        inviteCards[i] = c
+    end
+
+    -- States C and D: the alliance, its guilds, this guild's role.
+    local allyCard = board:Card("", { col = 1, shown = hasSite })
+    local allyRole = textRow(allyCard, UI.SP.META, P.textSoft)
+    local allyGuilds = textRow(allyCard, 12)
+    local allyWarn = textRow(allyCard, UI.SP.META, P.red, { shown = function() return st.otherWorld end })
+    local allyReadOnly = textRow(allyCard, UI.SP.META, P.textSoft, { shown = function() return not st.decide end })
+    local takeBtn = Forms:Button(allyCard, L["Take the lead"], "primary")
+    allyCard:Actions({ takeBtn }, { shown = function() return st.decide and st.site and st.site.leadOffer and st.mode ~= "leader" end })
+    local allyLine = allyCard:Status()
+
+    -- What this guild sends and receives, per item (the leader's off items locked, with why).
+    local shareCard = board:Card(L["What this guild sends and receives"], { col = 2, shown = hasSite })
+    local shareHead = CreateFrame("Frame", nil, shareCard)
+    shareHead:SetSize(1, DESK_ROW_H)
+    local shItem = UI:CreateText(shareHead, L["Item"], UI.SP.META, P.textSoft.r, P.textSoft.g, P.textSoft.b)
+    shItem:SetPoint("LEFT", 0, 0)
+    local shSend = UI:CreateText(shareHead, L["Sends"], UI.SP.META, P.textSoft.r, P.textSoft.g, P.textSoft.b)
+    local shRecv = UI:CreateText(shareHead, L["Receives"], UI.SP.META, P.textSoft.r, P.textSoft.g, P.textSoft.b)
+    shSend:SetPoint("RIGHT", shareHead, "RIGHT", -70, 0)
+    shRecv:SetPoint("RIGHT", shareHead, "RIGHT", -2, 0)
+    shareCard:Add(shareHead, { h = DESK_ROW_H, wide = true })
+    local shareRows = {}
+    local SHARE_SHOWN = { "chat", "room", "raids", "directory", "crafters", "bans", "map" }
+    for _, item in ipairs(SHARE_SHOWN) do
+        local row = CreateFrame("Frame", nil, shareCard)
+        row:SetSize(1, DESK_ROW_H)
+        row.label = UI:CreateText(row, "", 12, P.text.r, P.text.g, P.text.b)
+        row.label:SetPoint("LEFT", 0, 0)
+        row.label:SetPoint("RIGHT", row, "RIGHT", -150, 0)
+        row.label:SetJustifyH("LEFT")
+        -- Each switch's holder as narrow as its box, set under its column's header.
+        local sendBox, recvBox = UI:CreateCheckbox(row, "", 18), UI:CreateCheckbox(row, "", 18)
+        sendBox:SetSize(22, 18)
+        recvBox:SetSize(22, 18)
+        sendBox:SetPoint("RIGHT", row, "RIGHT", -84, 0)
+        recvBox:SetPoint("RIGHT", row, "RIGHT", -16, 0)
+        row.send, row.recv = sendBox.checkbox or sendBox, recvBox.checkbox or recvBox
+        row.item = item
+        shareCard:Add(row, { h = DESK_ROW_H, gap = 2, wide = true })
+        shareRows[#shareRows + 1] = row
+    end
+    shareCard:Note(L["Changes reach guildos.me and the other guilds on the next companion upload."], { gap = 8 })
+    local shareLine = shareCard:Status()
+
+    -- The leader's items: what the alliance shares at all.
+    local itemsCard = board:Card(L["The alliance's items"], { col = 2, shown = function() return st.mode == "leader" end })
+    itemsCard:Note(L["What the whole alliance shares. An item off here is off for every guild."])
+    local itemChecks = {}
+    for _, item in ipairs(SHARE_SHOWN) do
+        local chk = itemsCard:Check(GuildOS.AllianceDesk and GuildOS.AllianceDesk.ITEM_LABEL[item] or item, nil, { gap = 2 })
+        itemChecks[item] = chk.checkbox or chk
+    end
+    local itemsLine = itemsCard:Status()
+
+    -- Invite: a guild by its name, or an open code to hand over; the invites still open, each with Cancel.
+    local invCard = board:Card(L["Invite a guild"], { col = 1, shown = function() return hasSite() and st.decide end })
+    invCard:Note(L["Name a guild of this world, or get a code for its guild master."])
+    local guildBox = makeInput(invCard, 200)
+    local inviteBtn = Forms:Button(invCard, L["Invite"], "primary")
+    invCard:Field(L["Guild name"], guildBox, { button = inviteBtn })
+    local openCodeBox = makeInput(invCard, 200)
+    openCodeBox:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    invCard:Field(L["Invite code"], openCodeBox, { shown = function() return st.openCode ~= nil end })
+    local copyFS = textRow(invCard, UI.SP.META, P.textSoft, { shown = function() return st.openCode ~= nil end })
+    local getCodeBtn = Forms:Button(invCard, L["Get a code"])
+    invCard:Actions({ getCodeBtn })
+    local sentFS = textRow(invCard, UI.SP.META, P.textSoft, { shown = function() return #st.sent > 0 end, gap = 8 })
+    local cancelBtns = {}
+    for i = 1, DESK_SENT do cancelBtns[i] = Forms:SmallButton(invCard, "", "ghost") end
+    invCard:Flow(cancelBtns, { shown = function() return #st.sent > 0 end })
+    local invLine = invCard:Status()
+
+    -- Hand over, remove, leave, dissolve: set apart, in the danger colour (destructive-emphasis).
+    local endCard = board:Card(L["Leave or hand over"], { col = 1, shown = function() return hasSite() and st.decide end })
+    local whoBox = makeInput(endCard, 200)
+    endCard:Field(L["Allied guild"], whoBox, { shown = function() return st.mode == "leader" end })
+    local leadBtn = Forms:Button(endCard, L["Offer the lead"])
+    local removeBtn = Forms:Button(endCard, L["Remove"])
+    UI:SetButtonVariant(removeBtn, "danger")
+    endCard:Flow({ leadBtn, removeBtn }, { shown = function() return st.mode == "leader" end })
+    endCard:Note(L["The leading guild cannot leave: offer the lead first, or dissolve the alliance."],
+        { gap = 8, shown = function() return st.mode == "leader" end })
+    local leaveBtn = Forms:Button(endCard, L["Leave the alliance"])
+    UI:SetButtonVariant(leaveBtn, "danger")
+    local dissolveBtn = Forms:Button(endCard, L["Dissolve the alliance"])
+    UI:SetButtonVariant(dissolveBtn, "danger")
+    endCard:Actions({ leaveBtn, dissolveBtn })
+    local endLine = endCard:Status()
+
+    -- States E and F: family mode, configured on the site; and the family as one block of an open alliance.
+    local famCard = board:Card(L["Family mode"], { col = 2, shown = function() return st.family end })
+    local famFS = textRow(famCard, 12)
+    local famSoft = textRow(famCard, UI.SP.META, P.textSoft)
+    local movedFS = textRow(famCard, UI.SP.META, P.text, { gap = 8, shown = function() return st.familyMoved end })
+    movedFS:SetText(L["The family is now the Alliance's family mode. Nothing changes for your guild, and it stays free."])
+    local gotBtn = Forms:Button(famCard, L["Got it"])
+    famCard:Flow({ gotBtn }, { shown = function() return st.familyMoved end })
+    local famBtn = Forms:Button(famCard, L["Family health"])
+    famCard:Actions({ famBtn })
+    gotBtn:SetScript("OnClick", function() DESK():FamilyMovedSeen(); refresh() end)
+
+    -- The hand-pasted code (chat only): set in Code and bans, said here so the screen is not blank.
+    local pastedCard = board:Card(L["Alliance code"], { col = 2, shown = function() return st.pasted and not hasSite() end })
+    pastedCard:Note(L["This guild's alliance comes from a code pasted by hand: the chat only. It is set under Code and bans."])
+
+    -- Where the chats show, for this player on this character (user-preferences).
+    local chatCard = board:Card(L["Where the chats show"], { col = 2,
+        shown = function() return st.chats ~= nil and #st.chats > 0 end })
+    chatCard:Note(L["Your setting, on this character only. Each line carries the tag of the chat it came from."])
+    local routeBtns, newBtns = {}, {}
+    for i, chat in ipairs({ "family", "alliance" }) do
+        routeBtns[i] = Forms:Button(chatCard, "")
+        newBtns[i] = Forms:Button(chatCard, L["New chat window"])
+        routeBtns[i].chat, newBtns[i].chat = chat, chat
+        local function listed()
+            for _, c in ipairs(st.chats or {}) do if c == chat then return true end end
+            return false
+        end
+        chatCard:Flow({ routeBtns[i], newBtns[i] }, { gap = 6, shown = listed })
+        -- Hidden, said under its button: nothing of that chat reaches this character.
+        chatCard:Note(L["You will not see this chat."], { gap = 2, ink = P.red, shown = function()
+            return listed() and CHAT() ~= nil and CHAT():Route(chat) == "off"
+        end })
+    end
+    local chatLine = chatCard:Status()
+
+    ------------------------------------------------------------------
+    -- Actions
+    ------------------------------------------------------------------
+    local function ask(line, op, fields)
+        local Desk = DESK()
+        if not Desk then return end
+        local id, why = Desk:Ask(op, fields)
+        said(line, id, why)
+        return id
+    end
+    createBtn:SetScript("OnClick", function()
+        st.form = "create"
+        for item, chk in pairs(startChecks) do
+            chk:SetChecked(GuildOS.AllianceDesk.START_ITEMS[item] and true or false)
+        end
+        refresh()
+    end)
+    codeBtn:SetScript("OnClick", function() st.form = "code"; refresh() end)
+    createCancel:SetScript("OnClick", function() st.form = nil; createLine:Clear(); refresh() end)
+    codeCancel:SetScript("OnClick", function() st.form = nil; codeLine:Clear(); refresh() end)
+    createGo:SetScript("OnClick", function()
+        local Desk = DESK()
+        if not Desk then return end
+        local id, why = Desk:Ask("create", { name = nameBox:GetText(), tag = tagBox:GetText() })
+        if not id then createLine:Fail(Desk.WhyText(why)); return end
+        -- The items chosen go right after the create, in the same upload (the site runs them in order).
+        local items, differs = {}, false
+        for _, item in ipairs(Desk.ITEMS) do
+            local chk = startChecks[item]
+            items[item] = chk and (chk:GetChecked() and true or false) or Desk.START_ITEMS[item]
+            if items[item] ~= Desk.START_ITEMS[item] then differs = true end
+        end
+        if differs then Desk:Ask("items", { items = items }) end
+        st.form = nil
+        said(allyLine, id)
+    end)
+    codeGo:SetScript("OnClick", function()
+        local Desk = DESK()
+        if not Desk then return end
+        local id, why = Desk:Ask("accept", { code = strtrim(codeBox:GetText() or "") })
+        if not id then codeLine:Fail(Desk.WhyText(why)); return end
+        st.form = nil
+        codeBox:SetText("")
+        refresh()
+    end)
+    for i, c in ipairs(inviteCards) do
+        c.accept:SetScript("OnClick", function()
+            local inv = st.invites[i]
+            if inv then ask(c.line, "accept", { invite = inv.id }) end
+        end)
+        c.decline:SetScript("OnClick", function()
+            local inv = st.invites[i]
+            if inv then DESK():Decline(inv.id); refresh() end
+        end)
+    end
+    takeBtn:SetScript("OnClick", function() ask(allyLine, "takeLead") end)
+    dismissBtn:SetScript("OnClick", function()
+        for _, r in ipairs(st.refusals) do DESK():Dismiss(r.id) end
+        refresh()
+    end)
+
+    -- A switch changed: the whole table goes, the newest replacing one still waiting.
+    local function shareNow()
+        local share = {}
+        for _, item in ipairs(DESK().ITEMS) do
+            local v = shareSeen and shareSeen[item]
+            share[item] = { send = v and v.send or false, recv = v and v.recv or false }
+        end
+        for _, row in ipairs(shareRows) do
+            share[row.item] = { send = row.send:GetChecked() and true or false, recv = row.recv:GetChecked() and true or false }
+        end
+        return share
+    end
+    for _, row in ipairs(shareRows) do
+        local function changed() if not st.painting then ask(shareLine, "share", { share = shareNow() }) end end
+        row.send.onChanged, row.recv.onChanged = changed, changed
+    end
+    for _, item in ipairs(SHARE_SHOWN) do
+        itemChecks[item].onChanged = function()
+            if st.painting then return end
+            local items = {}
+            for _, i in ipairs(DESK().ITEMS) do
+                local chk = itemChecks[i]
+                items[i] = chk and (chk:GetChecked() and true or false) or ((st.items or {})[i] == true)
+            end
+            ask(itemsLine, "items", { items = items })
+        end
+    end
+    inviteBtn:SetScript("OnClick", function()
+        local name = strtrim(guildBox:GetText() or "")
+        if name == "" then invLine:Fail(L["Name the guild to invite."]); return end
+        if ask(invLine, "invite", { guild = name }) then guildBox:SetText("") end
+    end)
+    getCodeBtn:SetScript("OnClick", function() ask(invLine, "invite", {}) end)
+    for i, b in ipairs(cancelBtns) do
+        b:SetScript("OnClick", function()
+            local inv = st.sent[i]
+            if inv then ask(invLine, "revoke", { invite = inv.id }) end
+        end)
+    end
+    local function confirm(which, guild, line)
+        deskDialogs()
+        local data = { guild = guild, after = function(id, why) said(line, id, why) end }
+        local name = guild or (st.site and st.site.name) or "?"
+        if GuildOS.ShowDialog then
+            local dlg = GuildOS:ShowDialog(which, name, nil, data)
+            if dlg then dlg.data = data end
+        end
+    end
+    leaveBtn:SetScript("OnClick", function() confirm("GUILDOS_ALLY_LEAVE", nil, endLine) end)
+    dissolveBtn:SetScript("OnClick", function() confirm("GUILDOS_ALLY_DISSOLVE", nil, endLine) end)
+    removeBtn:SetScript("OnClick", function()
+        local g = strtrim(whoBox:GetText() or "")
+        if g == "" then endLine:Fail(L["Name the allied guild."]); return end
+        confirm("GUILDOS_ALLY_REMOVE", g, endLine)
+    end)
+    leadBtn:SetScript("OnClick", function()
+        local g = strtrim(whoBox:GetText() or "")
+        if g == "" then endLine:Fail(L["Name the allied guild."]); return end
+        ask(endLine, "lead", { guild = g })
+    end)
+    famBtn:SetScript("OnClick", function() if host and host.SelectSub then host.SelectSub("family") end end)
+    for i, b in ipairs(routeBtns) do
+        if GuildOS.AllianceChat then GuildOS.AllianceChat.WireRouteButton(b, b.chat, function() refresh() end) end
+        newBtns[i]:SetScript("OnClick", function()
+            local id, err = CHAT():NewWindowFor(newBtns[i].chat)
+            if id then chatLine:Ok(CHAT():RouteLabel(newBtns[i].chat)) else chatLine:Fail(err) end
+            refresh()
+        end)
+    end
+
+    ------------------------------------------------------------------
+    -- Paint
+    ------------------------------------------------------------------
+    local function fit(b, text)
+        b.label:SetText(text)
+        b:SetWidth(math.ceil(tonumber(b.label:GetStringWidth()) or 60) + 24)
+    end
+    local function when(ts)
+        return GuildOS.DateText and GuildOS:DateText(ts) or tostring(ts)
+    end
+
+    refresh = function()
+        local Desk = DESK()
+        if not Desk then return end
+        local s = Desk:State()
+        local F = GuildOS.Family
+        st.site, st.mode, st.pasted = s.site, s.mode, s.pasted and true or false
+        st.family = s.family and true or false
+        st.familyMain = st.family and F and F:IsMain() or false
+        -- A branch of a family is decided for by its main guild (the site refuses it: family-block).
+        st.decide = Desk:CanDecide() and (not st.family or st.familyMain) and true or false
+        st.invites = Desk:Invites()
+        st.sent = st.decide and Desk:Sent() or {}
+        st.pending = Desk:Pending()
+        st.refusals = st.decide and Desk:Refusals() or {}
+        st.companion = Desk:CompanionState()
+        st.waitJoin = Desk:Waiting("create") or Desk:Waiting("accept")
+        st.otherWorld = st.site ~= nil and Desk:OtherWorld()
+        st.openCode, st.openUntil = nil, nil
+        if st.decide then st.openCode, st.openUntil = Desk:OpenCode() end
+        st.items = st.site and st.site.items or nil
+        st.familyMoved = Desk.FamilyMovedDue and Desk:FamilyMovedDue() or false
+
+        -- Waiting for the companion.
+        local lines = {}
+        for i, p in ipairs(st.pending) do
+            if i > 5 then lines[#lines + 1] = string.format(L["+%d more"], #st.pending - 5); break end
+            lines[#lines + 1] = "\194\183 " .. p.label
+        end
+        if #st.pending > 0 then
+            waitFS:SetText(string.format(L["%d change(s) waiting for the companion: they go out when you log out or /reload."], #st.pending)
+                .. "\n" .. table.concat(lines, "\n"))
+        else
+            waitFS:SetText("")
+        end
+        if st.companion == "on" then
+            waitHint:SetText("")
+        elseif st.companion == "off" then
+            waitHint:SetText(L["The companion is off in Settings: changes stay on this computer until it is on again."])
+        else
+            waitHint:SetText(string.format(L["Without the companion, changes stay on this computer. The chat works; creating, inviting and changing items need it, or do it on %s."], "guildos.me"))
+        end
+        urlBox:SetText(COMPANION_URL)
+
+        -- Refusals.
+        local rl = {}
+        for _, r in ipairs(st.refusals) do rl[#rl + 1] = r.label .. ": " .. r.why end
+        refusedFS:SetText(table.concat(rl, "\n"))
+
+        -- Empty state.
+        if st.waitJoin then
+            aloneFS:SetText(string.format(L["Waiting for the companion: %s."], Desk.Label(st.waitJoin)))
+        else
+            aloneFS:SetText(L["This guild is not in an alliance yet. An alliance joins independent guilds, up to 16, with chat, events, bans and crafters in common. It is free."])
+        end
+        if st.pasted then
+            aloneSoft:SetText("")
+        elseif st.decide then
+            aloneSoft:SetText(#st.invites > 0 and L["An invite waits for this guild: see it beside."] or "")
+        else
+            aloneSoft:SetText(L["Ask your guild master to create or accept an alliance."])
+        end
+
+        -- Invites.
+        for i, c in ipairs(inviteCards) do
+            local inv = st.invites[i]
+            if inv then
+                c.fs:SetText(string.format(L["%s invited this guild to the alliance %s [%s]."], inv.from, inv.alliance, inv.tag))
+                c.soft:SetText(string.format(L["Valid until %s. Accepting sends and receives only the chat and the room; the rest is switched on item by item."], when(inv.expiresAt))
+                    .. (st.decide and "" or ("\n" .. L["Only the guild master accepts."])))
+            end
+        end
+
+        -- The alliance.
+        local site = st.site
+        if site then
+            local titleFS = rawget(allyCard, "title")
+            if titleFS then GuildOS:SetTitleText(titleFS, string.format("%s [%s]", site.name or "?", site.tag or "?")) end
+            allyRole:SetText(st.mode == "leader" and L["This guild leads the alliance."] or L["This guild is a member."])
+            local mine = GuildOS.Alliance and GuildOS.Alliance:MyGuildName()
+            local gl = {}
+            for _, g in ipairs(site.guilds or {}) do
+                local tags = {}
+                if site.leader and GuildOS.SameGuildName(g.name, site.leader) then tags[#tags + 1] = L["leading guild"] end
+                if g.self or (mine and GuildOS.SameGuildName(g.name, mine)) then tags[#tags + 1] = L["your guild"] end
+                if F and F.IsFamilyGuild and F:IsFamilyGuild(g.name) then tags[#tags + 1] = L["family"] end
+                gl[#gl + 1] = "\194\183 " .. g.name .. (#tags > 0 and ("  |cff" .. hex(P.textSoft) .. table.concat(tags, " \194\183 ") .. "|r") or "")
+            end
+            allyGuilds:SetText(#gl > 0 and table.concat(gl, "\n") or L["The guilds show after the next companion download."])
+            allyWarn:SetText(L["This alliance has guilds in another world: the in-game chat may not reach them."])
+            allyReadOnly:SetText(st.family and not st.familyMain
+                and L["The family's main guild decides for the whole family. What you see here is read-only."]
+                or L["Only the guild master changes the alliance from the game. What you see here is read-only."])
+            if site.leadOffer and st.mode ~= "leader" then
+                allyRole:SetText(allyRole:GetText() .. " " .. L["The leading guild offered this guild the lead."])
+            end
+            -- The switches: the queued change over the site's, the leader's off items locked with why.
+            local waiting = Desk:Waiting("share")
+            shareSeen = waiting and waiting.share or site.share or {}
+            st.painting = true
+            for _, row in ipairs(shareRows) do
+                local v = shareSeen[row.item] or {}
+                local locked = st.items ~= nil and st.items[row.item] == false
+                row.label:SetText((Desk.ITEM_LABEL[row.item] or row.item)
+                    .. (locked and ("  |cff" .. hex(P.textDim) .. L["(off for the whole alliance)"] .. "|r") or ""))
+                row.send:SetChecked(v.send and not locked)
+                row.recv:SetChecked(v.recv and not locked)
+                for _, cb in ipairs({ row.send, row.recv }) do
+                    if st.decide and not locked then cb:Enable() else cb:Disable() end
+                end
+            end
+            local wItems = Desk:Waiting("items")
+            local items = wItems and wItems.items or st.items or {}
+            for item, chk in pairs(itemChecks) do
+                chk:SetChecked(items[item] == true)
+                if st.decide then chk:Enable() else chk:Disable() end
+            end
+            st.painting = false
+        end
+
+        -- Invite.
+        openCodeBox:SetText(st.openCode or "")
+        copyFS:SetText(st.openUntil and string.format(L["Hand this code to the other guild's guild master. Valid until %s."], when(st.openUntil)) or "")
+        local sl = {}
+        for i, b in ipairs(cancelBtns) do
+            local inv = st.sent[i]
+            b:SetShown(inv ~= nil)
+            if inv then
+                local age = inv.createdAt and GuildOS.TimeAgo and GuildOS:TimeAgo(inv.createdAt) or nil
+                local what = inv.guild and string.format(L["Invite: %s"], inv.guild)
+                    or L["Open invite: any guild with the code"]
+                sl[#sl + 1] = "\194\183 " .. what .. (age and (" \194\183 " .. string.format(L["created %s"], age)) or "")
+                fit(b, inv.guild and string.format(L["Cancel %s"], inv.guild) or string.format(L["Cancel open invite %d"], i))
+            end
+        end
+        sentFS:SetText(#sl > 0 and (L["Invites sent, waiting for an answer:"] .. "\n" .. table.concat(sl, "\n")) or "")
+
+        -- Leave or hand over.
+        setShown(leaveBtn, st.mode == "member")
+        setShown(dissolveBtn, st.mode == "leader")
+
+        -- Family mode.
+        if st.family and F then
+            local fl = {}
+            for _, g in ipairs(F:Guilds()) do
+                fl[#fl + 1] = "\194\183 " .. tostring(g.name) .. "  |cff" .. hex(P.textSoft)
+                    .. (g.main and L["main guild"] or L["branch"]) .. "|r"
+            end
+            famFS:SetText(table.concat(fl, "\n"))
+            local soft = L["Ranks, roster and recruiting are shared across the family's guilds. Configured on guildos.me by the main guild's guild master."]
+            if s.familyInAlliance and site then
+                soft = soft .. "\n" .. string.format(L["The family sits in %s as one block. The main guild decides for it."], site.name or "?")
+            end
+            famSoft:SetText(soft)
+        end
+
+        -- The chats.
+        local chats = {}
+        if st.family then chats[#chats + 1] = "family" end
+        if site or st.pasted then chats[#chats + 1] = "alliance" end
+        st.chats = chats
+        local Chat = CHAT()
+        for _, b in ipairs(routeBtns) do
+            if Chat then fit(b, Chat:RouteLabel(b.chat)) end
+        end
+
+        if board.Layout then board:Layout() end
+    end
+    if GuildOS.AllianceDesk and GuildOS.AllianceDesk.OnChange then
+        GuildOS.AllianceDesk:OnChange(function() if panel:IsShown() then refresh() end end)
+    end
+    -- Its fields by name, for tools/alliance-panel.lua.
+    panel.deskParts = { name = nameBox, tag = tagBox, code = codeBox, guild = guildBox, who = whoBox,
+                        openCode = openCodeBox, shareRows = shareRows, items = itemChecks, start = startChecks }
+    return refresh
+end
+
+----------------------------------------------------------------------
 -- Entry point (UI/Features.lua)
 ----------------------------------------------------------------------
+-- One place for the alliance (#617): Salão › Alliance for everyone, its management on Manage (the guild master
+-- decides, the rest read), the family's health while the guild is in one, and the hand-pasted code and the bans for
+-- the officers. The Officers' Room's entry opens Manage (UI/Rooms.lua).
 local SUBTABS = {
-    { key = "hall",  label = L["Overview"] },
-    { key = "setup", label = L["Setup"], officer = true },
+    { key = "hall",   label = L["Overview"] },
+    { key = "manage", label = L["Manage"] },
+    { key = "family", label = L["Family"],
+      cond = function() return GuildOS.FamilyHealth ~= nil and GuildOS.FamilyHealth:Shown() and true or false end },
+    { key = "setup",  label = L["Code and bans"], officer = true },
 }
 
 function GuildOS:CreateAlliancePanel(parent, _mainFrame)
@@ -820,7 +1411,7 @@ function GuildOS:CreateAlliancePanel(parent, _mainFrame)
     local function layoutTabs()
         local visible = {}
         for _, t in ipairs(SUBTABS) do
-            local show = not t.officer or GuildOS:IsOfficer()
+            local show = (not t.officer or GuildOS:IsOfficer()) and (not t.cond or t.cond())
             setShown(btns[t.key], show)
             if show then visible[#visible + 1] = btns[t.key] end
         end
@@ -837,7 +1428,11 @@ function GuildOS:CreateAlliancePanel(parent, _mainFrame)
         return p
     end
 
-    local builders = { hall = BuildHall, setup = BuildSetup }
+    local builders = {
+        hall = BuildHall, setup = BuildSetup,
+        manage = function(p) return BuildDesk(p, parent) end,
+        family = function(p) return GuildOS.CreateFamilyPanel and GuildOS:CreateFamilyPanel(p) or nil end,
+    }
     flexHints = {}
     for _, t in ipairs(SUBTABS) do
         local p = makeSubPanel(t.key)
@@ -863,10 +1458,13 @@ function GuildOS:CreateAlliancePanel(parent, _mainFrame)
         bar:SetWidth(math.max(TAB_MIN_W, w - 20))
         layoutTabs()
         -- The setup's cards at its area's width and height (its anchors say so; the game says so a frame later).
-        local setupBoard = rawget(parent.subPanels.setup.panel, "board")
-        if type(setupBoard) == "table" and setupBoard.Layout then
-            local areaH = h - 8 - 10 - (bar:IsShown() and ((tonumber(bar:GetHeight()) or 28) + UI.GAP) or 0)
-            setupBoard:Layout(w - 20 - UI.GAP - (tonumber(UI.SCROLL_GUTTER) or 12), areaH)
+        local areaH = h - 8 - 10 - (bar:IsShown() and ((tonumber(bar:GetHeight()) or 28) + UI.GAP) or 0)
+        for _, key in ipairs({ "setup", "manage", "family" }) do
+            local info = parent.subPanels[key]
+            local b = info and rawget(info.panel, "board")
+            if type(b) == "table" and b.Layout then
+                b:Layout(w - 20 - UI.GAP - (tonumber(UI.SCROLL_GUTTER) or 12), areaH)
+            end
         end
         local hintW = math.max(220, w - 40)
         for _, fs in ipairs(myHints) do fs:SetWidth((UI.OnPaper and UI:OnPaper(fs)) and (hintW - 28) or hintW) end

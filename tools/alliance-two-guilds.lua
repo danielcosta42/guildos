@@ -548,7 +548,7 @@ typeGuild(aMem, "oi pessoal da ordem")
 for _, c in ipairs({ bOff, bMem, bX }) do
   local got = gsince(c, m0[c])
   check(#got == 1, "(b) " .. c.id .. " sees A's line once, got " .. #got)
-  check(got[1] and got[1].msg:find("[" .. GA .. "]", 1, true) and got[1].msg:find("oi pessoal da ordem", 1, true),
+  check(got[1] and got[1].msg:find(GA .. "]", 1, true) and got[1].msg:find("oi pessoal da ordem", 1, true),
     "(b) tagged with A's real name: " .. tostring(got[1] and got[1].msg))
   check(not got[1].msg:find("Allied guild", 1, true), "(b) never \"Allied guild\"")
   check(got[1].author == "Duda-Realm", "(b) the speaker is the channel's sender")
@@ -561,7 +561,7 @@ m0 = marks()
 typeGuild(bMem, "olá, filhos! ação às 20h")
 for _, c in ipairs({ aGM, aMem, aAlt }) do
   local got = gsince(c, m0[c])
-  check(#got == 1 and got[1].msg:find("[" .. GB .. "]", 1, true), "(b) " .. c.id .. " sees B's line tagged with B's UTF-8 name")
+  check(#got == 1 and got[1].msg:find(GB .. "]", 1, true), "(b) " .. c.id .. " sees B's line tagged with B's UTF-8 name")
 end
 check(#gsince(bX, m0[bX]) == 1 and #gsince(bOff, m0[bOff]) == 1, "(b) B's own see it once")
 -- No echo: one line said, one line on the channel.
@@ -608,13 +608,13 @@ noErrors(aMem, "(b) lockdown")
 local before1 = #bOff.gchat
 channelSay(aAlt, "G" .. Link.Code(GA) .. " linha antiga", aAlt.env.GetChannelName(CH1))
 got = gsince(bOff, before1)
-check(#got == 1 and got[1].msg:find("[" .. GA .. "]", 1, true) and got[1].msg:find("linha antiga", 1, true),
+check(#got == 1 and got[1].msg:find(GA .. "]", 1, true) and got[1].msg:find("linha antiga", 1, true),
   "(b) a protocol 1 line is still read, named by the guilds heard")
 -- A line whose name is not its code's is not believed: named by the code.
 before1 = #bOff.gchat
 channelSay(aAlt, "g" .. Link.Code(GA) .. " Guilda Falsa# mentira", aAlt.env.GetChannelName(CH1))
 got = gsince(bOff, before1)
-check(#got == 1 and got[1].msg:find("[" .. GA .. "]", 1, true) and not got[1].msg:find("Falsa", 1, true),
+check(#got == 1 and got[1].msg:find(GA .. "]", 1, true) and not got[1].msg:find("Falsa", 1, true),
   "(b) a guild name that does not hash to the line's code is not believed")
 -- Decode of both protocols, and a guild name that cannot ride the wire.
 local k, code, text, said, proto = Link.Decode(Link.Encode("G", "abc", "oi", "Filhos da Horda"))
@@ -861,7 +861,7 @@ check(G(fMem).AllianceLink:Source() == "pasted", "(g) the member's source is the
 m0 = marks()
 typeGuild(fMem, "oi ordem")
 local gg = gsince(gMem, m0[gMem])
-check(#gg == 1 and gg[1].msg:find("[" .. GA .. "]", 1, true) and not gg[1].msg:find("Allied guild", 1, true),
+check(#gg == 1 and gg[1].msg:find(GA .. "]", 1, true) and not gg[1].msg:find("Allied guild", 1, true),
   "(g) no directory: the line names its guild itself")
 check(gg[1].author == "Ana-Lima-Souza", "(k) Forever's sender on the channel")
 r0 = rooms()

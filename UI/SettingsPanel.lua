@@ -823,9 +823,6 @@ PAGES.chat = function(F, isOfficer)
     -- The guild family's shared /g (site spec 127): the other guilds' lines in ours, on unless the player hides them.
     local Fam = GuildOS.Family
     if Fam then
-        F:Check(L["Show the family's guild chat"], L["The /g of the family's other guilds, in yours, with their guild's name in front."],
-            function() return GuildOS.Family:Bridge() end, function(checked) GuildOS.Family:SetBridge(checked) end,
-            { shown = function() return GuildOS.Family:Active() end })
         -- Sending a player to another guild of the family (Family:Forward): whether they are whispered where they
         -- go. Off by default; only a family officer sends, so only they see it.
         F:Check(L["Whisper the player when I send them to a family guild"],
@@ -847,12 +844,30 @@ PAGES.chat = function(F, isOfficer)
         return (link and link:Active()) or (fam and fam:Active()) or false
     end
     if GuildOS.AllianceChat then
-        local out = F:Buttons({ { GuildOS.AllianceChat:ChatFrameLabel(), function()
-            GuildOS.AllianceChat:NextChatFrame()
-            F:Refresh()
-        end, w = 260 } }, { shown = alliedShown })
-        F:Sync(function() out[1].label:SetText(GuildOS.AllianceChat:ChatFrameLabel()) end)
-        F:Note(L["Automatic: every chat window that shows guild chat. With Chattynator a number is its window: the lines go to the tabs there that show guild chat. With Ellesmere Chat they are printed where it shows them. Also /gos ally gframe."],
+        -- Two chats since #618, each routed on its own, per character: with /g, a chat window, or hidden. A click
+        -- moves to the next; "New chat window" opens one named for the chat and sends it there (user-preferences).
+        local Chat = GuildOS.AllianceChat
+        local function famShown() return GuildOS.Family ~= nil and GuildOS.Family:Active() end
+        local function allyShown() return GuildOS.AllianceLink ~= nil and GuildOS.AllianceLink:Active() end
+        local routeOut = {}
+        for _, chat in ipairs({ "family", "alliance" }) do
+            local shown = chat == "family" and famShown or allyShown
+            routeOut[chat] = F:Buttons({
+                { Chat:RouteLabel(chat), function() Chat:NextRoute(chat); F:Refresh() end, w = 260 },
+                { L["New chat window"], function()
+                    local id, err = Chat:NewWindowFor(chat)
+                    if not id and err then GuildOS:Print(err) end
+                    F:Refresh()
+                end },
+            }, { shown = shown })
+            -- A right click goes back, the tooltip says the order (AllianceChat.WireRouteButton).
+            Chat.WireRouteButton(routeOut[chat][1], chat, function() F:Refresh() end)
+            F:Note(L["You will not see this chat."], { shown = function() return shown() and Chat:Route(chat) == "off" end })
+        end
+        F:Sync(function()
+            for chat, out in pairs(routeOut) do out[1].label:SetText(Chat:RouteLabel(chat)) end
+        end)
+        F:Note(L["Each chat shows with /g by default, every line tagged with where it came from. A click sends it to a chat window or hides it, on this character only. With Chattynator a number is its window; with Ellesmere Chat the lines are printed where it shows them. Also /gos ally gframe."],
             { shown = alliedShown })
         -- The guild's name in front of each allied and family /g line (#589): full, a short code or none, with a line
         -- showing how it will read, so the player sees the choice before the next line comes in.

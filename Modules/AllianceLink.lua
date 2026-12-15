@@ -378,7 +378,63 @@ function Link.ReadSiteCode(v)
     -- old site's, and the code itself stands either way.
     -- `at`: when the block that named it was written (GuildOS.Finite), to order two reads of the same code (#449).
     local at = GuildOS.Finite and GuildOS.Finite(v.at) or nil
-    return { line = v.code, name = name, version = version, share = Link.ReadShare(v.share), at = at }
+    -- The code before the last key turn (guildos-web specs/156 §4), additive: one out of shape is left out, never
+    -- the block.
+    local prev = Link.ReadPrev(v.prev)
+    if prev and prev.line == v.code then prev = nil end
+    return { line = v.code, name = name, version = version, share = Link.ReadShare(v.share), at = at, prev = prev,
+             guilds = Link.ReadSiteGuilds(v.guilds), leader = Link.ReadGuildName(v.leader),
+             items = Link.ReadItems(v.items), leadOffer = v.leadOffer == true or nil }
+end
+
+-- Pure. A guild's name as the site sends it: one line of 1 to 64 characters with no bar, or nil.
+function Link.ReadGuildName(v)
+    if type(v) ~= "string" or v:find("[|%c]") then return nil end
+    local n = GuildOS:Utf8Len(v)
+    if n < 1 or n > 64 then return nil end
+    return v
+end
+
+-- Pure. GOSGILD1's `alliance.guilds` (the live guilds, the leader first, at most MAX_GUILDS) as { { name, self? } }:
+-- an entry out of shape is passed over alone; nil when there is no list.
+function Link.ReadSiteGuilds(v)
+    if type(v) ~= "table" then return nil end
+    local out = {}
+    for i = 1, math.min(#v, Link.MAX_GUILDS) do
+        local g = v[i]
+        local name = type(g) == "table" and Link.ReadGuildName(g.name) or nil
+        if name then out[#out + 1] = { name = name, self = g.self == true or nil } end
+    end
+    return out
+end
+
+-- Pure. GOSGILD1's `alliance.items` (what the leader turned on for the whole alliance, guildos-web specs/156 §6):
+-- { [item] = bool } for every known item, or nil when it is absent or one of them is not a boolean.
+function Link.ReadItems(v)
+    if type(v) ~= "table" then return nil end
+    local out = {}
+    for _, item in ipairs(Link.SHARE_ITEMS) do
+        if type(v[item]) ~= "boolean" then return nil end
+        out[item] = v[item]
+    end
+    return out
+end
+
+-- Pure. GOSGILD1's `alliance.prev` ({ code, until }, guildos-web specs/156 §4): the code before the last key turn,
+-- listened on (never spoken on) until `until`, in seconds. { line, till } held to the code's own shape, or nil.
+function Link.ReadPrev(v)
+    if type(v) ~= "table" or type(v.code) ~= "string" or #v.code > 27 then return nil end
+    local tag, key = v.code:match("^GOS=([A-Z0-9]+):([A-Za-z0-9]+)$")
+    if not tag or #tag > GuildOS.Alliance.TAG_MAX or #key ~= Link.KEY_LEN then return nil end
+    local till = v["until"]
+    if type(till) ~= "number" or till ~= math.floor(till) or till < 1 or till > 4294967295 then return nil end
+    return { line = v.code, till = till }
+end
+
+-- Pure. Two `prev` as ReadPrev gives them, compared (nil is none).
+function Link.SamePrev(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == nil and b == nil end
+    return a.line == b.line and a.till == b.till
 end
 
 ----------------------------------------------------------------------
@@ -482,9 +538,12 @@ function Link:SyncSite()
     local held = GuildOS.db.allianceLinkSite
     if site then
         if held and held.line == site.line and held.name == site.name and held.version == site.version
-           and Link.ShareKey(held.share) == Link.ShareKey(site.share) then
+           and Link.ShareKey(held.share) == Link.ShareKey(site.share) and Link.SamePrev(held.prev, site.prev) then
             -- This client's own block names it now: no longer only a relay's, so its end is told (SyncSite).
             if held.relayed then held.relayed = nil end
+            -- What only the screen reads (the guilds, the leader, the leader's items, an offer of the lead) changes
+            -- with no new key: taken as it is, the channel untouched.
+            held.guilds, held.leader, held.items, held.leadOffer = site.guilds, site.leader, site.items, site.leadOffer
             return false
         end
         GuildOS.db.allianceLinkSite = site
@@ -505,6 +564,7 @@ function Link:SyncSite()
     end
     self:_Changed()
     self:PublishSite()
+    self:SiteToNote()
     return true
 end
 
@@ -528,7 +588,8 @@ function Link:PublishSite()
         -- `share = false` when the site sends none: "the defaults", unlike a 2.2 officer's relay, which has no field
         -- at all (and says nothing of the switches). `at`: the block's time, so an older read never wins.
         GuildOS.SyncService:Publish("allylink", "site", { line = site.line, name = site.name, version = site.version,
-            share = site.share or false, at = site.at }, { priority = "ALERT" })
+            share = site.share or false, at = site.at,
+            prev = site.prev and { code = site.prev.line, ["until"] = site.prev.till } or nil }, { priority = "ALERT" })
         return true
     end
     local db = GuildOS.db
@@ -560,7 +621,8 @@ function Link:_TakeSite(d, sender)
         self:_Changed()
         return true
     end
-    local site = Link.ReadSiteCode({ code = d.line, name = d.name, version = d.version, share = d.share, at = d.at })
+    local site = Link.ReadSiteCode({ code = d.line, name = d.name, version = d.version, share = d.share, at = d.at,
+                                     prev = d.prev })
     if not site then return false end
     local same = held and held.line == site.line and held.name == site.name and held.version == site.version
     -- A relay with no share field at all (a 2.2 officer's, which never carried one) says nothing of the switches:
@@ -576,7 +638,8 @@ function Link:_TakeSite(d, sender)
     end
     if held and (site.version < held.version
                  or (held.line == site.line and held.name == site.name and held.version == site.version
-                     and Link.ShareKey(held.share) == Link.ShareKey(site.share))) then
+                     and Link.ShareKey(held.share) == Link.ShareKey(site.share)
+                     and Link.SamePrev(held.prev, site.prev))) then
         return false
     end
     site.relayed = true   -- not this client's own block's: SyncSite never relays its end
@@ -628,8 +691,11 @@ function Link:Config()
         line, name, version = site.line, site.name, site.version
     else
         line = db and db.allianceLink and db.allianceLink.line
-        if line and db.allianceLinkSiteGoneOwn and line == db.allianceLinkSiteGone then
-            line = nil   -- the alliance the site ended: not brought back by the copy it left in the note
+        -- The alliance the site ended: not brought back by the copy it left in the note. A member told of the end by
+        -- an officer's relay drops the note's copy of it too: the site's code goes in the note now (specs/156 §4).
+        if line and line == db.allianceLinkSiteGone
+           and (db.allianceLinkSiteGoneOwn or (db.allianceLink.note and db.allianceLink.by == Link.NOTE_BY)) then
+            line = nil
         end
     end
     -- Compared field by field: every General and Trade line asks (through _Filter), and a string built
@@ -871,6 +937,13 @@ function Link:LeaveStale()
     local name = self:ChannelName()
     local cfg = name and self:Config()
     if name and j.name:lower() == name:lower() and cfg and j.key == cfg.key then return false end
+    -- The key turned and the old one is still listened on (specs/156 §4): the channel stays, as the one listened on.
+    local prev = self:Prev()
+    if prev and j.name:lower() == prev.name:lower() then
+        self:_Joined(true, nil)
+        Link.KeepListening("allianceLinkPrevJoined", prev, "alliance-prev")
+        return false
+    end
     self:_Joined(true, nil)
     GuildOS:NoteHiddenChannel(j.name, false)
     if GetChannelName and (GetChannelName(j.name) or 0) > 0 then
@@ -878,6 +951,72 @@ function Link:LeaveStale()
         return name ~= nil and j.name:lower() == name:lower()
     end
     return false
+end
+
+----------------------------------------------------------------------
+-- The channel of the key before the last turn (guildos-web specs/156 §4): listened on, never spoken on, until the
+-- site's `prev.until`. Who still holds the old code (a member whose client has not read the new one yet) speaks
+-- there; who holds the new one hears them. A guild that left speaks there too until then, and nobody answers it.
+----------------------------------------------------------------------
+-- { name, password } of the channel listened on now, or nil: only with the site's code in force, its `prev` naming
+-- another code, and `prev.until` still ahead.
+function Link:Prev()
+    local cfg = self:Config()
+    if not (cfg and cfg.site) then return nil end
+    local site = GuildOS.db and GuildOS.db.allianceLinkSite
+    local p = type(site) == "table" and site.prev or nil
+    if type(p) ~= "table" or p.line == cfg.line or (tonumber(p.till) or 0) <= GetServerTime() then return nil end
+    if self._prevFor ~= p.line then
+        local pc = Link.Parse(p.line)
+        self._prevFor, self._prevChan = p.line, pc and { name = Link.ChannelNameFor(pc.tag, pc.key), password = pc.key }
+    end
+    return self._prevChan
+end
+
+-- Keeps this character in channel `want` ({ name, password }) only to listen, and out of the one recorded under
+-- db[`field`] before (per character, as channels are) when it is another, or when `want` is nil. Joins go through
+-- GuildOS:JoinChannelLate as `owner`, at most one every JOIN_GAP. True while it is in `want`. Shared with the
+-- family's channel (Modules/Family.lua).
+Link._listenAt = {}
+function Link.KeepListening(field, want, owner)
+    local db = GuildOS.db
+    if not db then return false end
+    db[field] = type(db[field]) == "table" and db[field] or {}
+    local who = me()
+    local rec = db[field][who]
+    local Compat = GuildOS.Compat
+    if type(rec) == "table" and type(rec.name) == "string" and not (want and rec.name:lower() == want.name:lower()) then
+        db[field][who] = nil
+        if GuildOS.CancelChannelJoin then GuildOS:CancelChannelJoin(rec.name, nil) end
+        GuildOS:NoteHiddenChannel(rec.name, false)
+        if Compat.ChannelId(rec.name) > 0 then Compat.LeaveChannel(rec.name) end
+        rec = nil
+    end
+    if not want then return false end
+    if Compat.ChannelId(want.name) == 0 then
+        local t = (GetTime and GetTime()) or 0
+        local last = Link._listenAt[field]
+        if last and last.name == want.name and t - last.t < Link.JOIN_GAP then return false end
+        Link._listenAt[field] = { name = want.name, t = t }
+        local _, held = GuildOS:JoinChannelLate(want.name, want.password, { owner = owner })
+        if held or Compat.ChannelId(want.name) == 0 then return false end
+    end
+    if not rec then db[field][who] = { name = want.name } end
+    Compat.RemoveChannelFromFrames(want.name)
+    GuildOS:NoteHiddenChannel(want.name, true)
+    return true
+end
+
+-- The old key's channel joined while it is listened on, and left after.
+function Link:EnsurePrev()
+    if not GuildOS.db then return false end
+    return Link.KeepListening("allianceLinkPrevJoined", self:Prev(), "alliance-prev")
+end
+
+-- Whether a channel's base name is the one listened on now.
+function Link:IsPrevChannel(chanBaseName)
+    local p = type(chanBaseName) == "string" and self:Prev()
+    return p ~= nil and p ~= false and #chanBaseName == #p.name and chanBaseName:lower() == p.name:lower()
 end
 
 -- The character changed guild mid-session (#471): the db is still the old guild's, and so is its code. Nothing of it
@@ -889,6 +1028,7 @@ function Link:_GuildChanged()
     self._joinError, self._tries, self._triedAt, self._joinAt = nil, 0, nil, nil
     if GuildOS.CancelChannelJoin then GuildOS:CancelChannelJoin(nil, "alliance") end   -- one held for the old guild (#494)
     self:LeaveStale()
+    Link.KeepListening("allianceLinkPrevJoined", nil)
     if GuildOS.AllianceChat then GuildOS.AllianceChat:_Notify() end
     return true
 end
@@ -909,9 +1049,10 @@ function Link.IsChannelShape(name)
 end
 function Link:LeaveForeign()
     if not GuildOS.db then return 0 end
+    local prev = self:Prev()
     local left = GuildOS:LeaveForeignChannels("GOSA", function(n)
         return Link.IsChannelShape(n)
-    end, self:ChannelName())
+    end, { self:ChannelName(), prev and prev.name })
     local j = self:_Joined()
     if left > 0 and type(j) == "table" and type(j.name) == "string" and GetChannelName
        and (GetChannelName(j.name) or 0) == 0 then
@@ -950,6 +1091,7 @@ function Link:EnsureJoined()
     if self:LeaveStale() then
         return false
     end
+    self:EnsurePrev()
     local name = self:ChannelName()
     if not name then
         return false
@@ -1151,6 +1293,10 @@ Link.THROTTLE_HOLD = 5   -- seconds after the server's "throttled" notice in whi
 function Link.PartsPerPress()
     local probed = GuildOS.Compat.ProbedHardware and GuildOS.Compat.ProbedHardware("channelTwice")
     if probed and probed.click == false then return 1 end
+    -- Measured by the echo (audit C6): a second part lost after its first came back, on either channel.
+    if Link:OnePerPress() then return 1 end
+    local F = GuildOS.Family
+    if F and F.OnePerPress and F:OnePerPress() then return 1 end
     return Link.MAX_PARTS
 end
 
@@ -1163,6 +1309,87 @@ end
 function Link:_MarkThrottled()
     self._throttledAt = (GetTime and GetTime()) or 0
     self.stats.throttled = (self.stats.throttled or 0) + 1
+    -- The part sent last and not echoed is the one the server dropped.
+    local P, t = Link.pending, self._throttledAt
+    for k = #P, 1, -1 do
+        if t - P[k].t <= 2 then
+            table.remove(P, k)
+            self.stats.echo.throttled = self.stats.echo.throttled + 1
+            break
+        end
+    end
+end
+
+----------------------------------------------------------------------
+-- The delivery echo (audit C5, as the family's since #588): each part this client says on the alliance's channel
+-- comes back to it from the server when the server took it. One that does not within ECHO_WAIT seconds reads lost.
+-- A second part lost after its first came back means this client's key press carries one channel line: from then
+-- on, one (OnePerPress, also for the family's channel: Link.PartsPerPress).
+----------------------------------------------------------------------
+Link.ECHO_WAIT = 6
+Link.ECHO_MAX  = 40
+Link.pending = {}   -- parts sent and not echoed yet: { text, i, send, t }
+Link.stats.echo = { sent = 0, confirmed = 0, lost = 0, throttled = 0 }
+
+function Link:OnePerPress()
+    local db = GuildOS.db
+    return db and type(db.alliancePrefs) == "table" and db.alliancePrefs.onePerPress == true or false
+end
+
+function Link:_SetOnePerPress(on)
+    local db = GuildOS.db
+    if not db then return end
+    db.alliancePrefs = type(db.alliancePrefs) == "table" and db.alliancePrefs or {}
+    db.alliancePrefs.onePerPress = on and true or nil
+end
+
+function Link:_Await(part, i, send)
+    local P = Link.pending
+    if #P >= Link.ECHO_MAX then table.remove(P, 1) end
+    P[#P + 1] = { text = part, i = i, send = send, t = (GetTime and GetTime()) or 0 }
+    self.stats.echo.sent = self.stats.echo.sent + 1
+    GuildOS.Compat.After(Link.ECHO_WAIT + 0.5, function() GuildOS:SafeCall(Link._Expire, Link) end)
+end
+
+-- Our own line came back from the channel: the part it is reached the others.
+function Link:_Echo(msg)
+    local P = Link.pending
+    for k = 1, #P do
+        if P[k].text == msg then
+            local e = table.remove(P, k)
+            self.stats.echo.confirmed = self.stats.echo.confirmed + 1
+            self._echoed = self._echoed or {}
+            self._echoed[e.send] = math.max(self._echoed[e.send] or 0, e.i)
+            return true
+        end
+    end
+    return false
+end
+
+function Link:_Expire(at)
+    local P, t = Link.pending, at or ((GetTime and GetTime()) or 0)
+    local k = 1
+    while k <= #P do
+        local e = P[k]
+        if t - e.t >= Link.ECHO_WAIT then
+            table.remove(P, k)
+            self.stats.echo.lost = self.stats.echo.lost + 1
+            if e.i >= 2 and self._echoed and (self._echoed[e.send] or 0) >= 1 and not self:OnePerPress() then
+                self:_SetOnePerPress(true)
+                GuildOS:Print("|cffFF9900" .. L["The second part of a long /g did not reach the alliance: from now on each /g goes to the alliance in one line."] .. "|r")
+            end
+        else
+            k = k + 1
+        end
+    end
+end
+
+-- "x of y lines confirmed", for the screens and /gos ally status; nil before anything was sent this session.
+function Link:EchoText()
+    local e = self.stats.echo
+    if e.sent == 0 then return nil end
+    return string.format(L["%d of %d lines confirmed by the channel this session"], e.confirmed, e.sent)
+        .. (e.lost > 0 and (" · " .. string.format(L["%d lost"], e.lost)) or "")
 end
 
 -- `budget` ({ left }), from OnPlayerChat: the channel lines this key press may still carry, shared with the family's
@@ -1186,19 +1413,54 @@ function Link:Say(kind, text, budget)
     -- and each counts against the player).
     local most = budget and budget.left or Link.PartsPerPress()
     if self:Throttled() then most = math.min(most, 1) end
+    self._sendN = (self._sendN or 0) + 1
+    local send = self._sendN
+    local used = 0
     for i, part in ipairs(Link.Split(kind, Link.Code(mine), text, mine)) do
         if budget then budget.left = math.max(0, budget.left - (i <= most and 1 or 0)) end
         if i > most then
             self.stats.unsent = (self.stats.unsent or 0) + 1
+            self:_Later(kind, part)
         elseif GuildOS.Compat.SendChannelMessage(part, index) then
+            used = used + 1
             ok = true
             self.stats.sent = self.stats.sent + 1
+            self:_Await(part, i, send)
         else
             -- A chat lockdown (combat on WoW: Forever) or a client that refused it: the game's own /g still went.
+            used = used + 1
             self.stats.unsent = (self.stats.unsent or 0) + 1
+            self:_Later(kind, part)
+        end
+    end
+    -- What this press may still carry takes what an earlier press could not (WoW: Forever, audit C1).
+    if ok and kind == "G" then
+        local spare = budget and budget.left or (most - used)
+        while spare > 0 and #Link.later > 0 do
+            local e = table.remove(Link.later, 1)
+            if (GetTime and GetTime() or 0) - e.t <= Link.LATER_TTL then
+                if GuildOS.Compat.SendChannelMessage(e.part, index) then
+                    self.stats.sent = self.stats.sent + 1
+                    self.stats.late = (self.stats.late or 0) + 1
+                    self:_Await(e.part, 1, send)
+                end
+                spare = spare - 1
+                if budget then budget.left = math.max(0, budget.left - 1) end
+            end
         end
     end
     return ok
+end
+
+-- A part of the player's own /g that did not go, kept for the next press where nobody else carries it: only where
+-- the channel takes no addon message (WoW: Forever; elsewhere a guildmate's client carries it, ChatRelay). At most
+-- LATER_MAX, each for LATER_TTL seconds.
+Link.later = {}
+Link.LATER_MAX, Link.LATER_TTL = 3, 120
+function Link:_Later(kind, part)
+    if kind ~= "G" or GuildOS.Compat.ChannelAddonOK() then return end
+    if #Link.later >= Link.LATER_MAX then table.remove(Link.later, 1) end
+    Link.later[#Link.later + 1] = { part = part, t = (GetTime and GetTime()) or 0 }
 end
 
 -- A line of /g the player just sent. Officer chat and the guild's other
@@ -1209,23 +1471,50 @@ function Link.SharedPress()
     return Link.PartsPerPress() == 1
 end
 
+-- Which channel speaks first on this key press (audit C6): "ally" or "fam". With no family, or no alliance, only the
+-- one there is. A family seated whole in the alliance (every other guild of it among the alliance's guilds, the
+-- block of guildos-web specs/156 §3) hears the alliance's channel too: the alliance goes first, and its one line
+-- reaches every guild. Otherwise the two take turns from one press to the next, so neither is always the second
+-- line of a press, which is the one a server that takes one line a press refuses.
+function Link:PressOrder()
+    local F = GuildOS.Family
+    local fam = F and F.Active and F:Active()
+    if not fam then return "ally" end
+    if not self:Active() then return "fam" end
+    if self:CoversFamily() and self:Shares("chat", "send") then return "ally", true end
+    Link._pressTurn = not Link._pressTurn
+    return Link._pressTurn and "fam" or "ally"
+end
+
+-- Whether every other guild of this guild's family is one of the alliance's guilds, as the site's block names them.
+function Link:CoversFamily()
+    local F = GuildOS.Family
+    local fam = F and F.Get and F:Get()
+    local cfg = self:Config()
+    local site = cfg and cfg.site and GuildOS.db and GuildOS.db.allianceLinkSite
+    local list = type(site) == "table" and site.guilds or nil
+    if not (fam and type(list) == "table") then return false end
+    for _, g in ipairs(fam.guilds) do
+        local seated = false
+        for _, a in ipairs(list) do
+            if GuildOS.SameGuildName(a.name, g.name) then seated = true break end
+        end
+        if not seated then return false end
+    end
+    return true
+end
+
 function Link:OnPlayerChat(chatType, text)
     if chatType ~= "GUILD" then return end
     local F = GuildOS.Family
     local fam = F and F.OnPlayerChat and F
-    if not Link.SharedPress() then
-        -- Each channel its own lines of the press (review of c72e0dc: a shared budget starved the alliance).
-        if fam then GuildOS:SafeCall(F.OnPlayerChat, F, chatType, text) end
-        self:Say("G", text)
-        return
-    end
-    -- One line a press: the server refuses the next, and a refused line is a lost one. Both channels share it, and
-    -- the one that goes first takes turns from one press to the next, so neither is always the one left out.
-    local budget = { left = 1 }
-    Link._pressTurn = not Link._pressTurn
-    if fam and Link._pressTurn then GuildOS:SafeCall(F.OnPlayerChat, F, chatType, text, budget) end
-    self:Say("G", text, budget)
-    if fam and not Link._pressTurn then GuildOS:SafeCall(F.OnPlayerChat, F, chatType, text, budget) end
+    local first = self:PressOrder()
+    -- One line a press where the server refuses the next (a refused line is a lost one): both channels share it.
+    -- Else each channel its own lines of the press (review of c72e0dc: a shared budget starved the alliance).
+    local budget = Link.SharedPress() and { left = 1 } or nil
+    local function ally() self:Say("G", text, budget) end
+    local function family() if fam then GuildOS:SafeCall(F.OnPlayerChat, F, chatType, text, budget) end end
+    if first == "fam" then family() ally() else ally() family() end
 end
 
 ----------------------------------------------------------------------
@@ -1278,6 +1567,13 @@ function Link:GuildOfLine(code, author, kind, said, quiet)
     local of = listBlock and self:ListedGuildOf(listBlock, author)
     -- An old line names no guild: the list's own guild for the speaker stands when its code is the line's.
     if not guild and of and Link.Code(of) == code then guild = of end
+    if of and not (guild and guild ~= L["Allied guild"] and GuildOS.SameGuildName(of, guild))
+       and guild and guild ~= L["Allied guild"] and self:IsListed(guild) then
+        -- A member who changed between two guilds of the alliance, before the site's list caught up (audit C7):
+        -- their line shows under the guild it names, which is one of ours. Counted, never dropped.
+        self.stats.moved = (self.stats.moved or 0) + 1
+        of = nil
+    end
     if of and not (guild and guild ~= L["Allied guild"] and GuildOS.SameGuildName(of, guild)) then
         if guild and guild ~= L["Allied guild"] and not quiet and not self:IsListed(guild) then
             local movers = self:Movers(pact.tag)
@@ -1314,20 +1610,28 @@ end
 -- The last line heard from each guild this session, for /gos ally status: { [guild] = { t, who, kind, proto } }.
 Link.last = {}
 
+-- `relayed`: a guildmate of the speaker carried the line (Modules/ChatRelay.lua), already counted there.
 function Link:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName,
-                         _, lineID, guid)
-    local name = self:ChannelName()
-    if not name or type(chanBaseName) ~= "string" or chanBaseName:lower() ~= name:lower() then
+                         _, lineID, guid, relayed)
+    if not self:_Filter(chanBaseName) then
         return
     end
     if GuildOS.Compat.IsSecret(msg, author) or not msg or not author then
         return
     end
     if Link.IsMe(author) then
+        self:_Echo(msg)   -- our own line back from the channel: it reached the others
         return
     end
     self.stats.heard = self.stats.heard + 1
     local kind, code, text, said, proto = Link.Decode(msg)
+    -- Carried by its speaker: no guildmate of theirs carries it again (ChatRelay), and a relay of it already drawn
+    -- is not drawn twice.
+    local R = GuildOS.ChatRelay
+    if kind == "G" and R and not relayed and not R:Arrived("ally", Link.Speaker(author), text, "author") then
+        self.stats.twice = (self.stats.twice or 0) + 1
+        return
+    end
     -- The leader's switches (site spec 123), read first: a kind this guild does not receive names its guild for the
     -- counts below and nothing more (no presence from it).
     local recv = kind ~= nil and self:Shares(kind == "A" and "room" or "chat", "recv")
@@ -1347,19 +1651,19 @@ function Link:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName
         return
     end
     local chat = GuildOS.AllianceChat
-    if chat and chat:HiddenSet()[chat.HiddenKey(who, text)] then
+    -- The stored text is the clean one (HideMessage): the line is cleaned the same way before it is looked up (C8).
+    if chat and chat:HiddenSet()[chat.HiddenKey(who, GuildOS:SanitizeChatLine(text, 255))] then
         return
     end
     if kind == "A" then
         if chat then chat:PushLine(who, guild, text) end
         return
     end
-    if chat and not chat:Prefs().guildBridge then
-        return
-    end
+    -- Which chat the line is (#618): a guild of our family's is the family's chat, heard here because the family sits
+    -- in the alliance too; any other the alliance's. Each shows where the player sends it, or nowhere.
     local F0 = GuildOS.Family
-    -- A guild of our family whose /g the player hid (Family:Bridge) is hidden here too.
-    if F0 and F0:IsOtherGuild(guild) and not F0:Bridge() then
+    local which = (F0 and F0:IsOtherGuild(guild)) and "family" or "alliance"
+    if chat and chat:Route(which) == "off" then
         self.stats.withheld = (self.stats.withheld or 0) + 1
         return
     end
@@ -1378,7 +1682,7 @@ function Link:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName
         local _, c = GetPlayerInfoByGUID(guid)
         if type(c) == "string" and not GuildOS.Compat.IsSecret(c) then class = c end
     end
-    Link.DrawGuildLine(guild, author, text, class, lang, target, flags, lineID, guid)
+    Link.DrawGuildLine(guild, author, text, class, lang, target, flags, lineID, guid, which)
     if GuildOS.GuildChat and GuildOS.GuildChat.AddAllied then
         GuildOS.GuildChat:AddAllied(guild, { n = who, m = text, c = class })
     end
@@ -1435,12 +1739,12 @@ function Link.ChatUI()
     return nil
 end
 
--- The chat window the player picked for the allied /g (1..NUM_CHAT_WINDOWS), or nil for automatic.
-function Link.PickedChatFrame()
+-- The chat window the player sent `which` chat to ("alliance" by default, or "family"; AllianceChat:Route, #618),
+-- 1..NUM_CHAT_WINDOWS, or nil for every window that shows /g.
+function Link.PickedChatFrame(which)
     local chat = GuildOS.AllianceChat
-    local n = chat and GuildOS.db and GuildOS.db.alliancePrefs and tonumber(chat:Prefs().chatFrame)
-    if n and n >= 1 and n <= (NUM_CHAT_WINDOWS or 10) and n == math.floor(n) then return n end
-    return nil
+    local route = chat and chat.Route and GuildOS.db and chat:Route(which or "alliance")
+    return type(route) == "number" and route or nil
 end
 
 local function frameOpen(i)
@@ -1449,10 +1753,10 @@ local function frameOpen(i)
     return not ok or (yes and true or false)
 end
 
-local function drawIn(f, plain, guild, author, text, class, lang, target, flags, lineID, guid)
+local function drawIn(f, plain, guild, author, text, class, lang, target, flags, lineID, guid, which)
     if not f then return false end
     if not plain then
-        local tagged = Link.TagText(guild) .. text
+        local tagged = Link.TagText(guild, which) .. text
         if GuildOS.Compat.ReplayChatEvent(f, "CHAT_MSG_GUILD", tagged, author, lang, "", target, flags,
                                           0, 0, "", 0, lineID, guid) then
             return true
@@ -1462,7 +1766,7 @@ local function drawIn(f, plain, guild, author, text, class, lang, target, flags,
     -- In the guild chat's own colour: AddMessage without one prints white (#449, the allied lines showed white
     -- under green guild lines where the game's handler would not take the replay).
     local r, g, b = Link.GuildChatColor()
-    return (pcall(f.AddMessage, f, Link.FormatPlain(guild, author, text, class), r, g, b))
+    return (pcall(f.AddMessage, f, Link.FormatPlain(guild, author, text, class, which), r, g, b))
 end
 
 ----------------------------------------------------------------------
@@ -1549,13 +1853,13 @@ local function chattyAdd(api, w, t, msg, r, g, b)
 end
 
 -- The allied line into Chattynator's tabs; how many took it, nil when its API or settings are not readable.
-local function drawChatty(guild, author, text, class)
+local function drawChatty(guild, author, text, class, which)
     local C = _G.Chattynator
     local api = type(C) == "table" and type(C.API) == "table" and C.API
     if not api or type(api.AddMessageToWindowAndTab) ~= "function" then return nil end
-    local targets = Link.ChattyTargets(Link.ChattyWindows(), Link.PickedChatFrame())
+    local targets = Link.ChattyTargets(Link.ChattyWindows(), Link.PickedChatFrame(which))
     if #targets == 0 then return nil end
-    local line = Link.FormatPlain(guild, author, text, class)
+    local line = Link.FormatPlain(guild, author, text, class, which)
     local r, g, b = Link.GuildChatColor()
     local n = 0
     for _, wt in ipairs(targets) do
@@ -1573,30 +1877,34 @@ function Link.ChattyWarning()
 end
 
 -- An allied /g line (the alliance's or the family's channel), into the chat as said above. How many frames took it.
-function Link.DrawGuildLine(guild, author, text, class, lang, target, flags, lineID, guid)
+-- `which`: the chat it is, "alliance" (by default) or "family" (#618): where the player sends it, and its tag.
+function Link.DrawGuildLine(guild, author, text, class, lang, target, flags, lineID, guid, which)
+    which = which or "alliance"
+    local chat = GuildOS.AllianceChat
+    if chat and chat.Route and GuildOS.db and chat:Route(which) == "off" then return 0 end
     local ui = Link.ChatUI()
     local plain = ui ~= nil
     local default = DEFAULT_CHAT_FRAME or _G.ChatFrame1
     if ui and ui.only == "default" then
-        local n = drawChatty(guild, author, text, class)
+        local n = drawChatty(guild, author, text, class, which)
         if n then return n end
-        return drawIn(default, true, guild, author, text, class, lang, target, flags, lineID, guid) and 1 or 0
+        return drawIn(default, true, guild, author, text, class, lang, target, flags, lineID, guid, which) and 1 or 0
     end
-    local picked = Link.PickedChatFrame()
+    local picked = Link.PickedChatFrame(which)
     if picked then
-        return drawIn(_G["ChatFrame" .. picked], plain, guild, author, text, class, lang, target, flags, lineID, guid)
-            and 1 or 0
+        return drawIn(_G["ChatFrame" .. picked], plain, guild, author, text, class, lang, target, flags, lineID, guid,
+            which) and 1 or 0
     end
     local n = 0
     for i = 1, (NUM_CHAT_WINDOWS or 10) do
         local f = _G["ChatFrame" .. i]
         if f and GuildOS.Compat.ChatFrameShows(f, "GUILD") and (not ui or frameOpen(i))
-            and drawIn(f, plain, guild, author, text, class, lang, target, flags, lineID, guid) then
+            and drawIn(f, plain, guild, author, text, class, lang, target, flags, lineID, guid, which) then
             n = n + 1
         end
     end
     if n == 0 and ui then
-        n = drawIn(default, true, guild, author, text, class, lang, target, flags, lineID, guid) and 1 or 0
+        n = drawIn(default, true, guild, author, text, class, lang, target, flags, lineID, guid, which) and 1 or 0
     end
     return n
 end
@@ -1640,20 +1948,34 @@ end
 
 -- `class` (a class file name, from the line's GUID) colours the name as the game's /g does; without it, the line's own.
 -- The guild's tag in front of an allied line, in its colour, as the player chose (#589): "[Guild] ", "[GdH] " or "".
-function Link.TagText(guild)
+-- In front of it, the chat it came from (#618): [Family] for the family's, the alliance's tag for the alliance's, so
+-- the two read apart even mixed with /g: "[PDN · Corvos] ", "[Family · Netos] ", or "[PDN] " with the guild hidden.
+function Link.TagText(guild, which)
     local chat = GuildOS.AllianceChat
     local tag = guild
     if chat and chat.TagFor then tag = chat:TagFor(guild) end
+    local source
+    if which == "family" then
+        source = L["Family"]
+    elseif which == "alliance" then
+        local cfg = Link:Config()
+        source = cfg and cfg.tag or nil
+    end
+    if source and tag and tag ~= "" then
+        tag = source .. " \194\183 " .. tag
+    elseif source then
+        tag = source
+    end
     if not tag or tag == "" then return "" end
     return "|cff" .. GuildOS.Alliance.GuildColorHex(guild) .. "[" .. tag .. "]|r "
 end
 
-function Link.FormatPlain(guild, author, text, class)
+function Link.FormatPlain(guild, author, text, class, which)
     local name = Link.Speaker(author)
     if type(class) == "string" and GuildOS.ClassColors and GuildOS.ClassColors[class] then
         name = "|cff" .. GuildOS:GetClassColorHex(class) .. name .. "|r"
     end
-    local who = Link.TagText(guild) .. "|Hplayer:" .. author .. "|h[" .. name .. "]|h"
+    local who = Link.TagText(guild, which) .. "|Hplayer:" .. author .. "|h[" .. name .. "]|h"
     local head = (type(CHAT_GUILD_GET) == "string" and CHAT_GUILD_GET:find("%s", 1, true))
         and CHAT_GUILD_GET:format(who) or ("[" .. L["Guild"] .. "] " .. who .. ": ")
     return head .. text
@@ -1664,8 +1986,12 @@ end
 function Link:_Filter(chanBaseName)
     local name = self:ChannelName()
     -- The lengths first: lowering every General line would allocate a string for each (audit D2).
-    return name ~= nil and type(chanBaseName) == "string" and #chanBaseName == #name
-        and chanBaseName:lower() == name:lower()
+    if name ~= nil and type(chanBaseName) == "string" and #chanBaseName == #name
+        and chanBaseName:lower() == name:lower() then
+        return true
+    end
+    -- The old key's channel, listened on for its 48 hours (specs/156 §4).
+    return name ~= nil and self:IsPrevChannel(chanBaseName)
 end
 
 ----------------------------------------------------------------------
@@ -1831,6 +2157,53 @@ function Link:_RepairNote()
     return false
 end
 
+-- The site's code in the guild master's public note (decided by the maintainer, 2026-12-15; guildos-web specs/156
+-- §4): an officer whose OWN block reads the site's code writes it there, over an old pasted code, so every member
+-- reads it from the roster with nobody online (audit C2). When that officer's own block saw the alliance end, the
+-- ended code is taken out (never another). Where the game lets no addon write notes (retail, WoW: Forever) nothing
+-- is written: Link:NoteWants says what the officer pastes by hand. True when the note holds what the site says.
+function Link:SiteToNote()
+    self._noteWants = nil
+    if not (GuildOS:IsOfficer() and GuildOS:StillOnGuildDB()) then return false end
+    local site = self:SiteCode()
+    if site == nil then return false end
+    local gm, note = Link.GuildMaster()
+    if not gm then return false end
+    local inNote = Link.NoteLine(note)
+    local Compat = GuildOS.Compat
+    if site then
+        if inNote == site.line then return true end
+        if not Compat.CanEditPublicNote() then
+            self._noteWants = site.line
+            return false
+        end
+        -- One write per note and code: a refused one is not asked again on every roster event.
+        local slot = gm .. "\0" .. tostring(note) .. "\0" .. site.line
+        if self._noteTried == slot then return false end
+        self._noteTried = slot
+        if Compat.SetGuildPublicNote(gm, Link.WithNoteLine(note, site.line)) then
+            self._noteSeen = nil
+            return true
+        end
+        self._noteWants = site.line
+        return false
+    end
+    local db = GuildOS.db
+    local gone = db.allianceLinkSiteGoneOwn and db.allianceLinkSiteGone or nil
+    if not gone or inNote ~= gone then return true end
+    if Compat.CanEditPublicNote() and Compat.SetGuildPublicNote(gm, Link.WithNoteLine(note, nil)) then
+        self._noteSeen = nil
+        return true
+    end
+    return false
+end
+
+-- The site's code an officer should paste in the guild master's public note by hand (the game lets this client
+-- write no note), or nil when the note holds it or this client has nothing to say about it.
+function Link:NoteWants()
+    return self._noteWants
+end
+
 -- A copy from the guild. `trusted` is an officer's own "set"; a relayed
 -- "have" counts only when the officer it names is one on the roster.
 function Link:_Take(d, sender, trusted)
@@ -1989,8 +2362,20 @@ function Link:StatusReport(at)
         out[#out + 1] = "one channel line a key press (probed): each /g goes on the family's channel or the alliance's, in turn"
     end
     out[#out + 1] = string.format("shared /g: %s · room: %s · sent %d · unsent %d · heard %d · shown %d · dropped %d",
-        prefs.guildBridge and "shown" or "hidden", prefs.chat and "on" or "off",
+        chat and chat.Route and tostring(chat:Route("alliance")) or "?", prefs.chat and "on" or "off",
         st.sent, st.unsent or 0, st.heard, st.shown, st.dropped)
+    local e = st.echo
+    out[#out + 1] = string.format("echo: sent %d · confirmed %d · lost %d · throttled %d%s · late %d · moved %d · twice %d",
+        e.sent, e.confirmed, e.lost, e.throttled, self:OnePerPress() and " · one line a key press" or "",
+        st.late or 0, st.moved or 0, st.twice or 0)
+    if GuildOS.ChatRelay then out[#out + 1] = GuildOS.ChatRelay:StatusLine() end
+    local prev = self:Prev()
+    if prev then
+        local site = db.allianceLinkSite
+        out[#out + 1] = string.format("old key's channel listened on until %s: %s",
+            date("%Y-%m-%d %H:%M", site.prev.till), (GuildOS.Compat.ChannelId(prev.name) > 0) and "joined" or "not joined")
+    end
+    if self:NoteWants() then out[#out + 1] = "guild master's note: the site's code is not there (paste it by hand)" end
     out[#out + 1] = Link.ChatOutputText()
     local names, seen = {}, {}
     for name in pairs(self:Learned(cfg.tag)) do names[#names + 1] = name; seen[name] = true end
@@ -2020,6 +2405,7 @@ local function rosterRead()
     GuildOS:SafeCall(function()
         Link:SyncSite()
         Link:ReadGuildMasterNote()
+        Link:SiteToNote()
         local wait = Link._pending
         if wait and (GetNumGuildMembers and GetNumGuildMembers() or 0) > 0 then
             Link._pending = nil
@@ -2032,6 +2418,19 @@ function Link:Initialize()
     GuildOS.Compat.HookChatSend(function(chatType, text)
         GuildOS:SafeCall(function() Link:OnPlayerChat(chatType, text) end)
     end)
+    -- Every client carries the guild's /g where the channel takes addon messages (audit C1, Modules/ChatRelay.lua).
+    if GuildOS.ChatRelay then
+        GuildOS.ChatRelay:Register({
+            id = "ally",
+            ready = function() return Link:Active() and Link:ChannelIndex() ~= nil and Link:Shares("chat", "send") end,
+            index = function() return Link:ChannelIndex() end,
+            mine = function() return GuildOS.Alliance:MyGuildName() end,
+            isChannel = function(base) return Link:_Filter(base) end,
+            deliver = function(author, line)
+                Link:_OnChannel(line, author, nil, nil, nil, nil, nil, nil, Link:ChannelName(), nil, nil, nil, true)
+            end,
+        })
+    end
     -- A notice may come with no base name (arg9 empty, #466): then the "5. Name" of arg4 says whose it is.
     local function hide(_, _, _, _, _, chanString, _, _, _, _, chanBaseName)
         if (chanBaseName == nil or chanBaseName == "") and type(chanString) == "string"

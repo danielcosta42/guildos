@@ -122,8 +122,8 @@ local IN_UI = {
   -- The Bank tab (issue #380); its sort and stop are the bar under the game's bank.
   bank        = { { "UI/Features.lua", 'id = "bank"' }, { "UI/GuildBankPanel.lua", "B:StartSort(B:OrganizableTabs())" } },
   -- The alliance (specs/salao/alianca.md): its guilds in the Salão's Alliance, and the shared /g's switch there.
-  family      = { { "UI/SettingsPanel.lua", "GuildOS.Family:SetBridge(checked)" }, { "UI/RosterFrame.lua", "Fam:BadgeLines()" } },
-  ally        = { { "UI/AlliancePanel.lua", "ally:Guilds()" }, { "UI/AlliancePanel.lua", "p.guildBridge = not p.guildBridge" } },
+  family      = { { "UI/SettingsPanel.lua", "Chat:NextRoute(chat)" }, { "UI/RosterFrame.lua", "Fam:BadgeLines()" } },
+  ally        = { { "UI/AlliancePanel.lua", "ally:Guilds()" }, { "UI/AlliancePanel.lua", 'chat:SetShown("alliance"' } },
   -- The tours and What's new (specs/salao/onboarding.md): Settings › Help's rows, behind the title bar's "?".
   tour        = { { "UI/HelpPanel.lua", "UI.Tour:Start(id)" }, { "UI/Window.lua", "f:OpenHelp(" } },
   whatsnew    = { { "UI/HelpPanel.lua", "GuildOS:ShowWhatsNew(true)" } },

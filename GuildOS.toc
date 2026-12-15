@@ -64,6 +64,8 @@ Modules\AllianceChat.lua
 Modules\AllianceLink.lua
 # The guild family (site spec 127): its guilds, ranks, recruiting and hidden channel; after AllianceLink, whose wire it reuses
 Modules\Family.lua
+Modules\ChatRelay.lua
+Modules\AllianceDesk.lua
 Modules\FamilyHealth.lua
 Modules\GuildChat.lua
 Modules\RosterLog.lua

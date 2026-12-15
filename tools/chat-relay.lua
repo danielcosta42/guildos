@@ -1,0 +1,133 @@
+-- Every client carries the guild's /g (Modules/ChatRelay.lua, audit C1, issue #618):
+--   * a /g line from a guildmate is offered to each ready channel and carried after a wait, unless its speaker or
+--     another client carried it meanwhile;
+--   * the relay names the speaker, never the relaying client, and is drawn once: the speaker's own line and a relay
+--     of it are one line;
+--   * nothing is relayed where the channel takes no addon message, in a chat lockdown, or past the per-minute cap.
+--   luajit -e 'ADDON="."' tools/chat-relay.lua
+ADDON = ADDON or "."
+
+local checks = 0
+local function check(cond, what)
+  checks = checks + 1
+  if not cond then
+    io.stderr:write("FAIL: " .. what .. "\n")
+    os.exit(1)
+  end
+end
+
+local clock = 1000
+function GetTime() return clock end
+local timers = {}
+local addonOK, lockdown = true, false
+local sent = {}
+GuildOS = {
+  Compat = {
+    IsSecret = function() return false end,
+    ChannelAddonOK = function() return addonOK end,
+    InChatLockdown = function() return lockdown end,
+    After = function(s, fn) timers[#timers + 1] = { at = clock + s, fn = fn } end,
+    SendAddonMessage = function(prefix, msg, kind, index) sent[#sent + 1] = { prefix = prefix, msg = msg, kind = kind, index = index } end,
+  },
+}
+function GuildOS:SafeCall(fn, ...) return true, fn(...) end
+local function run(to)
+  clock = to
+  local due = {}
+  for i = #timers, 1, -1 do
+    if timers[i].at <= clock then due[#due + 1] = table.remove(timers, i) end
+  end
+  for i = #due, 1, -1 do due[i].fn() end
+end
+
+-- The link's pure parts the relay reads, as AllianceLink has them (protocol 2: "g<code> <guild># <text>").
+GuildOS.AllianceLink = {
+  IsMe = function(name) return tostring(name):match("^Me") ~= nil end,
+  Speaker = function(name) return (tostring(name):gsub("%-.*$", "")) end,
+  Code = function(guild) return guild:sub(1, 2):upper() end,
+  Split = function(_, code, text, guild) return { "g" .. code .. " " .. guild .. "# " .. text } end,
+  Decode = function(line)
+    local code, guild, text = line:match("^g(%S+) (.-)# (.*)$")
+    return code, guild, text
+  end,
+}
+dofile(ADDON .. "/Modules/ChatRelay.lua")
+local R = GuildOS.ChatRelay
+math.random = function() return 0.5 end
+
+local delivered = {}
+local ready = true
+R:Register({ id = "ally", ready = function() return ready end, index = function() return 7 end,
+             mine = function() return "Guilda A" end, isChannel = function(b) return b == "GOSANUCLEO" end,
+             deliver = function(author, line) delivered[#delivered + 1] = { author = author, line = line } end })
+
+-- Encode and decode.
+local msg = R.Encode("Ana-Realm", "gGU Guilda A# hello")
+check(msg == "1\tAna-Realm\tgGU Guilda A# hello", "a relay is the protocol, the speaker and the channel line")
+local a, l = R.Decode(msg)
+check(a == "Ana-Realm" and l == "gGU Guilda A# hello", "and reads back")
+check(R.Decode("2\tAna\tx") == nil and R.Decode("junk") == nil, "another protocol or junk is nothing")
+check(R.Encode("Ana", string.rep("x", 260)) == nil, "a relay past 255 bytes is not sent")
+
+-- A guildmate's line nobody carried: relayed once, after the wait.
+R:OnGuildLine("hello all", "Ana-Realm")
+check(#timers == 1 and #sent == 0, "a guildmate's /g waits before it is carried")
+run(clock + R.RELAY_WAIT + R.RELAY_SPREAD)
+check(#sent == 1 and sent[1].prefix == R.PREFIX and sent[1].kind == "CHANNEL" and sent[1].index == 7,
+  "nobody carried it: this client relays it on the channel")
+check(sent[1].msg == "1\tAna-Realm\tgGU Guilda A# hello all", "naming the speaker, with our guild's line")
+
+-- The speaker's client said it meanwhile: nothing to carry.
+sent = {}
+R:OnGuildLine("second line", "Bia-Realm")
+check(R:Arrived("ally", "Bia", "second line", "author") == true, "the speaker's own line is drawn")
+run(clock + 10)
+check(#sent == 0 and R.stats.skipped == 1, "the speaker carried it: not relayed")
+
+-- Another client's relay came first: not relayed, and that relay was drawn once.
+R:OnAddon(R.Encode("Caio-Realm", "gGU Guilda A# third"), "Dani-Realm", 7, "GOSANUCLEO")
+check(#delivered == 1 and delivered[1].author == "Caio-Realm", "a relay heard is drawn as its speaker's line")
+R:OnGuildLine("third", "Caio-Realm")
+run(clock + 10)
+check(#sent == 0, "a line already relayed by another client is not relayed again")
+R:OnAddon(R.Encode("Caio-Realm", "gGU Guilda A# third"), "Edu-Realm", 7, "GOSANUCLEO")
+check(#delivered == 1 and R.stats.twice >= 1, "a second relay of the same line is not drawn")
+check(R:Arrived("ally", "Caio", "third", "author") == false, "nor the speaker's own when a relay was drawn first")
+check(R:Arrived("ally", "Caio", "third", "author") == true, "but the speaker saying it again is a new line")
+
+-- A relay never names the relaying client as the speaker, and our own lines are not drawn.
+R:OnAddon(R.Encode("Fabi-Realm", "gGU Guilda A# mine"), "Fabi-Realm", 7, "GOSANUCLEO")
+check(#delivered == 1, "a client relaying itself is ignored")
+R:OnAddon(R.Encode("Me-Realm", "gGU Guilda A# ours"), "Gabi-Realm", 7, "GOSANUCLEO")
+check(#delivered == 1, "our own line, carried by a guildmate, is not drawn again")
+R:OnAddon(R.Encode("Hugo-Realm", "gGU Guilda A# other"), "Ivo-Realm", 3, "GOSOTHER")
+check(#delivered == 1, "a relay on another channel is not ours")
+
+-- Our own /g is never offered; nor anything where the channel takes no addon message.
+R:OnGuildLine("from me", "Me-Realm")
+check(#timers == 0, "our own /g is not offered")
+addonOK = false
+R:OnGuildLine("no addon", "Joao-Realm")
+check(#timers == 0, "no addon messages on the channel: nothing offered")
+addonOK = true
+-- A lockdown when its turn comes: held.
+lockdown = true
+R:OnGuildLine("lockdown", "Kai-Realm")
+run(clock + 10)
+check(#sent == 0 and R.stats.refused >= 1, "a chat lockdown holds the relay")
+lockdown = false
+-- Not ready (not in the channel, or the chat not sent there): not offered.
+ready = false
+R:OnGuildLine("not ready", "Leo-Realm")
+check(#timers == 0, "a channel not ready is not offered the line")
+ready = true
+
+-- The per-minute cap (a fresh minute).
+sent = {}
+clock = clock + 120
+for i = 1, R.PER_MINUTE + 3 do R:OnGuildLine("burst " .. i, "Mia" .. i .. "-Realm") end
+run(clock + 10)
+check(#sent == R.PER_MINUTE, "at most PER_MINUTE relays a minute from one client")
+
+check(R:StatusLine():find("relay: offered", 1, true) ~= nil, "/gos ally status has a relay line")
+print(("chat-relay: %d checks passed"):format(checks))

@@ -225,6 +225,12 @@ function Family.Read(v, mine)
     elseif v.ranks ~= nil then
         return nil
     end
+    -- The key before the last turn (guildos-web specs/156 §4), listened on until `until`: additive, one out of shape
+    -- is left out, never the family.
+    local p = type(v.prev) == "table" and v.prev or nil
+    local pkey = p and type(p.key) == "string" and #p.key == Family.KEY_LEN and not p.key:find("[^A-Za-z0-9]") and p.key or nil
+    local till = p and int(p["until"], 1, 4294967295)
+    if pkey and till and pkey ~= key then out.prev = { key = pkey, till = till } end
     if v.full == true then
         out.full = true
         local to = Family.Name(v.recruitTo)
@@ -558,6 +564,8 @@ local function sameFamily(a, b)
        or a.recruitTo ~= b.recruitTo or #a.guilds ~= #b.guilds then
         return false
     end
+    local ap, bp = type(a.prev) == "table" and a.prev or nil, type(b.prev) == "table" and b.prev or nil
+    if (ap == nil) ~= (bp == nil) or (ap and (ap.key ~= bp.key or ap.till ~= bp.till)) then return false end
     for i, g in ipairs(a.guilds) do
         local o = b.guilds[i]
         if g.name ~= o.name or g.members ~= o.members or g.cap ~= o.cap or g.recruits ~= o.recruits then return false end
@@ -854,7 +862,7 @@ end
 function Family:_Changed()
     self._mineOf, self._chanFor = nil, nil
     self:LeaveStale()
-    if self:Active() then self:EnsureJoined() end
+    if self:Active() then self:EnsureJoined() else link().KeepListening("familyPrevJoined", nil) end
     if self.onChange then pcall(self.onChange) end
 end
 
@@ -877,6 +885,23 @@ function Family:ChannelPassword()
     return self._pw
 end
 
+-- The channel of the key before the last turn, { name, password }, while it is listened on (specs/156 §4), or nil.
+function Family:Prev()
+    local fam = self:Get()
+    local p = fam and type(fam.prev) == "table" and fam.prev or nil
+    if not p or p.key == fam.key or (tonumber(p.till) or 0) <= now() then return nil end
+    if self._prevFor ~= p.key then
+        self._prevFor = p.key
+        self._prevChan = { name = Family.ChannelNameFor(p.key), password = Family.ChannelPasswordFor(p.key) }
+    end
+    return self._prevChan
+end
+
+function Family:IsPrevChannel(chanBaseName)
+    local p = type(chanBaseName) == "string" and self:Prev()
+    return p ~= nil and p ~= false and #chanBaseName == #p.name and chanBaseName:lower() == p.name:lower()
+end
+
 function Family:ChannelIndex()
     local name = self:ChannelName()
     local id = name and GuildOS.Compat.ChannelId(name) or 0
@@ -886,8 +911,9 @@ end
 -- The channel's raw lines and notices never print. Lengths first: no string for every General line.
 function Family:_Filter(chanBaseName)
     local name = self._chan
-    if not name or type(chanBaseName) ~= "string" or #chanBaseName ~= #name then return false end
-    return chanBaseName:lower() == name:lower() and self:ChannelName() == name
+    if not name or type(chanBaseName) ~= "string" then return false end
+    if #chanBaseName == #name and chanBaseName:lower() == name:lower() and self:ChannelName() == name then return true end
+    return self:IsPrevChannel(chanBaseName)   -- the old key's channel, listened on for 48 h
 end
 
 local function me()
@@ -919,6 +945,13 @@ function Family:LeaveStale()
     end
     local fam, name = self:Get(), self:ChannelName()
     if fam and name and j.name:lower() == name:lower() and j.key == fam.key then return false end
+    -- The key turned and the old one is still listened on (specs/156 §4): kept, as the channel listened on.
+    local prev = fam and self:Prev()
+    if prev and j.name:lower() == prev.name:lower() then
+        self:_Joined(true, nil)
+        link().KeepListening("familyPrevJoined", prev, "family-prev")
+        return false
+    end
     self:_Joined(true, nil)
     if GuildOS.CancelChannelJoin then GuildOS:CancelChannelJoin(j.name, nil) end   -- a join of it still held for the game's channels (#494)
     GuildOS:NoteHiddenChannel(j.name, false)
@@ -942,9 +975,10 @@ function Family.IsChannelShape(name)
 end
 function Family:LeaveForeign()
     if not GuildOS.db then return 0 end
+    local prev = self:Prev()
     local left = GuildOS:LeaveForeignChannels("GOSF", function(n)
         return Family.IsChannelShape(n)
-    end, self:ChannelName())
+    end, { self:ChannelName(), prev and prev.name })
     local j = self:_Joined()
     if left > 0 and type(j) == "table" and type(j.name) == "string" and GuildOS.Compat.ChannelId(j.name) == 0 then
         self:_Joined(true, nil)
@@ -958,6 +992,7 @@ function Family:EnsureJoined()
     if not GuildOS.db then return false end
     self:SyncSite()
     self:LeaveStale()
+    link().KeepListening("familyPrevJoined", self:Prev(), "family-prev")
     local fam, name = self:Get(), self:ChannelName()
     if not fam or not name then return false end
     if not self:ChannelIndex() then
@@ -1056,7 +1091,11 @@ end
 ----------------------------------------------------------------------
 -- The player's switch: the family's /g shown in ours (on by default). Our own /g goes to the family either way:
 -- the leadership's decision, not each reader's.
+-- Since #618 the family's chat has a route per character (AllianceChat:Route "family"): hidden is "off", shown is
+-- with /g or the window the player sent it to.
 function Family:Bridge()
+    local chat = GuildOS.AllianceChat
+    if chat and chat.Route then return chat:Route("family") ~= "off" end
     local db = GuildOS.db
     return not (db and db.familyPrefs and db.familyPrefs.bridge == false)
 end
@@ -1066,6 +1105,11 @@ function Family:SetBridge(on)
     if not db then return end
     db.familyPrefs = type(db.familyPrefs) == "table" and db.familyPrefs or {}
     db.familyPrefs.bridge = on and true or false
+    local chat = GuildOS.AllianceChat
+    if chat and chat.SetRoute then
+        local cur = chat:Route("family")
+        if not on then chat:SetRoute("family", "off") elseif cur == "off" then chat:SetRoute("family", "guild") end
+    end
 end
 
 -- Pure on its state. Whether the /g line `text` of `who` was drawn from the OTHER channel (`src` "fam" or "ally")
@@ -1317,7 +1361,8 @@ function Family:LineGuild(code, said)
     return guild
 end
 
-function Family:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName, _, lineID, guid)
+-- `relayed`: a guildmate of the speaker carried the line (Modules/ChatRelay.lua), already counted there.
+function Family:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName, _, lineID, guid, relayed)
     if not self:_Filter(chanBaseName) then return end
     if GuildOS.Compat.IsSecret(msg, author) or type(msg) ~= "string" or type(author) ~= "string" then return end
     local Link = link()
@@ -1329,6 +1374,12 @@ function Family:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseNa
     if job then return self:_OnAddon(job, author, true) end
     self.stats.heard = self.stats.heard + 1
     local kind, code, text, said = Link.Decode(msg)
+    -- Carried by its speaker: nobody carries it again, and a relay of it already drawn is not drawn twice (ChatRelay).
+    local R = GuildOS.ChatRelay
+    if kind == "G" and R and not relayed and not R:Arrived("fam", Link.Speaker(author), text, "author") then
+        self:_Drop("duplicate")
+        return
+    end
     local guild = kind == "G" and self:LineGuild(code, said)
     if not guild then
         self.stats.dropped = self.stats.dropped + 1
@@ -1357,7 +1408,7 @@ function Family:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseNa
         if type(c) == "string" and not GuildOS.Compat.IsSecret(c) then class = c end
     end
     -- Where the player reads /g (#540). None of the chat windows shows /g: the line is undrawn, said once.
-    local drawn = Link.DrawGuildLine(guild, author, text, class, lang, target, flags, lineID, guid)
+    local drawn = Link.DrawGuildLine(guild, author, text, class, lang, target, flags, lineID, guid, "family")
     if (tonumber(drawn) or 0) > 0 then
         self.stats.shown = self.stats.shown + 1
     else
@@ -2138,6 +2189,19 @@ end
 
 function Family:Initialize()
     pcall(GuildOS.Compat.RegisterAddonPrefix, Family.PREFIX)
+    -- Every client carries the guild's /g where the channel takes addon messages (audit C1, Modules/ChatRelay.lua).
+    if GuildOS.ChatRelay then
+        GuildOS.ChatRelay:Register({
+            id = "fam",
+            ready = function() return Family:Active() and Family:ChannelIndex() ~= nil end,
+            index = function() return Family:ChannelIndex() end,
+            mine = function() return Family:Mine() end,
+            isChannel = function(base) return Family:_Filter(base) end,
+            deliver = function(author, line)
+                Family:_OnChannel(line, author, nil, nil, nil, nil, nil, nil, Family:ChannelName(), nil, nil, nil, true)
+            end,
+        })
+    end
     self:OnMessage("hi", function(...) Family:_OnHi(...) end)
     self:OnMessage("inv", function(...) Family:_OnInvite(...) end)
     self:OnMessage("fwd", function(sender, guild, rank, fields, gi) Family:_OnInvite(sender, guild, rank, fields, gi, true) end)

@@ -1307,6 +1307,12 @@ function Companion:BuildPayload()
     partAt("game calendar")
     payload.gameCalendar = GuildOS.CalendarSnapshot
         and optional("gameCalendar", GuildOS.CalendarSnapshot.ForExport, GuildOS.CalendarSnapshot) or nil
+    -- Within 17 (#617, the site's specs/156 §6): the guild master's requests to manage the open alliance, at most 10,
+    -- each { id, at, op, ... }. Only from the guild master's own client (the site takes nothing else); absent with
+    -- none. Additive: an older site never reads it. Never in the pack.
+    partAt("alliance ops")
+    payload.allianceOps = GuildOS.AllianceDesk
+        and optional("allianceOps", GuildOS.AllianceDesk.ForExport, GuildOS.AllianceDesk) or nil
     return payload
 end
 

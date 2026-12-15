@@ -106,21 +106,23 @@ UI:RegisterFeature({
     tbc = false, retail = false,
 })
 
--- The Salão's Alliance (`hall`) and the Officers' Room's (`setup`), specs/salao/alianca.md §3.5.
+-- Salão › Alliance (#617): the overview, its management, the family and the hand-pasted code with the bans.
 UI:RegisterFeature({
-    id = "alliance", label = L["Alliance"], order = 60, subs = { "hall", "setup" },
+    id = "alliance", label = L["Alliance"], order = 60, subs = { "hall", "manage", "family", "setup" },
     condition = function()
         return (GuildOS.Alliance and GuildOS.Alliance:Get() ~= nil) or GuildOS:IsOfficer()
+            or (GuildOS.Family ~= nil and GuildOS.Family:Active())
+            or (GuildOS.AllianceDesk ~= nil and GuildOS.AllianceDesk:State().site ~= nil)
     end,
     build = function(c, win) GuildOS:CreateAlliancePanel(c, win) end,
 })
 
 -- The guild family (ADR-0048): its guilds' health, the channel, the forwarded recruits and the test path. Every
 -- client of a family guild; what changes something is the officers' (and the family-wide routing the site's).
+-- Since #617 a sub-tab of the Alliance: /gos family and every link to it land on Salão › Alliance › Family.
 UI:RegisterFeature({
-    id = "family", label = L["Family"], order = 62,
+    id = "family", label = L["Family"], order = 62, tab = false, opens = { "alliance", "family" },
     condition = function() return GuildOS.FamilyHealth ~= nil and GuildOS.FamilyHealth:Shown() end,
-    build = function(c, win) GuildOS:CreateFamilyPanel(c, win) end,
 })
 
 -- An officer's view has sub-tabs; Trials only for officers, while its feature is on (issue #367).

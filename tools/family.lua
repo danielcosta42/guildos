@@ -377,7 +377,7 @@ check(#env.sent == before, "officer chat never does")
 local line = Link.Split("G", Link.Code(MAIN), "ola netos", MAIN)[1]
 channelLine(CH, line, "Bob-Realm", "Player-1-B")
 local rp = env.replayed[1][#env.replayed[1]]
-check(rp and rp.event == "CHAT_MSG_GUILD" and rp.args[1]:find("[" .. MAIN .. "]", 1, true) and rp.args[1]:find("ola netos", 1, true),
+check(rp and rp.event == "CHAT_MSG_GUILD" and rp.args[1]:find("[Family \194\183 " .. MAIN .. "]", 1, true) and rp.args[1]:find("ola netos", 1, true),
   "a line of the main is drawn as /g, its guild in front")
 check(#env.replayed[2] == 0, "only in the frames that show /g")
 check(GuildOS.GuildChat:AlliedLog()[1].g == MAIN and GuildOS.GuildChat:AlliedLog()[1].c == "MAGE", "and in the Hall's guild chat, with the class")
@@ -404,7 +404,7 @@ channelLine(CH, line, "Bob-Realm", "Player-1-B")
 env.replayFails = false
 local a = env.added[#env.added]
 check(a and a.r == 0.1 and a.g == 0.9 and a.b == 0.2, "a frame that takes no replay prints it in the guild chat's colour")
-check(a.m:find("[" .. MAIN .. "]", 1, true) and a.m:find("|cff" .. GuildOS:GetClassColorHex("MAGE"), 1, true), "tagged, the speaker in their class colour")
+check(a.m:find(MAIN .. "]", 1, true) and a.m:find("|cff" .. GuildOS:GetClassColorHex("MAGE"), 1, true), "tagged, the speaker in their class colour")
 check(F.stats.shown == shown + 1, "counted")
 
 -- The addon messages.

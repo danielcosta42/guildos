@@ -26,7 +26,7 @@ Alliance.GUILD_NAME_MAX = 48
 -- Seconds a speaker heard on the alliance channel counts as online now.
 Alliance.ONLINE_FOR     = 15 * 60
 -- What `/gos ally create|invite|leave` (and the pact's other verbs) answer now.
-Alliance.MOVED          = L["Alliances now live on guildos.me."]
+Alliance.MOVED          = L["Create, invite and leave under Alliance › Manage (the guild master), or on guildos.me."]
 
 -- A name without its realm. On WoW: Forever a sender's hyphen is the surname's space: Ambiguate cut "Ana-Costa" to
 -- "Ana", so GuildOS:ShortName gives the whole "Ana Costa" there.
@@ -577,11 +577,11 @@ function Alliance:HandleCommand(args)
         if not chat or not link then return end
         local sub = rest:lower()
         if sub == "on" or sub == "off" then
-            chat:Prefs().guildBridge = (sub == "on")
+            chat:SetShown("alliance", sub == "on")
             chat:_Notify()
         end
-        GuildOS:Print((chat:Prefs().guildBridge and L["Allied /g: shown"] or L["Allied /g: hidden"])
-            .. " · " .. link:StatusLine())
+        GuildOS:Print((chat:Route("alliance") ~= "off" and L["Allied /g: shown"] or L["Allied /g: hidden"])
+            .. " · " .. chat:RouteLabel("alliance") .. " · " .. link:StatusLine())
         return
     end
     if verb == "gframe" then
@@ -589,7 +589,8 @@ function Alliance:HandleCommand(args)
         local chat, link = GuildOS.AllianceChat, GuildOS.AllianceLink
         if not chat then return end
         if rest ~= "" then chat:SetChatFrame(rest:lower() == "auto" and 0 or rest) end
-        GuildOS:Print(chat:ChatFrameLabel())
+        GuildOS:Print(chat:RouteLabel("alliance"))
+        GuildOS:Print(chat:RouteLabel("family"))
         if link and link.ChatOutputText then GuildOS:Print(link.ChatOutputText()) end
         return
     end
