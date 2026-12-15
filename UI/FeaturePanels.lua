@@ -1844,8 +1844,8 @@ local WISH_VISIBLE    = 14
 
 -- The addresses the "Edit on the site" buttons show (#385). The first is the player's own page; the
 -- second is the site's root, because the core's page needs the guild key and the addon cannot build it.
-local SITE_WISHLIST_URL = "https://guildos.me/wishlist"
-local SITE_URL = "https://guildos.me"
+local SITE_WISHLIST_URL = "https://guildos.me/wishlist?utm_source=addon"
+local SITE_URL = "https://guildos.me/?utm_source=addon"
 
 local function BuildWishlistFrame()
     local f = CreateFrame("Frame", "GuildOSWishlistFrame", UIParent, "BackdropTemplate")

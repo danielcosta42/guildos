@@ -1566,7 +1566,7 @@ PAGES.data = function(F, isOfficer)
     F:Buttons({ { L["Links"], function()
         GuildOS:ShowExportPopup(L["GuildOS Links"],
             -- The site first: it is the one link here that does something for the person reading it.
-            "App:  https://guildos.me\n"
+            "App:  https://guildos.me/?utm_source=addon\n"
             .. "GitHub:  https://github.com/danielcosta42/GuildOS\n"
             .. "CurseForge:  https://www.curseforge.com/projects/1549177\n"
             .. "Wago:  https://addons.wago.io/addons/rNkyABKa")
@@ -1591,7 +1591,7 @@ end
 ----------------------------------------------------------------------
 local LINKS = {
     { key = "discord", glyph = "D", label = "Discord",    url = "https://discord.gg/8XA6gmNjja",                  note = "Help, bugs and ideas" },
-    { key = "site",    glyph = "G", label = "guildos.me", url = "https://guildos.me",                             note = "The companion site of your guild" },
+    { key = "site",    glyph = "G", label = "guildos.me", url = "https://guildos.me/?utm_source=addon",           note = "The companion site of your guild" },
     { key = "github",  glyph = "</>", label = "GitHub",   url = "https://github.com/danielcosta42/GuildOS",       note = "Source code and bug reports" },
     { key = "curse",   glyph = "C", label = "CurseForge", url = "https://www.curseforge.com/projects/1549177",    note = "Downloads and updates" },
     { key = "wago",    glyph = "W", label = "Wago",       url = "https://addons.wago.io/addons/rNkyABKa",         note = "Downloads and updates" },

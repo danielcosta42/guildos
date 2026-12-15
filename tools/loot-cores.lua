@@ -636,12 +636,12 @@ do
     "a linked guild's Config says where the core is edited, or to adopt a game-only core")
   check(button("Edit on the site"), "and offers the site's address")
   click("Edit on the site")
-  check(shown and shown.text == "https://guildos.me/guild/us%3Anormal%3ABrasa%20Eterna/cores",
+  check(shown and shown.text == "https://guildos.me/guild/us%3Anormal%3ABrasa%20Eterna/cores?utm_source=addon",
     "the address is the guild's Cores page, the key encoded as the site does (" .. tostring(shown and shown.text) .. ")")
   GuildOS.WinterVeil = nil
   shown = nil
   click("Edit on the site")
-  check(shown and shown.text == "https://guildos.me/dashboard", "without the site's key, the dashboard")
+  check(shown and shown.text == "https://guildos.me/dashboard?utm_source=addon", "without the site's key, the dashboard")
   GuildOS.db.coreLink, GuildOS.ShowExportPopup, GuildOS.WinterVeil = nil, realPopup, realVeil
 end
 local src = assert(io.open(ADDON .. "/UI/CorePanel.lua", "rb")):read("*a")
@@ -671,7 +671,7 @@ do
   check(not button("Add answer"), "nor an answer to add")
   check(button("Copy"), "a Copy button beside the page where it is changed")
   local link = content.siteRuleLink
-  check(link and link:GetText() == "guildos.me/guild/us%3AAshen%20Vow/loot/rule", "the box holds that page: " .. tostring(link and link:GetText()))
+  check(link and link:GetText() == "guildos.me/guild/us%3AAshen%20Vow/loot/rule?utm_source=addon", "the box holds that page: " .. tostring(link and link:GetText()))
   GuildOS.CompanionImport = realImport
   check(GuildOS:GetLootSystem("") == ownSys and LR:For() ~= siteRule, "with no site rule, the guild's own again")
 end

@@ -19,7 +19,7 @@ local WEEKDAYS = { L["Sun"], L["Mon"], L["Tue"], L["Wed"], L["Thu"], L["Fri"], L
 local ROLES    = { "TANK", "HEALER", "DPS" }
 local SIZES    = GuildOS.Client.raidSizes   -- the game's: 10/25/40 on TBC, 10/20/40 on Forever (#92)
 local DEFAULT_SIZE = GuildOS.Client.defaultRaidSize
-local SITE_URL = "https://guildos.me"   -- where an alliance raid is opened (#541)
+local SITE_URL = "https://guildos.me/?utm_source=addon"   -- where an alliance raid is opened (#541)
 
 local COLS, ROWS = 7, 6
 -- The Raids room's calendar (specs/salao/fase3.md, the mockup's raides-calendario): the month on a

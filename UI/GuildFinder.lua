@@ -19,7 +19,7 @@ local function FindLine() return string.format(L["Find a guild at %s"], GF().GUI
 -- The site's list as an address to copy: WoW cannot open a browser, so Copy selects it for Ctrl+C.
 local LINK_W = 300
 local function LinkRow(parent)
-    local url = GF().GUILDS_URL
+    local url = GF().GUILDS_URL .. "?utm_source=addon"   -- the copy says it came from the addon (#624)
     local row = CreateFrame("Frame", nil, parent)
     row:SetSize(LINK_W, 24)
     local box = CreateFrame("EditBox", nil, row, "BackdropTemplate")
