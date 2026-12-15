@@ -3925,7 +3925,7 @@ L["%s is approved. Queue their promotion in Bulk actions?"] = "%s 已通过。�
 L["Queue promotion"] = "加入晋升队列"
 L["Kept on this client only: this game has no officer channel to share it with the other officers."] = "仅保存在此客户端：此游戏没有官员频道可与其他官员共享。"
 L["trial"] = "试用"
-L["They go to the Bulk actions queue: one click of Next each, the safe list and your rank's limits kept."] = "他们会进入批量操作队列：每人点一次“下一个”，保留保护名单和你的军阶限制。"
+L["They run right here, on this screen: one click of Next each, the safe list and your rank's limits kept."] = "就在此界面执行：每位成员点击一次“下一个”，安全名单和你的会阶限制保持不变。"
 
 -- Master looter safety (#448, L1-L12)
 L["%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."] = "%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."
