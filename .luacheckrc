@@ -450,6 +450,7 @@ read_globals = {
     -- WoW API: Key modifiers
     "IsAltKeyDown",
     "IsShiftKeyDown",
+    "GameTooltip_ShowCompareItem",   -- shift-hover compares an item (#543)
     "HandleModifiedItemClick",
     "SetItemRef",
 

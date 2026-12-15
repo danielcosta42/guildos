@@ -2483,3 +2483,54 @@ function GuildOS:ShowDialog(which, textArg1, textArg2, data)
     end
     return f
 end
+
+----------------------------------------------------------------------
+-- An item's game tooltip on hover (#543): one way for every list of loot. `item` is an item link, an
+-- "item:" string or an item id. Shift held while hovering compares it with what is equipped, as the bags do.
+-- The tooltip is the game's own and asks nothing of the item cache here: the client fills it when it can.
+----------------------------------------------------------------------
+local function itemRef(item)
+    if type(item) == "number" then return item > 0 and ("item:" .. math.floor(item)) or nil end
+    if type(item) ~= "string" or item == "" then return nil end
+    if item:find("item:", 1, true) then return item end
+    local id = tonumber(item)
+    return id and id > 0 and ("item:" .. math.floor(id)) or nil
+end
+Helpers.ItemRef = itemRef
+
+function Helpers:ShowItemTooltip(owner, item, anchor)
+    local ref = itemRef(item)
+    if not (ref and owner and GameTooltip) then return false end
+    GameTooltip:SetOwner(owner, anchor or "ANCHOR_RIGHT")
+    if not pcall(GameTooltip.SetHyperlink, GameTooltip, ref) then
+        GameTooltip:Hide()
+        return false
+    end
+    if IsShiftKeyDown and IsShiftKeyDown() and GameTooltip_ShowCompareItem then
+        pcall(GameTooltip_ShowCompareItem, GameTooltip)
+    end
+    GameTooltip:Show()
+    return true
+end
+
+-- A frame of a list shows its item's tooltip while hovered: `getItem(frame)` answers the link or id, or nil for
+-- a row with no item. Hooked, so the row's own hover (its highlight) keeps working.
+function Helpers:HoverItem(frame, getItem)
+    if not (frame and frame.HookScript) then return end
+    if frame.EnableMouse then frame:EnableMouse(true) end
+    frame:HookScript("OnEnter", function(self)
+        local item = getItem(self)
+        if item then Helpers:ShowItemTooltip(self, item) end
+    end)
+    frame:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+end
+
+-- A frame whose text carries links (a chat line, a feed card): hovering an item link in it shows the item, as in
+-- the chat frame.
+function Helpers:LinkHover(frame)
+    if not (frame and frame.SetScript) then return end
+    frame:SetScript("OnHyperlinkEnter", function(self, link)
+        if type(link) == "string" and link:find("^item:") then Helpers:ShowItemTooltip(self, link, "ANCHOR_CURSOR") end
+    end)
+    frame:SetScript("OnHyperlinkLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+end

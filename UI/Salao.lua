@@ -561,6 +561,7 @@ local function chatLine(chat, i)
     r:SetScript("OnHyperlinkClick", function(_, link, linkText, button)
         if SetItemRef then SetItemRef(link, linkText, button) end
     end)
+    UI:LinkHover(r)   -- an item named in /g shows itself on hover (#543)
     r.avatar = UI:CreateAvatar(r, CHAT_AV, false)
     r.avatar:SetPoint("TOPLEFT", 0, -1)
     r.avatar:EnableMouse(false)

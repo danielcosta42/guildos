@@ -4850,7 +4850,6 @@ L["Bank donation: %s (line %s)"] = "Пожертвование в банк: %s (
 L["Bank tax owed"] = "Долг по налогу банка"
 L["Bank tax owed · %d%%"] = "Долг по налогу банка · %d%%"
 L["Dungeon report:"] = "Отчёт о подземельях:"
-L["Each item taken out owes the guild this share of its auction price (or vendor price). A gold deposit pays it back. Empty or 0: off."] = "Каждый взятый предмет обязывает выплатить гильдии эту долю его аукционной (или торговой) цены. Взнос золотом погашает долг. Пусто или 0: выключено."
 L["Guild bank tax"] = "Налог банка гильдии"
 L["Name one of the reasons above: its weekly cap holds the bank's points."] = "Укажите одну из причин выше: её недельный лимит действует для очков банка."
 L["Off. Deposits to the guild bank earn nothing."] = "Выключено. Взносы в банк гильдии ничего не приносят."
@@ -5465,6 +5464,21 @@ L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Верхний Черноверх"
 L["UBRS"] = "UBRS"
 
+-- Modules/GuildBank.lua, UI/SettingsPanel.lua (#555: the bank tax's price source)
+L["Auction, else vendor"] = "Аукцион, иначе торговец"
+L["Auction only"] = "Только аукцион"
+L["Vendor only"] = "Только торговец"
+L["Price each item at:"] = "Оценивать предметы по:"
+L["Each item taken out owes the guild this share of its value: the auction price from Auctionator or TSM, or the vendor price, as chosen above. A value is fixed when the item is taken out. A gold deposit pays it back. Empty or 0: off."] = "Каждый взятый предмет должен гильдии эту долю своей стоимости: цену аукциона из Auctionator или TSM либо цену торговца, как выбрано выше. Стоимость фиксируется при взятии. Взнос золотом погашает долг. Пусто или 0: выкл."
+L["Bank tax: priced at the auction price"] = "Налог банка: по цене аукциона"
+L["Bank tax: priced at the vendor price"] = "Налог банка: по цене торговца"
+
+-- Modules/LootRule.lua, Modules/LootMaster.lua, UI/LootWindow.lua (#554: the Award click)
+L[" - the master looter clicks Award"] = " - ответственный за добычу нажимает «Выдать»"
+L["Click Award to hand it over."] = "Нажмите «Выдать», чтобы передать предмет."
+L["The master looter then clicks “Award to <name>”: the item is handed over by that click, never by the rule itself."] = "Затем ответственный за добычу нажимает «Выдать <имя>»: предмет передаётся этим нажатием, а не самим правилом."
+L["How it is handed over."] = "Как его передают."
+L["The order names the winner in the raid; the master looter still clicks Award to hand the item over. The game moves loot only from that click."] = "Порядок называет победителя в рейде; чтобы передать предмет, ответственный за добычу всё равно нажимает «Выдать». Игра передаёт добычу только этим нажатием."
 -- Modules/Family.lua, UI/FamilyPanel.lua (the shared /g: echo, drops, coverage)
 L["The second part of a long /g did not reach the family: from now on each /g goes to the family in one line."] = "Вторая часть длинного /g не дошла до семьи: теперь каждый /g уходит в семью одной строкой."
 L["A family /g line could not be shown: no chat window here shows guild chat. Turn on Guild in a chat window's settings."] = "Строку /g семьи не удалось показать: здесь ни одно окно чата не показывает чат гильдии. Включите Гильдию в настройках окна чата."

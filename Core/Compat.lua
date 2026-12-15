@@ -1733,6 +1733,13 @@ function Compat.AuctionPrice(itemID)
     return nil
 end
 
+-- Whether an auction price addon is loaded at all (Auctionator or TSM): the bank tax's "auction" source (#555)
+-- falls back to the vendor price only when none is.
+function Compat.HasAuctionPrices()
+    return (Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.GetAuctionPriceByItemID
+        or (TSM_API and TSM_API.GetCustomPriceValue)) and true or false
+end
+
 -- What an item is, from its id or link alone, with no item cache: id, icon, classID, subClassID.
 function Compat.ItemInstant(item)
     local instant = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant

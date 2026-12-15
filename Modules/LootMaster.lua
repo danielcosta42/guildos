@@ -2373,6 +2373,14 @@ function LootMaster:EndRolling(byClick)
         end
         -- The answer by its button's name, and what it asked for: the roll, the bid, or neither (#334).
         local label = self:AnswerLabel(winner.rollType)
+        -- A rule names the winner; the item moves only when the master looter clicks Award (#554). The winner line
+        -- says so when it still fits the chat's 255 bytes, so nobody waits for the item to arrive by itself.
+        local plainSay = say
+        say = function(lm, msg, channel)
+            local tail = L[" - the master looter clicks Award"]
+            if channel == "RAID_WARNING" and msg and #msg + #tail <= 255 then msg = msg .. tail end
+            return plainSay(lm, msg, channel)
+        end
         if winner.bid then
             say(self, string.format(L["[WINNER] %s - %s (bid %d)%s - %s"],
                 winner.name, label, winner.bid, wishStr, self.activeLoot.link), "RAID_WARNING")
@@ -2388,6 +2396,7 @@ function LootMaster:EndRolling(byClick)
                 winner.name, label, wishStr, self.activeLoot.link), "RAID_WARNING")
         end
         -- The Plus One (ADR-0057): each one's +1 beside the winner and the runner-up of the same answer.
+        say = plainSay
         local plusLine = self:PlusLine(winner, sorted, rule)
         if plusLine then say(self, plusLine, "RAID") end
     else
@@ -4585,7 +4594,10 @@ function LootMaster:DecisionText(sorted, rule, ended)
     local first, second = asked[1], asked[2]
     if not first then return L["Nobody has asked for it yet."] end
     local lead = string.format(ended and L["%s wins"] or L["%s leads"], first.name)
-    if not second then return string.format(L["%s: the only one who asked."], lead) end
+    if not second then
+        local only = string.format(L["%s: the only one who asked."], lead)
+        return ended and (only .. " " .. L["Click Award to hand it over."]) or only
+    end
     local entry = GuildOS.LootRule:DecidingEntry(first, second, rule)
     local clauses = {}
     for _, e in ipairs(rule.order or {}) do
@@ -4597,6 +4609,8 @@ function LootMaster:DecisionText(sorted, rule, ended)
     clauses[#clauses + 1] = decidingClause(entry, first, second, rule)
     local text = lead .. ": " .. table.concat(clauses, L[", and "]) .. "."
     if GuildOS.LootRule:Council(rule) then text = text .. " " .. L["The council's vote decides."] end
+    -- The rule names the winner; the game hands the item over only from the Award click (#554).
+    if ended then text = text .. " " .. L["Click Award to hand it over."] end
     return text
 end
 
