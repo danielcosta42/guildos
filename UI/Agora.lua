@@ -119,15 +119,20 @@ function Agora:RosterCounts(gm, days)
 end
 function Agora:ResetRosterCounts() counts.at = nil end
 
--- What needs this player, urgent first: { text, urgent, id, sub, filter } each. Only
+-- What needs this player, urgent first: { text, urgent, id, sub, filter, count, officer, run, key } each. Only
 -- items whose screen this player can open, so every row is a way in.
 function Agora:NeedsMe()
     local urgent, normal = {}, {}
     -- `count`: how many things the line stands for (a red count on the Officers' Room and its entry, #449).
-    local function add(list, text, id, sub, filter, count)
+    -- `more`: { officer = false } for a line anyone gets (it then stays off the officers' counts), `run` for
+    -- a window rather than a screen (the join requests), `key` for the count's own name in OfficerCounts.
+    local function add(list, text, id, sub, filter, count, more)
         if allowed(id) then
+            local officer = GuildOS:IsOfficer() and id ~= "guild"
+            if more and more.officer == false then officer = false end
             list[#list + 1] = { text = text, urgent = list == urgent, id = id, sub = sub, filter = filter,
-                                count = count, officer = GuildOS:IsOfficer() and id ~= "guild" or nil }
+                                count = count, officer = officer or nil,
+                                run = more and more.run or nil, key = more and more.key or nil }
         end
     end
 
@@ -146,6 +151,24 @@ function Agora:NeedsMe()
         if tt and tt.CountReady then
             local n = tt:CountReady()
             if n > 0 then add(urgent, string.format(L["%d trial(s) ready to review"], n), "trials", nil, nil, n) end
+        end
+
+        -- Somebody asked the guild to take them, from the site (Modules/JoinRequests.lua): they wait for an
+        -- answer, so it is urgent. A window, not a screen: the line opens the list.
+        local jr = GuildOS.JoinRequests
+        if jr and jr.OpenCount and GuildOS.ShowJoinRequests and (not jr.CanDecide or jr:CanDecide()) then
+            local n = jr:OpenCount()
+            if n > 0 then
+                add(urgent, string.format(L["%d join request(s) waiting"], n), "recruitment", nil, nil, n,
+                    { run = function() GuildOS:ShowJoinRequests() end, key = "joinrequests" })
+            end
+        end
+
+        -- Lines of guild chat that matched the rules and this officer has not seen yet (Modules/ModAlerts.lua).
+        local ma = GuildOS.ModAlerts
+        if ma and ma.UnseenCount then
+            local n = ma:UnseenCount()
+            if n > 0 then add(urgent, string.format(L["%d chat alert(s) not seen"], n), "management", "alerts", nil, n) end
         end
 
         local gm = GuildOS.GuildManager
@@ -173,6 +196,24 @@ function Agora:NeedsMe()
         end
     end
 
+    -- What members asked the guild bank for, still open: an officer fills it (Modules/GuildBank.lua).
+    local gb = GuildOS.GuildBank
+    if gb and gb.OpenRequestCount and GuildOS.db and (not gb.Available or gb:Available()) then
+        local n = gb:OpenRequestCount()
+        if n > 0 then add(normal, string.format(L["%d bank request(s) open"], n), "bank", "requests", nil, n) end
+    end
+
+    -- Craft orders for this player, any member's: sent to them, accepted by them, or open for a recipe they
+    -- know (CraftOrders:InboxCount, the minimap's count). Not officers' work.
+    local co = GuildOS.CraftOrders
+    if co and co.InboxCount and GuildOS.db and IsInGuild() then
+        local n = co:InboxCount()
+        if n > 0 then
+            add(normal, string.format(L["%d craft order(s) you can make"], n), "recipes", "forme", nil, n,
+                { officer = false })
+        end
+    end
+
     for _, item in ipairs(normal) do urgent[#urgent + 1] = item end
     return urgent
 end
@@ -187,6 +228,8 @@ function Agora:OfficerCounts()
             total = total + n.count
             by[n.id] = (by[n.id] or 0) + n.count
             if n.sub then by[n.id .. ":" .. n.sub] = (by[n.id .. ":" .. n.sub] or 0) + n.count end
+            -- A window's line (the join requests): its own name, for the room entry that runs it.
+            if n.key then by[n.key] = (by[n.key] or 0) + n.count end
         end
     end
     return total, by

@@ -5575,3 +5575,9 @@ L["Lower Blackrock Spire"] = "Pic Rochenoire inférieur"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Pic Rochenoire supérieur"
 L["UBRS"] = "UBRS"
+
+-- UI/Agora.lua (For you: join requests, chat alerts, bank requests, craft orders)
+L["%d join request(s) waiting"] = "%d demande(s) d'adhésion en attente"
+L["%d chat alert(s) not seen"] = "%d alerte(s) du chat non vue(s)"
+L["%d bank request(s) open"] = "%d demande(s) à la banque ouverte(s)"
+L["%d craft order(s) you can make"] = "%d commande(s) que vous pouvez fabriquer"

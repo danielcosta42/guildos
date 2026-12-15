@@ -5455,3 +5455,9 @@ L["Lower Blackrock Spire"] = "Нижний Черноверх"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Верхний Черноверх"
 L["UBRS"] = "UBRS"
+
+-- UI/Agora.lua (For you: join requests, chat alerts, bank requests, craft orders)
+L["%d join request(s) waiting"] = "Заявок на вступление: %d"
+L["%d chat alert(s) not seen"] = "Непросмотренных оповещений чата: %d"
+L["%d bank request(s) open"] = "Открытых запросов к банку: %d"
+L["%d craft order(s) you can make"] = "Заказов, которые вы можете создать: %d"

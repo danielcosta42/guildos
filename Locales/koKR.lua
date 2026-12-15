@@ -5455,3 +5455,9 @@ L["Lower Blackrock Spire"] = "검은바위 첨탑 하층"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "검은바위 첨탑 상층"
 L["UBRS"] = "UBRS"
+
+-- UI/Agora.lua (For you: join requests, chat alerts, bank requests, craft orders)
+L["%d join request(s) waiting"] = "가입 신청 대기 %d건"
+L["%d chat alert(s) not seen"] = "확인하지 않은 채팅 경고 %d건"
+L["%d bank request(s) open"] = "열린 길드 은행 요청 %d건"
+L["%d craft order(s) you can make"] = "제작할 수 있는 주문 %d건"

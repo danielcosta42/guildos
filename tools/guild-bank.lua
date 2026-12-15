@@ -925,6 +925,15 @@ for _ = 1, 12 do Bank:Request(22832, 1) end
 local own = 0
 for _, x in pairs(Bank:Requests()) do if Bank:IsMe(x.who) then own = own + 1 end end
 check(own == 10, "and so do I")
+-- For you (R3): the open requests an officer may fill, never their own; a member fills none.
+check(Bank:OpenRequestCount() == 10, "an officer counts the members' open requests, not their own")
+local someone
+for _, x in pairs(Bank:Requests()) do if x.who == "Bea" then someone = x break end end
+someone.st = "done"
+check(Bank:OpenRequestCount() == 9, "a filled request no longer waits")
+officer = false
+check(Bank:OpenRequestCount() == 0, "a member is never asked to fill one")
+officer = true
 
 -- A tab that does not answer ends the queries, so no late answer is taken for the next tab.
 fresh()

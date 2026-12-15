@@ -371,6 +371,29 @@ local function run(style, gameFont)
   you[1].btn.scripts.OnClick(you[1].btn)
   check(kit.opened and kit.opened[1] == "trials", style .. ": the button opens the screen that owns the line")
 
+  -- For you counts more (R3): with join requests, unseen chat alerts, bank requests and craft orders waiting
+  -- too, still three lines, the urgent ones first; the join requests' line opens their window.
+  do
+    local G, opened = GuildOS, 0
+    G.ShowJoinRequests = function() opened = opened + 1 end
+    G.JoinRequests = { OpenCount = function() return 2 end, CanDecide = function() return true end }
+    G.ModAlerts = { UnseenCount = function() return 3 end }
+    G.GuildBank = { Available = function() return true end, OpenRequestCount = function() return 4 end }
+    G.CraftOrders = { InboxCount = function() return 5 end }
+    P.Refresh()
+    flush()
+    local more = shownRows(cards.forYou)
+    check(#more == 3 and more[1].main.text == "1 trial(s) ready to review"
+      and more[2].main.text == "2 join request(s) waiting" and more[3].main.text == "3 chat alert(s) not seen",
+      style .. ": For you, still three lines, the urgent ones first")
+    check(more[2].mark.text == "2" and more[3].mark.text == "3", style .. ": each new line with its count")
+    more[2].btn.scripts.OnClick(more[2].btn)
+    check(opened == 1, style .. ": the join requests' line opens their window")
+    G.JoinRequests, G.ModAlerts, G.GuildBank, G.CraftOrders, G.ShowJoinRequests = nil, nil, nil, nil, nil
+    P.Refresh()
+    flush()
+  end
+
   local function notes(card)
     local out = {}
     for _, n in ipairs(card.notes) do if n.shown then out[#out + 1] = n end end
