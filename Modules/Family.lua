@@ -1240,12 +1240,12 @@ function Family:Coverage(roster)
         on[h.g] = on[h.g] or {}
         on[h.g][who] = true
     end
-    local self_ = link().Speaker(GuildOS.Compat.PlayerName() or "")
+    local myName = link().Speaker(GuildOS.Compat.PlayerName() or "")
     local out = {}
     for _, g in ipairs(fam.guilds) do
         local set = on[g.name] or {}
         local row = { guild = g.name, mine = g.name == self._mineEntry or nil, onChannel = 0 }
-        if row.mine and self:ChannelIndex() and self_ ~= "" then set[self_] = true end
+        if row.mine and self:ChannelIndex() and myName ~= "" then set[myName] = true end
         for _ in pairs(set) do row.onChannel = row.onChannel + 1 end
         if row.mine and type(roster) == "table" then
             row.online, row.missing = 0, {}
