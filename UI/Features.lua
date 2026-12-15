@@ -106,11 +106,13 @@ UI:RegisterFeature({
     tbc = false, retail = false,
 })
 
--- The Salão's Alliance (`hall`) and the Officers' Room's (`setup`), specs/salao/alianca.md §3.5.
+-- Salão › Alliance (#617): the overview, its management, the family and the hand-pasted code with the bans.
 UI:RegisterFeature({
-    id = "alliance", label = L["Alliance"], order = 60, subs = { "hall", "setup" },
+    id = "alliance", label = L["Alliance"], order = 60, subs = { "hall", "manage", "family", "setup" },
     condition = function()
         return (GuildOS.Alliance and GuildOS.Alliance:Get() ~= nil) or GuildOS:IsOfficer()
+            or (GuildOS.Family ~= nil and GuildOS.Family:Active())
+            or (GuildOS.AllianceDesk ~= nil and GuildOS.AllianceDesk:State().site ~= nil)
     end,
     build = function(c, win) GuildOS:CreateAlliancePanel(c, win) end,
 })

@@ -26,9 +26,8 @@ UI.ROOMS = {
         { id = "rules",    label = L["Rules"],        feature = "guild", sub = "rules" },
         { id = "cta",      label = L["Call to Arms"], feature = "guild", sub = "cta" },
         { id = "chat",     label = L["Chat"],         feature = "guild", sub = "chat" },
-        { id = "alliance", label = L["Alliance"],     feature = "alliance", sub = "hall" },
-        -- The guild family's health, channel and forwarded recruits (ADR-0048), while this guild is in one.
-        { id = "family",   label = L["Family"],       feature = "family" },
+        -- One place for the alliance and the family (#617): its own sub-tabs (Overview, Manage, Family, Code and bans).
+        { id = "alliance", label = L["Alliance"],     feature = "alliance" },
         { id = "veil",     label = L["Secret Santa"], feature = "winterveil" },
         { id = "recruit",  label = L["Recruitment"],  feature = "recruitment", members = true },
     } },
@@ -121,8 +120,8 @@ UI.ROOMS = {
         { id = "ban",        label = L["Ban List"],         feature = "management",  sub = "ban",        group = L["Moderation"] },
         { id = "log",        label = L["Audit Log"],        feature = "management",  sub = "log",        group = L["Moderation"] },
         { id = "motd",       label = L["MOTD / Info"],      feature = "management",  sub = "motd",       group = L["Guild"] },
-        -- The alliance code pasted by hand (chat only) and the alliance's bans (specs/salao/alianca.md §3.3, §3.5).
-        { id = "alliance",   label = L["Alliance"],         feature = "alliance",    sub = "setup",      group = L["Guild"] },
+        -- A shortcut to Salão › Alliance › Manage (#617).
+        { id = "alliance",   label = L["Alliance"],         feature = "alliance",    sub = "manage",     group = L["Guild"] },
     } },
     -- The Settings button in the title bar: never drawn among the rooms.
     { id = "settings", label = L["Settings"], gear = true, entries = {

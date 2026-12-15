@@ -231,7 +231,7 @@ setCode(line)
 for _, verb in ipairs({ "create NUC Nucleo", "invite Zed", "leave", "join X-1", "code", "amb add Bob" }) do
   printed = {}
   A:HandleCommand(verb)
-  check(#printed == 1 and printed[1] == "Alliances now live on guildos.me.", "/gos ally " .. verb .. ": the migration line")
+  check(#printed == 1 and printed[1] == "Create, invite and leave under Alliance › Manage (the guild master), or on guildos.me.", "/gos ally " .. verb .. ": the migration line")
 end
 printed = {}
 A:HandleCommand("")
@@ -341,7 +341,8 @@ hear("G" .. Link.Code("Guilda B") .. " bora", "Bob-Realm", nil, "Player-1-B")
 check(#replayed[1] == 1 and #replayed[2] == 0, "drawn in the frame that shows /g only")
 local ev = replayed[1][1]
 check(ev.event == "CHAT_MSG_GUILD", "as a line of /g")
-check(ev.args[1]:find("[Guilda B]", 1, true) and ev.args[1]:find("bora", 1, true), "tagged with the guild")
+-- #618: the chat it came from in front (the alliance's tag), then the guild.
+check(ev.args[1]:find("Guilda B]", 1, true) and ev.args[1]:find("bora", 1, true), "tagged with the guild")
 check(ev.args[2] == "Bob-Realm" and ev.args[12] == "Player-1-B" and ev.args[11] == 77, "the sender, line and GUID of the channel line")
 GuildOS.ClassColors = GuildOS.ClassColors or { MAGE = { r = 0.25, g = 0.78, b = 0.92 } }
 -- Where the game's handler will not take the replay, the plain line goes in the guild chat's colour, never white.
@@ -373,7 +374,7 @@ do
   reset(); into = {}
   hear("G" .. Link.Code("Guilda B") .. " chatty", "Bob-Realm", nil, "Player-1-B")
   check(#replayed[1] == 0 and #into == 1 and into[1].tag == "default" and into[1].text:find("chatty", 1, true)
-    and into[1].text:find("[Guilda B]", 1, true), "Chattynator: one plain line on the default chat frame, no replay")
+    and into[1].text:find("Guilda B]", 1, true), "Chattynator: one plain line on the default chat frame, no replay")
   Chat:SetChatFrame(2)
   reset(); into = {}
   hear("G" .. Link.Code("Guilda B") .. " chatty2", "Bob-Realm", nil, "Player-1-B")
@@ -398,7 +399,7 @@ do
   reset(); into = {}; added = {}
   hear("G" .. Link.Code("Guilda B") .. " abas", "Bob-Realm", nil, "Player-1-B")
   check(#into == 0 and #added == 2 and added[1].w == 1 and added[1].t == 1 and added[2].w == 2 and added[2].t == 2
-    and added[1].msg:find("abas", 1, true) and added[1].msg:find("[Guilda B]", 1, true),
+    and added[1].msg:find("abas", 1, true) and added[1].msg:find("Guilda B]", 1, true),
     "Chattynator, automatic: every tab that shows guild chat and takes addon lines, in every window; nothing on the default frame")
   check(Link.ChattyWarning() == "GUILD", "its own Guild tab, which takes no addon lines, is named for the setting")
   Chat:SetChatFrame(2)
@@ -487,7 +488,7 @@ check(#replayed[1] == 0, "another channel is not ours")
 hear("oi humano", "Bob-Realm")
 check(#replayed[1] == 0, "a raw line is not ours")
 hear("G" .. Link.Code("Guilda B") .. " pelo codigo", "Cid-Realm")
-check(#replayed[1] == 1 and replayed[1][1].args[1]:find("[Guilda B]", 1, true),
+check(#replayed[1] == 1 and replayed[1][1].args[1]:find("Guilda B]", 1, true),
   "the guild comes from the line's code, never from a roster (issue #431)")
 reset()
 ignored["Bob-Realm"] = true
@@ -656,14 +657,14 @@ do
   check(AC.ShortTag("") == "" and AC.ShortTag(nil) == "", "no name, no code")
   check(AC.ShortTag("A B C D E F G") == "ABCDE", "at most five letters")
   check(was == "full", "the default is the guild's full name, as before")
-  check(Link.FormatPlain("Guilda B", "Bob-Realm", "oi"):find("[Guilda B]", 1, true), "full: the whole name")
+  check(Link.FormatPlain("Guilda B", "Bob-Realm", "oi"):find("Guilda B]", 1, true), "full: the whole name")
   prefs.guildTag = "short"
   local short = Link.FormatPlain("Guilda B", "Bob-Realm", "oi")
-  check(short:find("[GB]", 1, true) and not short:find("[Guilda B]", 1, true), "short: the code instead of the name")
+  check(short:find("[GB]", 1, true) and not short:find("Guilda B]", 1, true), "short: the code instead of the name")
   check(Link.TagText("Guilda B"):find("|cff" .. GuildOS.Alliance.GuildColorHex("Guilda B"), 1, true), "short: still in the guild's colour")
   prefs.guildTag = "off"
   local off = Link.FormatPlain("Guilda B", "Bob-Realm", "oi")
-  check(not off:find("[Guilda B]", 1, true) and not off:find("[GB]", 1, true) and off:find("|Hplayer:Bob-Realm|h", 1, true),
+  check(not off:find("Guilda B]", 1, true) and not off:find("[GB]", 1, true) and off:find("|Hplayer:Bob-Realm|h", 1, true),
     "off: no guild tag, the line still reads as /g")
   check(Link.TagText("Guilda B") == "", "off: the replayed line gets no tag either")
   prefs.guildTag = "full"
@@ -689,7 +690,7 @@ check(wf == nil, "the room's module is not started here: its whisper filter is t
 Chat:Initialize()
 wf = filters.CHAT_MSG_WHISPER[1]
 local _, tagged = wf(nil, "CHAT_MSG_WHISPER", "oi", "Bob-Realm")
-check(tagged and tagged:find("[Guilda B]", 1, true), "an allied speaker's whisper carries their guild")
+check(tagged and tagged:find("Guilda B]", 1, true), "an allied speaker's whisper carries their guild")
 check(not wf(nil, "CHAT_MSG_WHISPER", "oi", "Estranho-Realm"), "a stranger's is left alone")
 -- GOSALLY1 (alianca.md §3.2): empty until the site sends it, and what reads it works once it does.
 check(#A:Directory() == 0 and #A:OpenRaids() == 0 and #A:FindCrafters(1234) == 0 and A:MemberInfo("Zeca") == nil,
@@ -943,11 +944,11 @@ check(A:Get().guilds["Guilda B"] == nil, "a guild nobody heard from is not known
 -- The line names its own guild (protocol 2).
 reset()
 hear("g" .. Link.Code("Guilda Bela") .. " Guilda Bela# cheguei", "Bia-Realm")
-check(#replayed[1] == 1 and replayed[1][1].args[1]:find("[Guilda Bela]", 1, true), "a new guild's line is drawn under its name")
+check(#replayed[1] == 1 and replayed[1][1].args[1]:find("Guilda Bela]", 1, true), "a new guild's line is drawn under its name")
 check(A:Get().guilds["Guilda Bela"], "and the guild is known from then on")
 reset()
 hear("G" .. Link.Code("Guilda Bela") .. " de novo", "Outro-Realm")
-check(#replayed[1] == 1 and replayed[1][1].args[1]:find("[Guilda Bela]", 1, true), "its code is known from then on")
+check(#replayed[1] == 1 and replayed[1][1].args[1]:find("Guilda Bela]", 1, true), "its code is known from then on")
 reset()
 hear("Gq9z ninguem sabe", "Xis-Realm")
 check(#replayed[1] == 1, "a line of a guild not met yet is shown all the same, never dropped")
@@ -1487,7 +1488,7 @@ do
   reset()
   -- A guild that joined under the same key version, after the list was written: its unknown speakers are heard.
   hear(Link.Encode("G", Link.Code("Guilda D"), "chegamos", "Guilda D"), "Dani-Realm")
-  check(#replayed[1] == 1 and replayed[1][1].args[1]:find("[Guilda D]", 1, true),
+  check(#replayed[1] == 1 and replayed[1][1].args[1]:find("Guilda D]", 1, true),
     "a guild newer than the site's list is still heard")
   reset()
   -- A member the list names under Guilda B, now saying they are of Unbroken: changed guild and kept the key.
@@ -1499,14 +1500,19 @@ do
   local names10 = {}
   for _, g in ipairs(A:Guilds()) do names10[g.name] = true end
   check(names10["Guilda B"] and names10["Guilda C"] and not names10["Unbroken"], "nor among the alliance's guilds")
+  -- Audit C7 (#618): moving between two guilds of the alliance before the list caught up is shown under the guild
+  -- the line names, which is one of ours, and counted.
+  local moved0 = Link.stats.moved or 0
   hear(Link.Encode("G", Link.Code("Guilda C"), "sou da C", "Guilda C"), "Bob-Realm")
-  check(#replayed[1] == 0, "nor when the guild claimed is another listed one")
+  check(#replayed[1] == 1 and replayed[1][1].args[1]:find("Guilda C]", 1, true) and (Link.stats.moved or 0) == moved0 + 1,
+    "a mover between two listed guilds is shown under the guild the line names, and counted")
+  reset()
   hear(Link.Encode("G", Link.Code("Guilda B"), "sou da B", "Guilda B"), "Bob-Realm")
   check(#replayed[1] == 1, "under the guild it names, shown")
   -- An old line names no guild: the list's guild for the speaker stands when the code is that guild's.
   reset()
   hear(Link.Encode("G", Link.Code("Guilda B"), "linha antiga"), "Bob-Realm")
-  check(#replayed[1] == 1 and replayed[1][1].args[1]:find("[Guilda B]", 1, true),
+  check(#replayed[1] == 1 and replayed[1][1].args[1]:find("Guilda B]", 1, true),
     "a protocol-1 line of a listed member under their own guild's code is shown under that guild")
   -- Movers are pruned: old entries go, and the table never grows past 64.
   local mv = Link:Movers("CAP")

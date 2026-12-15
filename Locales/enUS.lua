@@ -16,6 +16,7 @@ local _ = L
 -- Any entry added below whose value differs from its key goes here too.
 L["GuildOS has one look now: the Salão."] = "GuildOS has one look now: the Hall."
 L["Salão"] = "Hall"
+L["The family is now the Alliance's family mode. Nothing changes for your guild, and it stays free. It lives in Salão › Alliance now."] = "The family is now the Alliance's family mode. Nothing changes for your guild, and it stays free. It lives in Hall › Alliance now."
 -- The roster's KPI card: the key stays as it was, since guildos.me reads the label by it (scripts/addon-snapshot.mts).
 L["WITH GUILD OS"] = "WITH GUILDOS"
 -- The Post to channel popup's capped channel list: its own key, since other languages count channels, not people.

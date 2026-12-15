@@ -210,6 +210,8 @@ read_globals = {
     "CHAT_FRAMES",              -- the chat windows by name, the temporary ones too (#431)
     "FCF_OpenTemporaryWindow",  -- a whisper popped out: its chat box is hooked too (#431)
     "FCF_IsChatWindowIndexActive",  -- whether a chat window is open: Ellesmere Chat shows only those (#540)
+    "FCF_OpenNewWindow",  -- a chat window named for the family or alliance chat (#618)
+    "GetChatWindowInfo",  -- a chat window's name, on the chat route button (#618)
     "GuildPromote",
     "GuildDemote",
     "GuildUninvite",

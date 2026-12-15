@@ -148,12 +148,182 @@ function AllianceChat:GuildTagLabel()
     return L["Guild name on allied /g: full name"]
 end
 
+----------------------------------------------------------------------
+-- Where each chat shows, per character (issue #618, decided by the maintainer on 2026-12-15)
+--
+-- Two chats: the family's ("family") and the alliance's ("alliance"). By default both show with /g, each line tagged
+-- with where it came from ([Family], or the alliance's tag) and the guild as the player chose (#589). Each player
+-- sends each chat to another chat window (one of theirs, or a new one) or hides it. Local to the player and to the
+-- character: GuildOSDB.chatRoutes[character] = { family = route, alliance = route }, a route being "guild", "off"
+-- or a chat window's number (with Chattynator, its window's).
+-- What a character had before is kept: the alliance's /g hidden (prefs.guildBridge) or the family's
+-- (Family:Bridge) reads "off", a window picked for both (prefs.chatFrame) that window.
+----------------------------------------------------------------------
+AllianceChat.CHATS = { "family", "alliance" }
+
+local function charKey()
+    return GuildOS:GetPlayerKey(GuildOS.Compat.PlayerName() or "?", GetRealmName and GetRealmName())
+end
+
+-- Pure. A route as kept, held to its shape: "guild", "off" or a whole window number from 1 to `max`; nil otherwise.
+function AllianceChat.ReadRoute(v, max)
+    if v == "guild" or v == "off" then return v end
+    local n = tonumber(v)
+    if n and n == math.floor(n) and n >= 1 and n <= (max or 10) then return n end
+    return nil
+end
+
+function AllianceChat:_Routes()
+    local r, k
+    if type(GuildOSDB) == "table" then
+        GuildOSDB.chatRoutes = type(GuildOSDB.chatRoutes) == "table" and GuildOSDB.chatRoutes or {}
+        k = charKey()
+        r = GuildOSDB.chatRoutes[k]
+        if type(r) ~= "table" then r = self._looseRoutes end
+    else
+        -- No account table yet (the first instant of a login, a test): kept here until there is one.
+        r = self._looseRoutes
+    end
+    if type(r) ~= "table" then
+        -- First read on this character: what it chose before #618 stands.
+        r = {}
+        local p = GuildOS.db and GuildOS.db.alliancePrefs
+        local old = p and tonumber(p.chatFrame) or 0
+        local picked = old >= 1 and old or nil
+        r.alliance = (p and p.guildBridge == false) and "off" or picked or "guild"
+        local fp = GuildOS.db and GuildOS.db.familyPrefs
+        r.family = (type(fp) == "table" and fp.bridge == false) and "off" or picked or "guild"
+    end
+    if k then
+        GuildOSDB.chatRoutes[k] = r
+        self._looseRoutes = nil
+    else
+        self._looseRoutes = r
+    end
+    return r
+end
+
+-- Where `chat` ("family" or "alliance") shows for this character: "guild", "off" or a window's number.
+function AllianceChat:Route(chat)
+    local r = self:_Routes()
+    return (r and AllianceChat.ReadRoute(r[chat], AllianceChat.MaxWindows())) or "guild"
+end
+
+function AllianceChat:SetRoute(chat, v)
+    local r = self:_Routes()
+    if not r or (chat ~= "family" and chat ~= "alliance") then return nil end
+    r[chat] = AllianceChat.ReadRoute(v, AllianceChat.MaxWindows()) or "guild"
+    -- The pre-#618 switch kept in step, for a character that reads it before its route exists.
+    if chat == "alliance" and GuildOS.db then self:Prefs().guildBridge = r[chat] ~= "off" end
+    return r[chat]
+end
+
+-- The windows a route may name: Chattynator's when it draws the chat, the game's otherwise.
+function AllianceChat.MaxWindows()
+    local Link = GuildOS.AllianceLink
+    local ui = Link and Link.ChatUI and Link.ChatUI()
+    if ui and ui.only == "default" then
+        local w = Link.ChattyWindows()
+        if type(w) == "table" and #w > 0 then return #w end
+    end
+    return NUM_CHAT_WINDOWS or 10
+end
+
+-- The game's chat windows a route may pick in turn: the open ones (the first is always open). Chattynator's all.
+function AllianceChat.Windows()
+    local out = {}
+    local Link = GuildOS.AllianceLink
+    local ui = Link and Link.ChatUI and Link.ChatUI()
+    for i = 1, AllianceChat.MaxWindows() do
+        local open = true
+        if not (ui and ui.only == "default") and i > 1 and type(FCF_IsChatWindowIndexActive) == "function" then
+            local ok, yes = pcall(FCF_IsChatWindowIndexActive, i)
+            open = not ok or (yes and true or false)
+        end
+        if open then out[#out + 1] = i end
+    end
+    return out
+end
+
+-- The next route after the one in force: with /g, each open window in turn, hidden, with /g again.
+function AllianceChat:NextRoute(chat)
+    local cur = self:Route(chat)
+    local order = { "guild" }
+    for _, i in ipairs(AllianceChat.Windows()) do order[#order + 1] = i end
+    order[#order + 1] = "off"
+    local nextOne = "guild"
+    for i, v in ipairs(order) do
+        if v == cur then nextOne = order[i % #order + 1] end
+    end
+    return self:SetRoute(chat, nextOne)
+end
+
+-- A window's name as the player sees it ("General", "Guild", one they named), or nil.
+function AllianceChat.WindowName(n)
+    local Link = GuildOS.AllianceLink
+    local ui = Link and Link.ChatUI and Link.ChatUI()
+    if ui and ui.only == "default" then return nil end
+    if type(GetChatWindowInfo) ~= "function" then return nil end
+    local ok, name = pcall(GetChatWindowInfo, n)
+    if ok and type(name) == "string" and name ~= "" and not GuildOS.Compat.IsSecret(name) then return name end
+    return nil
+end
+
+-- What a route reads as on its button and in /gos ally status.
+function AllianceChat:RouteLabel(chat)
+    local route = self:Route(chat)
+    local head = chat == "family" and L["Family chat"] or L["Alliance chat"]
+    local where
+    if route == "off" then
+        where = L["hidden"]
+    elseif route == "guild" then
+        where = L["with /g"]
+    else
+        local name = AllianceChat.WindowName(route)
+        where = name and string.format(L["chat window %d (%s)"], route, name) or string.format(L["chat window %d"], route)
+    end
+    return head .. ": " .. where
+end
+
+-- A new chat window of the game, named for `chat`, and `chat` sent to it. The window's number, or nil and why (in
+-- combat, a chat addon that draws its own windows, or no room for another window).
+function AllianceChat:NewWindowFor(chat)
+    local Link = GuildOS.AllianceLink
+    local ui = Link and Link.ChatUI and Link.ChatUI()
+    if ui then return nil, string.format(L["Create the tab in %s, then pick it here."], ui.name) end
+    if GuildOS.Compat.InCombat and GuildOS.Compat.InCombat() then return nil, L["Not in combat."] end
+    if type(FCF_OpenNewWindow) ~= "function" then return nil, L["This client cannot open a chat window from an addon."] end
+    local name = chat == "family" and L["Family"] or L["Alliance"]
+    local ok, frame = pcall(FCF_OpenNewWindow, name)
+    local id = ok and type(frame) == "table" and frame.GetID and frame:GetID() or nil
+    if not id then
+        -- Older clients return nothing: the window just opened is the one with that name.
+        for i = 1, NUM_CHAT_WINDOWS or 10 do
+            if AllianceChat.WindowName(i) == name then id = i end
+        end
+    end
+    if not id then return nil, L["No room for another chat window."] end
+    self:SetRoute(chat, id)
+    return id
+end
+
+-- Shown or hidden, keeping the window it goes to (the room's button and /gos ally gchat).
+function AllianceChat:SetShown(chat, on)
+    local cur = self:Route(chat)
+    if not on then return self:SetRoute(chat, "off") end
+    return self:SetRoute(chat, cur == "off" and "guild" or cur)
+end
+
 -- The chat window the allied and family /g is drawn in (#540, AllianceLink.DrawGuildLine): 0 automatic, else 1 to
 -- NUM_CHAT_WINDOWS. Set to `n`; anything else (nil, "auto", out of range) is automatic.
 function AllianceChat:SetChatFrame(n)
     n = tonumber(n)
     if not n or n < 1 or n > (NUM_CHAT_WINDOWS or 10) or n ~= math.floor(n) then n = 0 end
     self:Prefs().chatFrame = n
+    -- Since #618 each chat has its own route: /gos ally gframe sends both to the window (or back to /g).
+    for _, chat in ipairs(AllianceChat.CHATS) do
+        if self:Route(chat) ~= "off" then self:SetRoute(chat, n >= 1 and n or "guild") end
+    end
     return n
 end
 
@@ -192,6 +362,8 @@ function AllianceChat:EnsureJoined()
         link:SyncSite()
         link:LeaveStale()   -- a channel of an alliance that ended, or of an old key, goes even with the room off
         link:LeaveUnhashed()   -- and the channel as 1.27 to 1.43 named it (GOSA .. TAG), once per character
+        -- The old key's channel (specs/156 §4) goes too with no alliance or the room off.
+        if not (link:Active() and self:Prefs().chat) then link.KeepListening("allianceLinkPrevJoined", nil) end
     end
     if not self:Prefs().chat then
         return false

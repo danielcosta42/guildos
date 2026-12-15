@@ -44,7 +44,7 @@ end
 local all = {}
 function Frame.new(parent)
   local f = setmetatable({ children = {}, shown = true, scripts = {} }, Frame)
-  if parent and parent.children then parent.children[#parent.children + 1] = f end
+  if parent and parent.children then parent.children[#parent.children + 1] = f; f.__parent = parent end
   all[#all + 1] = f
   return f
 end
@@ -60,6 +60,16 @@ function Frame:SetShown(v) self.shown = v and true or false end
 function Frame:SetText(t) self.text = t end
 function Frame:GetText() return self.text end
 function Frame:SetScript(k, fn) self.scripts[k] = fn end
+function Frame:HookScript(k, fn) self.scripts[k] = fn end
+-- Moved under another frame (a card's Flow holds its buttons): the walk then follows the new parent.
+function Frame:SetParent(p)
+  local old = rawget(self, "__parent")
+  if old then
+    for i, c in ipairs(old.children) do if c == self then table.remove(old.children, i) break end end
+  end
+  self.__parent = p
+  if p and p.children then p.children[#p.children + 1] = self end
+end
 function Frame:HasFocus() return false end
 function Frame:CreateTexture() return Frame.new(self) end
 function Frame:CreateFontString() return Frame.new(self) end
@@ -99,6 +109,7 @@ GuildOS.UI = setmetatable({ GAP = 8, SCROLL_GUTTER = 22 }, { __index = function(
     f.helper = name
     f.label = Frame.new(f)
     if name == "CreateScrollFrame" then return f, Frame.new(f) end
+    if name == "CreateCard" then f.title = Frame.new(f); f.title.text = text; f.ink = { r = 0, g = 0, b = 0 }; return f end
     if type(text) == "string" then
       if name == "CreateButton" or name == "CreateTab" then f.label.text = text else f.text = text end
     end
@@ -152,12 +163,42 @@ GuildOS.BanList = {
   AllianceLine = function(b) return "Banned in " .. b.guild .. " for " .. b.reason end,
 }
 
+-- The management desk (#617): the real module, on a guild block the test writes.
+local gm = false
+local inbox = {}
+function GuildOS:IsGuildMaster() return gm end
+function GuildOS:StillOnGuildDB() return true end
+function GuildOS:Utf8Len(x) return #x end
+function GuildOS.Finite(v) return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge and v or nil end
+GuildOS.AllianceLink.CoversFamily = function() return false end
+GuildOS.AllianceLink.Share = function() return shareOn end
+local dialogs = {}
+GuildOS.Dialogs = {}
+function GuildOS:ShowDialog(which, a, _, data) dialogs[#dialogs + 1] = { which = which, arg = a, data = data } end
+-- A checkbox that keeps its state (the panel reads and sets it).
+function GuildOS.UI:CreateCheckbox(parent, text)
+  local f = Frame.new(parent)
+  f.label = Frame.new(f)
+  f.label.text = text ~= "" and text or nil
+  local cb = Frame.new(f)
+  cb.checked, cb.enabled = false, true
+  function cb:SetChecked(v) self.checked = v and true or false end
+  function cb:GetChecked() return self.checked end
+  function cb:Enable() self.enabled = true end
+  function cb:Disable() self.enabled = false end
+  function cb:Click() self.checked = not self.checked; if self.onChanged then self:onChanged(self.checked) end end
+  f.checkbox = cb
+  return f
+end
+dofile(ADDON .. "/Modules/AllianceDesk.lua")
+GuildOS.CompanionImport = { GuildBlock = function() return inbox end }
+
 dofile(ADDON .. "/UI/Spacing.lua"); rawset(GuildOS.UI, "SP", GuildOS.Spacing)   -- the spacing standard (#449)
 dofile(ADDON .. "/UI/Forms.lua")
 dofile(ADDON .. "/UI/AlliancePanel.lua")
 local parent = Frame.new(nil)
 GuildOS:CreateAlliancePanel(parent, nil)
-check(type(parent.SelectSub) == "function" and parent.subPanels.hall and parent.subPanels.setup,
+check(type(parent.SelectSub) == "function" and parent.subPanels.hall and parent.subPanels.setup and parent.subPanels.manage,
   "the panel builds its two screens and exposes them")
 
 -- Every text drawn under a frame, for the checks.
@@ -177,7 +218,7 @@ local hall, setup = parent.subPanels.hall.panel, parent.subPanels.setup.panel
 -- ── 1. No alliance ─────────────────────────────────────────────────────
 parent.SelectSub("hall")
 local t = texts(hall)
-check(t:find("This guild is not in an alliance yet.", 1, true) and t:find("Alliances now live on guildos.me.", 1, true),
+check(t:find("This guild is not in an alliance yet.", 1, true) and t:find("Create, invite and leave under Alliance › Manage (the guild master), or on guildos.me.", 1, true),
   "no alliance: the Salão says so, and where alliances live now")
 check(not t:find("Alliance room", 1, true), "and shows no room")
 -- No block to read (a member without the companion): the code may be on its way (#449).
@@ -238,7 +279,7 @@ local gchat
 for _, f in ipairs(all) do local l = rawget(f, "label"); if l and l.text == "Allied /g: shown" then gchat = f end end
 check(gchat and gchat.scripts.OnClick, "the switch is a button")
 gchat.scripts.OnClick()
-check(Chat:Prefs().guildBridge == false and gchat.label.text == "Allied /g: hidden", "a click turns the shared /g off")
+check(Chat:Route("alliance") == "off" and gchat.label.text == "Allied /g: hidden", "a click turns the shared /g off")
 gchat.scripts.OnClick()
 check(Chat:Prefs().guildBridge == true, "and on again")
 
@@ -337,13 +378,178 @@ check(not pact.blocked["Guilda E"], "Unblock lifts it")
 pact.site, pact.name, pact.version = nil, "NUCLEO", nil
 GuildOS.CompanionImport = nil
 
+-- ── 5. Manage (#617) ───────────────────────────────────────────────────
+local Desk = GuildOS.AllianceDesk
+local manage = parent.subPanels.manage.panel
+local parts = manage.deskParts
+GuildOS.CompanionImport = { GuildBlock = function() return inbox end }
+-- A shown button under a frame, by its label.
+local function button(root, label)
+  local found
+  local function walk(f)
+    if found or f.shown == false then return end
+    local lb = rawget(f, "label")
+    if type(lb) == "table" and lb.text == label and f.scripts.OnClick then found = f return end
+    for _, c in ipairs(f.children) do walk(c) end
+  end
+  walk(root)
+  return found
+end
+local function ops() local out = {} for _, r in ipairs(Desk:Store().list) do out[#out + 1] = r.op end return table.concat(out, ",") end
+-- No alliance, a member: what an alliance is, and who decides; no button to press.
+pact, siteSays = nil, false
+gm = false
+parent.SelectSub("manage")
+t = texts(manage)
+check(t:find("This guild is not in an alliance yet. An alliance joins independent guilds, up to 16", 1, true)
+  and t:find("Ask your guild master to create or accept an alliance.", 1, true), "Manage, no alliance: what it is and who decides")
+check(not button(manage, "Create alliance"), "a member gets no Create (read-only-distinction)")
+-- The guild master: one primary way in, and the code.
+gm = true
+parent.SelectSub("manage")
+check(button(manage, "Create alliance") and button(manage, "I have a code"), "the guild master gets Create and I have a code")
+button(manage, "Create alliance").scripts.OnClick()
+t = texts(manage)
+check(t:find("Name (2 to 48 characters)", 1, true) and t:find("What the alliance shares", 1, true)
+  and not t:find("This guild is not in an alliance yet.", 1, true), "Create opens its form, in place of the empty state")
+check(parts.start.chat:GetChecked() and parts.start.room:GetChecked() and not parts.start.bans:GetChecked(),
+  "the form starts on the site's items: chat and room")
+button(manage, "Create").scripts.OnClick()
+check(ops() == "", "an empty name is refused: nothing queued")
+parts.name:SetText("Pacto do Norte")
+parts.tag:SetText("pdn")
+parts.start.bans:Click()
+button(manage, "Create").scripts.OnClick()
+check(ops() == "create,items", "Create queues the create, then the items chosen (bans on)")
+check(Desk:Store().list[1].tag == "PDN" and Desk:Store().list[2].items.bans == true, "with the tag cleaned and bans on")
+t = texts(manage)
+check(t:find("2 change(s) waiting for the companion.", 1, true) and t:find("Create the alliance Pacto do Norte", 1, true)
+  and t:find("They reach the other guilds on the next upload", 1, true), "the strip lists what waits for the companion")
+check(t:find("Waiting for the companion: Create the alliance Pacto do Norte.", 1, true) and not button(manage, "Create alliance"),
+  "the empty state says it waits, with no second Create")
+-- The site refuses it: the refusal stays, red, until dismissed (persistent-errors).
+inbox.allianceDesk = { replies = { { id = Desk:Store().list[1].id, op = "create", ok = false, reason = "already-in", at = NOW } } }
+Desk:Reconcile()
+parent.SelectSub("manage")
+t = texts(manage)
+check(t:find("Refused by guildos.me", 1, true) and t:find("Create the alliance Pacto do Norte: This guild is already in an alliance.", 1, true),
+  "a refusal shows with its reason")
+button(manage, "Dismiss").scripts.OnClick()
+parent.SelectSub("manage")
+check(not texts(manage):find("Refused by guildos.me", 1, true), "Dismiss clears it")
+Desk:Store().list = {}
+-- An invite named for this guild: accept or decline.
+inbox.allianceDesk = { invites = { { id = "inv1", alliance = "Pacto Norte", tag = "PDN", from = "Laminas", expiresAt = NOW + 86400 } } }
+parent.SelectSub("manage")
+t = texts(manage)
+check(t:find("Laminas invited this guild to the alliance Pacto Norte [PDN].", 1, true), "an invite names who and which alliance")
+button(manage, "Accept and join").scripts.OnClick()
+check(ops() == "accept" and Desk:Store().list[1].invite == "inv1", "Accept and join queues the accept of that invite")
+Desk:Store().list = {}
+parent.SelectSub("manage")
+button(manage, "Decline").scripts.OnClick()
+parent.SelectSub("manage")
+check(not texts(manage):find("Laminas invited", 1, true) and ops() == "", "Decline hides it here, nothing sent")
+-- A code from another guild.
+inbox.allianceDesk = nil
+button(manage, "I have a code").scripts.OnClick()
+parts.code:SetText("AB12CD34")
+button(manage, "Accept and join").scripts.OnClick()
+check(ops() == "accept" and Desk:Store().list[1].code == "AB12CD34", "a code is accepted by itself")
+Desk:Store().list = {}
+-- The site's alliance, this guild leading it.
+pact = { source = "link", tag = "NUCLEO", name = "Pacto do Sul", open = true, site = true, version = 2,
+         guilds = { ["Guilda A"] = {}, ["Guilda B"] = {} }, blocked = {} }
+GuildOS.db.allianceLinkSite = { line = "GOS=NUCLEO:Kx7Pq2Lm9Z", name = "Pacto do Sul", version = 2, leader = "Guilda A",
+  guilds = { { name = "Guilda A", self = true }, { name = "Guilda B" } },
+  items = { chat = true, room = true, raids = true, directory = true, crafters = true, candidates = true, bans = true, map = false } }
+parent.SelectSub("manage")
+t = texts(manage)
+check(t:find("Pacto do Sul [NUCLEO]", 1, true) and t:find("This guild leads the alliance.", 1, true)
+  and t:find("Guilda A", 1, true) and t:find("leading guild", 1, true) and t:find("your guild", 1, true),
+  "the alliance, its guilds and this guild's role")
+check(t:find("The alliance's items", 1, true) and button(manage, "Dissolve the alliance") and not button(manage, "Leave the alliance"),
+  "the leader gets the items and Dissolve, never Leave")
+check(t:find("(off for the whole alliance)", 1, true), "an item the leader turned off says so")
+local mapRow
+for _, row in ipairs(parts.shareRows) do if row.item == "map" then mapRow = row end end
+check(not mapRow.send.enabled and not mapRow.recv.enabled, "and its switches are locked")
+local bansRow
+for _, row in ipairs(parts.shareRows) do if row.item == "bans" then bansRow = row end end
+bansRow.send:Click()
+check(ops() == "share" and Desk:Store().list[1].share.bans.send == true, "a switch queues the whole share")
+bansRow.recv:Click()
+check(ops() == "share", "a second switch replaces the share still waiting")
+parent.SelectSub("manage")
+check(bansRow.send:GetChecked() and not bansRow.recv:GetChecked(), "the switches show the change that waits")
+Desk:Store().list = {}
+-- Invite by name; a code; the open invites with Cancel.
+parts.guild:SetText("Ordem da Aurora")
+button(manage, "Invite").scripts.OnClick()
+check(ops() == "invite" and Desk:Store().list[1].guild == "Ordem da Aurora", "Invite queues a named invite")
+Desk:Store().list = {}
+inbox.allianceDesk = { sent = { { id = "s1", guild = "Corvos", expiresAt = NOW + 3600 } },
+  replies = { } }
+parent.SelectSub("manage")
+check(texts(manage):find("Invites sent, waiting for an answer: Corvos", 1, true), "the open invites are listed")
+button(manage, "Cancel Corvos").scripts.OnClick()
+check(ops() == "revoke" and Desk:Store().list[1].invite == "s1", "Cancel queues the revoke of that invite")
+parent.SelectSub("manage")
+check(not texts(manage):find("Invites sent, waiting", 1, true), "and it leaves the list while it waits")
+Desk:Store().list = {}
+inbox.allianceDesk = nil
+-- Dissolve asks first, in a danger dialog.
+button(manage, "Dissolve the alliance").scripts.OnClick()
+local dlg = dialogs[#dialogs]
+check(dlg and dlg.which == "GUILDOS_ALLY_DISSOLVE" and dlg.arg == "Pacto do Sul", "Dissolve opens its danger dialog")
+check(GuildOS.Dialogs.GUILDOS_ALLY_DISSOLVE.danger and GuildOS.Dialogs.GUILDOS_ALLY_DISSOLVE.irreversible, "danger and irreversible")
+check(ops() == "", "nothing queued before the dialog's yes")
+GuildOS.Dialogs.GUILDOS_ALLY_DISSOLVE.OnAccept(nil, dlg.data)
+check(ops() == "dissolve", "its yes queues the dissolve")
+Desk:Store().list = {}
+-- Remove names the guild in its dialog.
+parts.who:SetText("Guilda B")
+button(manage, "Remove").scripts.OnClick()
+dlg = dialogs[#dialogs]
+check(dlg.which == "GUILDOS_ALLY_REMOVE" and dlg.arg == "Guilda B", "Remove asks first, naming the guild")
+GuildOS.Dialogs.GUILDOS_ALLY_REMOVE.OnAccept(nil, dlg.data)
+check(ops() == "remove" and Desk:Store().list[1].guild == "Guilda B", "and removes that guild on yes")
+Desk:Store().list = {}
+-- A member: Leave, and Take the lead once offered.
+GuildOS.db.allianceLinkSite.leader = "Guilda B"
+parent.SelectSub("manage")
+check(button(manage, "Leave the alliance") and not button(manage, "Dissolve the alliance") and not button(manage, "Take the lead"),
+  "a member gets Leave, no Dissolve, no Take the lead unoffered")
+GuildOS.db.allianceLinkSite.leadOffer = true
+parent.SelectSub("manage")
+check(texts(manage):find("The leading guild offered this guild the lead.", 1, true) and button(manage, "Take the lead"),
+  "an offer of the lead shows Take the lead")
+GuildOS.db.allianceLinkSite.leadOffer = nil
+-- Read-only for everyone else.
+gm = false
+parent.SelectSub("manage")
+t = texts(manage)
+check(t:find("Only the guild master changes the alliance from the game. What you see here is read-only.", 1, true)
+  and not button(manage, "Leave the alliance") and not t:find("Invite a guild", 1, true), "a member reads, with no buttons")
+check(not bansRow.send.enabled, "and the switches are locked")
+-- The chats' routes, each player's own.
+check(t:find("Where the chats show", 1, true) and button(manage, "Alliance chat: with /g"), "the alliance chat's route, with /g")
+button(manage, "Alliance chat: with /g").scripts.OnClick()
+check(Chat:Route("alliance") ~= "guild", "a click moves it on")
+Chat:SetRoute("alliance", "guild")
+GuildOS.db.allianceLinkSite = nil
+pact = nil
+gm = false
+
 -- ── 4. The rooms and what is gone ──────────────────────────────────────
 local rooms = read("UI/Rooms.lua")
-check(rooms:find('{ id = "alliance", label = L["Alliance"],     feature = "alliance", sub = "hall" }', 1, true),
-  "the Salão's Alliance opens the hall")
+check(rooms:find('{ id = "alliance", label = L["Alliance"],     feature = "alliance" }', 1, true),
+  "the Salão's Alliance opens the feature with its own sub-tabs")
+check(not rooms:find('{ id = "family",   label = L["Family"],       feature = "family" }', 1, true),
+  "the family is a sub-tab of the alliance now, not an entry of its own")
 local officersAt = rooms:find('{ id = "officers"', 1, true)
-local setupAt = rooms:find('feature = "alliance",    sub = "setup"', 1, true)
-check(officersAt and setupAt and setupAt > officersAt, "the Officers' Room's Alliance opens the setup")
+local manageAt = rooms:find('feature = "alliance",    sub = "manage"', 1, true)
+check(officersAt and manageAt and manageAt > officersAt, "the Officers' Room's Alliance is a shortcut to Manage")
 local panelSrc = read("UI/AlliancePanel.lua")
 for _, gone in ipairs({ "BuildManage", "BuildBulletin", "Claim ambassador", "Join code", "Found an alliance",
                         "PromoteAmbassadors", "RequestAllianceSlot", "ShowAllyCard" }) do

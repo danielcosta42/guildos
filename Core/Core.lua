@@ -472,7 +472,11 @@ end
 -- here, or of the exact shape `isShape` says) and is not `current`, the one in force. Of `prefix`'s names, the record
 -- keeps only what is still joined. How many it left.
 function GuildOS:LeaveForeignChannels(prefix, isShape, current)
-    current = type(current) == "string" and current:lower() or ""
+    -- `current` may also be a list of names: the channel in force and the one still listened on (specs/156 §4).
+    local keep = {}
+    for _, n in ipairs(type(current) == "table" and current or { current }) do
+        if type(n) == "string" then keep[n:lower()] = true end
+    end
     prefix = prefix:lower()
     local mine = self:HiddenChannels() or {}
     local joined, left = {}, 0
@@ -480,7 +484,7 @@ function GuildOS:LeaveForeignChannels(prefix, isShape, current)
         local name = ch.name
         local low = type(name) == "string" and name:lower()
         if low and low:sub(1, #prefix) == prefix then
-            if low ~= current and (mine[low] or isShape(name)) then
+            if not keep[low] and (mine[low] or isShape(name)) then
                 self.Compat.LeaveChannel(name)
                 mine[low] = nil
                 left = left + 1
@@ -490,7 +494,7 @@ function GuildOS:LeaveForeignChannels(prefix, isShape, current)
         end
     end
     for low in pairs(mine) do
-        if low:sub(1, #prefix) == prefix and not joined[low] and low ~= current then mine[low] = nil end
+        if low:sub(1, #prefix) == prefix and not joined[low] and not keep[low] then mine[low] = nil end
     end
     return left
 end
@@ -956,6 +960,10 @@ local MODULE_START = {
     { "AllianceLink" },
     -- The guild family (site spec 127): one community over a main guild and its branches, and their shared /g.
     { "Family" },
+    -- Every client carries the guild's /g to the alliance's and the family's channels (audit C1, #618).
+    { "ChatRelay" },
+    -- The alliance managed from the game, through the companion (guildos-web specs/156 §6, #617).
+    { "AllianceDesk" },
     -- The Family tab's health, log and test path (ADR-0048): after Family, whose handlers it chains.
     { "FamilyHealth", ui = "family" },
     { "GuildChat" },
