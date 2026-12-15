@@ -72,7 +72,7 @@ UI.ROOMS = {
         { id = "journal",      label = L["Journal"],      feature = "guild", sub = "journal", needs = "journal" },
         { id = "activity",     label = L["Activity"],     feature = "guild", sub = "activity" },
     } },
-    -- Nineteen entries: a side bar in groups instead of the row (`side`, UI/Window.lua).
+    -- Twenty entries: a side bar in groups instead of the row (`side`, UI/Window.lua).
     { id = "officers", label = L["Officers' Room"], officer = true, side = true, entries = {
         { id = "recruiting", label = L["Recruiting"],       feature = "recruitment", sub = "recruiting", group = L["Recruitment"] },
         { id = "scanner",    label = L["Scanner"],          feature = "recruitment", sub = "scanner",    group = L["Recruitment"] },
@@ -85,6 +85,7 @@ UI.ROOMS = {
         { id = "bulk",       label = L["Bulk actions"],     feature = "management",  sub = "bulk",       group = L["Members"] },
         { id = "presets",    label = L["Presets"],          feature = "management",  sub = "presets",    group = L["Members"] },
         { id = "remind",     label = L["Without GuildOS"],  feature = "management",  sub = "remind",     group = L["Members"] },
+        { id = "absences",   label = L["Absences"],         feature = "management",  sub = "absences",   group = L["Members"] },
         { id = "marks",      label = L["Notes and marks"],  feature = "management",  sub = "marks",      group = L["Members"] },
         -- Who lacks a real join date, an alt link, or has a note's date that is not the history's (manutencao-roster.md).
         { id = "audit",      label = L["Data audit"],       feature = "management",  sub = "audit",      group = L["Members"] },
@@ -103,6 +104,7 @@ UI.ROOMS = {
         { id = "profile",   label = L["Profile"],          feature = "settings", sub = "profile" },
         { id = "interface", label = L["Interface"],        feature = "settings", sub = "interface" },
         { id = "chat",      label = L["Chat and alerts"],  feature = "settings", sub = "chat" },
+        { id = "notifications", label = L["Notifications"], feature = "settings", sub = "notifications" },
         { id = "modules",   label = L["Modules"],          feature = "settings", sub = "modules" },
         { id = "rules",     label = L["Guild rules"],      feature = "settings", sub = "rules" },
         { id = "data",      label = L["Data and support"], feature = "settings", sub = "data" },

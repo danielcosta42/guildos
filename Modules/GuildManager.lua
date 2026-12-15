@@ -550,7 +550,9 @@ function GuildManager:GetInactiveMembers(days, countAlts, skipSafe)
         if not l.online and l.off and l.off >= days then
             local other = seen[l.key]
             local safe = MM and MM:IsSafe(l.key, noteOf(l.note), onotes and noteOf(l.onote) or nil) or false
-            if not (countAlts and other and other.days < days) and not (skipSafe and safe) then
+            -- Away on a declared absence (guildos-web#1400): not inactive, whatever the days say.
+            local away = GuildOS.Absences and GuildOS.Absences:IsAway(l.key) or false
+            if not away and not (countAlts and other and other.days < days) and not (skipSafe and safe) then
                 table.insert(result, {
                     index       = l.i,
                     key         = l.key,

@@ -623,7 +623,7 @@ check(scr["Ranks"] and scr["Ranks"].roomId == "officers" and scr["Raiders"] and 
 local screens = host.cards.screens
 local nRows = 0
 for _, row in ipairs(screens.rows) do if row.shown then nRows = nRows + 1 end end
-check(nRows == 6 and screens.more.shown and screens.more.text == string.format("%d more", #res.screens - 6),
+check(nRows == 6 and screens.more.shown and screens.more.text == string.format("%d more", #res.screens - 6 + (res.screens.more or 0)),
   "a group shows its top six and says how many more: " .. tostring(screens.more.text))
 local first = host.flat[1]
 check(first.result.kind == "member" and first.avatar.shown and not first.icon.shown, "a member's row has the avatar")
@@ -664,6 +664,20 @@ for _, r in ipairs(host.result.screens) do
   if r.roomId == "settings" and r.entry.sub == "chat" then chatSec = r end
 end
 check(inv and chatSec, "\"whisper\" finds the auto-invite card and the guild chat settings")
+-- Every popup switch lives on Settings > Notifications (#612): "popup" lands there, not on Profile.
+type_(f, "popup")
+local onNotif, onProfile = false, false
+for _, r in ipairs(host.result.screens) do
+  if r.roomId == "settings" and r.entry.sub == "notifications" then onNotif = true end
+  if r.roomId == "settings" and r.entry.sub == "profile" then onProfile = true end
+end
+check(onNotif and not onProfile, "\"popup\" finds Settings > Notifications, not Profile")
+type_(f, "battleground")
+local held
+for _, r in ipairs(host.result.screens) do
+  if r.roomId == "settings" and r.entry.sub == "notifications" then held = r end
+end
+check(held, "\"battleground\" finds the instance switches")
 type_(f, "font")
 check(host.result.screens[1] and host.result.screens[1].roomId == "settings" and host.result.screens[1].entry.sub == "interface",
   "\"font\" finds Settings > Interface")
@@ -796,6 +810,29 @@ check(f.shown and f.searchOpen and f.searchBox.text == "" and not f.searching an
   "/gos search opens it empty, focused")
 S:Show("velyra")
 check(f.searchBox.text == "velyra" and host.flat[1].result.name == "Velyra", "Search:Show fills an open strip")
+
+-- ── The key "Search in GuildOS" (Bindings.xml, GUILDOS_SEARCH) ─────────────
+f:Hide()
+GuildOS.Search:Focus()
+check(f.shown and f.searchOpen and f.searchRow.shown and f.searchBox.text == "" and f.searchBox:HasFocus(),
+  "the search key opens the window with the strip open, empty and focused")
+type_(f, "kael")
+f.searchBox:ClearFocus()
+GuildOS.Search:Focus()
+check(f.searchOpen and f.searchBox.text == "kael" and f.searching and f.searchBox:HasFocus(),
+  "pressed with the strip open, it keeps the query and gives the field the focus back")
+f:CloseSearch()
+f:Show()
+GuildOS.Search:Focus()
+check(f.searchOpen and f.searchBox:HasFocus(), "on an open window with no strip it opens the strip, focused")
+f:CloseSearch()
+do
+  local h = io.open(ADDON .. "/Bindings.xml"); local bindings = h:read("*a"); h:close()
+  check(bindings:find('<Binding name="GUILDOS_SEARCH" category="ADDONS">%s*GuildOS%.Search:Focus%(%)%s*</Binding>'),
+    "Bindings.xml carries the search key, in the AddOns category, with no default key")
+  check(BINDING_NAME_GUILDOS_SEARCH == "Search in GuildOS", "the search key is labelled")
+end
+S:Show("velyra")   -- the strip as the widths below expect it
 
 -- ── Widths: two columns from UI.SP.TWO_COLS, one below; the same strip ─────
 type_(f, "ra")

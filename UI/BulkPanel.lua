@@ -33,7 +33,15 @@ local NEXT_W = 220         -- the Next button
 
 GuildOS.Dialogs["GUILDOS_BULK_REMOVE"] = {
     text = "%s",
-    button1 = L["Start"],
+    -- The verb and how many (issue #596); a removal is the danger one.
+    button1 = function(data)
+        local n = data and data.shown and #data.shown or 0
+        local act = data and data.action or "remove"
+        return string.format((act == "promote" and L["Promote %d"]) or (act == "demote" and L["Demote %d"])
+            or L["Remove %d"], n)
+    end,
+    danger = function(data) return (data and data.action or "remove") == "remove" end,
+    irreversible = function(data) return (data and data.action or "remove") == "remove" end,
     button2 = L["Cancel"],
     -- Exactly the members the dialog listed, each still checked again before their click. Every action of the
     -- panel asks first, with who (ADR-0066): only that confirmed queue takes several a press on WoW: Forever.
@@ -332,6 +340,30 @@ function GuildOS:BuildBulkSub(panel)
     local startBtn = UI:CreateButton(card, L["Start"], 90, 24)
     UI:SetButtonVariant(startBtn, "primary")
     card:Actions({ previewBtn, startBtn })
+    -- Why Start did not start, under it (#597), until the next click; a queue through, its summary and, for a rank
+    -- change, the way back (ui-ux-pro-max `undo-support`): the same members the other way, one click each again.
+    local startResult = card:Status()
+    local UNDO = { promote = "demote", demote = "promote" }
+    local announced = setmetatable({}, { __mode = "k" })   -- the queues whose end was said
+    local function undo(act, keys)
+        local ok, why = BA:StartList(act, BA:ListFor(keys))
+        if ok then startResult:Clear() else startResult:Fail(BA:WhyText(why == "empty" and "listEmpty" or why)) end
+    end
+    local function sayDone(q, c)
+        if announced[q] then return end
+        announced[q] = true
+        local text = string.format(L["Bulk actions done: %d done, %d waiting for the roster, %d skipped."],
+            c.done, c.sent, c.skipped)
+        local back, keys = UNDO[q.action], {}
+        for _, it in ipairs(q.items or {}) do
+            if it.status == "done" and it.key then keys[#keys + 1] = it.key end
+        end
+        if back and #keys > 0 then
+            startResult:Ok(text, true, { L["Undo"], function() undo(back, keys) end })
+        else
+            startResult:Ok(text, true)
+        end
+    end
     previewBtn:SetScript("OnClick", function()
         preview, previewWhy = BA:Preview(rules(), action)
         refresh()
@@ -342,9 +374,10 @@ function GuildOS:BuildBulkSub(panel)
         local act = action
         local live, why = BA:Preview(rules(), act)
         if why or #live == 0 then
-            GuildOS:Print(BA:WhyText(why or "empty"))
+            startResult:Fail(BA:WhyText(why or "empty"))
             return
         end
+        startResult:Clear()
         local names = {}
         for i = 1, math.min(NAMES_SHOWN, #live) do names[i] = live[i].name end
         local list = table.concat(names, ", ")
@@ -477,6 +510,8 @@ function GuildOS:BuildBulkSub(panel)
             local c = BA:Counts()
             local item = BA:Focus()
             local pos, total = BA:Progress()
+            if not item and c.sent == 0 and c.unconfirmed == 0 then sayDone(q, c)
+            elseif startResult.act then startResult:Clear() end   -- another queue started: its Undo is gone
             queueFS:SetText(item and string.format(L["Next: %s (%s), %d of %d"], item.name, item.rankName or "?",
                     pos, total)
                 or string.format(L["Bulk actions done: %d done, %d waiting for the roster, %d skipped."],
@@ -524,7 +559,9 @@ function GuildOS:BuildBulkSub(panel)
             if not allowed then
                 summary:SetText(BA:WhyText("permission"))
             elseif preview then
-                summary:SetText(previewWhy and BA:WhyText(previewWhy) or string.format(L["%d member(s)"], #preview))
+                -- How many the rules pick of the whole guild, as the roster counts (#597).
+                summary:SetText(previewWhy and BA:WhyText(previewWhy)
+                    or UI:CountOf(#preview, GetNumGuildMembers() or 0, summary))
             else
                 summary:SetText("")
             end
@@ -536,6 +573,9 @@ function GuildOS:BuildBulkSub(panel)
 
     -- Only while it is on screen (memory audit): showing it refreshes it anyway.
     if BA then BA.uiRefresh = function() if panel:IsVisible() then refresh() end end end
-    if panel.HookScript then panel:HookScript("OnShow", function() dock() end) end
+    if panel.HookScript then
+        panel:HookScript("OnShow", function() dock() end)
+        panel:HookScript("OnHide", function() if startResult.act then startResult:Clear() end end)
+    end
     return refresh
 end

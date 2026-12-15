@@ -5,6 +5,9 @@
 --     it was heard, the versions its officers answered with (older ones marked) and their auto-invite;
 --   * Alerts: nearly full, no officer heard in N days, the target's auto-invite off (the thresholds below);
 --   * Family channel: joined, held, refused, addon messages OK or not; Rejoin; Test path and who answered;
+--   * Shared /g: per guild who is on the channel with Guild OS (ours against who is online, the missing named), the
+--     last /g heard of each (kept across sessions), why lines were not shown or delivered, our own /g's echo, and
+--     who runs a version that draws the shared /g in fewer chat addons (Family:Coverage, :Outdated, stats.drop);
 --   * Forwarded recruits: the log, sent / received / taken / invited / lost, when and by whom;
 --   * This character: the auto-invite, the forward's whisper (and its text where Family has one), the thresholds;
 --   * Family-wide routing: read-only, the site's; a guild master is told to change it on guildos.me.
@@ -144,6 +147,55 @@ local function channelText(ch, s)
     return table.concat(lines, "\n")
 end
 
+local DROP_LABEL = {
+    code = L["unknown guild"], hidden = L["hidden by you"], ignored = L["ignored player"], duplicate = L["duplicate"],
+    undrawn = L["no chat window shows /g"], throttled = L["server too busy"], lockdown = L["held by the game"],
+    unsent = L["not sent (one line a press)"],
+}
+
+-- The shared /g, as this client lives it (Modules/Family.lua): one paragraph a guild, then the counts that are not 0.
+local function sharedText(F)
+    local lines = {}
+    for _, row in ipairs(F:Coverage(F:OnlineRoster())) do
+        local head = clean(row.guild) .. (row.mine and soft(" (" .. L["us"] .. ")") or "")
+        local cov
+        if row.mine and row.online then
+            cov = string.format(L["%d online, %d on the channel"], row.online, row.onChannel)
+            if #row.missing > 0 then
+                local shown = {}
+                for i = 1, math.min(#row.missing, 12) do shown[i] = clean(row.missing[i]) end
+                cov = cov .. "\n" .. paint(C.warn, L["Not on the channel:"] .. " " .. table.concat(shown, ", ")
+                    .. (#row.missing > 12 and (" +" .. (#row.missing - 12)) or ""))
+            end
+        else
+            cov = string.format(L["%d on the channel"], row.onChannel)
+        end
+        local last = not row.mine and F:LastHeard(row.guild) or nil
+        local heard = row.mine and "" or ("\n" .. soft(last and string.format(L["Last /g heard: %s, from %s"],
+            GuildOS:TimeAgo(last.t), clean(last.who)) or L["No /g heard from this guild yet."]))
+        lines[#lines + 1] = head .. "\n" .. cov .. heard
+    end
+    local s = F.stats
+    local e = s.echo
+    lines[#lines + 1] = L["Your /g:"] .. " " .. string.format(L["sent %d, reached the channel %d, lost %d"], e.sent, e.confirmed, e.lost)
+        .. (F:OnePerPress() and ("\n" .. soft(L["Each /g goes to the family in one line (a second line did not get through)."])) or "")
+    local drops = {}
+    for _, k in ipairs(F.DROPS) do
+        local n = s.drop[k] or 0
+        if n > 0 then drops[#drops + 1] = DROP_LABEL[k] .. " " .. n end
+    end
+    lines[#lines + 1] = drops[1] and (L["Not shown or not delivered:"] .. " " .. table.concat(drops, " \194\183 "))
+        or soft(L["Every family /g heard was shown."])
+    local old = F:Outdated()
+    if #old > 0 then
+        local names = {}
+        for i = 1, math.min(#old, 12) do names[i] = clean(old[i].who) .. (old[i].v and (" " .. clean(old[i].v)) or "") end
+        lines[#lines + 1] = paint(C.warn, string.format(L["Older than %s (the shared /g may not show in their chat addon):"], F.OLD_VERSION)
+            .. " " .. table.concat(names, ", ") .. (#old > 12 and (" +" .. (#old - 12)) or ""))
+    end
+    return table.concat(lines, "\n\n")
+end
+
 local function pingText(p, routing)
     if not p then return soft(L["Sends a test to every family guild's officers and lists who answers within 10 seconds."]) end
     local by = {}
@@ -166,6 +218,8 @@ local function pingText(p, routing)
     if p.done then
         local s = FH():Source()
         lines[#lines + 1] = soft(string.format(L["Only clients on the same family key (v%d) can answer: a guild that never answers may hold another key version."], s.version or 0))
+        -- Heard is not reachable: another guild's officer answers only when its rank counts as the main's 0-1 there.
+        lines[#lines + 1] = soft(L["Officers of the other guilds answer only when their rank counts as the main guild's rank 0 or 1. An officer heard on the channel may not answer."])
     end
     if p.done and not any then
         lines[#lines + 1] = soft(FH():CanHear()
@@ -233,6 +287,9 @@ function GuildOS:CreateFamilyPanel(parent, _win)
     chanCard:Actions({ rejoinBtn, testBtn })
     local pingFS = textRow(chanCard, 12)
 
+    local sharedCard = board:Card(L["Shared /g"], { col = 2 })
+    local sharedFS = textRow(sharedCard, 12)
+
     local logCard = board:Card(L["Forwarded recruits"], { col = 1 })
     local logFS = textRow(logCard, 12)
 
@@ -275,6 +332,7 @@ function GuildOS:CreateFamilyPanel(parent, _win)
         chanFS:SetText(channelText(H:Channel(), H:Source()))
         local routing = H:Routing()
         pingFS:SetText(pingText(H:Ping(), routing))
+        sharedFS:SetText(sharedText(Fam()))
         logFS:SetText(logText(H:Log()))
         routeFS:SetText(routingText(routing, H:CanEdit()))
         testBtn:SetEnabled(Fam():CanForward())

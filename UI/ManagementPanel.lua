@@ -29,6 +29,8 @@ local SUBTABS = {
     { key = "bulk",     label = L["Bulk actions"] },
     -- Who has no GuildOS, and a reminder one member a click (issue #422): UI/RemindPanel.lua builds it.
     { key = "remind",   label = L["Without GuildOS"] },
+    -- Who declared an absence, and an officer's "End now" (guildos-web#1400): UI/AbsencesPanel.lua builds it.
+    { key = "absences", label = L["Absences"] },
     -- Join dates in the notes, the safe list, nicknames (issue #429): UI/MarksPanel.lua builds it.
     { key = "marks",    label = L["Notes and marks"] },
     -- Who lacks a join date or an alt link, or whose note's date is not the history's (UI/DataAuditPanel.lua).
@@ -961,6 +963,7 @@ local function BuildBanSub(panel)
     UI:SetButtonVariant(banBtn, "primary")
     banBtn:SetWidth(math.ceil(banBtn.label:GetStringWidth() or 60) + 24)
     formCard:Field(L["Temporary"] .. " (" .. L["days"] .. ")", daysBox, { w = 160, button = banBtn })
+    local banResult = formCard:Status()   -- the ban's result, under the button that made it (#597)
 
     local function doAdd()
         local n = strtrim(nameBox:GetText())
@@ -968,13 +971,15 @@ local function BuildBanSub(panel)
         local raw = strtrim(daysBox:GetText() or "")
         local d = tonumber(raw)
         if raw ~= "" and (not d or d < 0) then
-            GuildOS:Print(L["Enter a positive number of days for a temporary ban."])
+            banResult:Fail(L["Enter a positive number of days for a temporary ban."])
             return
         end
         if d and d > 0 then
-            GuildOS.BanList:Add(n, reasonBox:GetText(), d * 86400)
-        else
-            GuildOS.BanList:Add(n, reasonBox:GetText())
+            if GuildOS.BanList:Add(n, reasonBox:GetText(), d * 86400) then
+                banResult:Ok(L["Temp-banned "] .. n .. " (" .. d .. L[" days)"])
+            end
+        elseif GuildOS.BanList:Add(n, reasonBox:GetText()) then
+            banResult:Ok(L["Banned "] .. n)
         end
         nameBox:SetText(""); reasonBox:SetText(""); daysBox:SetText("")
         nameBox:ClearFocus(); reasonBox:ClearFocus(); daysBox:ClearFocus()
@@ -1194,8 +1199,9 @@ end
 ----------------------------------------------------------------------
 -- ENGAGEMENT sub-panel — recruitment activity per member (officer analytics).
 -- Thin renderer over RecruitEngagement:GetAggregate; no logic of consequence
--- lives here (Rule 10). "Joined" is confirmed direct-invite credit only, so a
--- member who merely posts in a channel shows effort (Posts) without joins.
+-- lives here (Rule 10). Posts and invites are what members running Guild OS
+-- report; Joined (this week) and Recruited (90 days) come from the game's guild
+-- log through the audit log, for every member, whoever made the invite.
 ----------------------------------------------------------------------
 -- Signed count for a trend delta ("+12" / "-3" / "0").
 local function signedDelta(n)
@@ -1206,28 +1212,39 @@ local SPARK_BARS   = 7    -- one bar per day
 local SPARK_BAR_W  = 7
 local SPARK_STEP   = 9    -- bar width + gap
 local SPARK_H      = 12   -- max bar height in px
+local NO_DATA      = "-"  -- a count nobody can know here: not a zero
 
--- Present a member's status from the two fields the data carries.
+-- Present a member's status from the fields the data carries. "Off rotation" is the member's own choice to
+-- stay out of the recruitment-post rotation: their invites and recruits still count.
 local function statusOf(r, now)
-    if not r.part then return L["Opted out"], C.textDim end
+    if r.reported == false then return L["No report"], C.textDim end
+    if not r.part then return L["Off rotation"], C.textDim end
     if r.last == 0 or (now - r.last) > 48 * 3600 then return L["Paused"], C.silver end
     return L["Active"], C.green
+end
+
+-- The guild's best recruiters as "Name 5, Name 3".
+local function topList(top)
+    local parts = {}
+    for _, t in ipairs(top or {}) do parts[#parts + 1] = t.name .. " " .. t.recruited end
+    return table.concat(parts, ", ")
 end
 
 local function BuildEngageSub(panel)
     local Forms = GuildOS.Forms
     local board = UI:CreateBoard(panel, { name = "GuildOSMgmtEngageBoard" })
     local card = board:Card(L["Recruitment engagement"], { fill = true })
-    -- The guild's totals lead the card in `text`, the trend under them softer with the week's invites as
-    -- bars beside it (#371).
+    -- The guild's recruits lead the card in `text`: this week against last week, and the best recruiters; then
+    -- the week's self-reported effort softer, with the recruits of each day as bars beside it (#371).
     local totalsFS = card:Note("", { ink = C.text, size = 12 })
+    local topFS = card:Note("", { gap = 2 })
     local trendRow = CreateFrame("Frame", nil, card)
     trendRow:SetSize(1, 14)
     card:Add(trendRow, { h = 14, wide = true, gap = 4 })
     local trendFS = UI:CreateText(trendRow, "", UI.SP.META, C.textDim.r, C.textDim.g, C.textDim.b)
     trendFS:SetPoint("LEFT", 0, 0)
 
-    -- Invite sparkline as texture bars (glyph blocks do not render in the skin fonts).
+    -- Recruits-per-day sparkline as texture bars (glyph blocks do not render in the skin fonts).
     -- One bar per day, oldest on the left, newest on the right; heights scaled
     -- to the busiest day. Anchored just right of the trend text.
     local sparkFrame = CreateFrame("Frame", nil, trendRow)
@@ -1243,11 +1260,16 @@ local function BuildEngageSub(panel)
         sparkBars[i] = tex
     end
 
-    -- The table: the member with their avatar, their status as a badge, the counts, the last report.
-    local COLS = { name = 30, status = 150, posts = 250, invites = 310, joined = 375, last = 440 }
+    -- The table: the member with their avatar, their status as a badge, the counts, the last activity.
+    local COLS = { name = 30, status = 140, posts = 240, invites = 290, joined = 345, recruited = 400, last = 475 }
     local header = Forms:TableHeader(card, {
         { L["Member"], COLS.name }, { L["Status"], COLS.status }, { L["Posts"], COLS.posts },
-        { L["Invites"], COLS.invites }, { L["Joined"], COLS.joined }, { L["Last"], COLS.last },
+        { L["Invites"], COLS.invites }, { L["Joined"], COLS.joined }, { L["Recruited"], COLS.recruited },
+        { L["Last"], COLS.last },
+    })
+    UI:AddTooltip(header, L["Recruitment engagement"], {
+        L["Posts and invites are self-reported by members running Guild OS; Joined (this week) and Recruited (90 days) come from the game's guild log."],
+        L["Off rotation: the member skips the recruitment-post rotation; their invites and recruits still count."],
     })
     card:Add(header, { h = 20, wide = true, gap = 10 })
 
@@ -1277,11 +1299,27 @@ local function BuildEngageSub(panel)
         row.invitesFS:SetPoint("LEFT", COLS.invites, 0)
         row.joinsFS = UI:CreateText(row, "", UI.SP.META, C.text.r, C.text.g, C.text.b)
         row.joinsFS:SetPoint("LEFT", COLS.joined, 0)
+        row.recruitedFS = UI:CreateText(row, "", UI.SP.META, C.text.r, C.text.g, C.text.b)
+        row.recruitedFS:SetPoint("LEFT", COLS.recruited, 0)
         row.lastFS = UI:CreateText(row, "", UI.SP.META, C.textDim.r, C.textDim.g, C.textDim.b)
         row.lastFS:SetPoint("LEFT", COLS.last, 0)
-        for _, fs in ipairs({ row.postsFS, row.invitesFS, row.joinsFS }) do GuildOS:ApplyFont(fs, 11, "tableNum") end
+        for _, fs in ipairs({ row.postsFS, row.invitesFS, row.joinsFS, row.recruitedFS }) do
+            GuildOS:ApplyFont(fs, 11, "tableNum")
+        end
         rowPool[idx] = row
         return row
+    end
+
+    -- A count in its column: green when there is something, dim at zero, a dash when it is not known here.
+    local function count(fs, n, known)
+        if not known then
+            fs:SetText(NO_DATA)
+            fs:SetTextColor(C.textDim.r, C.textDim.g, C.textDim.b)
+            return
+        end
+        local c = (n or 0) > 0 and C.green or C.textDim
+        fs:SetText(tostring(n or 0))
+        fs:SetTextColor(c.r, c.g, c.b)
     end
 
     local refresh
@@ -1290,22 +1328,33 @@ local function BuildEngageSub(panel)
         if not panel:IsVisible() then return end
 
         local agg = (GuildOS.RecruitEngagement and GuildOS.RecruitEngagement:GetAggregate())
-            or { rows = {}, totals = { posts7 = 0, invites7 = 0, joins7 = 0, conv = 0,
-                                       postsPrev = 0, invitesPrev = 0, joinsPrev = 0 } }
+            or { rows = {}, totals = { posts7 = 0, invites7 = 0, joins7 = 0, conv = 0, postsPrev = 0,
+                                       invitesPrev = 0, joinsPrev = 0, recruited = 0, top = {} } }
         local t = agg.totals
         local now = time()
+        local noLog = t.noLog and true or false
 
-        totalsFS:SetText(format(L["Guild: Posts %d  Invites %d  Joined %d  Conv %d%%"],
-            t.posts7, t.invites7, t.joins7, math.floor((t.conv or 0) * 100 + 0.5)))
+        if noLog then
+            totalsFS:SetText(L["Recruits: unknown on this client."])
+            topFS:SetText(L["This client cannot read the game's guild log, and no inviter has reached the audit log yet, so who recruited whom is not known here."])
+        else
+            totalsFS:SetText(format(L["Recruits this week %d, last week %d (%s); last 90 days %d"],
+                t.joins7 or 0, t.joinsPrev or 0, signedDelta((t.joins7 or 0) - (t.joinsPrev or 0)), t.recruited or 0))
+            if t.top and #t.top > 0 then
+                topFS:SetText(format(L["Top recruiters: %s"], topList(t.top)))
+            else
+                topFS:SetText(L["No recruit with a known inviter in the guild log yet."])
+            end
+        end
 
-        trendFS:SetText(format(L["vs last week: invites %s, joins %s"],
-            signedDelta(t.invites7 - t.invitesPrev), signedDelta(t.joins7 - t.joinsPrev)))
+        trendFS:SetText(format(L["This week: posts %d, invites %d (%s). Recruits/day:"],
+            t.posts7 or 0, t.invites7 or 0, signedDelta((t.invites7 or 0) - (t.invitesPrev or 0))))
 
-        -- Guild daily invites summed across members, drive the sparkline bars.
+        -- The guild's recruits of each day, summed across members, drive the sparkline bars.
         local gd = { 0, 0, 0, 0, 0, 0, 0 }
         for _, r in ipairs(agg.rows) do
-            local di = r.dailyInvites or {}
-            for i = 1, 7 do gd[i] = gd[i] + (di[i] or 0) end
+            local dj = r.dailyJoins or {}
+            for i = 1, 7 do gd[i] = gd[i] + (dj[i] or 0) end
         end
         local maxv = 0
         for i = 1, 7 do if gd[i] > maxv then maxv = gd[i] end end
@@ -1330,11 +1379,12 @@ local function BuildEngageSub(panel)
             row.statusFS:SetText(sText, (sColor == C.green and WOOD.ok) or (sColor == C.silver and WOOD.warn) or WOOD.paperSoft)
             if row.av.SetMember then row.av:SetMember(r.name, r.class, r.stale) end
 
-            row.postsFS:SetText(tostring(r.posts7))
-            row.invitesFS:SetText(tostring(r.invites7))
-            local jc = r.joins7 > 0 and C.green or C.textDim
-            row.joinsFS:SetText(tostring(r.joins7))
-            row.joinsFS:SetTextColor(jc.r, jc.g, jc.b)
+            local reported = r.reported ~= false
+            row.postsFS:SetText(reported and tostring(r.posts7 or 0) or NO_DATA)
+            row.invitesFS:SetText(tostring(r.invites7 or 0))
+            -- Without the guild log a zero is not a fact: only a self-reported join is shown.
+            count(row.joinsFS, r.joins7, not noLog or (r.joins7 or 0) > 0)
+            count(row.recruitedFS, r.recruited, not noLog or (r.recruited or 0) > 0)
             row.lastFS:SetText(GuildOS:TimeAgo(r.last))
 
             row:Show()
@@ -1410,6 +1460,8 @@ local function BuildPresetsSub(panel)
     local newBtn = UI:CreateButton(card, L["+ New"], 80, 24)
     newBtn:SetWidth(math.ceil(newBtn.label:GetStringWidth() or 40) + 24)
     card:Flow({ newBtn })
+    -- Apply's and Stop's result (#597), over the presets.
+    local presetResult = card:Status()
     local listHolder = card:Body(ROW_H * 4, { gap = 10 })
     local _, content = MakeScrollList(listHolder, "GuildOSMgmtPresetsScroll")
 
@@ -1607,9 +1659,10 @@ local function BuildPresetsSub(panel)
             applyBtn:SetPoint("TOPRIGHT", -8, cy)
             if busy then applyBtn:Disable() else applyBtn:Enable() end
             applyBtn:SetScript("OnClick", function()
-                if not GuildOS:IsOfficer() then GuildOS:Print(L["Officers only."]) return end
+                if not GuildOS:IsOfficer() then presetResult:Fail(L["Officers only."]) return end
                 local live = MP:GetMatches(preset)
-                if #live == 0 then GuildOS:Print(L["No members match this preset."]) return end
+                if #live == 0 then presetResult:Fail(L["No members match this preset."]) return end
+                presetResult:Clear()
                 GuildOS:ShowDialog("GUILDOS_MODPRESET_APPLY", presetApplyText(preset, live), nil,
                     { preset = preset, matches = live })
             end)
@@ -1665,7 +1718,7 @@ local function BuildPresetsSub(panel)
                 closeBtn:ClearAllPoints()
                 closeBtn:SetPoint("BOTTOMLEFT", 8, 7)
                 closeBtn:SetScript("OnClick", function() BA:Stop() end)
-                stopBtn:SetScript("OnClick", function() BA:Stop() GuildOS:Print(L["Bulk action stopped."]) end)
+                stopBtn:SetScript("OnClick", function() BA:Stop() presetResult:Say(L["Bulk action stopped."]) end)
                 local BN = GuildOS.BulkNext
                 if item then
                     local q = BA:Queue()
@@ -1804,6 +1857,7 @@ function GuildOS:CreateManagementPanel(parent, _mainFrame)
         presets  = BuildPresetsSub,
         bulk     = function(p) return GuildOS.BuildBulkSub and GuildOS:BuildBulkSub(p) end,
         remind   = function(p) return GuildOS.BuildRemindSub and GuildOS:BuildRemindSub(p) end,
+        absences = function(p) return GuildOS.BuildAbsencesSub and GuildOS:BuildAbsencesSub(p) end,
         marks    = function(p) return GuildOS.BuildMarksSub and GuildOS:BuildMarksSub(p) end,
         audit    = function(p) return GuildOS.BuildDataAuditSub and GuildOS:BuildDataAuditSub(p) end,
         former   = function(p) return GuildOS.BuildFormerMembersSub and GuildOS:BuildFormerMembersSub(p) end,

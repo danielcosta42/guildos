@@ -3,7 +3,8 @@
 -- ToggleDropDownMenu taints them (as StaticPopup did, #315). Runs the real Core/Compat.lua's ShowMenu and the four
 -- menus that use it (UI/RosterFrame.lua, UI/GuildFinder.lua, UI/RaiderPanel.lua, UI/JoinRequests.lua are read for
 -- the old calls) under a stub: with MenuUtil, no UIDropDownMenu call at all and the same lines as context-menu
--- elements; without it, the same lines through UIDropDownMenu as before.
+-- elements; without it, the same lines through the addon's own menu (UI:ShowContextMenu), and still no
+-- UIDropDownMenu call even where the client has it.
 --
 --   luajit -e 'ADDON="."' tools/menu-taint.lua
 --
@@ -32,7 +33,7 @@ function GuildOS:SafeCall(fn, ...) return pcall(fn, ...) end
 
 -- Only ShowMenu and the local it uses are taken from the file, so no other part of Compat needs the client.
 local src = assert(io.open(ADDON .. "/Core/Compat.lua")):read("*a")
-local a = src:find("local oldMenus = {}", 1, true)
+local a = src:find("local function checkedOf(e)", 1, true)
 local b = src:find("\nend\n", src:find("function Compat.ShowMenu", 1, true), true)
 check(a and b, "Core/Compat.lua has Compat.ShowMenu")
 local chunk = assert(loadstring("local Compat = GuildOS.Compat\n" .. src:sub(a, b + 4)))
@@ -84,24 +85,30 @@ check(elems[3].a2() == MenuResponse.Close, "a radio closes the menu")
 elems[5].a1()   -- Cancel: nothing happens, no error
 check(Compat.ShowMenu("GuildOSTestMenu", "cursor", draw) and owner == UIParent, "at the cursor its owner is UIParent")
 
--- 2. No Menu system: UIDropDownMenu as before, the same lines.
+-- 2. No Menu system: the addon's own menu, the same lines; the client's UIDropDownMenu is there and never called.
 MenuUtil, MenuResponse = nil, nil
 on = false
-check(Compat.ShowMenu("GuildOSTestMenu", btn, draw) == true and anchor == btn, "without MenuUtil the old menu opens under the button")
-check(#made == 1 and made[1].template == "UIDropDownMenuTemplate" and made[1].name == "GuildOSTestMenu", "its frame is made once")
-check(items[1].isTitle and items[1].notCheckable, "a title")
-check(items[2].notCheckable and items[2].func, "a button")
-check(items[3].checked == false and not items[3].isNotRadio, "a radio")
-check(items[4].checked == false and items[4].isNotRadio and items[4].keepShownOnClick, "a kept-open tick")
-check(items[5].notCheckable and items[5].func == nil, "Cancel")
-Compat.ShowMenu("GuildOSTestMenu", btn, draw)
-check(#made == 1, "and reused")
+local ctx
+GuildOS.UI = { ShowContextMenu = function(_, a2, gen, x, y)
+  ctx = { anchor = a2, x = x, y = y, entries = {} }
+  gen(function(e) ctx.entries[#ctx.entries + 1] = e end)
+  return true
+end }
+check(Compat.ShowMenu("GuildOSTestMenu", btn, draw) == true and ctx.anchor == btn, "without MenuUtil the addon's menu opens under the button")
+check(dd == 0 and #made == 0, "without MenuUtil still no UIDropDownMenu call and no template frame")
+check(#ctx.entries == 5 and ctx.entries[1].title and ctx.entries[2].func and ctx.entries[3].radio
+  and ctx.entries[4].keepOpen and ctx.entries[5].func == nil, "the same lines reach it")
+check(Compat.ShowMenu("GuildOSTestMenu", "cursor", draw, 3, -3) and ctx.anchor == "cursor" and ctx.x == 3 and ctx.y == -3,
+  "at the cursor with the caller's offset")
+GuildOS.UI.ShowContextMenu = function() error("boom") end
+check(Compat.ShowMenu("GuildOSTestMenu", btn, draw) == false, "a menu that errors is not taken as shown")
 
 -- 3. Neither: false, nothing made.
-UIDropDownMenu_Initialize = nil
-check(Compat.ShowMenu("GuildOSTestMenu", btn, draw) == false, "with no menu at all ShowMenu says so")
+GuildOS.UI = nil
+check(Compat.ShowMenu("GuildOSTestMenu", btn, draw) == false and dd == 0 and #made == 0,
+  "with no menu at all ShowMenu says so, and never falls back to UIDropDownMenu")
 
--- 4. The addon's files reach UIDropDownMenu only through Compat.ShowMenu.
+-- 4. The addon's files never reach UIDropDownMenu (tools/taint-guard.lua checks every file).
 local function lines(path)
   local f = io.open(ADDON .. "/" .. path)
   if not f then return "" end

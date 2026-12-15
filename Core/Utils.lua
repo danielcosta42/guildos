@@ -480,6 +480,54 @@ function GuildOS:WhisperTarget(name)
     return name
 end
 
+-- The one guildmate whose whole name starts with the first name `first` (lower-case), from the roster and the
+-- members' records, or nil when none or several have it.
+local function onlyWholeNameOf(first)
+    local found
+    local function consider(name)
+        if type(name) ~= "string" then return true end
+        name = name:match("^([^-]+)") or name
+        local low = name:lower()
+        if not low:find(" ", 1, true) or low:match("^%S+") ~= first then return true end
+        if found and found:lower() ~= low then return false end
+        found = name
+        return true
+    end
+    for i = 1, (GetNumGuildMembers and GetGuildRosterInfo and GetNumGuildMembers()) or 0 do
+        if not consider((GetGuildRosterInfo(i))) then return nil end
+    end
+    for key, m in pairs(GuildOS.db and GuildOS.db.members or {}) do
+        local name = type(m) == "table" and type(m.name) == "string" and m.name or key
+        if not consider(name) then return nil end
+    end
+    return found
+end
+
+-- The name to whisper somebody by, before WhisperTarget: WoW: Forever's whole "First Surname", never the first
+-- name alone, which /w reads as a first name and takes the message's first word for the surname ("No player named
+-- 'Ana Can'"). `key`, when given, is a guildmate's member key: their record's name, else the key's, and a first
+-- name alone (a record filed before 2.9.6 under it) is the roster's one member of that first name. Nil when only a
+-- first name is known and the roster does not single them out: a surname is never guessed. Elsewhere the name as
+-- given, else the key.
+function GuildOS:WhisperName(name, key)
+    if type(name) ~= "string" or name == "" then name = nil end
+    if type(key) ~= "string" or key == "" then key = nil end
+    if not hasSurnames() then return name or key end
+    local m = key and self.db and self.db.members and self.db.members[key]
+    local candidates = { type(m) == "table" and m.name or nil, name, key and key:match("^([^-]+)") }
+    local first
+    for i = 1, 3 do
+        local c = candidates[i]
+        if type(c) == "string" and c ~= "" then
+            c = self:SenderName(c)
+            if c:find(" ", 1, true) then return c end
+            first = first or c
+        end
+    end
+    if not (first and key) then return nil end
+    return onlyWholeNameOf(first:lower())
+end
+
 -- Two versions as major.minor.patch, numbers compared: -1 if a < b, 0 if equal, 1 if a > b. A missing part is 0.
 local function versionParts(v)
     local maj, min, pat = strsplit(".", v or "0")
@@ -1640,10 +1688,12 @@ end
 -- One popup at a time, never in combat (audit B21, and the maintainer's "nothing drawn over the screen opens
 -- in combat"). Every window an event or the login opens goes through GuildOS:ShowWhenClear: it shows now when
 -- the player is out of combat and nothing else from the queue is on screen, else it waits. In combat the queue
--- waits for PLAYER_REGEN_ENABLED. The next one shows when the previous closes (fn returned its frame), or after
--- POPUP_GAP seconds when fn returned none, and at most POPUP_HOLD seconds after it opened, so a window left open
--- never holds the rest for good. Login popups carry an `order` and go in it (the raid prompt, which cannot wait,
--- then onboarding, the founding letter, the digest); the others queue behind them in the order they came.
+-- waits for PLAYER_REGEN_ENABLED; inside a dungeon, raid or battleground it holds them (but the raid start
+-- prompt) until the player is out (#612, a switch per character). The next one shows when the previous closes
+-- (fn returned its frame), or after POPUP_GAP seconds when fn returned none, and at most POPUP_HOLD seconds after
+-- it opened, so a window left open never holds the rest for good. Login popups carry an `order` and go in it (the
+-- raid prompt, which cannot wait, then onboarding, the founding letter, the digest); the others queue behind them
+-- in the order they came.
 -- Session only, nothing stored.
 ----------------------------------------------------------------------
 local POPUP_GAP = 2        -- seconds between two popups when the first gave no frame to watch
@@ -1676,11 +1726,46 @@ local function popupWaitCombat()
     f:SetScript("OnEvent", function() GuildOS:SafeCall(GuildOS._PumpPopups, GuildOS) end)
 end
 
--- Shows the next queued popup when nothing else is up and the player is out of combat.
+-- Inside a dungeon, raid or battleground (#612) the queue holds every popup but these, and shows them in order once
+-- the player is out: the raid start prompt is the raid leader's, asked for the raid they are in.
+GuildOS.POPUP_IN_INSTANCE = { raidprompt = true }
+-- The instance kinds that hold the queue: dungeon, raid, battleground, arena, scenario.
+local HOLD_KINDS = { party = true, raid = true, pvp = true, arena = true, scenario = true }
+
+-- Leaving an instance is a loading screen (PLAYER_ENTERING_WORLD) or a zone change: the queue looks again then.
+local function popupWaitInstance()
+    if popupQueue.instanceFrame then return end
+    local f = CreateFrame("Frame")
+    popupQueue.instanceFrame = f
+    f:RegisterEvent("PLAYER_ENTERING_WORLD")
+    f:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+    f:SetScript("OnEvent", function() GuildOS:SafeCall(GuildOS._PumpPopups, GuildOS) end)
+end
+
+--- Whether the queue holds popups now: the switch is on and the player is in a dungeon, raid, battleground, arena or
+--- scenario (a secret answer counts as inside, Compat.InstanceState).
+function GuildOS:PopupsHeldNow()
+    if not self:InstanceQuietOn() then return false end
+    local inside, kind = false, nil
+    if self.Compat and self.Compat.InstanceState then inside, kind = self.Compat.InstanceState() end
+    if not inside then return false end
+    return kind == nil or HOLD_KINDS[kind] == true
+end
+
+-- Shows the next queued popup when nothing else is up and the player is out of combat. Inside an instance the
+-- next one that may open there goes first; the rest keep their places.
 function GuildOS:_PumpPopups()
     if popupQueue.current or #popupQueue.items == 0 then return end
     if self:InCombat() then return popupWaitCombat() end
-    local item = table.remove(popupQueue.items, 1)
+    local at = 1
+    if self:PopupsHeldNow() then
+        at = nil
+        for i, it in ipairs(popupQueue.items) do
+            if self.POPUP_IN_INSTANCE[it.key] then at = i; break end
+        end
+        if not at then return popupWaitInstance() end
+    end
+    local item = table.remove(popupQueue.items, at)
     local token = {}
     popupQueue.current, popupQueue.currentKey = token, item.key
     local ok, frame = pcall(item.fn)
@@ -1819,9 +1904,28 @@ end
 --- Whether the recruitment popup holds back now: the switch is on and the player is inside an instance (a secret
 --- answer counts as inside, Compat.InstanceState).
 function GuildOS:RecruitPopupQuietNow()
+    -- Every popup held inside (#612): the recruitment one is quiet there too, whatever its own switch says.
+    if self.PopupsHeldNow and self:PopupsHeldNow() then return true end
     if not self:RecruitQuietInInstances() then return false end
     local inside = self.Compat.InstanceState and self.Compat.InstanceState()
     return inside == true
+end
+
+--- Whether this character's popups wait while it is inside a dungeon, raid or battleground (#612). One switch per
+--- character, kept with the popup switches (db.settings.popups[playerKey].instanceQuiet), on unless turned off.
+function GuildOS:InstanceQuietOn()
+    local mine = popupPrefs(false)
+    if mine and mine.instanceQuiet ~= nil then return mine.instanceQuiet ~= false end
+    return true
+end
+
+--- Turns it on or off for this character; off, what waited opens now. Whether the switch was kept.
+function GuildOS:SetInstanceQuietOn(on)
+    local mine = popupPrefs(true)
+    if not mine then return false end
+    mine.instanceQuiet = on and true or false
+    if not on then self:_PumpPopups() end
+    return true
 end
 
 --- The kind's name, for the command and the settings.
@@ -2160,7 +2264,7 @@ function GuildOS:AskDeleteGuildDB(key, after)
     if self:IsProtectedGuildDB(key) or not GuildOS.IsGuildDBKey(key, GuildOSDB and GuildOSDB[key]) then return false end
     GuildOS.Dialogs["GUILDOS_DELETE_GUILD_DB"] = GuildOS.Dialogs["GUILDOS_DELETE_GUILD_DB"] or {
         text = L["Delete every GuildOS record of %s on this account? This cannot be undone."],
-        button1 = L["Delete"], button2 = L["Cancel"],
+        button1 = L["Delete"], button2 = L["Cancel"], danger = true,
         OnAccept = function(dialog)
             local d = dialog and dialog.data
             if d and GuildOS:DeleteGuildDB(d.key) then
