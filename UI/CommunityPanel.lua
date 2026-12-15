@@ -574,22 +574,9 @@ local function drawPolls(card, y, w, p, myKey)
     return y + 22
 end
 
--- A pinned note (as the Salão's board): cream, a red pin, the notice in the reading face, who and until under it,
--- and an officer's "Remove" link.
+-- A pinned note (UI:PinnedNote, the same one the Salão's board draws), with an officer's "Remove" link.
 local function pinnedNote(board)
-    local n = CreateFrame("Frame", nil, board)
-    local shade = GuildOS.Style:Nine(n, "shadow", 12, "BACKGROUND", 0, { -6, -5, -8, -10 })
-    shade:SetRGBA(0, 0, 0, 0.25)
-    local fill = GuildOS.Style:Nine(n, "card", 3, "BACKGROUND", 1)
-    fill:SetColor(C.paperLight)
-    n.pin = GuildOS.Style:Texture(n, "orb", "OVERLAY", 1)
-    n.pin:SetSize(11, 11)
-    n.pin:SetPoint("CENTER", n, "TOP", 0, 0)
-    n.pin:SetVertexColor(0.85, 0.2, 0.15, 1)
-    n.text = text(n, 13, C.paperInk, "reading", true)
-    n.text:SetPoint("TOPLEFT", 10, -12)
-    n.meta = text(n, 11, C.paperSoft, nil, true)
-    n.meta:SetPoint("TOPLEFT", n.text, "BOTTOMLEFT", 0, -6)
+    local n = UI:PinnedNote(board)
     if GuildOS:IsOfficer() then
         n.del = UI:SetButtonVariant(UI:CreateButton(n, L["Remove"], 50, 16), "ghost")
         n.del:SetWidth(math.ceil(n.del.label:GetStringWidth()) + 4)
@@ -622,16 +609,13 @@ local function BuildBulletinSub(panel)
             local col = (i - 1) % perRow
             if col == 0 and i > 1 then y = y + rowH + NOTE_GAP + 4; rowH = 0 end
             n.id = m.id
-            n.text:SetWidth(noteW - 20)
-            n.text:SetText(m.text or "")
-            n.meta:SetWidth(noteW - 20 - (n.del and (n.del:GetWidth() + 4) or 0))
-            n.meta:SetText(GuildOS.Bulletin.MetaText(m))
-            local h = 12 + (n.text:GetStringHeight() or 14) + 6 + (n.meta:GetStringHeight() or 12) + 10
+            local h = UI:FitPinnedNote(n, noteW, m.text, GuildOS.Bulletin.MetaText(m), nil,
+                n.del and (n.del:GetWidth() + 4) or 0)
             if n.del then h = h + 4 end
+            n.fit = h
             rowH = math.max(rowH, h)
             n:ClearAllPoints()
             n:SetPoint("TOPLEFT", PAD + col * (noteW + NOTE_GAP), -y)
-            n:SetWidth(noteW)
             n:Show()
         end
         -- Every note of a row as tall as its tallest.
@@ -641,8 +625,7 @@ local function BuildBulletinSub(panel)
                 local tall = 0
                 for j = first, i do
                     local n = board.notes[j]
-                    tall = math.max(tall, 12 + (n.text:GetStringHeight() or 14) + 6 + (n.meta:GetStringHeight() or 12) + 10
-                        + (n.del and 4 or 0))
+                    tall = math.max(tall, n.fit or 0)
                 end
                 for j = first, i do board.notes[j]:SetHeight(tall) end
                 first = i + 1

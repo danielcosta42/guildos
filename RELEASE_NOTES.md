@@ -1,4 +1,4 @@
-## [2.16.6] - 2026-12-10
+## [2.16.14] - 2026-12-15
 
-### Other
-- Forever boss kills now record which items dropped, so the GuildOS site can show drop rates on each boss page.
+### Fixed
+- The Hall's Notice board shows each notice as a pinned note, like the Notices tab: who posted it and when, and no more text cut at the bottom.

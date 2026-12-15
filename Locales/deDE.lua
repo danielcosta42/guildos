@@ -4046,7 +4046,7 @@ L["%s is approved. Queue their promotion in Bulk actions?"] = "%s ist angenommen
 L["Queue promotion"] = "Beförderung einreihen"
 L["Kept on this client only: this game has no officer channel to share it with the other officers."] = "Nur auf diesem Client gespeichert: Dieses Spiel hat keinen Offizierskanal, um es mit den anderen Offizieren zu teilen."
 L["trial"] = "Probe"
-L["They go to the Bulk actions queue: one click of Next each, the safe list and your rank's limits kept."] = "Sie kommen in die Warteschlange der Sammelaktionen: je ein Klick auf Weiter, Schutzliste und Grenzen deines Rangs bleiben."
+L["They run right here, on this screen: one click of Next each, the safe list and your rank's limits kept."] = "Sie laufen direkt hier, auf diesem Bildschirm: ein Klick auf Weiter pro Mitglied, Schutzliste und die Grenzen deines Rangs bleiben gewahrt."
 
 -- Master looter safety (#448, L1-L12)
 L["%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."] = "%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."
@@ -5568,3 +5568,11 @@ L["Spike recorder on for this session: type /gos debug spikes again to see Guild
 L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "Die langsamsten Aufrufe von GuildOS seit Start des Rekorders (ms, was, vor Sekunden):"
 L["Nothing over 1 ms yet."] = "Noch nichts über 1 ms."
 L["Last logout or /reload: the companion export took %.0f ms."] = "Letztes Ausloggen oder /reload: der Companion-Export brauchte %.0f ms."
+L["Keep recruitment quiet in dungeons, raids and battlegrounds"] = "Rekrutierung in Dungeons, Schlachtzügen und Schlachtfeldern stumm halten"
+L["No recruitment popup while you are inside an instance. It comes back once you are out."] = "Kein Rekrutierungs-Popup, solange du in einer Instanz bist. Es kommt zurück, sobald du draußen bist."
+
+-- Data/GroupActivities.lua (Forever: Blackrock Spire's wings)
+L["Lower Blackrock Spire"] = "Untere Schwarzfelsspitze"
+L["LBRS"] = "UBS"
+L["Upper Blackrock Spire"] = "Obere Schwarzfelsspitze"
+L["UBRS"] = "OBS"
