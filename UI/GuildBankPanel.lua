@@ -1153,7 +1153,15 @@ local function buildLedger(p)
         GuildOS:ApplyFont(row.tax, 11, "tableNum")
         row:SetScript("OnEnter", function(self)
             self.hl:Show()
-            if self.data and self.data.id then showItemTooltip(self, self.data.id) end
+            if self.data and self.data.id then
+                showItemTooltip(self, self.data.id)
+                -- Which price the tax counted this line at (#555), under the item.
+                if self.taxSrc then
+                    GameTooltip:AddLine(self.taxSrc == "a" and L["Bank tax: priced at the auction price"]
+                        or L["Bank tax: priced at the vendor price"], C.paperSoft.r, C.paperSoft.g, C.paperSoft.b)
+                    GameTooltip:Show()
+                end
+            end
         end)
         row:SetScript("OnClick", function(self)
             if self.data and self.data.id and IsShiftKeyDown() then linkToChat(self.data.id) end
@@ -1191,7 +1199,9 @@ local function buildLedger(p)
             row.qty:SetText(tostring(e.c or ""))
             row.tab:SetText(e.ty == "m" and e.t2 and string.format("%d→%d", e.k, e.t2) or tostring(e.k))
         end
-        local tax = st.taxOn and B:LineTax(e) or nil
+        local tax, src
+        if st.taxOn then tax, src = B:LineTax(e) end
+        row.taxSrc = tax and tax > 0 and src or nil
         row.tax:SetText(tax and (tax > 0 and paperMoney(tax) or "—") or "")
     end, "L")
     cols.onLayout = function() list:Update() end

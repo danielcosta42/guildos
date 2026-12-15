@@ -1188,7 +1188,29 @@ PAGES.rules = function(F, isOfficer)
                 return B:TaxRate() > 0 and B:TaxRate() or L["Off"]
             end, { numeric = true })
         end
-        F:Note(L["Each item taken out owes the guild this share of its auction price (or vendor price). A gold deposit pays it back. Empty or 0: off."])
+        -- Where an item's value comes from (#555): the Guild Master picks, everybody reads it.
+        local SRC_LABEL = { auto = L["Auction, else vendor"], auction = L["Auction only"], vendor = L["Vendor only"] }
+        if GuildOS.Compat.IsGuildLeader() and B.SetTaxSource then
+            local btns
+            local list = {}
+            for _, key in ipairs(B.TAX_SOURCES) do
+                list[#list + 1] = { SRC_LABEL[key], function()
+                    B:SetTaxSource(key)
+                    F:Refresh()
+                end, w = 150 }
+            end
+            F:Value(L["Price each item at:"], function() return "" end)
+            btns = F:Buttons(list, { gap = 4 })
+            F:Sync(function()
+                local on = B:TaxSource()
+                for i, key in ipairs(B.TAX_SOURCES) do
+                    if btns[i] and UI.SetSelected then UI:SetSelected(btns[i], key == on) end
+                end
+            end)
+        elseif B.TaxSource then
+            F:Value(L["Price each item at:"], function() return SRC_LABEL[B:TaxSource()] end)
+        end
+        F:Note(L["Each item taken out owes the guild this share of its value: the auction price from Auctionator or TSM, or the vendor price, as chosen above. A value is fixed when the item is taken out. A gold deposit pays it back. Empty or 0: off."])
     end
 
     -- !note (issue #59): members set their public note by typing !note in guild chat, and a client that
