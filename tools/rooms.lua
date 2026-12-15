@@ -47,8 +47,8 @@ for _, id in ipairs(UI.featureOrder) do
   if def.tab and not UI:RoomOf(id) then lost[#lost + 1] = id end
 end
 check(#lost == 0, "every tab feature lands in a room: " .. table.concat(lost, ","))
-check(ids(UI:VisibleRooms()) == "salao,raids,members,loot,workshop,chronicle,officers",
-  "an officer on WoW: Forever sees the seven rooms, in order: " .. ids(UI:VisibleRooms()))
+check(ids(UI:VisibleRooms()) == "salao,groups,raids,members,loot,workshop,chronicle,officers",
+  "an officer on WoW: Forever sees the eight rooms, in order, Groups second (#599): " .. ids(UI:VisibleRooms()))
 for _, r in ipairs(UI:VisibleRooms()) do check(not r.gear, "the gear's room is never on the bar") end
 
 -- ── 2. Deep links ──────────────────────────────────────────────────────
@@ -93,8 +93,8 @@ absent.veil = true
 check(not ids(UI:RoomEntries("salao")):find("veil", 1, true), "no Winter Veil event: no Secret Santa entry")
 absent.veil = nil
 check(ids(UI:RoomEntries("salao")):find("veil", 1, true), "an event on: Secret Santa is a Salão entry")
-local saved = UI:RoomDefault("raids", "groups")
-check(saved.id == "groups", "a room opens on the entry it was left on")
+local saved = UI:RoomDefault("raids", "raidtools")
+check(saved.id == "raidtools", "a room opens on the entry it was left on")
 check(UI:RoomDefault("raids", "gone").id == "tonight", "else on its first, Tonight (#604)")
 -- Tonight (specs/tonight, #604): Raids' first entry, and Core Sign-up is its button, no longer an entry.
 local raidEntries = UI:RoomEntries("raids", true)
@@ -117,11 +117,125 @@ check(ids(UI:RoomEntries("salao")):find("x:extra", 1, true), "listed after the S
 
 -- ── 6. An entry the window built no panel for ──────────────────────────
 function UI:HasPanel(id) return id ~= "groups" end
-check(ids(UI:RoomEntries("raids")) == "tonight,calendar,sessions,raiders,cores,audit,raidtools", "an entry with no panel is not offered: " .. ids(UI:RoomEntries("raids")))
-check(UI:RoomDefault("raids", "groups").id == "tonight", "nor opened, even when it was saved")
+check(ids(UI:RoomEntries("groups")) == "", "an entry with no panel is not offered: " .. ids(UI:RoomEntries("groups")))
+check(UI:RoomDefault("groups", "dungeon") == nil and not UI:RoomAllowed("groups"), "nor opened, even when it was saved")
 function UI:HasPanel(id) return id == "groups" end
 check(not UI:RoomAllowed("members"), "a room whose entries have no panel is not drawn")
 UI.HasPanel = nil
+
+-- ── 7. The rooms reorganized (#599) ────────────────────────────────────
+-- E: Groups is a room of its own, its filters the entries; Raids no longer lists it.
+check(not ids(UI:RoomEntries("raids", true)):find("groups", 1, true), "Raids no longer lists Groups")
+check(ids(UI:RoomEntries("groups")) == "active,dungeon,raid,other", "the Groups room: All, Dungeons, Raids, Quests and more")
+officer = false
+check(ids(UI:VisibleRooms()):find("groups", 1, true) and UI:RoomAllowed("groups"), "a member has the Groups room")
+officer = true
+room, entry = UI:RoomOf("groups")
+check(room.id == "groups" and entry.id == "active", "/gos open groups and the Salão's Groups now land on All")
+room, entry = UI:RoomOf("groups", "active")
+check(room.id == "groups" and entry.id == "active", "/gos avail too")
+room, entry = UI:RoomOf("groups", "raid")
+check(room.id == "groups" and entry.id == "raid", "a category deep link marks its entry")
+
+-- A: every function of the minimap menu has a room entry, so the window's search finds it and a hidden minimap
+-- button loses nothing. The menu's own items are read from UI/Minimap.lua's source: each GuildOS:Method it calls,
+-- or each window it opens.
+do
+  local fh = io.open(ADDON .. "/UI/Minimap.lua", "rb")
+  local src = fh:read("*a")
+  fh:close()
+  local body = src:match("function GuildOS:MinimapMenuItems%(%)(.-)\nend\n")
+  check(body ~= nil, "the minimap menu's source is read")
+  GuildOS.JoinRequests = {}
+  local called = {}
+  function GuildOS:ToggleGuildMap() called.map = true end
+  function GuildOS:TogglePugInspector() called.pug = true end
+  function GuildOS:ShowJoinRequests() called.requests = true end
+  local actions = {}
+  for _, r in ipairs(UI.ROOMS) do
+    for _, e in ipairs(UI:RoomEntries(r.id)) do if e.run then actions[#actions + 1] = r.id .. "." .. e.id; e.run() end end
+  end
+  for method in (body or ""):gmatch("GuildOS:(%u%a+)%(%)") do
+    if method:find("^Toggle") or method:find("^Show") then
+      check(called[({ ToggleGuildMap = "map", TogglePugInspector = "pug", ShowJoinRequests = "requests" })[method] or "?"],
+        "the minimap menu's " .. method .. " is a room entry")
+    end
+  end
+  for feature in (body or ""):gmatch("OpenWindow%(\"(%a+)\"") do
+    check(UI:RoomOf(feature) ~= nil, "the minimap menu's window " .. feature .. " is in a room")
+  end
+  check(table.concat(actions, ",") == "members.map,members.pug,officers.requests",
+    "the actions (Core Sign-up is Tonight's button, #604): the Guild Map, the pug inspector, the join requests: " .. table.concat(actions, ","))
+  check(ids(UI:RoomEntries("members")) == "roster,map,pug", "Members: the list, the Guild Map, Do I know this pug?")
+  check(UI:RoomEntries("members")[1].label == "List", "the roster's entry is the List")
+  check(UI:RoomEntries("officers")[1].id == "requests" and UI:RoomEntries("officers")[1].group == "Recruitment",
+    "Join requests first in the Officers' Room's Recruitment")
+  -- An action is never where a room opens, nor a room of its own.
+  check(UI:RoomDefault("officers").id == "recruiting", "the Officers' Room opens on Recruiting, not the join requests")
+  check(UI:RoomDefault("officers", "requests").id == "recruiting", "even when the join requests were last clicked")
+  check(UI:RoomOf("recruitment").id == "officers" and select(2, UI:RoomOf("recruitment")).id == "recruiting",
+    "a deep link to Recruitment never lands on the action")
+  officer = false
+  check(not ids(UI:RoomEntries("officers")):find("requests", 1, true) and not UI:RoomAllowed("officers"),
+    "the join requests are an officer's")
+  officer = true
+  GuildOS.JoinRequests = nil
+  check(not ids(UI:RoomEntries("officers")):find("requests", 1, true), "no join requests module: no entry")
+  disabled.roster = true
+  check(not UI:RoomAllowed("members"), "the roster off: the Guild Map and the pug inspector alone are no room")
+  disabled.roster = nil
+end
+
+-- C: the long rooms read in groups.
+local function heads(id)
+  local out, last = {}, nil
+  for _, e in ipairs(UI:RoomEntries(id, true)) do
+    if e.group ~= last then out[#out + 1] = tostring(e.group); last = e.group end
+  end
+  return table.concat(out, ",")
+end
+local function inGroup(id, g)
+  local out = {}
+  for _, e in ipairs(UI:RoomEntries(id, true)) do if e.group == g then out[#out + 1] = e.id end end
+  return table.concat(out, ",")
+end
+check(UI:RoomById("workshop").side and heads("workshop") == "Crafts,Bank", "the Workshop has a side bar: Crafts, Bank")
+check(inGroup("workshop", "Crafts") == "crafts,realm", "Crafts: the crafts and the realm's search")
+check(inGroup("workshop", "Bank") == "bank,tabs,ledger,needs,requests,cleanup", "Bank: the bank's six")
+check(heads("officers") == "Recruitment,Members,Maintenance,Moderation,Guild",
+  "the Officers' Room: Recruitment, Members, Maintenance, Moderation, Guild: " .. heads("officers"))
+check(inGroup("officers", "Members") == "suggest,ranks,inactive,remind,absences,marks", "Members: the care of the members")
+check(inGroup("officers", "Maintenance") == "bulk,presets,audit,former", "Maintenance: the rare clean-up")
+check(UI:SideFolded("officers", "Maintenance") and UI:SideFolded("officers", "Guild") and not UI:SideFolded("officers", "Members")
+  and not UI:SideFolded("workshop", "Bank"), "Maintenance and Guild start folded, the rest open")
+
+-- ── 8. An entry switched off stays, dimmed (ui-ux-pro-max empty-nav-state, #599) ─────────────────
+do
+  local function nav(id)
+    local list, off = UI:RoomNav(id)
+    local out = {}
+    for _, e in ipairs(list) do out[#out + 1] = e.id .. (off[e] and "~" or "") end
+    return table.concat(out, ",")
+  end
+  check(nav("workshop") == "crafts,realm,bank,tabs,ledger,needs,requests", "all on: the Workshop as it is, none dimmed: " .. nav("workshop"))
+  disabled.bank = true
+  check(nav("workshop") == "crafts,realm,bank~,tabs~,ledger~,needs~,requests~",
+    "the bank switched off: its entries stay, dimmed: " .. nav("workshop"))
+  check(not UI:EntryAllowed(UI:RoomEntries("workshop", true)[3]) and UI:EntryOff(UI:RoomEntries("workshop", true)[3]),
+    "a dimmed entry does not open")
+  check(ids(UI:RoomEntries("workshop")) == "crafts,realm", "and is never where the room opens")
+  check(not nav("workshop"):find("cleanup", 1, true), "an absent module (Cleanup's cond) stays hidden")
+  disabled.bank = nil
+  officer = false
+  check(not nav("raids"):find("cores", 1, true), "an officer's entry stays hidden from a member, never dimmed")
+  officer = true
+  disabled.journal = true
+  check(nav("chronicle"):find("journal~", 1, true), "an entry whose `needs` is switched off is dimmed too: " .. nav("chronicle"))
+  disabled.journal = nil
+  disabled.groups = true
+  check(nav("groups") == "" and not UI:RoomAllowed("groups"), "a room whose every screen is off is not drawn")
+  disabled.groups = nil
+end
 
 if #fails > 0 then
   for _, f in ipairs(fails) do print("FAIL: " .. f) end

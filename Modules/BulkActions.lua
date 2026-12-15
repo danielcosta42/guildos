@@ -101,11 +101,12 @@ end
 
 --- Whether this rank may do `action` to member `m` at all, whatever the rules: never oneself, never someone at or
 --- above one's own rank, a promotion never up to one's own rank, a demotion never below the lowest one, and a member
---- on the safe list (`m.safe`, issue #429) never removed or demoted. ctx: { myRank, lowestRank, meKey }.
+--- on the safe list (`m.safe`, issue #429) or away (`m.away`, a declared absence running, guildos-web#1400) never
+--- removed or demoted. ctx: { myRank, lowestRank, meKey }.
 function BulkActions.Eligible(m, action, ctx)
     local r = m and m.rankIndex
     if not r or not ctx or not ctx.myRank or m.key == ctx.meKey then return false end
-    if m.safe and action ~= "promote" then return false end
+    if (m.safe or m.away) and action ~= "promote" then return false end
     if r <= ctx.myRank then return false end
     if action == "promote" then return r - 1 > ctx.myRank end
     if action == "demote" then return ctx.lowestRank ~= nil and r < ctx.lowestRank end
@@ -256,6 +257,8 @@ local function memberAt(i, att)
         hasAddon = (d and (d.lastUpdate or 0) > 0) and true or false,
         attendance = att and attendanceOf(key) or nil,
         safe = (GuildOS.MemberMarks and GuildOS.MemberMarks:IsSafe(key, note, onote)) or nil,   -- issue #429
+        -- A declared absence running (guildos-web#1400): its end, "YYYY-MM-DD", while it runs.
+        away = GuildOS.Absences and (GuildOS.Absences:ActiveFor(key, now) or {}).to or nil,
         -- Time in rank and in the guild (the member history's; nil when it does not know).
         rankDays = RM and (RM:RankDays(key, now)) or nil,
         tenureDays = RM and RM:TenureDays(key, now) or nil,
@@ -454,7 +457,10 @@ function BulkActions:StartOne(action, key, target)
     local m = key and self:ListFor({ key })[1]
     if not m then return false, "member" end
     if target ~= nil and not self.Toward(m.rankIndex, action, target) then return false, "at", m end
-    if not self.Eligible(m, action, self:Context()) then return false, (m.safe and action ~= "promote") and "safe" or "one", m end
+    if not self.Eligible(m, action, self:Context()) then
+        if action ~= "promote" and m.away then return false, "away", m end
+        return false, (m.safe and action ~= "promote") and "safe" or "one", m
+    end
     if target ~= nil then
         self:_Queue({ action = action, target = target }, { m })
     else
@@ -480,6 +486,10 @@ function BulkActions:StartOneAndSay(action, key, target, name)
         GuildOS:Print(string.format(L["%s is not in the guild roster."], who))
     elseif why == "safe" then
         GuildOS:Print(string.format(L["%s is on the safe list: never in a bulk removal or demotion."], who))
+    elseif why == "away" then
+        local A = GuildOS.Absences
+        GuildOS:Print(string.format(L["%s is away until %s: never removed or demoted while the absence runs."], who,
+            A and A.DateText(m and m.away, A:MonthFirst()) or "?"))
     elseif why == "one" then
         GuildOS:Print(string.format(L["Your guild rank may not do this to %s."], who))
     elseif why == "at" then
@@ -903,6 +913,18 @@ local function alreadyLogged(act, item)
     return false
 end
 
+--- Put a change the roster confirmed in the Roster Log, unless the game's own guild message already did: `action`
+--- ("promote", "demote", "remove"), `item` ({ fullName, sentAt }: when it was clicked), `rank` the 0-based rank the
+--- roster shows now (nil for a removal). Bulk actions' queue and the Officers' Room's one-click row buttons log the
+--- same way through this (ADR-0068).
+function BulkActions:LogConfirmed(action, item, rank)
+    local act = LOG_ACTION[action]
+    if not (act and GuildOS.RosterLog and item and item.fullName) or alreadyLogged(act, item) then return false end
+    local detail = rank and GuildOS.GuildManager and GuildOS.GuildManager:GetRankName(rank) or nil
+    GuildOS.RosterLog:Record(act, item.fullName, GuildOS.Compat.PlayerName(), detail)
+    return true
+end
+
 --- On a roster update: each clicked member whose rank moved the asked way (or who is gone, for a removal) is done,
 --- and goes to the Roster Log unless the game's own guild message already put it there.
 function BulkActions:Confirm()
@@ -919,11 +941,7 @@ function BulkActions:Confirm()
                 or (idx and q.action == "demote" and rank and rank > item.rankIndex)
             if done then
                 item.status, changed = "done", true
-                local act = LOG_ACTION[q.action]
-                if GuildOS.RosterLog and not alreadyLogged(act, item) then
-                    local detail = rank and GuildOS.GuildManager and GuildOS.GuildManager:GetRankName(rank) or nil
-                    GuildOS.RosterLog:Record(act, item.fullName, GuildOS.Compat.PlayerName(), detail)
-                end
+                self:LogConfirmed(q.action, item, rank)
                 -- A member this officer removed: their alts still in the guild are asked about once the queue is
                 -- through (#426). Only asked: nothing is removed or banned without the officer's click.
                 if q.action == "remove" and GuildOS.AltDeparture then

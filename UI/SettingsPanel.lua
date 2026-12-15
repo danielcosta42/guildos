@@ -24,6 +24,8 @@ local SUBS = {
     { key = "profile",   label = L["Profile"] },
     { key = "interface", label = L["Interface"] },
     { key = "chat",      label = L["Chat and alerts"] },
+    -- Every popup switch on one page (#612).
+    { key = "notifications", label = L["Notifications"] },
     { key = "modules",   label = L["Modules"] },
     { key = "rules",     label = L["Guild rules"] },
     { key = "data",      label = L["Data and support"] },
@@ -239,7 +241,8 @@ function Form:Note(text, opts)
 end
 
 -- A checkbox, its explanation under the label. `set` gets true or false; the page re-syncs after it,
--- so a sub-option greys out with its parent. opts: indent, enabled (a function), shown.
+-- so a sub-option greys out with its parent. opts: indent, enabled (a function), shown, disabledReason (a string,
+-- shown in a tooltip while the box is greyed out).
 function Form:Check(label, desc, get, set, opts)
     opts = opts or {}
     local indent = opts.indent or 0
@@ -253,6 +256,16 @@ function Form:Check(label, desc, get, set, opts)
     cb.onChanged = function(_, checked)
         set(checked and true or false)
         self:Refresh()
+    end
+    if opts.disabledReason and cb.HookScript then
+        cb:HookScript("OnEnter", function(box)
+            if box.IsEnabled and not box:IsEnabled() and GameTooltip then
+                GameTooltip:SetOwner(box, "ANCHOR_RIGHT")
+                GameTooltip:SetText(opts.disabledReason, 1, 0.82, 0.5, 1, true)
+                GameTooltip:Show()
+            end
+        end)
+        cb:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
     end
     self:Sync(function()
         cb:SetChecked(get() and true or false)
@@ -425,22 +438,21 @@ end
 ----------------------------------------------------------------------
 local PAGES = {}
 
-PAGES.profile = function(F)
-    F:Section(L["Your raid roles"])
-    local picker = GuildOS:CreateRolePicker(F.content)
-    F:Sync(function() if picker.refresh then picker.refresh() end end)   -- onboarding has a picker too
-    F:Row(picker, { h = 24, gap = 10 })
-    F:Note(L["Roles you're willing to play. Your guild's Raiders list picks this up automatically, so no officer has to set it."], { gap = 6 })
-
-    F:Section(L["Notices"])
-    F:Check(L["Show login digest"], L["What changed in the guild since your last login."],
-        function() return not (GuildOS.db.digest and GuildOS.db.digest.enabled == false) end,
-        function(checked)
-            GuildOS.db.digest = GuildOS.db.digest or {}
-            GuildOS.db.digest.enabled = checked
-        end)
-    F:Buttons({ { L["Show the digest now"], function() if GuildOS.Digest then GuildOS.Digest:Show() end end, w = 170 } },
-        { indent = NOTE_INDENT })
+-- Every popup switch, one page (#612): where they wait first, then each kind, then the Call to Arms.
+PAGES.notifications = function(F)
+    F:Section(L["In dungeons, raids and battlegrounds"])
+    F:Check(L["Hold popups until I leave"],
+        L["GuildOS popups wait while you are inside and open one at a time once you are out. The raid start prompt still opens; a Call to Arms becomes a chat line."],
+        function() return GuildOS:InstanceQuietOn() end,
+        function(checked) GuildOS:SetInstanceQuietOn(checked) end)
+    -- The recruitment popup (officers' timer and members' auto recruit), per character, on by default. Held already
+    -- while the switch above is on (RecruitPopupQuietNow): shown ticked and greyed out then.
+    F:Check(L["Keep recruitment quiet in dungeons, raids and battlegrounds"],
+        L["No recruitment popup while you are inside an instance. It comes back once you are out."],
+        function() return GuildOS:InstanceQuietOn() or GuildOS:RecruitQuietInInstances() end,
+        function(checked) GuildOS:SetRecruitQuietInInstances(checked) end,
+        { enabled = function() return not GuildOS:InstanceQuietOn() end,
+          disabledReason = L["Already held by 'Hold popups until I leave'."] })
 
     -- The join, leave and alt popups (#539), each one switch for this character, on by default. The join and leave
     -- ones only ever open for officers; the alt one for everybody.
@@ -458,11 +470,36 @@ PAGES.profile = function(F)
             function(checked) GuildOS:SetPopupOn(kind, checked) end,
             { shown = kind ~= "alt" and officerOnly or nil })
     end
-    -- The recruitment popup (officers' timer and members' auto recruit), per character, on by default.
-    F:Check(L["Keep recruitment quiet in dungeons, raids and battlegrounds"],
-        L["No recruitment popup while you are inside an instance. It comes back once you are out."],
-        function() return GuildOS:RecruitQuietInInstances() end,
-        function(checked) GuildOS:SetRecruitQuietInInstances(checked) end)
+
+    -- The Call to Arms' own switches (the same ones as on its tab, Modules/CallToArms.lua).
+    local CTA = GuildOS.CallToArms
+    if CTA then
+        F:Section(L["Call to Arms"])
+        F:Check(L["Show popups"], L["Off: a call is a chat line."],
+            function() return CTA:PopupsOn() end,
+            function(checked) GuildOS:SetSetting("ctaPopups", checked and true or false) end)
+        F:Check(L["Quiet in instances and combat"], L["A chat line instead of the popup while you are fighting, and inside instances when Hold is off."],
+            function() return CTA:QuietOn() end,
+            function(checked) GuildOS:SetSetting("ctaQuiet", checked and true or false) end)
+    end
+end
+
+PAGES.profile = function(F)
+    F:Section(L["Your raid roles"])
+    local picker = GuildOS:CreateRolePicker(F.content)
+    F:Sync(function() if picker.refresh then picker.refresh() end end)   -- onboarding has a picker too
+    F:Row(picker, { h = 24, gap = 10 })
+    F:Note(L["Roles you're willing to play. Your guild's Raiders list picks this up automatically, so no officer has to set it."], { gap = 6 })
+
+    F:Section(L["Notices"])
+    F:Check(L["Show login digest"], L["What changed in the guild since your last login."],
+        function() return not (GuildOS.db.digest and GuildOS.db.digest.enabled == false) end,
+        function(checked)
+            GuildOS.db.digest = GuildOS.db.digest or {}
+            GuildOS.db.digest.enabled = checked
+        end)
+    F:Buttons({ { L["Show the digest now"], function() if GuildOS.Digest then GuildOS.Digest:Show() end end, w = 170 } },
+        { indent = NOTE_INDENT })
 
     -- WoW: Forever's guild feed on guildos.me (issue #205), and the live guild map (#449): the member's own choice.
     if GuildOS.Journal or GuildOS.GuildMap or GuildOS.Family then F:Section(L["Privacy"]) end
@@ -512,6 +549,72 @@ PAGES.profile = function(F)
             function() return BD:AnnounceOn() end,
             function(checked) BD:SetAnnounce(checked) end,
             { shown = function() return GuildOS:IsOfficer() end })
+    end
+
+    -- The member's own declared absence (guildos-web#1400): from a day to a day, at most 60, a reason only officers
+    -- read on guildos.me. While it runs nobody removes or demotes this character for inactivity. One Save for the
+    -- three boxes (Enter in any of them saves too); the refusal is said under them, in words, never by a colour alone.
+    local AB = GuildOS.Absences
+    if AB then
+        F:Section(L["Absence"])
+        F:Note(L["Going to be away? While it lasts the guild does not remove or demote you for inactivity, and the days do not count against your attendance. Up to 60 days; you can renew it."], { gap = 4 })
+        local function mine() return GuildOS:IsOnGuildDB() and AB:Mine() or nil end
+        local function dateOf(field)
+            local a = mine()
+            return a and AB.DateText(a[field], AB:MonthFirst()) or ""
+        end
+        local status = F:Note("", { gap = 2, shown = function() return mine() ~= nil end })
+        F:Sync(function()
+            local a = mine()
+            status:SetText(a and string.format(L["Away from %s until %s."], AB.DateText(a.from, AB:MonthFirst()),
+                AB.DateText(a.to, AB:MonthFirst())) or "")
+        end)
+        local errText = ""
+        local fromBox, toBox, reasonBox
+        local WHY = {
+            date = L["Type the dates like %s."], span = L["The end must be on or after the start, at most 60 days."],
+            past = L["The start can be at most 7 days ago."], ahead = L["The start can be at most 60 days ahead."],
+            reason = L["The reason is one line, with no vertical bar."], overlap = L["You already have an absence on those days."],
+            guild = L["You are not in a guild."],
+        }
+        local function say(code)
+            errText = code and string.format(WHY[code] or WHY.date, AB:Hint()) or ""
+            F:Refresh()
+        end
+        local function save()
+            local today = AB.IsoDay(GetServerTime())
+            local from = AB.ParseDate(fromBox:GetText(), AB:MonthFirst(), today)
+            local to = from and AB.ParseDate(toBox:GetText(), AB:MonthFirst(), from) or nil
+            if not from or not to then return say("date") end
+            local held = mine()
+            local reason = strtrim(reasonBox:GetText() or "")
+            local a, why = AB:Declare(from, to, reason ~= "" and reason or nil, held and held.id or nil)
+            if not a then return say(why) end
+            say(nil)
+            GuildOS:Print(string.format(L["Away from %s until %s."], AB.DateText(a.from, AB:MonthFirst()), AB.DateText(a.to, AB:MonthFirst())))
+        end
+        fromBox = F:Field(L["From"], { w = 80, max = 10, hint = AB:Hint(), save = save, get = function() return dateOf("from") end })
+        toBox = F:Field(L["Until"], { w = 80, max = 10, hint = AB:Hint(), save = save, get = function() return dateOf("to") end })
+        -- The reason's button saves the three (one Save, never three): the dates' own buttons are hidden, Enter saves.
+        reasonBox = F:Field(L["Reason (only officers read it)"], { w = 180, max = AB.REASON_MAX, save = save,
+            saveText = L["Save absence"], get = function() local a = mine(); return a and a.reason or "" end })
+        for _, box in ipairs({ fromBox, toBox }) do if box.saveButton then box.saveButton:Hide() end end
+        if reasonBox.saveButton then reasonBox.saveButton:SetWidth(120) end
+        local err = F:Note("", { gap = 2, shown = function() return errText ~= "" end })
+        F:Sync(function() err:SetText(errText) end)
+        F:Buttons({
+            { L["I'm back"], function()
+                local a = mine()
+                if a and AB:EndMine(a.id) then GuildOS:Print(L["Welcome back: your absence is over."]) end
+                say(nil)
+            end, w = 110 },
+            { L["Renew"], function()
+                local a = mine()
+                if not a then return end
+                local n, why = AB:Renew(a.id)
+                say(not n and why or nil)
+            end, w = 90 },
+        }, { gap = 4, shown = function() return mine() ~= nil end })
     end
 
     -- Where the welcome's replay was: the help hub (Settings › Help, the title bar's "?") holds the tours,
@@ -751,6 +854,29 @@ PAGES.chat = function(F, isOfficer)
         F:Sync(function() out[1].label:SetText(GuildOS.AllianceChat:ChatFrameLabel()) end)
         F:Note(L["Automatic: every chat window that shows guild chat. With Chattynator a number is its window: the lines go to the tabs there that show guild chat. With Ellesmere Chat they are printed where it shows them. Also /gos ally gframe."],
             { shown = alliedShown })
+        -- The guild's name in front of each allied and family /g line (#589): full, a short code or none, with a line
+        -- showing how it will read, so the player sees the choice before the next line comes in.
+        local tagOut = F:Buttons({ { GuildOS.AllianceChat:GuildTagLabel(), function()
+            GuildOS.AllianceChat:NextGuildTag()
+            F:Refresh()
+        end, w = 260 } }, { shown = alliedShown })
+        local preview = F:Note("", { shown = alliedShown })
+        F:Sync(function()
+            tagOut[1].label:SetText(GuildOS.AllianceChat:GuildTagLabel())
+            if preview and preview.SetText then
+                local sample = L["Allied guild"]
+                -- An allied guild this client knows, so the preview names a real one; else the generic name.
+                local A = GuildOS.Alliance
+                local ok, list = pcall(function() return A and A.Guilds and A:Guilds() end)
+                if ok and type(list) == "table" then
+                    for _, g in ipairs(list) do
+                        if not g.mine and type(g.name) == "string" and g.name ~= "" then sample = g.name break end
+                    end
+                end
+                local tag = GuildOS.AllianceChat:TagFor(sample)
+                preview:SetText(string.format(L["Preview: %s"], (tag and ("[" .. tag .. "] ") or "") .. L["Name: hello!"]))
+            end
+        end)
         -- Chattynator's tab of guild chat alone takes no addon lines until GuildOS is ticked in its filter.
         local function chattyWarning()
             local link = GuildOS.AllianceLink
@@ -842,7 +968,7 @@ PAGES.chat = function(F, isOfficer)
             { L["Recent mentions"], function() GuildOS.Mentions:PrintLog() end },
             { L["Clear watch-words"], function()
                 GuildOS.Dialogs["GUILDOS_CLEAR_WORDS"] = GuildOS.Dialogs["GUILDOS_CLEAR_WORDS"] or {
-                    text = L["Clear every watch-word?"], button1 = L["Clear watch-words"], button2 = L["Cancel"],
+                    text = L["Clear every watch-word?"], button1 = L["Clear watch-words"], button2 = L["Cancel"], danger = true, irreversible = true,
                     OnAccept = function(self)
                         GuildOS.Mentions:HandleCommand({ "clearwords" })
                         if self and self.data and self.data.after then self.data.after() end
@@ -1188,7 +1314,29 @@ PAGES.rules = function(F, isOfficer)
                 return B:TaxRate() > 0 and B:TaxRate() or L["Off"]
             end, { numeric = true })
         end
-        F:Note(L["Each item taken out owes the guild this share of its auction price (or vendor price). A gold deposit pays it back. Empty or 0: off."])
+        -- Where an item's value comes from (#555): the Guild Master picks, everybody reads it.
+        local SRC_LABEL = { auto = L["Auction, else vendor"], auction = L["Auction only"], vendor = L["Vendor only"] }
+        if GuildOS.Compat.IsGuildLeader() and B.SetTaxSource then
+            local btns
+            local list = {}
+            for _, key in ipairs(B.TAX_SOURCES) do
+                list[#list + 1] = { SRC_LABEL[key], function()
+                    B:SetTaxSource(key)
+                    F:Refresh()
+                end, w = 150 }
+            end
+            F:Value(L["Price each item at:"], function() return "" end)
+            btns = F:Buttons(list, { gap = 4 })
+            F:Sync(function()
+                local on = B:TaxSource()
+                for i, key in ipairs(B.TAX_SOURCES) do
+                    if btns[i] and UI.SetSelected then UI:SetSelected(btns[i], key == on) end
+                end
+            end)
+        elseif B.TaxSource then
+            F:Value(L["Price each item at:"], function() return SRC_LABEL[B:TaxSource()] end)
+        end
+        F:Note(L["Each item taken out owes the guild this share of its value: the auction price from Auctionator or TSM, or the vendor price, as chosen above. A value is fixed when the item is taken out. A gold deposit pays it back. Empty or 0: off."])
     end
 
     -- !note (issue #59): members set their public note by typing !note in guild chat, and a client that

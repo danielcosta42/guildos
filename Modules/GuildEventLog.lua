@@ -117,7 +117,8 @@ end
 -- Pure: the game's entries as the audit log's events
 ----------------------------------------------------------------------
 -- `list` (Compat.GuildEventLog's) at `now`: { action, target, author, detail, timestamp, tol } oldest first,
--- invites folded into the join they led to (its author), and the inviter of each join on `inviter`.
+-- invites folded into the join they led to (its author), and the inviter of each join on `inviter`. The second
+-- value is every invite of the log, { by, target, t, tol }, joined or not (the Engagement screen's invites).
 function GuildEventLog.Events(list, now, norm)
     norm = norm or function(n) return n end
     local out, invites = {}, {}
@@ -147,7 +148,7 @@ function GuildEventLog.Events(list, now, norm)
             if best then e.author = best.by end
         end
     end
-    return out
+    return out, invites
 end
 
 -- Pure: the line of `store` that is `evt`'s change, or nil. A line the game's own message or an officer's sync
@@ -196,8 +197,15 @@ function GuildEventLog:Merge(list, now)
     if not RL then return 0, 0 end
     now = now or GetServerTime()
     local store = GuildOS.db.rosterLog.events
-    local events = GuildEventLog.Events(list, now, function(n) return RL:_NormShort(n) end)
+    local events, invites = GuildEventLog.Events(list, now, function(n) return RL:_NormShort(n) end)
     local filled, added = 0, 0
+    -- Every invite the log holds, joined or not, for the officers' Engagement screen (RecruitEngagement).
+    local RE = GuildOS.RecruitEngagement
+    if RE and RE.NoteInvite then
+        for _, inv in ipairs(invites) do
+            if now - inv.t <= self.MAX_AGE then RE:NoteInvite(inv.by, inv.target, math.floor(inv.t), inv.tol) end
+        end
+    end
     local MH = GuildOS.MemberHistory
     for _, evt in ipairs(events) do
         if now - evt.timestamp <= self.MAX_AGE then

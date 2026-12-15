@@ -18,9 +18,7 @@ globals = {
     "SLASH_GUILDOS1",
     "SLASH_GUILDOS2",
 
-    -- Hooked/overwritten globals
-    "ToggleGuildFrame",
-    "ToggleFriendsFrame",
+    -- No Blizzard function is ever written here (#538): ToggleGuildFrame is hooked with hooksecurefunc and read below.
 
     -- Implicit globals defined across files (functions shared between modules)
     "CreateRosterRow",
@@ -39,7 +37,7 @@ globals = {
     -- Key binding labels (Bindings.xml)
     "BINDING_HEADER_GUILDOS",
     "BINDING_NAME_GUILDOS_TOGGLE",
-    "StaticPopupDialogs",  -- GuildManager registers confirmation dialogs
+    "BINDING_NAME_GUILDOS_SEARCH",
 }
 
 -- Globals that the addon READS (WoW environment)
@@ -69,8 +67,7 @@ read_globals = {
     "STANDARD_TEXT_FONT",
     "QuestTitleFont",
     "DEFAULT_CHAT_FRAME",
-    "UIFrameFadeIn",
-    "UIFrameFadeOut",
+    -- Not UIFrameFadeIn / UIFrameFadeOut: they taint the game's shared fade list (#538); UI:FadeIn instead.
 
     -- WoW API: C_ namespaces
     "C_Timer",
@@ -224,12 +221,8 @@ read_globals = {
     "GuildControlGetRankName",
     "GuildControlGetRankFlags",
 
-    -- WoW API: Dropdown menus
-    "UIDropDownMenu_CreateInfo",
-    "UIDropDownMenu_AddButton",
-    "UIDropDownMenu_Initialize",
-    "ToggleDropDownMenu",
-    "CloseDropDownMenus",
+    -- WoW API: Dropdown menus. None: UIDropDownMenu_* / ToggleDropDownMenu / CloseDropDownMenus taint the game's
+    -- shared menu lists (#538); Compat.ShowMenu (MenuUtil or UI:ShowContextMenu) instead. tools/taint-guard.lua.
 
     -- WoW Global strings
     "WHISPER_MESSAGE",
@@ -302,7 +295,6 @@ read_globals = {
     "securecallfunction",
     "debugstack",          -- start-up isolation keeps the stack (Core.lua RunStartup)
     "geterrorhandler",     -- and hands it to the client's handler in debug mode
-    "StaticPopup_Show",
     "StaticPopup_Visible", "StaticPopup_Hide",   -- only Compat.HideChannelPasswordBox, for a hidden channel of ours (#564)
 
     -- WoW API: Instance & Raid
@@ -406,6 +398,7 @@ read_globals = {
     "ToggleWorldMap",     -- open the world map (loads Blizzard_WorldMap on demand)
     "ShowUIPanel",
     "HideUIPanel",
+    "ToggleGuildFrame",   -- hooked with hooksecurefunc and called; never written (#538)
     "InterfaceOptionsFrame_OpenToCategory",
     "ChatFrame_OpenChat",
 
@@ -458,6 +451,7 @@ read_globals = {
     -- WoW API: Key modifiers
     "IsAltKeyDown",
     "IsShiftKeyDown",
+    "GameTooltip_ShowCompareItem",   -- shift-hover compares an item (#543)
     "HandleModifiedItemClick",
     "SetItemRef",
 

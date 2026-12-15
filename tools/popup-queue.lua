@@ -52,6 +52,17 @@ local function runTimers(maxDelay)
 end
 local combat = false
 function InCombatLockdown() return combat end
+-- Where the player is: "none" outside, else the instance's kind; "secret" for an answer the client hides.
+local where = "none"
+local SECRET = setmetatable({}, { __tostring = function() return "secret" end })
+function issecretvalue(v) return v == SECRET end
+function IsInInstance()
+  if where == "secret" then return SECRET, SECRET end
+  return where ~= "none", where
+end
+function GetInstanceInfo() return where ~= "none" and "Somewhere" or nil end
+function UnitName() return "Me" end
+function UnitFullName() return "Me", nil end
 function UnitAffectingCombat() return false end
 Enum = { SendAddonMessageResult = {} }
 GuildOS = { L = setmetatable({}, { __index = function(_, k) return k end }), VERSION = "test" }
@@ -148,5 +159,55 @@ runTimers()
 GuildOS:ShowWhenClear("after", popup("after"))
 check(opened[#opened] == "after", "a popup that errors does not jam the queue")
 check(GuildOS:InCombat() == false, "InCombat reads the client")
+
+-- Inside a dungeon, raid or battleground (#612): every popup waits, but the raid start prompt; once the player is
+-- out (a loading screen, a zone change) they show in their order, one at a time.
+runTimers()
+GuildOS.db = GuildOS.db or {}
+GuildOS.db.settings = GuildOS.db.settings or {}
+check(GuildOS:InstanceQuietOn(), "the instance switch is on by default")
+for _, kind in ipairs({ "party", "raid", "pvp", "arena", "scenario", "secret" }) do
+  where = kind
+  check(GuildOS:PopupsHeldNow(), "held in " .. kind)
+end
+where = "none"
+check(not GuildOS:PopupsHeldNow(), "not held outside")
+where = "raid"
+local n0 = #opened
+local w1 = window("w1")
+GuildOS:ShowWhenClear("welcome", popup("welcome", w1))
+GuildOS:ShowWhenClear("digest", popup("digest2"))
+GuildOS:ShowWhenClear("modalert", popup("modalert"))
+check(#opened == n0, "inside a raid nothing opens")
+local rp = window("raidprompt")
+GuildOS:ShowWhenClear("raidprompt", popup("raidprompt", rp))
+check(opened[#opened] == "raidprompt", "but the raid start prompt, asked for the raid the player is in")
+rp:Hide()
+check(opened[#opened] == "raidprompt", "and nothing else after it")
+fire("ZONE_CHANGED_NEW_AREA")
+check(opened[#opened] == "raidprompt", "a zone change still inside opens nothing")
+where = "none"
+fire("PLAYER_ENTERING_WORLD")
+check(opened[#opened] == "digest2", "out of the raid the login popup shows first")
+runTimers(2)
+check(opened[#opened] == "welcome", "then the others in the order they came")
+w1:Hide()
+check(opened[#opened] == "modalert", "one at a time")
+runTimers()
+-- Combat and an instance together: out of combat but still inside, it keeps waiting.
+where, combat = "party", true
+GuildOS:ShowWhenClear("cta", popup("cta-held"))
+combat = false
+fire("PLAYER_REGEN_ENABLED")
+check(opened[#opened] ~= "cta-held", "the fight's end inside a dungeon opens nothing")
+-- The switch off: what waited opens at once, and inside nothing waits any more.
+check(GuildOS:SetInstanceQuietOn(false) and not GuildOS:InstanceQuietOn(), "the switch is kept per character")
+check(opened[#opened] == "cta-held", "turned off, what waited opens")
+runTimers()
+GuildOS:ShowWhenClear("x", popup("x"))
+check(opened[#opened] == "x", "and inside an instance popups open as before")
+runTimers()
+GuildOS:SetInstanceQuietOn(true)
+where = "none"
 
 print(("popup-queue: %d checks passed"):format(checks))

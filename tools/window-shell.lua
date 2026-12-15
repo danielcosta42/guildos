@@ -469,8 +469,13 @@ check(settingsItem ~= nil and pugItem ~= nil, "and Settings, which the gear open
 check(groupsItem ~= nil and groupsItem.text == "Groups" and groupsAt <= 4 and (firstRoomAt == nil or groupsAt < firstRoomAt),
   "the minimap menu has Groups near its top, before the rooms (" .. tostring(groupsAt) .. ")")
 groupsItem.func()
-check(f:IsShown() and f.activeRoom == "raids" and f.activeEntry and f.activeEntry.id == "groups",
-  "Groups picked there opens Raids › Groups")
+check(f:IsShown() and f.activeRoom == "groups" and f.activeEntry and f.activeEntry.id == "active",
+  "Groups picked there opens the Groups room (#599)")
+local groupsLines = 0
+for _, item in ipairs(GuildOS:MinimapMenuItems()) do
+  if item.text == "Groups" or tostring(item.text):find("^Groups %(") then groupsLines = groupsLines + 1 end
+end
+check(groupsLines == 1, "and lists Groups once, not again among the rooms: " .. groupsLines)
 raidsItem.func()
 check(f:IsShown() and f.activeRoom == "raids", "a room picked there opens in the window")
 settingsItem.func()
@@ -482,7 +487,30 @@ raidsItem.func()
 check(f.band ~= "bar" and f.activeRoom == "raids", "a room picked while folded unfolds the window")
 f:ToggleCollapsed()
 groupsItem.func()
-check(f.band ~= "bar" and f.activeRoom == "raids" and f.activeEntry.id == "groups", "and Groups too")
+check(f.band ~= "bar" and f.activeRoom == "groups", "and Groups too")
+-- An entry switched off in Settings › Modules stays in its room, dimmed, and a click says where to turn it on
+-- and opens Settings › Modules there (ui-ux-pro-max empty-nav-state, #599).
+do
+  GuildOS.db.settings.modules = GuildOS.db.settings.modules or {}
+  GuildOS.db.settings.modules.raids = false
+  f:OpenRoom("raids", true)
+  local sessBtn
+  for _, b in ipairs(f.sideBtns) do if b.shown and b.entry and b.entry.id == "sessions" then sessBtn = b end end
+  for _, b in ipairs(f.entryTabs) do if b.shown and b.entry and b.entry.id == "sessions" then sessBtn = b end end
+  check(sessBtn ~= nil and sessBtn.off, "Raids' sessions switched off: the Sessions entry is drawn, dimmed")
+  printed = {}
+  if sessBtn then fire(sessBtn, "OnClick") end
+  local said = false
+  for _, m in ipairs(printed) do said = said or tostring(m):find("is off. Turn it on in Settings", 1, true) ~= nil end
+  check(said and f.activeRoom == "settings" and f.activeEntry and f.activeEntry.id == "modules",
+    "a click says where to turn it on and opens Settings › Modules")
+  GuildOS.db.settings.modules.raids = nil
+  f:OpenRoom("raids", true)
+  local still
+  for _, b in ipairs(f.sideBtns) do if b.shown and b.entry and b.entry.id == "sessions" then still = b end end
+  for _, b in ipairs(f.entryTabs) do if b.shown and b.entry and b.entry.id == "sessions" then still = b end end
+  check(still and not still.off, "switched back on, it is a plain entry again")
+end
 -- The compact bar moves on its own (thanks Max): dragged somewhere else, it folds back there next time, and the
 -- window unfolds where it was open.
 do
@@ -1095,10 +1123,54 @@ do
   f:RefreshTitle()
   check(not door.count.shown, "and none once there is nothing")
 end
+-- The side bar at the default size (#599): 24px rows, every group's heading, Maintenance and Guild folded by
+-- default, never the row of pills.
+do
+  local g = GuildOS:GetSetting("window")
+  g.sideFolded = nil
+  f:LayoutTabs()
+  local short, open, heads = 0, {}, {}
+  for _, b in ipairs(f.sideBtns) do
+    if b.shown then open[#open + 1] = b.entry.id; if (b.h or 0) < 24 then short = short + 1 end end
+  end
+  for _, h in ipairs(f.sideHeads) do
+    if h.shown then heads[#heads + 1] = h.group .. (h.folded and "+" or ""); if (h.h or 0) < 24 then short = short + 1 end end
+  end
+  check(f.sideNav.shown and not f.entryRow.shown, "the Officers' Room fits the default 620px window as a side bar")
+  check(short == 0, "no side bar row or heading is under 24px")
+  check(table.concat(heads, ",") == "Recruitment,Members,Maintenance+,Moderation,Guild+",
+    "every heading, Maintenance and Guild folded by default: " .. table.concat(heads, ","))
+  check(not table.concat(open, ","):find("bulk", 1, true) and table.concat(open, ","):find("alerts", 1, true),
+    "a folded group's entries are not drawn, an open one's are")
+  -- A click on a heading opens its group, remembered per room; the open entry's group never folds.
+  local maint
+  for _, h in ipairs(f.sideHeads) do if h.shown and h.group == "Maintenance" then maint = h end end
+  fire(maint, "OnClick")
+  local bulk
+  for _, b in ipairs(f.sideBtns) do if b.shown and b.entry.id == "bulk" then bulk = b end end
+  check(bulk ~= nil and g.sideFolded.officers.Maintenance == false, "a click opens Maintenance and the window remembers it")
+  fire(maint, "OnClick")
+  check(g.sideFolded.officers.Maintenance == true, "another folds it again")
+  slash("open management former")
+  local former
+  for _, b in ipairs(f.sideBtns) do if b.shown and b.entry.id == "former" then former = b end end
+  check(former and former.isActive, "opening a folded group's entry opens its group")
+  slash("open management inactive")
+  g.sideFolded = nil
+  f:LayoutTabs()
+end
 resize(f, 700, 620)
 check(not f.sideNav.shown and f.entryRow.shown, "narrow, the side bar folds into the row: the content keeps its width")
-resize(f, 1000, 380)
-check(not f.sideNav.shown and f.entryRow.shown, "and so it does in a window too short for every row")
+-- A window too short for every row folds the other groups first (#599): the open one stays, the side bar too.
+resize(f, 1000, 400)
+do
+  local open = {}
+  for _, b in ipairs(f.sideBtns) do if b.shown then open[#open + 1] = b.entry.id end end
+  check(f.sideNav.shown and table.concat(open, ",") == "suggest,ranks,inactive,remind,absences,marks",
+    "a short window keeps the side bar, the open entry's group open and the others folded: " .. table.concat(open, ","))
+end
+resize(f, 1000, 290)
+check(not f.sideNav.shown and f.entryRow.shown, "and too short even for that, it folds into the row")
 resize(f, 1000, 620)
 check(f.sideNav.shown, "with room again, the side bar comes back")
 -- A sub-tab the screen opens itself (a button inside it) is the entry the room marks and remembers.
@@ -1169,10 +1241,10 @@ do
   check(point(gb) == "RIGHT,-6,0" and gb.points[1][2] == f.minimise and f.summaryText.points[2][2] == gb,
     "left of the fold, the numbers ending short of it")
   fire(gb, "OnEnter")
-  check(tip[1] == "Groups" and tip[#tip]:find("Raids", 1, true), "its tooltip says what it is and where it goes")
+  check(tip[1] == "Groups" and tip[#tip] == "Click to find a group.", "its tooltip says what it is and what a click does")
   fire(gb, "OnClick")
-  check(not g.collapsed and f.band ~= "bar" and f.activeRoom == "raids" and f.activeEntry.id == "groups",
-    "a click opens Raids › Groups, the window unfolded")
+  check(not g.collapsed and f.band ~= "bar" and f.activeRoom == "groups" and f.activeEntry.id == "active",
+    "a click opens the Groups room, the window unfolded")
   check(not gb.shown, "and open, it waits on the bar again")
   fire(f.minimise, "OnClick")
   GuildOS.db.settings.modules = GuildOS.db.settings.modules or {}
@@ -1269,10 +1341,11 @@ GuildOS.RecruitScanner = replies(2)
 do
   local needs = A:NeedsMe()
   check(#needs == 5, "an officer's five kinds of work")
-  check(needs[1].text == "1 trial(s) ready to review" and needs[1].urgent and needs[1].id == "trials",
-    "urgent first: the trials ready to review")
-  check(needs[2].text == "You have not answered: Karazhan" and not needs[2].urgent and needs[2].id == "guild"
-    and needs[2].sub == "calendar" and needs[2].filter == KARAZHAN, "an unanswered raid this week opens the calendar on its day")
+  check(needs[1].text == "You have not answered: Karazhan" and needs[1].urgent and needs[1].id == "guild"
+    and needs[1].sub == "calendar" and needs[1].filter == KARAZHAN,
+    "an unanswered raid this week leads, urgent (#602), and opens the calendar on its day")
+  check(needs[2].text == "1 trial(s) ready to review" and needs[2].urgent and needs[2].id == "trials",
+    "then the trials ready to review")
   check(needs[3].text == "4 inactive over 30d" and needs[3].id == "management" and needs[3].sub == "inactive",
     "inactivity opens Leadership on inactivity")
   check(needs[4].text == "2 promotions to review" and needs[4].sub == "suggest",
@@ -1311,6 +1384,49 @@ GuildOS:SetFeatureEnabled("trials", true)
 officer = false
 check(#A:NeedsMe() == 1 and A:NeedsMe()[1].id == "guild", "a member only sees their own answer")
 officer = true
+
+-- For you counts more (the rooms review, R3): join requests and unseen chat alerts are urgent, open bank
+-- requests and craft orders wait in line; each with its count and where it opens. Craft orders are anyone's.
+do
+  local shown = 0
+  GuildOS.ShowJoinRequests = function() shown = shown + 1 end
+  GuildOS.JoinRequests = { OpenCount = function() return 2 end, CanDecide = function() return officer end }
+  GuildOS.ModAlerts = { UnseenCount = function() return officer and 3 or 0 end }
+  GuildOS.GuildBank = { Available = function() return true end, OpenRequestCount = function() return officer and 4 or 0 end }
+  GuildOS.CraftOrders = { InboxCount = function() return 5 end }
+  local needs = A:NeedsMe()
+  local function find(text)
+    for i, n in ipairs(needs) do if n.text == text then return n, i end end
+  end
+  local jr, ijr = find("2 join request(s) waiting")
+  check(jr and jr.urgent and ijr == 3 and jr.id == "recruitment" and jr.count == 2 and jr.officer and jr.key == "joinrequests",
+    "join requests waiting: urgent, after the raid and the trials, counted for the officers")
+  jr.run()
+  check(shown == 1, "and the line opens the join requests' window")
+  local al, ial = find("3 chat alert(s) not seen")
+  check(al and al.urgent and ial == 4 and al.id == "management" and al.sub == "alerts" and al.count == 3,
+    "chat alerts not seen: urgent, opening Leadership on the alerts")
+  local bk, ibk = find("4 bank request(s) open")
+  check(bk and not bk.urgent and ibk > 4 and bk.id == "bank" and bk.sub == "requests" and bk.officer,
+    "open bank requests: in line, opening the bank's requests")
+  local co = find("5 craft order(s) you can make")
+  check(co and not co.urgent and co.id == "recipes" and co.sub == "forme" and not co.officer,
+    "craft orders: opening the orders for me, and not officers' work")
+  local total, by = A:OfficerCounts()
+  check(by.joinrequests == 2 and by["management:alerts"] == 3 and by["bank:requests"] == 4 and by["recipes:forme"] == nil,
+    "the counts feed the Officers' Room: the join requests under their own key, craft orders left out")
+  check(total == 1 + 4 + 2 + 2 + 2 + 3 + 4, "the door's total adds the new officers' lines: " .. tostring(total))
+  officer = false
+  local member = A:NeedsMe()
+  check(#member == 2 and member[2].text == "5 craft order(s) you can make" and select(1, A:OfficerCounts()) == 0,
+    "a member gets their craft orders, none of the officers' lines")
+  officer = true
+  GuildOS.JoinRequests = { OpenCount = function() return 0 end }
+  GuildOS.ModAlerts, GuildOS.CraftOrders = { UnseenCount = function() return 0 end }, { InboxCount = function() return 0 end }
+  GuildOS.GuildBank = { Available = function() return false end, OpenRequestCount = function() return 9 end }
+  check(#A:NeedsMe() == 5, "nothing waiting, or no guild bank on this realm: no line")
+  GuildOS.JoinRequests, GuildOS.ModAlerts, GuildOS.GuildBank, GuildOS.CraftOrders, GuildOS.ShowJoinRequests = nil, nil, nil, nil, nil
+end
 
 GuildOS.db.members = { ["Ana-Firemaw"] = {}, ["Dora-Firemaw"] = {}, ["Bob-RealmA"] = {}, ["Bob-RealmB"] = {} }
 GuildOS.db.rosterLog = { events = {
@@ -1394,9 +1510,10 @@ local function shownRows(c)
 end
 local you = shownRows(cards.forYou)
 check(#you == 3, "For you holds three lines at most, of five things that need this officer")
-check(you[1].main.text == "1 trial(s) ready to review" and you[1].btn.shown and you[1].btn.label.text == "Open",
-  "the urgent one first, each with one action")
-fire(you[1].btn, "OnClick")
+check(you[1].main.text == "You have not answered: Karazhan" and you[2].main.text == "1 trial(s) ready to review"
+  and you[2].btn.shown and you[2].btn.label.text == "Open",
+  "the urgent ones first, this player's raid answer leading (#602), each with one action")
+fire(you[2].btn, "OnClick")
 check(f.activeTab == "recruitment" and selected[#selected] == "CreateRecruitmentPanel:trials" and f.activeRoom == "officers",
   "which opens the screen that owns it, in its room")
 UI:OpenWindow("home")

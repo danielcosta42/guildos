@@ -122,6 +122,7 @@ local NOW = 1790000000
 function GetServerTime() return NOW end
 function GetTime() return 5000 end
 time = function() return NOW end
+date = date or os.date   -- the client's date(): the form names a start by its clock time (#542)
 function strtrim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 function tContains(t, v) for _, x in ipairs(t) do if x == v then return true end end return false end
 C_Timer = { After = function() end, NewTicker = function() end }
@@ -325,14 +326,37 @@ check(gc and sk and #buttons(gc, "+ Form a group") == 1 and #buttons(sk, "I am l
 check(insideCards(panel, "empty") > 10, "the empty board stays inside its cards")
 
 -- The categories are pills that filter the board; a deep link to one opens the board on it (#449)
+-- The categories are the panel's sub-tabs too, the Groups room's entries (#599): the sub-tab on screen is the
+-- category's, "active" being All.
 for _, sub in ipairs({ "dungeon", "raid", "other" }) do
   panel.SelectSub(sub)
-  check(panel.activeSub == "active" and Board:Pref("filterCat") == sub, sub .. " opens the board on that filter")
+  check(panel.activeSub == sub and Board:Pref("filterCat") == sub, sub .. " opens the board on that filter")
 end
 panel.SelectSub("all")
-check(Board:Pref("filterCat") == "all", "and All on them all")
+check(Board:Pref("filterCat") == "all" and panel.activeSub == "active", "and All on them all")
+panel.SelectSub("raid")
+panel.SelectSub("active")
+check(Board:Pref("filterCat") == "all" and panel.activeSub == "active", "Active is All too (/gos avail)")
 panel.SelectSub("nonsense")
-check(Board:Pref("filterCat") == "all", "a category that is none changes nothing")
+check(Board:Pref("filterCat") == "all" and panel.activeSub == "active", "a category that is none changes nothing")
+
+-- A chip picked on the panel tells the room which entry is now on screen (#599).
+do
+  local told
+  panel.OnSubChanged = function(sub) told = sub end
+  click(panel, "Dungeons")
+  check(told == "dungeon" and panel.activeSub == "dungeon" and Board:Pref("filterCat") == "dungeon",
+    "a chip picked on the panel marks its room entry")
+  panel.OnSubChanged = nil
+  -- Opened from the Groups room, its row stands for the chips: they give way, and come back without it.
+  check(type(panel.SetSubBarShown) == "function", "the panel lets the room hide its chips")
+  panel.SetSubBarShown(false)
+  check(#buttons(panel, "Dungeons") == 0 and #buttons(panel, "Quests and more") == 0 and #buttons(panel, "My level only") == 1,
+    "hidden, no category chip is left, My level only stays")
+  panel.SetSubBarShown(true)
+  check(#buttons(panel, "Dungeons") == 1, "shown again, the chips are back")
+  panel.SelectSub("active")
+end
 
 -- ── The forms, in place (#449, option E) ────────────────────────────────
 -- No window of their own: Form a group turns the left column into the form, I am looking the right one.
@@ -426,6 +450,30 @@ stepper(fg, "H", "+").scripts.OnClick(stepper(fg, "H", "+"))
 stepper(fg, "T", "-").scripts.OnClick(stepper(fg, "T", "-"))
 stepper(fg, "T", "-").scripts.OnClick(stepper(fg, "T", "-"))
 check(shows(fg, "You + 5 open of 10"), "the steppers count the spots: " .. texts(fg):match("You[^\n]*"))
+-- At a time (#542): the box for it, what it says as it is typed, and back to a pill.
+do
+  local stubTime = time
+  time = function(t) if t then return os.time(t) end return NOW end   -- the client's time(t), with a table
+  local function clockBox()
+    return vis(fg, function(f) return f.kind == "EditBox" and f.startClock end)[1]
+  end
+  check(clockBox() == nil, "no time box until At a time is picked")
+  click(fg, "At a time...")
+  local box = clockBox()
+  check(box ~= nil and buttons(fg, "At a time...")[1].__selected, "At a time opens a box for the time, lit")
+  check(shows(fg, "Type the start time, e.g. 21:30."), "and says what to type")
+  box:SetText("9h7"); box.scripts.OnTextChanged(box)
+  check(shows(fg, "Type the time as HH:MM."), "a time it cannot read says how to write it")
+  local at = date("%H:%M", GetServerTime() + 70 * 60)
+  box:SetText(at); box.scripts.OnTextChanged(box)
+  check(shows(fg, "Starts at " .. at), "a time it reads says when the group starts, in the reader's clock")
+  local far = date("%H:%M", GetServerTime() + 3 * 3600)
+  box:SetText(far); box.scripts.OnTextChanged(box)
+  check(shows(fg, "For later, add it to the Calendar."), "a start past the listing's reach points to the Calendar")
+  click(fg, "in 15m")
+  check(clockBox() == nil and buttons(fg, "in 15m")[1].__selected, "a pill again hides the box")
+  time = stubTime
+end
 click(fg, "in 15m")
 click(fg, "60m")
 inputOf(fg):SetText("first night")
@@ -454,7 +502,13 @@ check(Groups:Mine().start == T0 + 900 and Groups:Mine().note == "first night", "
 
 -- Change on my group opens the second step on what it has
 click(cardTitled(panel, "Your group"), "Change")
-check(fg:IsVisible() and shows(fg, "2 · Who and when") and inputOf(fg):GetText() == "first night" and #buttons(fg, "Update") == 1,
+-- Its note in the note's box.
+local boxes = vis(fg, function(f) return f.kind == "EditBox" end)
+local noted = false
+for _, b in ipairs(boxes) do
+  if b:GetText() == "first night" then noted = true end
+end
+check(fg:IsVisible() and shows(fg, "2 · Who and when") and noted and #buttons(fg, "Update") == 1,
   "Change on my group opens the form on its values")
 check(buttons(fg, "in 15m")[1].__selected and buttons(fg, "60m")[1].__selected, "its start and its duration lit")
 check(#buttons(fg, "Take down") == 0, "Take down is on my group's card, not in the form")
@@ -728,8 +782,9 @@ check(Board:Pref("filterLevel") == false, "and a second click shows them all aga
 
 Groups:Create("steamvault", { T = 0, H = 0, D = 2 }, "SP", 3600, false, 900)
 Board:HandleEntry("Fay-Realm", { roles = "D", acts = {}, note = "anything", ttl = 3600 })
-check(shows(panel, "Your group: The Steamvault") and shows(panel, "starts in 15m") and shows(panel, "1/5"),
+check(shows(panel, "Your group: The Steamvault") and shows(panel, "(in 15m)") and shows(panel, "1/5"),
   "the leader's card names the group, when it starts and how full it is")
+check(shows(panel, "starts " .. date("%H:%M", Groups:Mine().start)), "and the clock time it starts at (#542)")
 check(#buttons(panel, "+30 min") >= 1 and #buttons(panel, "Change") == 1 and #buttons(panel, "Take down") == 1,
   "and gives the leader what to do with it")
 GuildOS.db.lfgPrefs.lastGuildLine = 0

@@ -142,6 +142,7 @@ Modules\Calendar.lua
 Modules\GameCalendar.lua
 Modules\CalendarSnapshot.lua
 Modules\Birthdays.lua
+Modules\Absences.lua
 Modules\Milestones.lua
 Modules\Journal.lua
 Modules\Founding.lua
@@ -218,8 +219,10 @@ UI\ModAlerts.lua
 UI\BulkPanel.lua
 UI\BulkCopyBox.lua
 UI\BulkGuildMarks.lua
+UI\RankButtons.lua
 UI\ActionQueue.lua
 UI\RemindPanel.lua
+UI\AbsencesPanel.lua
 UI\MarksPanel.lua
 UI\DataAuditPanel.lua
 UI\FormerMembersPanel.lua

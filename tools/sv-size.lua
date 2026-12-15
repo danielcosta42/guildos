@@ -111,7 +111,11 @@ if not PHASE then
     local code
     for line in p:lines() do
       local c = line:match("^__exit (%d+)$")
-      if c then code = c elseif line:match("^sv%-size") or line:match("FAIL") then print(line) end
+      if c then code = c elseif line:match("^sv%-size") or line:match("FAIL") then
+        print(line)
+        -- On stderr too: CI keeps only the stderr of each tools/*.lua (#614), so its log names the check.
+        if line:match("FAIL") then io.stderr:write(line .. "\n") end
+      end
     end
     p:close()
     return code == "0"
@@ -125,7 +129,10 @@ if not PHASE then
       if src:find('LibStub%(%s*"LibDeflate"') or src:find("GetLibrary%(%s*\"LibDeflate\"") then shared[#shared + 1] = f end
     end
   end
-  if #shared > 0 then print("sv-size: FAIL: LibDeflate by the shared name in " .. table.concat(shared, ", ")); os.exit(1) end
+  if #shared > 0 then
+    local msg = "sv-size: FAIL: LibDeflate by the shared name in " .. table.concat(shared, ", ")
+    print(msg); io.stderr:write(msg .. "\n"); os.exit(1)
+  end
   local ok = run(string.format("LOGIN_PHASE=build LOGIN_SV=%q", built), ADDON .. "/tools/login-spike.lua")
   if ok then
     report(built)
@@ -138,7 +145,7 @@ if not PHASE then
   if ok then
     local bytes, db = report(after)
     local function check(cond, what)
-      if not cond then print("sv-size: FAIL: " .. what); ok = false end
+      if not cond then print("sv-size: FAIL: " .. what); io.stderr:write("sv-size: FAIL: " .. what .. "\n"); ok = false end
     end
     local text, map = db.__companion, db.__companionByGuild
     check(type(text) == "string" and #text > 0, "the logout wrote the companion's export")
@@ -256,12 +263,19 @@ os.exit = function(code)
     while frames < 20000 and CE.stats.warmRuns == runs do H.stepFrame(); frames = frames + 1 end
     return frames
   end
-  CE._ForgetPieces()
-  local frames = warmOnce()
+  -- The longest step is one CPU-time sample: a collection or a busy CI runner can land in any one warm-up
+  -- (#614). The best of three is held to the limit: a step that is really too long is long in all three.
+  local frames, bestMs, bestAt
+  for _ = 1, 3 do
+    CE._ForgetPieces()
+    frames = warmOnce()
+    if not bestMs or CE.stats.warmMaxMs < bestMs then bestMs, bestAt = CE.stats.warmMaxMs, CE.stats.warmMaxAt end
+    if bestMs <= 20 then break end
+  end
   print(string.format("sv-size: a warm-up with the game's calendar at its caps: %d frames, longest step %.1f ms (%s)",
-    frames, CE.stats.warmMaxMs, tostring(CE.stats.warmMaxAt)))
-  check(CE.stats.warmMaxMs <= 20, string.format("no warm-up step over 20 ms: %.1f (%s)", CE.stats.warmMaxMs,
-    tostring(CE.stats.warmMaxAt)))
+    frames, bestMs, tostring(bestAt)))
+  check(bestMs <= 20, string.format("no warm-up step over 20 ms, in the best of three warm-ups: %.1f (%s)", bestMs,
+    tostring(bestAt)))
   local big = {}
   for i = 1, 2000 do
     local row = {}

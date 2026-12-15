@@ -2373,6 +2373,14 @@ function LootMaster:EndRolling(byClick)
         end
         -- The answer by its button's name, and what it asked for: the roll, the bid, or neither (#334).
         local label = self:AnswerLabel(winner.rollType)
+        -- A rule names the winner; the item moves only when the master looter clicks Award (#554). The winner line
+        -- says so when it still fits the chat's 255 bytes, so nobody waits for the item to arrive by itself.
+        local plainSay = say
+        say = function(lm, msg, channel)
+            local tail = L[" - the master looter clicks Award"]
+            if channel == "RAID_WARNING" and msg and #msg + #tail <= 255 then msg = msg .. tail end
+            return plainSay(lm, msg, channel)
+        end
         if winner.bid then
             say(self, string.format(L["[WINNER] %s - %s (bid %d)%s - %s"],
                 winner.name, label, winner.bid, wishStr, self.activeLoot.link), "RAID_WARNING")
@@ -2388,6 +2396,7 @@ function LootMaster:EndRolling(byClick)
                 winner.name, label, wishStr, self.activeLoot.link), "RAID_WARNING")
         end
         -- The Plus One (ADR-0057): each one's +1 beside the winner and the runner-up of the same answer.
+        say = plainSay
         local plusLine = self:PlusLine(winner, sorted, rule)
         if plusLine then say(self, plusLine, "RAID") end
     else
@@ -3685,15 +3694,16 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
     timerBar:SetStatusBarColor(C.textSoft.r, C.textSoft.g, C.textSoft.b, 0.9)   -- progress, as the shared bars (#371)
     timerBar:SetMinMaxValues(0, duration)
     timerBar:SetValue(duration)
-    local elapsed, warned = 0, false
+    -- Time left from the clock, not from counting ticks: at low FPS a 0.1 s ticker fires less often, and a
+    -- count of ticks ran slow and kept the popup open past the roll's end (#619).
+    local startedAt, warned = GetTime(), false
     local function tick()
-        local remaining = math.max(0, duration - elapsed)
+        local remaining = math.max(0, duration - (GetTime() - startedAt))
         clock:SetText(string.format("%d:%02d", math.floor(remaining / 60), math.floor(remaining % 60)))
     end
     tick()
     f.ticker = GuildOS.Compat.NewTicker(0.1, function()
-        elapsed = elapsed + 0.1
-        local remaining = duration - elapsed
+        local remaining = duration - (GetTime() - startedAt)
         if remaining <= 0 then
             f:Hide()
             return
@@ -4585,7 +4595,10 @@ function LootMaster:DecisionText(sorted, rule, ended)
     local first, second = asked[1], asked[2]
     if not first then return L["Nobody has asked for it yet."] end
     local lead = string.format(ended and L["%s wins"] or L["%s leads"], first.name)
-    if not second then return string.format(L["%s: the only one who asked."], lead) end
+    if not second then
+        local only = string.format(L["%s: the only one who asked."], lead)
+        return ended and (only .. " " .. L["Click Award to hand it over."]) or only
+    end
     local entry = GuildOS.LootRule:DecidingEntry(first, second, rule)
     local clauses = {}
     for _, e in ipairs(rule.order or {}) do
@@ -4597,6 +4610,8 @@ function LootMaster:DecisionText(sorted, rule, ended)
     clauses[#clauses + 1] = decidingClause(entry, first, second, rule)
     local text = lead .. ": " .. table.concat(clauses, L[", and "]) .. "."
     if GuildOS.LootRule:Council(rule) then text = text .. " " .. L["The council's vote decides."] end
+    -- The rule names the winner; the game hands the item over only from the Award click (#554).
+    if ended then text = text .. " " .. L["Click Award to hand it over."] end
     return text
 end
 

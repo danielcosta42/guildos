@@ -47,6 +47,9 @@ local FILTERS = {
     { key = "raid",    label = L["Raids"] },
     { key = "other",   label = L["Quests and more"] },
 }
+-- The panel's sub-tabs are its filters (#599): the Groups room's entries All, Dungeons, Raids, Quests and more.
+local SUB_OF = { all = "active", dungeon = "dungeon", raid = "raid", other = "other" }
+local CAT_OF = { active = "all", dungeon = "dungeon", raid = "raid", other = "other" }
 
 local function roleColor(letter)
     return (letter == "T" and C.info) or (letter == "H" and C.ok) or C.danger
@@ -559,13 +562,13 @@ end
 
 function GuildOS:CreateGroupsPanel(parent)
     local B, G, Cat, Q = GuildOS.LFGBoard, GuildOS.Groups, GuildOS.GroupActivities, GuildOS.GroupQuests
-    parent.activeSub = "active"
+    parent.activeSub = SUB_OF[B:Pref("filterCat") or "all"] or "active"
     local P = newPools()
     -- The forms' state (#449, option E): `form` is nil (the lists), "group" (forming one, in the left column)
     -- or "seek" (I am looking, in the right one). The rest is what the open form holds.
     local V = { form = nil, step = 1, cat = "dungeon", levelOnly = true, act = nil, need = { T = 0, H = 0, D = 0 },
                 start = 0, ttl = 3600, acts = {}, roles = "", chat = false, auto = false, hint = "",
-                quest = nil, quests = {}, share = false }
+                quest = nil, quests = {}, share = false, chips = true }
     local paint   -- forward: the handlers below repaint
     local openGroupForm, openSeekForm, closeForm   -- forward: the forms below
 
@@ -611,6 +614,9 @@ function GuildOS:CreateGroupsPanel(parent)
         local key = def.key
         b:SetScript("OnClick", function()
             B:SetPref("filterCat", key)
+            parent.activeSub = SUB_OF[key]
+            -- The room marks the entry of the filter now on screen.
+            if parent.OnSubChanged then parent.OnSubChanged(SUB_OF[key]) end
             paint()
         end)
         filterBtns[#filterBtns + 1] = { key = key, button = b }
@@ -689,7 +695,11 @@ function GuildOS:CreateGroupsPanel(parent)
             x = x + math.ceil(k.caption:GetStringWidth() or 40) + 24
         end
         local pills = { levelBtn }
-        for i = #filterBtns, 1, -1 do pills[#pills + 1] = filterBtns[i].button end
+        -- Opened from the Groups room the filters are its entries (#599): the chips give way.
+        for i = #filterBtns, 1, -1 do
+            filterBtns[i].button:SetShown(V.chips)
+            if V.chips then pills[#pills + 1] = filterBtns[i].button end
+        end
         local need = 0
         for _, b in ipairs(pills) do need = need + b:GetWidth() + 6 end
         local fy = (x + need <= SP.PAD + IW) and y or (y + SP.KPI + 8 + 8)
@@ -864,7 +874,7 @@ function GuildOS:CreateGroupsPanel(parent)
     local function whenText(g, now)
         local parts = { string.format("%d/%d", g.n or 1, g.max or 5) }
         local startIn = G:StartsIn(g, now)
-        if startIn then parts[#parts + 1] = string.format(L["starts in %dm"], math.ceil(startIn / 60)) end
+        if startIn then parts[#parts + 1] = string.format(L["starts %s (in %dm)"], date("%H:%M", g.start), math.ceil(startIn / 60)) end
         parts[#parts + 1] = string.format(L["%dm"], B:_Remaining(g, now))
         return table.concat(parts, DOT)
     end
@@ -1298,7 +1308,7 @@ function GuildOS:CreateGroupsPanel(parent)
         f.left:SetPoint("TOPRIGHT", -SP.PAD, -(y + 1))
         local leftW = math.ceil(f.left:GetStringWidth() or 50)
         if startIn then
-            f.badge:SetText(string.format(L["starts in %dm"], math.ceil(startIn / 60)), C.info)
+            f.badge:SetText(string.format(L["starts %s (in %dm)"], date("%H:%M", g.start), math.ceil(startIn / 60)), C.info)
             f.badge:ClearAllPoints()
             f.badge:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(SP.PAD + leftW + 10), -y)
             f.badge:Show()
@@ -1877,13 +1887,70 @@ function GuildOS:CreateGroupsPanel(parent)
 
     local when = CreateFrame("Frame", nil, formG)
     when:SetSize(1, 1)
-    when.starts = pillGroup(when, L["STARTS"], G.STARTS,
-        function(s) return s == 0 and L["Now"] or string.format(L["in %dm"], math.floor(s / 60)) end,
-        function(s) V.start = s end, function(s) return V.start == s end)
+    -- When it starts: now, in 15/30/60 minutes, or at a time on the reader's clock (#542), up to G.AT_MAX ahead.
+    local startValues = {}
+    for _, v in ipairs(G.STARTS) do startValues[#startValues + 1] = v end
+    startValues[#startValues + 1] = "at"
+    -- The start a typed clock time gives now, and what the line under it says: nil and the reason when it is none.
+    local function clockStart()
+        local typed = V.startAt or ""
+        if typed:match("^%s*$") then return nil, L["Type the start time, e.g. 21:30."] end
+        local secs = G.SecondsUntilClock(typed, GetServerTime())
+        if not secs then return nil, L["Type the time as HH:MM."] end
+        if secs > G.AT_MAX then return nil, L["Up to 1h50 ahead. For later, add it to the Calendar."] end
+        return secs
+    end
+    -- The time box and its line: made after the note's box (below), so the note stays the form's first input.
+    local atBox, atHint
+    local function sayAt()
+        local secs, why = clockStart()
+        if secs then
+            V.start = secs
+            atHint:SetText(string.format(L["Starts at %s, in %d min. The listing stays up until it has started."],
+                date("%H:%M", GetServerTime() + secs), math.ceil(secs / 60)))
+            atHint:SetTextColor(C.info.r, C.info.g, C.info.b)
+        else
+            V.start = 0
+            atHint:SetText(why)
+            atHint:SetTextColor(C.textDim.r, C.textDim.g, C.textDim.b)
+        end
+    end
+    when.starts = pillGroup(when, L["STARTS"], startValues,
+        function(s)
+            if s == "at" then return L["At a time..."] end
+            return s == 0 and L["Now"] or string.format(L["in %dm"], math.floor(s / 60))
+        end,
+        function(s)
+            if s == "at" then
+                V.startAt = V.startAt or ""
+                atBox:SetText(V.startAt)
+                sayAt()
+                atBox:SetFocus()
+            else
+                V.startAt = nil
+                V.start = s
+            end
+        end,
+        function(s)
+            if s == "at" then return V.startAt ~= nil end
+            return V.startAt == nil and V.start == s
+        end)
     when.ttls = pillGroup(when, L["LISTED FOR"], B.DURATIONS, function(s) return B:DurationName(s) end,
         function(s) V.ttl = s end, function(s) return V.ttl == s end)
     function when.Place(_, w)
         local y = when.starts.Lay(nil, 0, w)
+        local at = V.startAt ~= nil
+        atBox:SetShown(at)
+        atHint:SetShown(at)
+        if at then
+            atBox:ClearAllPoints()
+            atBox:SetPoint("TOPLEFT", when, "TOPLEFT", 0, -(y + 4))
+            atHint:ClearAllPoints()
+            atHint:SetPoint("TOPLEFT", atBox, "TOPRIGHT", 8, -2)
+            atHint:SetWidth(math.max(40, w - 72))
+            atHint:SetWordWrap(true)
+            y = y + 4 + math.max(SP.FIELD, math.ceil(atHint:GetStringHeight() or 14))
+        end
         y = when.ttls.Lay(nil, y + SP.FIELD_GAP, w)
         when:SetSize(math.max(1, w), y)
         return y
@@ -1892,6 +1959,16 @@ function GuildOS:CreateGroupsPanel(parent)
 
     local noteG = noteInput(formG)
     formG:Field(L["Note"], noteG, { shown = onStep(2) })
+
+    atBox = UI:CreateInput(when, 64, SP.FIELD, { max = 5 })
+    atBox.startClock = true   -- read by tools/groups-panel.lua
+    atHint = UI:CreateText(when, "", UI.SP.META, C.textDim.r, C.textDim.g, C.textDim.b)
+    atHint:SetJustifyH("LEFT")
+    atBox:SetScript("OnTextChanged", function(box)
+        V.startAt = box:GetText() or ""
+        sayAt()
+    end)
+    atBox:SetScript("OnEnterPressed", function(box) box:ClearFocus() end)
 
     local chatG = smallCheck(formG, L["Also post in guild chat"])
     local autoG = smallCheck(formG, L["Invite whoever asks"])
@@ -1961,6 +2038,18 @@ function GuildOS:CreateGroupsPanel(parent)
         -- The two boxes are remembered choices (as the board's): saved when the group goes up.
         B:SetPref("postToGuild", V.chat)
         B:SetPref("autoInvite", V.auto)
+        -- A clock time is read again now (time passed while the form was open), and the listing is made long
+        -- enough to still be up when the group starts (#542).
+        if V.startAt ~= nil then
+            local secs, why = clockStart()
+            if not secs then
+                V.hint = why
+                paint()
+                return
+            end
+            V.start = secs
+            V.ttl = G.TtlCovering(secs, V.ttl, B.DURATIONS)
+        end
         local ok, why = G:Create(V.act, V.need, noteG:GetText(), V.ttl, V.chat, V.start, V.quest)
         if not ok then
             V.hint = why or ""
@@ -2119,9 +2208,15 @@ function GuildOS:CreateGroupsPanel(parent)
             V.need = G:_SanitizeNeed(group.need)
             -- A group I change keeps the start it has, to the second.
             V.start = G:StartsIn(group) or 0
+            -- A start still ahead reads as its clock time (#542), so the form says when, not how long from when;
+            -- one still exactly a pill's (the form opened at once) keeps its pill.
+            local onPill = false
+            for _, v in ipairs(G.STARTS) do if v == V.start then onPill = true end end
+            V.startAt = (V.start > 0 and not onPill and group.start) and date("%H:%M", group.start) or nil
+            if V.startAt then atBox:SetText(V.startAt) end
             noteG:SetText(group.note or "")
         else
-            V.act, V.step, V.start = nil, 1, 0
+            V.act, V.step, V.start, V.startAt = nil, 1, 0, nil
             V.need = { T = 0, H = 0, D = 0 }
             noteG:SetText("")
         end
@@ -2415,16 +2510,25 @@ function GuildOS:CreateGroupsPanel(parent)
         content:SetHeight(math.max(1, y))
     end
 
-    -- Deep links (/gos avail, Call to Arms): a category opens the board on that filter.
+    -- Deep links (/gos avail, Call to Arms) and the Groups room's entries: a sub-tab opens the board on its
+    -- filter, "active" on all of them (#599). A category's own key is taken too.
     local function selectSub(key)
-        for _, def in ipairs(FILTERS) do
-            if def.key == key then B:SetPref("filterCat", key) end
+        local cat = CAT_OF[key] or (SUB_OF[key] and key)
+        if cat then
+            B:SetPref("filterCat", cat)
+            parent.activeSub = SUB_OF[cat]
         end
-        parent.activeSub = "active"
         scroll:SetVerticalScroll(0)
         GuildOS:SafeCall(paint)
     end
     parent.SelectSub = selectSub
+    -- The room's row stands for the chips while an entry names a filter (UI/Window.lua's SetActiveTab).
+    function parent.SetSubBarShown(v)
+        v = v and true or false
+        if V.chips == v then return end
+        V.chips = v
+        GuildOS:SafeCall(paint)
+    end
 
     for _, letter in ipairs(LETTERS) do
         myChips[letter]:SetScript("OnClick", function()
@@ -2455,7 +2559,8 @@ function GuildOS:CreateGroupsPanel(parent)
     -- The board's refresh hook: every change the modules make lands here.
     B.uiRefresh = paint
 
-    parent:SetScript("OnShow", function() selectSub("active") end)
+    -- Shown again, on the filter it was left on: the room's marked entry says the same.
+    parent:SetScript("OnShow", function() selectSub(SUB_OF[B:Pref("filterCat") or "all"] or "active") end)
     -- A form left open is closed with the tab: coming back shows the lists.
     parent:HookScript("OnHide", function() if V.form then closeForm(true) end end)
     local since = 0

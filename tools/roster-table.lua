@@ -281,13 +281,15 @@ end
 -- An officer's default also shows Guild OS, after the race (#449); a member's is the old eight.
 local DEFAULT = "name,level,class,avgIlvl,race,version,lastSeen,professions,zone"
 check(headers() == DEFAULT, "an officer's default header is the old eight and GuildOS: " .. headers())
-check(table.concat(GuildOS.RosterColumns:Visible(function() return true end), ",") == DEFAULT:gsub("^name,", ""),
+-- Absence (guildos-web#1400) sits after the last seen in the stored default; this harness does not load
+-- Modules/Absences.lua, so the header above does not offer it.
+check(table.concat(GuildOS.RosterColumns:Visible(function() return true end), ",") == DEFAULT:gsub("^name,", ""):gsub("lastSeen,", "lastSeen,away,"),
   "the officer's default is the stored choice's default")
 do
   local isOfficer = GuildOS.IsOfficer
   function GuildOS:IsOfficer() return false end
-  check(table.concat(GuildOS.RosterColumns:Visible(function() return true end), ",") == "level,class,avgIlvl,race,lastSeen,professions,zone",
-    "a member's default is the old eight, without GuildOS")
+  check(table.concat(GuildOS.RosterColumns:Visible(function() return true end), ",") == "level,class,avgIlvl,race,lastSeen,away,professions,zone",
+    "a member's default is the old eight and the absence, without GuildOS")
   GuildOS.IsOfficer = isOfficer
 end
 check(not rowOf("Ana").textCells.note:IsShown(), "and no note cell is drawn")
@@ -454,16 +456,17 @@ do
     if p[2] ~= parent.listCard or p[4] < 16 or p[4] + bar.w > parent.listW - 16 + 0.5 then misfit = misfit or w end
   end
   check(misfit == nil, "at every width the tools stay inside their line, apart, on the card: " .. tostring(misfit))
-  relayout(1250)
-  check(#parts() == 5 and field.shown, "1250px holds all five: N of M, the search, Columns, Analytics, the invite field")
+  relayout(1400)
+  check(#parts() == 6 and field.shown and parent.exportBtn.shown,
+    "1400px holds all six: N of M, the search, Columns, Export (#599), Analytics, the invite field: " .. #parts())
   local right = 0
   for _, c in ipairs(parts()) do right = math.max(right, x(c) + c.w) end
   check(math.abs(right - bar.w) < 1, "the tools end at the card's right padding")
   -- Narrowing, what goes and in what order: the summary first, then Columns (a right click on the header
-  -- opens it too), Analytics (the one way in to /gos analytics, #137), the invite field, and at the
-  -- narrowest the search box.
+  -- opens it too), Export (Settings has it too, #599), Analytics (the one way in to /gos analytics, #137), the
+  -- invite field, and at the narrowest the search box.
   local named = { [parent.resultText] = "summary", [field] = "invite", [parent.searchBox] = "search",
-                  [parent.columnsBtn] = "columns", [parent.analyticsBtn] = "analytics" }
+                  [parent.columnsBtn] = "columns", [parent.exportBtn] = "export", [parent.analyticsBtn] = "analytics" }
   local gone, order = {}, {}
   for w = 1600, 200, -2 do
     relayout(w)
@@ -472,8 +475,15 @@ do
     end
   end
   table.sort(order, function(p, q) return gone[p] > gone[q] end)
-  check(table.concat(order, ",") == "summary,columns,analytics,invite,search",
-    "narrowing drops the summary, Columns, Analytics, the invite field, then the search: " .. table.concat(order, ","))
+  check(table.concat(order, ",") == "summary,columns,export,analytics,invite,search",
+    "narrowing drops the summary, Columns, Export, Analytics, the invite field, then the search: " .. table.concat(order, ","))
+  -- Export opens the chooser of Settings › Data and support (#599).
+  local chose = 0
+  local was = GuildOS.ShowExportChooser
+  GuildOS.ShowExportChooser = function() chose = chose + 1 end
+  fire(parent.exportBtn, "OnClick")
+  GuildOS.ShowExportChooser = was
+  check(chose == 1, "Export opens the export chooser")
   relayout(1250)
   check(parent.offlineBtn.parent == parent.rail, "Show Offline is the rail's now, in View")
 

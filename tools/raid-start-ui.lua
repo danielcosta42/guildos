@@ -260,7 +260,8 @@ local said = {}
 local realPrint = GuildOS.Print
 GuildOS.Print = function(_, msg) said[#said + 1] = msg end
 fire(web.buttons.trim, "OnClick")
-check(said[1] ~= nil and said[1] ~= "", "and its click says why: " .. tostring(said[1]))
+check(web.status.raid:Active() and (web.status.raid.text or "") ~= "" and #said == 0,
+  "and its click says why on the card's status line, not in chat: " .. tostring(web.status.raid.text))
 GuildOS.Print = realPrint
 Import._foreignLine, GuildOS.db.companionRoster = nil, nil
 web:Refresh()

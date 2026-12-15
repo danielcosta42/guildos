@@ -71,10 +71,12 @@ local IN_UI = {
   -- The officer action queue (#449): its toast's button and its key binding's button.
   queue       = { { "UI/ActionQueue.lua", "GuildOS:SafeCall(AQ.Next, AQ, true)" }, { "UI/ActionQueue.lua", "pcall(AQ.Arm, AQ, down)" } },
   ["debug perf"] = { { "UI/AuditPanel.lua", "GuildOS.Perf:Print()" } },
-  ["debug perf reset"] = { { "UI/AuditPanel.lua", "GuildOS.Perf:Reset()" } },
+  ["debug perf reset"] = { { "UI/AuditPanel.lua", "GuildOS:AskZeroPerfCounters(" } },   -- asked first (#596)
   -- Asked first, from the command too (audit C15).
   reset       = { { "UI/SettingsPanel.lua", "GuildOS:AskEraseGuildData()" } },
   recruit     = { { "UI/RosterFrame.lua", 'L["Invite players who whisper the keyword"]' } },
+  -- /gos welcome (why, on, off, msg): the welcome card, whose status line says why the last welcome was skipped.
+  welcome     = { { "UI/RosterFrame.lua", 'L["Auto-Welcome:"]' }, { "UI/RosterFrame.lua", "R:LastSkipLine()" } },
   autoinvite  = { { "UI/RosterFrame.lua", 'L["Invite players who whisper the keyword"]' } },
   -- The Raid HUD is TBC's; on retail the readiness tab is the way in (issue #187).
   cons        = { { "UI/RaidHUD.lua", "GuildOS.ConsumableChecker:CheckRaid()" },
@@ -96,7 +98,7 @@ local IN_UI = {
   exportatt   = { { "UI/SettingsPanel.lua", 'L["Test Attendance Export"]' } },
   export      = { { "UI/SettingsPanel.lua", 'L["Export Data"]' } },
   wish        = { { "UI/RosterFrame.lua", 'L["My Wishlist"]' } },
-  ["debug mergeraids"] = { { "UI/AuditPanel.lua", "GuildOS:MergeRaidSessions()" } },
+  ["debug mergeraids"] = { { "UI/AuditPanel.lua", "GuildOS:AskMergeRaidSessions(" } },   -- asked first (#596)
   specs       = { { "UI/AuditPanel.lua", "GuildOS.SpecChecker:ScanGroup()" } },
   attune      = { { "UI/AuditPanel.lua", "BuildAttuneSub" } },
   signup      = { { "UI/RosterFrame.lua", "GuildOS:ShowCoreSignupFrame()" } },   -- the Raids screen's button (#377)

@@ -46,4 +46,4 @@ Tonight screen, in place of the Web tab); `tools/locales.lua` (eleven locales).
 - Tour: the Core sign-up step points at Tonight's button (`tonight.signup`).
 - UX review (2026-12-15): a raid of the guild's own calendar is answered on the card (Going, Tentative, Absent,
   `Calendar:Rsvp`), Going the primary while unanswered, the answer given marked after. Text sizes use `UI.SP`
-  tokens. Follow-up after #606: the refusals go to the card's status line instead of chat.
+  tokens. After #606: Bring roster and Fit to plan say their refusal on the card's status line (`UI:CreateStatusLine`), not in chat.

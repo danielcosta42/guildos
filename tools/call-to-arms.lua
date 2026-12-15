@@ -314,7 +314,9 @@ check(#CTA.recent == 1, "the same call heard again later, say relayed, is still 
 local function mode(over)
   CTA, handlers = load()
   officers = { Ann = true }
-  for k, v in pairs(over or {}) do GuildOS:SetSetting(k, v) end
+  for k, v in pairs(over or {}) do
+    if k == "instanceQuiet" then GuildOS:SetInstanceQuietOn(v) else GuildOS:SetSetting(k, v) end
+  end
   call("M" .. math.random(1, 1e9))
   return (CTA.popup and CTA.popup.shown) and "popup" or (said("[Call to Arms]") and "line") or "none"
 end
@@ -336,7 +338,9 @@ for _, kind in ipairs({ "raid", "party", "pvp", "arena" }) do
   instance = kind
   check(mode() == "line", "in an instance (" .. kind .. "): a chat line, not a popup")
 end
-check(mode({ ctaQuiet = false }) == "popup", "unless the player wants popups there too")
+check(mode({ ctaQuiet = false }) == "line", "the queue holds popups inside (#612): still a line, never a late popup")
+check(mode({ ctaQuiet = false, instanceQuiet = false }) == "popup",
+  "unless the player wants popups there too, both switches off")
 instance, combat = "none", true
 check(mode() == "line", "in combat: a chat line")
 combat = false

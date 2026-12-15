@@ -401,7 +401,7 @@ O.TRACKS = {
             step{ id = "signup", ch = "raids", room = "raids", entry = "calendar", anchor = { "raids.signup", "entry.raids.calendar" },
                 title = L["Sign up for raids"],
                 body = L["Pick the night in the calendar, then your role. Officers see it at once, and so does guildos.me."] },
-            step{ id = "groups", ch = "raids", room = "raids", entry = "groups", anchor = { "groups.cards", "entry.raids.groups" },
+            step{ id = "groups", ch = "raids", room = "groups", entry = "active", anchor = { "groups.cards", "door.groups" },
                 title = L["Groups & LFG"],
                 body = L["Cards of who is looking and for what. Green means you fit. \"+ Form a group\" to post your own."] },
             -- Core Sign-up is Raids › Tonight's button (#604), no longer an entry of the room.
@@ -731,12 +731,12 @@ O.SCREEN_HELP = {
     ["members"] = { track = "member", ch = "people" }, ["loot"] = { guide = "loot" },
     ["workshop"] = { guide = "crafts" }, ["chronicle"] = { track = "member", ch = "people" },
     ["settings"] = { track = "member", ch = "yours" },
-    ["raids/groups"] = { guide = "groups" }, ["raids/calendar"] = { guide = "signup" },
+    ["groups"] = { guide = "groups" }, ["raids/calendar"] = { guide = "signup" },
     ["raids/raidtools"] = { track = "officer", ch = "rlb" },
     ["workshop/cleanup"] = { track = "officer", ch = "rlb" }, ["workshop/ledger"] = { track = "officer", ch = "rlb" },
     ["officers"] = { track = "officer", ch = "recruit" },
 }
-local OFFICER_CH = { recruiting = "recruit", scanner = "recruit", trials = "recruit", engage = "recruit",
+local OFFICER_CH = { requests = "recruit", recruiting = "recruit", scanner = "recruit", trials = "recruit", engage = "recruit",
     suggest = "care", ranks = "care", inactive = "care", bulk = "care", presets = "care", remind = "care",
     marks = "records", audit = "records", former = "records",
     alerts = "mod", alertrules = "mod", ban = "mod", log = "mod", motd = "mod", alliance = "mod" }

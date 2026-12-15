@@ -825,9 +825,26 @@ function ModAlerts:_Show(a)
             pcall(PlaySound, (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959, "Master")
         end
         if GuildOS.ShowModAlert then GuildOS:ShowModAlert(a) end
+        a.viewed = true
         return GuildOS.modAlertFrame
     end)
     self:Refresh()
+end
+
+-- The alerts still waiting on this officer that they have not seen: neither on the panel nor in the window
+-- (the Salão's For you). Seen is per client and only for the feed's two hours, as the feed itself.
+function ModAlerts:UnseenCount()
+    if not (self.feed and GuildOS:IsOfficer()) then return 0 end
+    local n = 0
+    for _, a in ipairs(self:Feed()) do
+        if a.state == "new" and not a.viewed then n = n + 1 end
+    end
+    return n
+end
+
+-- The officer has the panel on screen: every alert on it is seen.
+function ModAlerts:MarkFeedSeen()
+    for _, a in ipairs(self.feed or {}) do a.viewed = true end
 end
 
 -- The alerts the panel lists, newest first (pruned on the way).

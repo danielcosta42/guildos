@@ -491,6 +491,16 @@ function GuildOS:CreateRaidsPanel(parent, _mainFrame)
     statusText:SetJustifyH("LEFT")
     if statusText.SetWordWrap then statusText:SetWordWrap(false) end
 
+    -- The sessions and the attendance as CSV or for Discord (#599): the chooser Settings › Data and support opens
+    -- too, at the card's top right; the count and state end short of it.
+    local exportBtn = UI:CreateButton(sessCard, L["Export"], 70, 22)
+    exportBtn:SetPoint("TOPRIGHT", -SESS_PAD, -SESS_PAD + 4)
+    exportBtn:SetScript("OnClick", function()
+        if GuildOS.ShowExportChooser then GuildOS:ShowExportChooser() end
+    end)
+    parent.exportButton = exportBtn
+    statusText:SetPoint("RIGHT", exportBtn, "LEFT", -8, 0)
+
     -- The filter: the shown one marked by UI:SetSelected, as every choice of a set (#371), as pills.
     local filterAllBtn = UI:SetButtonVariant(UI:CreateButton(sessCard, L["All"], 44, 22), "chip")
     local filter25Btn  = UI:SetButtonVariant(UI:CreateButton(sessCard, Prog(L["25-man"]), 52, 22), "chip")
@@ -524,8 +534,14 @@ function GuildOS:CreateRaidsPanel(parent, _mainFrame)
     attContent:SetSize(1, 1)
     UI:BindScrollChildWidth(attScroll, attContent)
 
+    -- No session to list (#597): the empty state under the chips, one line and, while only the 25-man ones show,
+    -- the way to all of them.
+    local empty = UI:CreateEmptyState(sessCard, "R", 380)
+    empty:SetPoint("TOP", sessCard, "TOP", 0, -SESS_TOP)
+    empty:Hide()
+
     -- With sessions, the sessions take the room the attendance leaves them; with none, the sessions' card
-    -- folds to its title and chips and the attendance takes the rest (#371: it was a 400px black block).
+    -- folds to its title, chips and empty state, and the attendance takes the rest (#371: it was a 400px black block).
     sessionContent.placeBlocks = function(hasSessions)
         sessCard:ClearAllPoints()
         attCard:ClearAllPoints()
@@ -537,9 +553,16 @@ function GuildOS:CreateRaidsPanel(parent, _mainFrame)
             attCard:SetHeight(ATT_CARD_H)
             sessCard:SetPoint("BOTTOM", attCard, "TOP", 0, GAP + 4)
         else
-            sessCard:SetHeight(SESS_TOP + 6)
+            if _raidFilter25 then
+                empty:Set(L["No raid recorded here yet. GuildOS records each raid you enter with the guild."], L["All"],
+                    function() sessionContent.showAll() end)
+            else
+                empty:Set(L["No raid recorded here yet. GuildOS records each raid you enter with the guild."])
+            end
+            sessCard:SetHeight(SESS_TOP + (empty:GetHeight() or 0) + SESS_PAD)
             attCard:SetPoint("TOP", sessCard, "BOTTOM", 0, -GAP - 4)
         end
+        empty:SetShown(not hasSessions)
         sessionScroll:SetShown(hasSessions)
     end
     sessionContent.placeBlocks(true)
@@ -555,6 +578,7 @@ function GuildOS:CreateRaidsPanel(parent, _mainFrame)
     end
 
     filterAllBtn:SetScript("OnClick", function() SetFilterActive(false) end)
+    sessionContent.showAll = function() SetFilterActive(false) end
     filter25Btn:SetScript("OnClick",  function() SetFilterActive(true)  end)
 
     parent:SetScript("OnShow", function()
@@ -1942,11 +1966,7 @@ local function BuildWishlistFrame()
 
         row:SetScript("OnEnter", function(self)
             self:SetBackdropColor(C.rowHover.r, C.rowHover.g, C.rowHover.b, C.rowHover.a)
-            if self.itemLink and self.itemLink ~= "" then
-                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                GameTooltip:SetHyperlink(self.itemLink)
-                GameTooltip:Show()
-            end
+            if self.itemLink and self.itemLink ~= "" then UI:ShowItemTooltip(self, self.itemLink) end
         end)
         row:SetScript("OnLeave", function(self)
             local bg = self.defaultBg
@@ -2526,6 +2546,8 @@ local function BuildPrioModal()
             prioDropdown:Hide()
             if LoadItem then LoadItem() end
         end)
+        -- The item under the pointer, before it is picked (#543).
+        UI:HoverItem(dr, function(self) return self.itemId end)
         prioDropdown.rows[i] = dr
         dr:Hide()
     end

@@ -106,7 +106,7 @@ function Salao:ForYou()
     local A = UI.Agora
     for _, n in ipairs(A and A:NeedsMe() or {}) do
         out[#out + 1] = { text = n.text, action = L["Open"], id = n.id, sub = n.sub, filter = n.filter, count = n.count,
-                          urgent = n.urgent }
+                          urgent = n.urgent, run = n.run }
     end
     for i = #out, MAX_FOR_YOU + 1, -1 do out[i] = nil end
     return out
@@ -336,6 +336,8 @@ local ANSWER_INK = {
 local WALL_SIDE = GuildOS:PaperInk("8a6a3a", C.label)   -- a wall line's "when"
 
 local function open(item)
+    -- A window rather than a screen (the join requests): it opens over the Salão.
+    if item.run then return function() GuildOS:SafeCall(item.run) end end
     return function() UI:OpenWindow(item.id, item.sub, item.filter) end
 end
 
@@ -561,6 +563,7 @@ local function chatLine(chat, i)
     r:SetScript("OnHyperlinkClick", function(_, link, linkText, button)
         if SetItemRef then SetItemRef(link, linkText, button) end
     end)
+    UI:LinkHover(r)   -- an item named in /g shows itself on hover (#543)
     r.avatar = UI:CreateAvatar(r, CHAT_AV, false)
     r.avatar:SetPoint("TOPLEFT", 0, -1)
     r.avatar:EnableMouse(false)
@@ -725,7 +728,7 @@ function GuildOS:CreateSalaoPanel(panel)
 
     -- Groups now (#449): the guild's open groups seen from the Hall, without the Raids room. A summary line, up
     -- to MAX_GROUPS lines (those that fit this player first: a role of theirs, a quest in their log) and Find a
-    -- group, which opens Raids › Groups. Its lines are made once and kept.
+    -- group, which opens the Groups room (#599). Its lines are made once and kept.
     local openGroups = function() UI:OpenWindow("groups") end
     groupsNow.summary = text(groupsNow, 12, C.paperSoft)
     groupsNow.find = UI:SetButtonVariant(UI:CreateButton(groupsNow, L["Find a group"], 110, GROUP_BTN_H), "primary")

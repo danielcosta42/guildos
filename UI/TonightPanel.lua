@@ -348,19 +348,29 @@ function GuildOS:CreateTonightPanel(parent, _win)
     local bringBtn = UI:CreateButton(raidCard, L["Bring roster"], 110, BTN_H)
     -- On while it cannot run, saying why at the click (ui-ux-pro-max `submit-not-pre-disabled`); the tooltip says it
     -- before.
-    local function bring()
-        local co = GuildOS.Companion
-        if not (co and co:IsEnabled()) then GuildOS:Print(L["Turn publishing on first."]); return end
-        GuildOS:ShowImportPopup()
+    -- The refusal shows under the buttons that were clicked, not in chat (#597's status line, `persistent-errors`).
+    local raidStatus = UI:CreateStatusLine(raidCard, UI.SP.META)
+    local emptyStatus = UI:CreateStatusLine(content, UI.SP.META)
+    local function relayoutOnChange() if panel.Relayout then panel:Relayout() end end
+    raidStatus.onChange, emptyStatus.onChange = relayoutOnChange, relayoutOnChange
+    panel.status = { raid = raidStatus, empty = emptyStatus }
+    local function bringFrom(line)
+        return function()
+            local co = GuildOS.Companion
+            if not (co and co:IsEnabled()) then line:Fail(L["Turn publishing on first."], true); return end
+            line:Clear()
+            GuildOS:ShowImportPopup()
+        end
     end
-    bringBtn:SetScript("OnClick", bring)
+    bringBtn:SetScript("OnClick", bringFrom(raidStatus))
     -- Out of the group whoever is not in the plan, after a confirmation naming them (issue #292).
     local trimBtn = UI:CreateButton(raidCard, L["Fit to plan"], 100, BTN_H)
     trimBtn:SetScript("OnClick", function()
         local I = GuildOS.CompanionImport
         local ok, why = false, nil
         if I then ok, why = I:CanTrim() end
-        if not ok then GuildOS:Print(why or L["Everyone in the group is in the plan."]); return end
+        if not ok then raidStatus:Fail(why or L["Everyone in the group is in the plan."], true); return end
+        raidStatus:Clear()
         I:AskTrim()
         panel:Refresh()
     end)
@@ -397,7 +407,7 @@ function GuildOS:CreateTonightPanel(parent, _win)
         if GuildOS.ShowCoreSignupFrame then GuildOS:ShowCoreSignupFrame() end
     end)
     local emptyBring = UI:SetButtonVariant(UI:CreateButton(content, L["Bring roster"], 110, BTN_H), "ghost")
-    emptyBring:SetScript("OnClick", bring)
+    emptyBring:SetScript("OnClick", bringFrom(emptyStatus))
     for _, b in ipairs({ emptySignup, emptyBring }) do fitWidth(b) end
     panel.buttons.emptySignup, panel.buttons.emptyBring = emptySignup, emptyBring
 
@@ -571,6 +581,12 @@ function GuildOS:CreateTonightPanel(parent, _win)
                 x = x + b:GetWidth() + 6
             end
             self.contentHeight = 24 + (empty:GetHeight() or 160) + SECTION + BTN_H
+            emptyStatus:ClearAllPoints()
+            if emptyStatus:Active() then
+                emptyStatus:SetPoint("TOP", empty, "BOTTOM", 0, -(SECTION + BTN_H + GAP))
+                emptyStatus:SetWidth(380)
+                self.contentHeight = self.contentHeight + GAP + math.max(ROW_H, math.ceil(emptyStatus:GetStringHeight() or 0) + 4)
+            end
             content:SetHeight(self.contentHeight + 4)
             return
         end
@@ -672,6 +688,10 @@ function GuildOS:CreateTonightPanel(parent, _win)
             y = y + textH(raidWhy) + 2
             buttonRow(raidCard, y, { bringBtn, trimBtn })
             y = y + BTN_H + 4
+            if raidStatus:Active() then
+                place(raidCard, raidStatus, y); raidStatus:SetWidth(inner)
+                y = y + textH(raidStatus)
+            end
             for _, list in ipairs({ standby, look }) do
                 if list.shown > 0 or list.rest > 0 then
                     y = y + SECTION

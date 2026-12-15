@@ -236,7 +236,8 @@ Removed: `Compat.NewTimer`.
 | `GuildOS:DismissProfessionReminder()` | Immediately hides and clears the profession reminder banner |
 | `GuildOS:ShowExportPopup(titleStr, text)` | Creates copyable text export popup |
 | `GuildOS.Dialogs[name]` / `GuildOS:ShowDialog(name, textArg1, textArg2, data)` | Every confirmation and note box. Definitions keep StaticPopup's field names; the frame is GuildOS's own (`UI/Helpers.lua`) and returns with `data`, `data2`, `editBox`. **Never `StaticPopup_Show` / `StaticPopupDialogs`:** the game's popup frames are shared, an addon's dialog taints them, and WoW: Forever's gamepad UI is blocked from then on (#315; `tools/dialog.lua` fails on either name) |
-| `Compat.ShowMenu(name, anchor, draw, x, y)` | The addon's own small menus (roster right-click, finder chips, raiders' ranks, family Send). `draw(add)` adds `{ text, title }`, `{ text, func }` or `{ text, func, checked = bool\|fn, radio, keepOpen }`. With `MenuUtil` (retail, WoW: Forever) a context menu of the game's Menu system; only without it the shared UIDropDownMenu lists, whose globals an addon's Initialize/ToggleDropDownMenu taints (#538; `tools/menu-taint.lua` fails on a direct call in those files) |
+| `Compat.ShowMenu(name, anchor, draw, x, y)` | The addon's own small menus (roster right-click, finder chips, raiders' ranks, family Send). `draw(add)` adds `{ text, title }`, `{ text, func }` or `{ text, func, checked = bool\|fn, radio, keepOpen }`. With `MenuUtil` (retail, WoW: Forever) a context menu of the game's Menu system; without it `UI:ShowContextMenu` (UI/Helpers.lua, frames of its own). Never the shared UIDropDownMenu lists, whose globals an addon's Initialize/ToggleDropDownMenu taints (#538; `tools/menu-taint.lua`, and `tools/taint-guard.lua` on every file) |
+| `UI:ShowContextMenu(anchor, draw, x, y)` / `UI:FadeIn(frame, d)` | The addon's own context menu (Compat.ShowMenu's fallback) and fade-in (`UI:EnableFadeIn`), in place of UIDropDownMenu and the game's UIFrameFadeIn, which taint the game's shared menu and fade lists (#538). `tools/taint-guard.lua` fails on any file that calls the game's menu, fade or popup code, writes a Blizzard global through `_G` or sets a script on a Blizzard frame |
 | `GuildOS:GetSetting(key)` | Config accessor — reads `GuildOS.db.settings[key]` (Rule 8) |
 | `GuildOS:SetSetting(key, value)` | Config mutator — writes `GuildOS.db.settings[key]` (Rule 8) |
 | `GuildOS:ShowsItemTooltipInfo(tooltip)` | Gate for the guild lines on item tooltips (crafters, wishlist, soft res): setting `itemTooltip` = `"always"` / `"shift"` / `"off"`; a clicked chat link (`ItemRefTooltip`) passes in shift mode |
@@ -642,7 +643,7 @@ Removed: `Compat.NewTimer`.
 | `GuildManager:GetRankIndex(name)` | Current 0-based rank index for a player name |
 | `GuildManager:GetRanks()` | Ordered `{index, name}` rank list (GuildControl 1-based → 0-based) |
 | `GuildManager:GetRankName(rankIndex)` | Display name for a 0-based rank index |
-| `GuildManager:Promote(name)` / `:Demote(name)` / `:SetRank(name)` / `:Kick(name)` | **Protected** in Classic — route to `_protectedNotice` handoff, do NOT call the restricted API |
+| `GuildManager:Promote(name)` / `:Demote(name)` / `:Kick(name)` / `:QueueRankAction(action, name, key, target)` | **Protected** in the game: a one-member Bulk actions queue (ADR-0038), never the restricted API; the Officers' Room rows act in one click instead (ADR-0068) |
 | `GuildManager:OpenNativeGuild()` | Opens Blizzard's native guild panel through `GuildOS:OpenBlizzardGuildUI` (Blizzard's toggle with the hijack suppressed); false when that is missing (handoff target) |
 | `GuildManager:_protectedNotice(actionLabel, name)` | Prints "protegido pela Blizzard" notice + opens native panel; returns false |
 | `GuildManager:SetMOTD(text)` / `:SetGuildInfo(text)` | Sets MOTD / Guild Info, permission-gated, logged (not protected) |
@@ -655,6 +656,10 @@ Removed: `Compat.NewTimer`.
 | `GuildManager:GetLog()` / `:ClearLog()` | Returns log newest-first / wipes it |
 | `GuildManager:RefreshUI()` | Refreshes roster + active management sub-panel after an action |
 | `GuildManager:ConfirmSetRank(name)` / `:ConfirmKick(name)` | Call-site entry points → `_protectedNotice` handoff |
+| `GuildManager:RowSecure(action)` / `:RowLine(action, fullName)` | (ADR-0068) Whether the Officers' Room's member rows run `action` from their own secure button (Compat.SecureGuildMacro, no block this session); the line a row's button carries as it is drawn ("" when it may not) |
+| `GuildManager.RowCheck(action, m, wantRank, ctx, allowed, pending)` / `.RowDone(action, from, present, rank)` / `.RowStatusText(e, rankName)` | Pure (ADR-0068): a click's line after Bulk actions' checks, or why not; whether the roster shows it done; what the row says ("sent", "not confirmed, check it", "Promoted to <rank>") |
+| `GuildManager:ArmRow(action, fullName, rank, down)` / `:AfterRowClick(down)` / `:OnRowBlocked(event, arg1, arg2)` | (ADR-0068) A row button's PreClick and PostClick; a block during the click queues the member in Bulk actions and the rows from then on |
+| `GuildManager:ConfirmRows()` / `:RowStatus(fullName)` / `:RowActed(fullName)` / `:RowBusy(fullName)` | (ADR-0068) GUILD_ROSTER_UPDATE: a row's change done and logged (`BulkActions:LogConfirmed`), or unconfirmed after 10 s; what the row shows; whether it leaves the candidates / hides its button |
 
 ---
 
@@ -674,6 +679,7 @@ Removed: `Compat.NewTimer`.
 | `BulkActions:HotkeySetting()` / `:SetHotkey(key)` / `:HotkeyWanted()` | The key for Next (`bulkHotkey`, F8 by default, `HOTKEYS` or `HOTKEY_OFF`); the key to bind now (an `explicit` queue waiting, not typed, out of combat; ADR-0066), bound by UI/BulkPanel.lua as an override |
 | `BulkActions:Typed()` / `:CommandNext()` / `:Command(rest)` | Whether the line goes to the copy box to type (a blocked click, or Compat.SecureGuildMacro false); `/gos bulk` next, skip, stop |
 | `BulkActions:Confirm()` / `:OnBlocked(event, arg1)` | GUILD_ROSTER_UPDATE: a change the roster shows is done and logged once; a block right after a click turns typed mode on |
+| `BulkActions:LogConfirmed(action, item, rank)` | A confirmed change to the Roster Log unless the game's own guild line already logged it; Confirm and the one-click row buttons (ADR-0068) |
 
 | `BulkActions.Toward(rank, action, target)` / `.GroupMatch(members, group, mainKey, action, target, ctx)` | Pure (#424): a step left toward the target rank; a group's alts (never the main) short of it that Eligible allows |
 | `BulkActions:StartGroup(key, action, target)` / `:StartGroupAndSay(...)` / `:CommandGroup(rest)` | A queue taking a member's alts to the main's rank (or `target`), one step per click, re-queued until there; `/gos altgroup` |
@@ -683,6 +689,14 @@ Removed: `Compat.NewTimer`.
 | `BulkActions:Focus()` / `:Progress()` | The member acted on now (the box's while it waits, else Current's); its step and the total |
 | `BulkActions.MarkKind(item, focus)` / `:Marks()` / `.ByShort(marks)` / `.RowMark(marks, byShort, indexName, guildIndex, text)` | Pure (ADR-0046): the label beside a queued member in the game's guild panel ("next", "pending", "sent", "done") and which row it belongs to |
 | `BulkActions:GuildMarksOn()` / `:SetGuildMarks(on)` | The Bulk panel's opt-in (`bulkGuildMarks`) for UI/BulkGuildMarks.lua |
+
+## UI/RankButtons.lua — GuildOS.RankButtons (one-click row buttons; ADR-0068)
+
+| Function | Description |
+|---|---|
+| `RankButtons:Attach(face, action, onConfirm)` | Makes a row's button a one-click promote/demote/remove: the ONE secure Next (`BulkNext.Lend`) is lent over it as the pointer comes on, never while a queue holds it; a removal's first click lends it as Confirm at the face's right for 6 s; without the secure path the face queues in Bulk actions |
+| `RankButtons:Set(face, m)` / `:Confirming(face)` / `:Holder()` | On each fill: a reused row gives the button back; in combat or while a queue waits, the face is disabled with the reason; whether a removal waits for its Confirm; which face holds the button |
+| `BulkNext.Lend(f, owner)` / `.Owner()` | UI/BulkPanel.lua: lends the one secure Next to a row with its own click (`arm(down)`, `after(down)`), out of combat and only when no queue holds it; `Release(f)` gives it back with the queue's look |
 
 ## AltDeparture.lua — GuildOS.AltDeparture (somebody with alts removed or gone, #426; ADR-0041)
 
@@ -861,6 +875,8 @@ UI: `UI/RemindPanel.lua` — `GuildOS:BuildRemindSub(panel)`. Store: `GuildOS.db
 | `UI:CreateIcon(parent, size, iconPath)` | Bordered icon frame with inner texture |
 | `UI:SetIconQuality(iconFrame, quality)` | Sets icon border color to quality color |
 | `UI:CreateProgressBar(parent, width, height, ramp)` | Progress bar with frame:SetProgress(value) method. `textSoft` while in progress, ok when complete; `ramp = true` for scores that can be bad (ok ≥80%, warn ≥60%, danger below) |
+| `UI:CreateStatusLine(parent, size)` | #597: an action's result where it was clicked. `line:Ok(text, quiet)` prints it and shows it green for `UI.STATUS_OK_SECONDS` (4); `line:Fail(text, quiet)` prints it and shows it red until the next result; `line:Clear()`, `line:Active()`, `line.onChange(line)`. `quiet`: shown, not printed. On a card, `card:Status()` (UI/Forms.lua) adds it as a row only while it shows |
+| `UI:CountOf(shown, total, surface)` | #597: "x of y" as the roster counts a filtered list (`L["%s of %d"]`, `shown` in the strong ink of `surface`'s wood or paper). Every filtered list's count |
 
 ---
 
@@ -1064,6 +1080,11 @@ Forever only (`Modules/Look.lua` returns at once on Anniversary).
 |---|---|
 | `RecruitEngagement:GetAggregate(now)` | Rows and totals for the engagement screen: the reports received over GUILD, with the viewer's own built locally by `_OwnPacket` (CommSystem drops one's own messages, so the echo never carried it; issue #51). Shown, never stored |
 | `RecruitEngagement:BroadcastStats()` | Sends `_OwnPacket` over GUILD (`RECRUIT_STATS`), answering a REQUEST |
+| `RecruitEngagement:NoteInvite(by, target, t, tol)` | Keeps one invite the guild's record shows (the game's Guild Log through `GuildEventLog:Merge`, or this client's own "You have invited X" line, `_OnSystem`) in `db.recruitSeenInvites`, 90 days, the same invite seen twice once |
+| `RecruitEngagement:_Recruits(events, now, keyOf)` | Pure: per inviter, the audit log's `join` lines that name an `author` (this week, last week, 90 days, by day), each member's join once; and whether any inviter is known |
+| `RecruitEngagement:_SeenInvites(list, now, keyOf)` / `_AddSeenInvite(list, inv, now)` | Pure: invites per inviter by week; add with dedupe (inviter, member, within the tolerance), 90 days, cap 1000 |
+| `RecruitEngagement:_Aggregate(store, now, ev)` | Pure: rows for every member who reported or whom the guild log credits; invites and joins the greater of self-report and log (never the sum), `recruited` the 90-day total; sorted by `recruited`; totals with `top` recruiters. `GetAggregate` adds `totals.noLog` (no inviter known and `Compat.HasGuildEventLog` false) |
+| `GuildEventLog.Events(list, now, norm)` | Also returns every invite of the log (`{ by, target, t, tol }`) as its second value, which `Merge` hands to `NoteInvite` |
 
 ## Style.lua — GuildOS.Style (issue #122)
 
@@ -1299,6 +1320,7 @@ Atlases are named by ELEMENT (`UI-Frame-Metal-CornerTopLeft`); Forever resolves 
 | `Companion:Pack(prefix, payload)` | Any other string the site reads with the export's wire: today the `GOSOUTB1` of a character with no guild |
 | `Compat.AddChatFilter(event, fn)` / `Compat.ConnectedRealms()` | A chat message filter where the client keeps it (`ChatFrameUtil` on retail), false with none; this realm and the ones connected to it, the realms that can invite this character |
 | `GuildOS:WhisperTarget(name)` | The name as `/w` takes it: the hyphen where the game spells a surname with a space. Both screens' Whisper button |
+| `GuildOS:WhisperName(name, key)` | Core/Utils.lua: who to whisper before `WhisperTarget`. On WoW: Forever the whole "First Surname": the member record's name, the given name or the key's; a first name alone (a record filed before 2.9.6) is the roster's one member of that first name when `key` names a guildmate, else nil (no surname is guessed; the Whisper button is off). Elsewhere the name, else the key. The recipe card, the Craft Finder and the order cards |
 | `GuildOS:NoteWhisper(name)` | Core/Utils.lua, issue #326: every addon whisper of GuildOS calls it right before it sends (`Alliance:Send`, `CraftNet`'s answer, `CommSystem:SendRaw` with a target, `Gossip:Whisper` and the whisper test). The client's `ERR_CHAT_PLAYER_NOT_FOUND_S` line for that name is hidden for 30 s, each line hidden renewing it (a long message answers once per part); names compare with no case, hyphens as spaces, and also without what follows the last hyphen. True when a filter is there. `tools/whisper-not-found.lua` fails on an addon whisper that does not call it |
 | `GuildOS:HideWhisperErrors()` / `GuildOS:OnWhisperNotFound(fn)` | The one `CHAT_MSG_SYSTEM` filter for those lines, put in once (true when the client has a chat filter; the gossip whispers only then); `fn(name)` for each line hidden, as the game spelled the name, maybe once per chat frame: the gossip drops that peer. A secret line is left alone, a filter that breaks lets the line through and is recorded once. State in `GuildOS.State.whispers` |
 | `GuildOS.Finite(v)` | A number off the network, or nil: never NaN or inf, which `tonumber` takes as text. Every number on a recruitment network path goes through it |

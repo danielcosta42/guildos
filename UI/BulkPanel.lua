@@ -33,7 +33,15 @@ local NEXT_W = 220         -- the Next button
 
 GuildOS.Dialogs["GUILDOS_BULK_REMOVE"] = {
     text = "%s",
-    button1 = L["Start"],
+    -- The verb and how many (issue #596); a removal is the danger one.
+    button1 = function(data)
+        local n = data and data.shown and #data.shown or 0
+        local act = data and data.action or "remove"
+        return string.format((act == "promote" and L["Promote %d"]) or (act == "demote" and L["Demote %d"])
+            or L["Remove %d"], n)
+    end,
+    danger = function(data) return (data and data.action or "remove") == "remove" end,
+    irreversible = function(data) return (data and data.action or "remove") == "remove" end,
     button2 = L["Cancel"],
     -- Exactly the members the dialog listed, each still checked again before their click. Every action of the
     -- panel asks first, with who (ADR-0066): only that confirmed queue takes several a press on WoW: Forever.
@@ -59,11 +67,21 @@ local function ensure()
     nextBtn:Hide()
     GuildOS.Compat.SecureClicks(nextBtn)
     GuildOS.Compat.SetSecureMacro(nextBtn, "")
+    -- The one secure button runs either a queue's next member (Bulk actions, a preset) or, lent to an Officers' Room
+    -- row (UI/RankButtons.lua, ADR-0068), that row's member: whoever holds it arms the line of this one click.
     nextBtn:SetScript("PreClick", function(self, _, down)
-        GuildOS.Compat.SetSecureMacro(self, GuildOS.BulkActions and GuildOS.BulkActions:Arm(down) or "")
+        local owner = GuildOS.BulkNext and GuildOS.BulkNext.Owner()
+        local line
+        if owner then line = owner.arm(down) else line = GuildOS.BulkActions and GuildOS.BulkActions:Arm(down) end
+        GuildOS.Compat.SetSecureMacro(self, line or "")
     end)
     nextBtn:SetScript("PostClick", function(self, _, down)
-        if GuildOS.BulkActions then GuildOS:SafeCall(GuildOS.BulkActions.AfterClick, GuildOS.BulkActions, down) end
+        local owner = GuildOS.BulkNext and GuildOS.BulkNext.Owner()
+        if owner then
+            GuildOS:SafeCall(owner.after, down)
+        elseif GuildOS.BulkActions then
+            GuildOS:SafeCall(GuildOS.BulkActions.AfterClick, GuildOS.BulkActions, down)
+        end
         GuildOS.Compat.SetSecureMacro(self, "")
     end)
     return nextBtn
@@ -79,13 +97,28 @@ local slot   -- where the panel shows the button, once built
 -- A slot on another screen that runs a queue in place (Officers' Room > Presets, #1393): while it holds the button,
 -- the button docks there; released, it goes back to the Bulk panel's. The same one secure button either way.
 local borrowed
+-- A row that borrows the button (UI/RankButtons.lua) brings its own click: { arm(down) -> line, after(down), label,
+-- variant, confirm }. nil while a queue (the Bulk panel's or a preset's) holds it, as before.
+local owner
+local resized   -- a row's loan sized the button to its own: the queue's size comes back at the next dock
 local hotkeyOwner, boundKey   -- our own frame holding the key for Next, and the key bound now (syncHotkey)
 local function dock()
     local at = borrowed or slot
     if not (ensure() and at) or GuildOS.Compat.InCombat() then return end
-    nextBtn:SetParent(at)
+    nextBtn:SetParent(owner and at:GetParent() or at)
     nextBtn:ClearAllPoints()
-    nextBtn:SetPoint("LEFT", at, "LEFT", 0, 0)
+    if owner and owner.confirm then
+        -- A removal's Confirm: at the row button's right, as wide as its word.
+        nextBtn:SetPoint("RIGHT", at, "RIGHT", 0, 0)
+        nextBtn:SetSize(math.ceil(nextBtn.label:GetStringWidth() or 40) + 16, at:GetHeight() or 20)
+    elseif owner then
+        -- Over the row's own button, the same size: the officer clicks where the button already was.
+        nextBtn:SetAllPoints(at)
+    else
+        if resized then nextBtn:SetSize(NEXT_W, 24); resized = false end
+        nextBtn:SetPoint("LEFT", at, "LEFT", 0, 0)
+    end
+    if owner then resized = true; nextBtn:SetFrameLevel((at:GetFrameLevel() or 1) + 3) end
     nextBtn:Show()
 end
 local function undock()
@@ -104,13 +137,34 @@ GuildOS.BulkNext = {
     SetSlot = function(f) slot = f end,
     Dock = function() dock() end,
     -- Borrow: dock the button in `f` until Release(f) (a slot on the Presets screen). Out of combat only, as Dock.
-    Borrow = function(f) borrowed = f; dock() end,
+    Borrow = function(f) borrowed, owner = f, nil; dock() end,
+    -- Lend: an Officers' Room row (UI/RankButtons.lua) takes the button over its own, with its own click `o`. Only
+    -- when no queue holds it (no queue waits, nothing borrowed) and out of combat: a queue is never interrupted.
+    -- Returns true when lent. Release(f) gives it back, with the queue's look again.
+    Lend = function(f, o)
+        if GuildOS.Compat.InCombat() or not ensure() then return false end
+        if borrowed and borrowed ~= f then return false end
+        local BA = GuildOS.BulkActions
+        if not owner and BA and BA.Busy and BA:Busy() then return false end
+        borrowed, owner = f, o
+        if o.label then nextBtn.label:SetText(o.label) end
+        UI:SetButtonVariant(nextBtn, o.variant or "secondary")
+        dock()
+        return true
+    end,
     Release = function(f)
         if borrowed ~= f then return end
-        borrowed = nil
+        local lent = owner ~= nil
+        borrowed, owner = nil, nil
+        if lent and nextBtn then
+            UI:SetButtonVariant(nextBtn, "primary")
+            setNextLabel(GuildOS.BulkActions and GuildOS.BulkActions.NextLabel and GuildOS.BulkActions:NextLabel() or L["Next"])
+        end
+        if GuildOS.Compat.InCombat() then return end
         if slot then dock() else undock() end
     end,
     Borrowed = function() return borrowed end,
+    Owner = function() return owner end,
     SetLabel = function(text) setNextLabel(text) end,
     Button = function() return nextBtn end,
     BoundKey = function() return boundKey end,
@@ -141,6 +195,13 @@ GuildOS.Compat.RegisterEvent(combat, "PLAYER_REGEN_ENABLED")
 combat:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_REGEN_DISABLED" then
         dropHotkey()
+        -- A row's loan ends as combat starts (the row says why); a queue's borrow stays, docked again after.
+        if owner then
+            local f = borrowed
+            borrowed, owner = nil, nil
+            if nextBtn then UI:SetButtonVariant(nextBtn, "primary") end
+            if f and f.__rankReleased then GuildOS:SafeCall(f.__rankReleased) end
+        end
         undock()
     else
         dock()
@@ -279,6 +340,30 @@ function GuildOS:BuildBulkSub(panel)
     local startBtn = UI:CreateButton(card, L["Start"], 90, 24)
     UI:SetButtonVariant(startBtn, "primary")
     card:Actions({ previewBtn, startBtn })
+    -- Why Start did not start, under it (#597), until the next click; a queue through, its summary and, for a rank
+    -- change, the way back (ui-ux-pro-max `undo-support`): the same members the other way, one click each again.
+    local startResult = card:Status()
+    local UNDO = { promote = "demote", demote = "promote" }
+    local announced = setmetatable({}, { __mode = "k" })   -- the queues whose end was said
+    local function undo(act, keys)
+        local ok, why = BA:StartList(act, BA:ListFor(keys))
+        if ok then startResult:Clear() else startResult:Fail(BA:WhyText(why == "empty" and "listEmpty" or why)) end
+    end
+    local function sayDone(q, c)
+        if announced[q] then return end
+        announced[q] = true
+        local text = string.format(L["Bulk actions done: %d done, %d waiting for the roster, %d skipped."],
+            c.done, c.sent, c.skipped)
+        local back, keys = UNDO[q.action], {}
+        for _, it in ipairs(q.items or {}) do
+            if it.status == "done" and it.key then keys[#keys + 1] = it.key end
+        end
+        if back and #keys > 0 then
+            startResult:Ok(text, true, { L["Undo"], function() undo(back, keys) end })
+        else
+            startResult:Ok(text, true)
+        end
+    end
     previewBtn:SetScript("OnClick", function()
         preview, previewWhy = BA:Preview(rules(), action)
         refresh()
@@ -289,9 +374,10 @@ function GuildOS:BuildBulkSub(panel)
         local act = action
         local live, why = BA:Preview(rules(), act)
         if why or #live == 0 then
-            GuildOS:Print(BA:WhyText(why or "empty"))
+            startResult:Fail(BA:WhyText(why or "empty"))
             return
         end
+        startResult:Clear()
         local names = {}
         for i = 1, math.min(NAMES_SHOWN, #live) do names[i] = live[i].name end
         local list = table.concat(names, ", ")
@@ -424,6 +510,8 @@ function GuildOS:BuildBulkSub(panel)
             local c = BA:Counts()
             local item = BA:Focus()
             local pos, total = BA:Progress()
+            if not item and c.sent == 0 and c.unconfirmed == 0 then sayDone(q, c)
+            elseif startResult.act then startResult:Clear() end   -- another queue started: its Undo is gone
             queueFS:SetText(item and string.format(L["Next: %s (%s), %d of %d"], item.name, item.rankName or "?",
                     pos, total)
                 or string.format(L["Bulk actions done: %d done, %d waiting for the roster, %d skipped."],
@@ -471,7 +559,9 @@ function GuildOS:BuildBulkSub(panel)
             if not allowed then
                 summary:SetText(BA:WhyText("permission"))
             elseif preview then
-                summary:SetText(previewWhy and BA:WhyText(previewWhy) or string.format(L["%d member(s)"], #preview))
+                -- How many the rules pick of the whole guild, as the roster counts (#597).
+                summary:SetText(previewWhy and BA:WhyText(previewWhy)
+                    or UI:CountOf(#preview, GetNumGuildMembers() or 0, summary))
             else
                 summary:SetText("")
             end
@@ -483,6 +573,9 @@ function GuildOS:BuildBulkSub(panel)
 
     -- Only while it is on screen (memory audit): showing it refreshes it anyway.
     if BA then BA.uiRefresh = function() if panel:IsVisible() then refresh() end end end
-    if panel.HookScript then panel:HookScript("OnShow", function() dock() end) end
+    if panel.HookScript then
+        panel:HookScript("OnShow", function() dock() end)
+        panel:HookScript("OnHide", function() if startResult.act then startResult:Clear() end end)
+    end
     return refresh
 end
