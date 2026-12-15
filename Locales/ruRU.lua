@@ -3928,7 +3928,7 @@ L["%s is approved. Queue their promotion in Bulk actions?"] = "%s одобрен
 L["Queue promotion"] = "В очередь на повышение"
 L["Kept on this client only: this game has no officer channel to share it with the other officers."] = "Хранится только на этом клиенте: в этой игре нет офицерского канала, чтобы поделиться с другими офицерами."
 L["trial"] = "испытание"
-L["They go to the Bulk actions queue: one click of Next each, the safe list and your rank's limits kept."] = "Они попадают в очередь массовых действий: по одному нажатию «Далее» на каждого, с учётом защищённого списка и пределов вашего звания."
+L["They run right here, on this screen: one click of Next each, the safe list and your rank's limits kept."] = "Выполняется прямо здесь, на этом экране: одно нажатие «Далее» на каждого участника, с учётом защищённого списка и ограничений вашего звания."
 
 -- Master looter safety (#448, L1-L12)
 L["%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."] = "%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."
@@ -5450,3 +5450,11 @@ L["Spike recorder on for this session: type /gos debug spikes again to see Guild
 L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "Самые медленные вызовы GuildOS с начала записи (мс, что, секунд назад):"
 L["Nothing over 1 ms yet."] = "Пока ничего дольше 1 мс."
 L["Last logout or /reload: the companion export took %.0f ms."] = "Последний выход или /reload: экспорт companion занял %.0f мс."
+L["Keep recruitment quiet in dungeons, raids and battlegrounds"] = "Не показывать набор в подземельях, рейдах и на полях боя"
+L["No recruitment popup while you are inside an instance. It comes back once you are out."] = "Окно набора не появляется, пока вы в подземелье. Оно вернётся, как только вы выйдете."
+
+-- Data/GroupActivities.lua (Forever: Blackrock Spire's wings)
+L["Lower Blackrock Spire"] = "Нижний Черноверх"
+L["LBRS"] = "LBRS"
+L["Upper Blackrock Spire"] = "Верхний Черноверх"
+L["UBRS"] = "UBRS"

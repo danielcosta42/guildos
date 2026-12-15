@@ -247,6 +247,8 @@ end
 ----------------------------------------------------------------------
 -- Apply: the matched members into Bulk actions' queue (one click of Next each, the only way the game takes a rank
 -- change or a removal from an addon, ADR-0038). Officer-gated; the panel's confirmation is the officer's yes.
+-- The queue runs on the Presets screen itself (#1393): the officer is not taken to the Bulk actions tab. It is a
+-- list queue, never the Bulk panel's confirmed one, so one member per press and no key (ADR-0066).
 ----------------------------------------------------------------------
 function ModPresets:ApplyPreset(preset, matches)
     if not GuildOS:IsOfficer() then GuildOS:Print(L["Officers only."]) return false end
@@ -257,7 +259,27 @@ function ModPresets:ApplyPreset(preset, matches)
     if not BA then return false end
     local keys = {}
     for _, m in ipairs(matches) do keys[#keys + 1] = m.key or GuildOS:KeyOfRosterName(m.fullName or m.name) end
-    return BA:StartListAndSay(self:GetAction(preset), BA:ListFor(keys))
+    local ok, why = BA:StartList(self:GetAction(preset), BA:ListFor(keys))
+    if not ok then
+        GuildOS:Print(BA:WhyText(why == "empty" and "listEmpty" or why))
+        return false
+    end
+    self.running = { preset = preset, queue = BA:Queue() }
+    if self.uiRefresh then GuildOS:SafeCall(self.uiRefresh) end
+    return true
+end
+
+--- The preset whose queue runs now, or nil: the queue Apply started, while it is still Bulk actions' queue (stopped
+--- there, or replaced by another, it is no longer the preset's). The queue lives in the session: leaving the screen
+--- keeps it, and coming back shows it where it was.
+function ModPresets:Running()
+    local r = self.running
+    local BA = GuildOS.BulkActions
+    if not (r and BA and BA:Queue() and BA:Queue() == r.queue) then
+        self.running = nil
+        return nil
+    end
+    return r.preset
 end
 
 ----------------------------------------------------------------------

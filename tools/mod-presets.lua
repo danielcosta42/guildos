@@ -71,10 +71,33 @@ check(seededTypes.promote_rank_time == 1, "an older guild gets the ready preset 
 GuildOS.RosterMaint = { CountAlts = function() return true end }
 check(MP.BulkRules(purge).countAlts == true, "the purge counts the player's alts with the setting on")
 GuildOS.RosterMaint = nil
--- Apply: into Bulk actions' queue.
-local started
-BA.StartListAndSay = function(_, action, list) started = { action, list }; return true end
+-- Apply: into Bulk actions' queue, run on the Presets screen itself (#1393): never the Bulk tab, never the Bulk
+-- panel's confirmed queue (the one that packs several a press and binds a key, ADR-0066).
+local started, opened, refreshed = nil, 0, 0
+local queue
+GuildOS.UI = { OpenWindow = function() opened = opened + 1 end }
+GuildOS.SafeCall = function(_, f, ...) return f(...) end
+BA.StartListAndSay = function() error("Apply must not go through StartListAndSay: it opens the Bulk tab") end
+BA.Start = function() error("Apply must not start the Bulk panel's confirmed queue") end
+BA.StartList = function(_, action, list) started = { action, list }; queue = { action = action, list = true, items = {} }; return true end
+BA.Queue = function() return queue end
 BA.ListFor = function(_, keys) return keys end
+MP.uiRefresh = function() refreshed = refreshed + 1 end
 check(MP:ApplyPreset(trials, { { name = "A", key = "A" } }) and started[1] == "remove" and started[2][1] == "A",
   "Apply queues the members in Bulk actions")
+check(opened == 0, "Apply does not open the Bulk actions tab: the officer stays on Presets")
+check(queue.list == true and not queue.explicit, "a preset's queue is a list queue: one member a press, no key")
+check(MP:Running() == trials and refreshed == 1, "the Presets screen knows the preset whose queue runs, and redraws")
+queue = nil
+check(MP:Running() == nil, "the queue stopped (here or in Bulk actions): no preset runs")
+-- A refusal (another queue still running) says why and starts nothing.
+local said = {}
+GuildOS.Print = function(_, m) said[#said + 1] = m end
+BA.StartList = function() return false, "busy" end
+check(not MP:ApplyPreset(trials, { { name = "A", key = "A" } }) and MP:Running() == nil and #said == 1,
+  "another queue running: nothing starts, and the reason is said")
+-- The Presets screen never presses the secure Next itself: it only docks it (BulkNext.Borrow).
+local src = io.open(ADDON .. "/UI/ManagementPanel.lua"):read("*a")
+check(src:find("BN.Borrow(slot)", 1, true) and not src:find(":Click(", 1, true) and not src:find("GuildOSBulkNext", 1, true),
+  "the runner docks the one secure Next button and never clicks it")
 print(("mod-presets: %d checks passed"):format(checks))

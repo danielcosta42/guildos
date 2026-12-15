@@ -76,12 +76,16 @@ local function setNextLabel(text)
 end
 
 local slot   -- where the panel shows the button, once built
+-- A slot on another screen that runs a queue in place (Officers' Room > Presets, #1393): while it holds the button,
+-- the button docks there; released, it goes back to the Bulk panel's. The same one secure button either way.
+local borrowed
 local hotkeyOwner, boundKey   -- our own frame holding the key for Next, and the key bound now (syncHotkey)
 local function dock()
-    if not (ensure() and slot) or GuildOS.Compat.InCombat() then return end
-    nextBtn:SetParent(slot)
+    local at = borrowed or slot
+    if not (ensure() and at) or GuildOS.Compat.InCombat() then return end
+    nextBtn:SetParent(at)
     nextBtn:ClearAllPoints()
-    nextBtn:SetPoint("LEFT", slot, "LEFT", 0, 0)
+    nextBtn:SetPoint("LEFT", at, "LEFT", 0, 0)
     nextBtn:Show()
 end
 local function undock()
@@ -99,6 +103,15 @@ _G["BINDING_NAME_CLICK GuildOSBulkNext:LeftButton"] = L["GuildOS: bulk actions' 
 GuildOS.BulkNext = {
     SetSlot = function(f) slot = f end,
     Dock = function() dock() end,
+    -- Borrow: dock the button in `f` until Release(f) (a slot on the Presets screen). Out of combat only, as Dock.
+    Borrow = function(f) borrowed = f; dock() end,
+    Release = function(f)
+        if borrowed ~= f then return end
+        borrowed = nil
+        if slot then dock() else undock() end
+    end,
+    Borrowed = function() return borrowed end,
+    SetLabel = function(text) setNextLabel(text) end,
     Button = function() return nextBtn end,
     BoundKey = function() return boundKey end,
 }

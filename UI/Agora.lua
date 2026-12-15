@@ -192,7 +192,7 @@ function Agora:OfficerCounts()
     return total, by
 end
 
--- The bulletin's newest active notices (issue #418): { ts, text, id, sub } each, opening the board. None when this
+-- The bulletin's newest active notices (issue #418): { ts, text, id, sub, meta } each (meta: who · when), opening the board. None when this
 -- player cannot open the guild's tab, or no notice is running: then the section is not drawn.
 function Agora:Notices(limit)
     local B = GuildOS.Bulletin
@@ -201,7 +201,8 @@ function Agora:Notices(limit)
     for _, m in ipairs(B:Active(now(), limit or MAX_NOTICES)) do
         -- An officer's text: one line, no links or textures on the tab (#377).
         local text = GuildOS.SanitizeUserText and GuildOS:SanitizeUserText(m.text) or m.text
-        out[#out + 1] = { ts = tonumber(m.ts) or 0, text = text, id = "guild", sub = "bulletin" }
+        out[#out + 1] = { ts = tonumber(m.ts) or 0, text = text, id = "guild", sub = "bulletin",
+                          meta = B.MetaText and B.MetaText(m) or nil }
     end
     return out
 end

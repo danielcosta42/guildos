@@ -3,8 +3,8 @@
 -- What's new opens with them at the first login with this version (Modules/Onboarding.lua).
 ----------------------------------------------------------------------
 GuildOS.RELEASE_NOTES = {
-    version = "2.16.6",
+    version = "2.16.14",
     lines = {
-        "Forever boss kills now record which items dropped, so the GuildOS site can show drop rates on each boss page."
+        "The Hall's Notice board shows each notice as a pinned note, like the Notices tab: who posted it and when, and no more text cut at the bottom."
     },
 }

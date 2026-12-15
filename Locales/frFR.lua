@@ -4048,7 +4048,7 @@ L["%s is approved. Queue their promotion in Bulk actions?"] = "%s est approuvé.
 L["Queue promotion"] = "Mettre la promotion en file"
 L["Kept on this client only: this game has no officer channel to share it with the other officers."] = "Gardé sur ce client seulement : ce jeu n'a pas de canal d'officiers pour le partager avec les autres officiers."
 L["trial"] = "essai"
-L["They go to the Bulk actions queue: one click of Next each, the safe list and your rank's limits kept."] = "Ils vont dans la file des Actions groupées : un clic sur Suivant chacun, la liste protégée et les limites de votre rang respectées."
+L["They run right here, on this screen: one click of Next each, the safe list and your rank's limits kept."] = "Ils s'exécutent ici même, sur cet écran : un clic sur Suivant par membre, la liste protégée et les limites de votre rang respectées."
 
 -- Master looter safety (#448, L1-L12)
 L["%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."] = "%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."
@@ -5570,3 +5570,11 @@ L["Spike recorder on for this session: type /gos debug spikes again to see Guild
 L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "Les appels les plus lents de GuildOS depuis le début de l'enregistrement (ms, quoi, il y a secondes) :"
 L["Nothing over 1 ms yet."] = "Rien au-dessus de 1 ms pour l'instant."
 L["Last logout or /reload: the companion export took %.0f ms."] = "Dernière déconnexion ou /reload : l'export du companion a pris %.0f ms."
+L["Keep recruitment quiet in dungeons, raids and battlegrounds"] = "Garder le recrutement silencieux en donjon, raid et champ de bataille"
+L["No recruitment popup while you are inside an instance. It comes back once you are out."] = "Aucune fenêtre de recrutement tant que vous êtes dans une instance. Elle revient dès que vous en sortez."
+
+-- Data/GroupActivities.lua (Forever: Blackrock Spire's wings)
+L["Lower Blackrock Spire"] = "Pic Rochenoire inférieur"
+L["LBRS"] = "LBRS"
+L["Upper Blackrock Spire"] = "Pic Rochenoire supérieur"
+L["UBRS"] = "UBRS"

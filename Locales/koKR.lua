@@ -3928,7 +3928,7 @@ L["%s is approved. Queue their promotion in Bulk actions?"] = "%s 님이 승인�
 L["Queue promotion"] = "승급 대기"
 L["Kept on this client only: this game has no officer channel to share it with the other officers."] = "이 클라이언트에만 저장됩니다: 이 게임에는 다른 간부와 공유할 간부 채널이 없습니다."
 L["trial"] = "수습"
-L["They go to the Bulk actions queue: one click of Next each, the safe list and your rank's limits kept."] = "일괄 작업 대기열로 갑니다: 한 명당 다음을 한 번씩 클릭하며, 보호 목록과 등급 제한이 지켜집니다."
+L["They run right here, on this screen: one click of Next each, the safe list and your rank's limits kept."] = "바로 이 화면에서 진행됩니다: 멤버마다 다음을 한 번씩 누르며, 안전 목록과 내 등급의 제한은 그대로 지켜집니다."
 
 -- Master looter safety (#448, L1-L12)
 L["%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."] = "%s has not left the corpse yet: %s may have full bags or be out of range. It is recorded if it arrives before the loot window closes."
@@ -5450,3 +5450,11 @@ L["Spike recorder on for this session: type /gos debug spikes again to see Guild
 L["GuildOS's slowest calls since the recorder started (ms, what, seconds ago):"] = "기록기 시작 이후 GuildOS의 가장 느린 호출 (ms, 무엇, 몇 초 전):"
 L["Nothing over 1 ms yet."] = "아직 1 ms를 넘은 것이 없습니다."
 L["Last logout or /reload: the companion export took %.0f ms."] = "마지막 로그아웃 또는 /reload: companion 내보내기에 %.0f ms 걸렸습니다."
+L["Keep recruitment quiet in dungeons, raids and battlegrounds"] = "던전, 공격대, 전장에서는 모집 알림 끄기"
+L["No recruitment popup while you are inside an instance. It comes back once you are out."] = "인스턴스 안에 있는 동안 모집 팝업이 뜨지 않습니다. 밖으로 나오면 다시 뜹니다."
+
+-- Data/GroupActivities.lua (Forever: Blackrock Spire's wings)
+L["Lower Blackrock Spire"] = "검은바위 첨탑 하층"
+L["LBRS"] = "LBRS"
+L["Upper Blackrock Spire"] = "검은바위 첨탑 상층"
+L["UBRS"] = "UBRS"
