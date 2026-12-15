@@ -29,6 +29,8 @@ local SUBTABS = {
     { key = "bulk",     label = L["Bulk actions"] },
     -- Who has no GuildOS, and a reminder one member a click (issue #422): UI/RemindPanel.lua builds it.
     { key = "remind",   label = L["Without GuildOS"] },
+    -- Who declared an absence, and an officer's "End now" (guildos-web#1400): UI/AbsencesPanel.lua builds it.
+    { key = "absences", label = L["Absences"] },
     -- Join dates in the notes, the safe list, nicknames (issue #429): UI/MarksPanel.lua builds it.
     { key = "marks",    label = L["Notes and marks"] },
     -- Who lacks a join date or an alt link, or whose note's date is not the history's (UI/DataAuditPanel.lua).
@@ -1779,6 +1781,7 @@ function GuildOS:CreateManagementPanel(parent, _mainFrame)
         presets  = BuildPresetsSub,
         bulk     = function(p) return GuildOS.BuildBulkSub and GuildOS:BuildBulkSub(p) end,
         remind   = function(p) return GuildOS.BuildRemindSub and GuildOS:BuildRemindSub(p) end,
+        absences = function(p) return GuildOS.BuildAbsencesSub and GuildOS:BuildAbsencesSub(p) end,
         marks    = function(p) return GuildOS.BuildMarksSub and GuildOS:BuildMarksSub(p) end,
         audit    = function(p) return GuildOS.BuildDataAuditSub and GuildOS:BuildDataAuditSub(p) end,
         former   = function(p) return GuildOS.BuildFormerMembersSub and GuildOS:BuildFormerMembersSub(p) end,
