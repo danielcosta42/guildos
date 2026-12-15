@@ -41,11 +41,26 @@ local function NewListPool()
 end
 
 
+-- The frame each roster panel keeps its state on, so the member sheet closing clears every selection (#377).
+local rosterHosts = {}
+
+-- A roster action's result (#597): printed, and on the roster's own line where "N of M" is (host.statusLine);
+-- `host` nil: every roster built (a dialog opened from a row). ok false: red, kept until the next result.
+local function RosterResult(host, ok, text)
+    GuildOS:Print(text)
+    for _, h in ipairs(host and { host } or rosterHosts) do
+        local line = h.statusLine
+        if line then
+            if ok then line:Ok(text, true) else line:Fail(text, true) end
+        end
+    end
+end
+
 local function SaveOfficerNote(data, text)
     text = text and strtrim(text) or ""
     if not data or text == "" or not GuildOS.OfficerNotes then return end
     if GuildOS.OfficerNotes:AddNote(data.key, text) then
-        GuildOS:Print(L["Note added for "] .. data.name)
+        RosterResult(nil, true, L["Note added for "] .. data.name)
         GuildOS:RefreshRosterUI()   -- the GOS NOTE column (#178)
     end
 end
@@ -544,8 +559,7 @@ local LEGEND_GAP = 10           -- its rule, above it
 local rosterInstances = 0
 -- Every roster panel built, so a change of columns lays them all out again (#178).
 local rosterPanels = {}
--- And the frame each one keeps its state on, so the member sheet closing clears every selection (#377).
-local rosterHosts = {}
+-- (rosterHosts: declared at the top, with RosterResult.)
 
 local function ClearSelection()
     for _, h in ipairs(rosterHosts) do
@@ -558,7 +572,7 @@ end
 
 -- The invite field (#377): it left the window's footer for the Members bar. The host's
 -- LayoutToolbar shows it to who may invite.
-local function InviteField(parent)
+local function InviteField(parent, host)
     local holder = CreateFrame("Frame", nil, parent)
     local box = UI:CreateInput(holder, 130, 22, { max = 50, placeholder = L["Player name..."] })
     box:SetPoint("LEFT", 0, 0)
@@ -568,11 +582,11 @@ local function InviteField(parent)
     local function invite()
         local target = strtrim(box:GetText() or "")
         if target == "" then
-            GuildOS:Print(L["Enter a player name to invite."])
+            RosterResult(host, false, L["Enter a player name to invite."])
             return
         end
         local function send()
-            if GuildOS.Compat.GuildInvite(target) then GuildOS:Print(string.format(L["Guild invite sent to %s."], target)) end
+            if GuildOS.Compat.GuildInvite(target) then RosterResult(host, true, string.format(L["Guild invite sent to %s."], target)) end
         end
         -- The alliance has banned them: the officer reads why first (#408).
         local BL = GuildOS.BanList
@@ -1082,6 +1096,13 @@ function GuildOS:CreateRosterPanel(parent, host)
     resultText:SetWordWrap(false)
     host.resultText = resultText
 
+    -- The result of a roster action (#597, RosterResult): in the place of "N of M" while it shows.
+    local statusLine = UI:CreateStatusLine(statsBar, SP.BODY)
+    statusLine:SetWordWrap(false)
+    statusLine:SetAllPoints(resultText)
+    statusLine.onChange = function(line) resultText:SetAlpha(line:Active() and 0 or 1) end
+    host.statusLine = statusLine
+
     -- Which columns, in what order (#178). A right click on the header opens the same panel.
     local columnsBtn = UI:CreateButton(statsBar, L["Columns"], 80, CHIP_H)
     columnsBtn:SetScript("OnClick", function(self) GuildOS:ToggleColumnsPanel(self) end)
@@ -1106,7 +1127,7 @@ function GuildOS:CreateRosterPanel(parent, host)
     end)
     host.analyticsBtn = analyticsBtn
 
-    local invite = InviteField(statsBar)
+    local invite = InviteField(statsBar, host)
     host.inviteField = invite
 
     -- The tools left to right, placed by width as the table's columns are (#377): "N of M" takes what is left
@@ -1939,7 +1960,7 @@ function GuildOS:CreateRosterPanel(parent, host)
         -- "N of M": how many the filters leave, of the whole guild.
         if self.resultText then
             local shown = self.sortedMembers and #self.sortedMembers or 0
-            self.resultText:SetText(string.format(L["%s of %d"], "|cfff6e9cf" .. shown .. "|r", numTotal))
+            self.resultText:SetText(UI:CountOf(shown, numTotal, self.resultText))
         end
 
         -- Rail counts + active highlight
@@ -3651,12 +3672,13 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     local stateLine = StatusLine(postCard, true)
     local statusText, dot = stateLine.word, stateLine.dot
     local intervalBox = UI:CreateInput(postCard, 100, Forms.FIELD_H, { numeric = true, max = 5 })
+    local postResult   -- the card's result line (#597), under its buttons
     local function commitInterval(box)
         local val = tonumber(box:GetText())
         if val and val >= 60 then
             if val ~= GuildOS.db.recruitment.interval then
                 GuildOS.db.recruitment.interval = val
-                GuildOS:Print(string.format(L["Interval set to %ds."], val))
+                postResult:Ok(string.format(L["Interval set to %ds."], val))
             end
         else
             box:SetText(tostring(GuildOS.db.recruitment.interval))
@@ -3672,6 +3694,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     end)
     local toggleBtn = Forms:Button(postCard, L["Enable"], "primary")
     postCard:Actions({ sendNowBtn, toggleBtn })
+    postResult = postCard:Status()
 
     -- ON or OFF, the words the Welcome card and /gos recruit status use (#371), and the dot in the same
     -- colour (#373). The switch says what a click does.
@@ -3699,6 +3722,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     ----------------------------------------------------------------
     local AREA_H, BESIDE_W, COUNT_WARN = 72, 420, 230
     local msgCard = board:Card(L["Recruitment message"], { col = 1 })
+    local msgResult   -- the card's result line (#597), under its Save
     if UI.RegisterTourAnchor then UI:RegisterTourAnchor("recruit.ad", msgCard) end   -- the tour (UI/Tour.lua)
     local adBlock = CreateFrame("Frame", nil, msgCard)
     adBlock:SetSize(1, AREA_H)
@@ -3709,9 +3733,9 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
         if txt and txt ~= "" then
             -- Same as the welcome's (#270): the game refuses the text, the ad never goes out.
             local problem = GuildOS.Recruitment.ChatTextProblem(txt)
-            if problem then return GuildOS:Print(problem) end
+            if problem then return msgResult:Fail(problem) end
             GuildOS.db.recruitment.message = txt
-            GuildOS:Print(L["Recruitment message updated."])
+            msgResult:Ok(L["Recruitment message updated."])
         end
     end
     -- A chat message has one line (ChatTextProblem): Enter saves the ad, and a line break pasted into
@@ -3808,6 +3832,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     local msgSave = Forms:Button(msgCard, L["Save"], "primary")
     msgSave:SetScript("OnClick", function() commitMsg(msgBox); msgBox:ClearFocus() end)
     msgCard:Actions({ msgSave })
+    msgResult = msgCard:Status()
     -- The ad's caption, above its field as the preview's is above it.
     local msgCap = Forms:Soft(adBlock, noColon(L["Message:"]), 11)
     msgCap:SetPoint("TOPLEFT", adBlock, "TOPLEFT", 0, 0)
@@ -3820,6 +3845,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     -- (issue #59), a click taking it off.
     ----------------------------------------------------------------
     local chanCard = board:Card(noColon(L["Channels:"]), { col = 1 })
+    local chanResult   -- the card's result line (#597), at its bottom
     local CHAN_LIST = GuildOS.Recruitment:PresetChannels()
     local chanBtns = {}
     local function refreshChanBtns()
@@ -3857,7 +3883,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
             refreshChanBtns()
             updatePreview()
         elseif strtrim(chanBox:GetText()) ~= "" then
-            GuildOS:Print(L["Already posting to: |cffFFFFFF"] .. strtrim(chanBox:GetText()) .. "|r")
+            chanResult:Fail(L["Already posting to: |cffFFFFFF"] .. strtrim(chanBox:GetText()) .. "|r")
         end
         chanBox:ClearFocus()
     end
@@ -3882,6 +3908,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     end
     chanCard:Flow(customBtns, { gapX = GAP_PILL, gap = 4, shown = function() return customShown > 0 end })
     local customMore = chanCard:Note("", { size = UI.SP.META, shown = function() return customOver end })
+    chanResult = chanCard:Status()
     refreshCustomChans = function()
         local shown = 0
         for _, ch in ipairs(GuildOS.db.recruitment.channels) do
@@ -3943,6 +3970,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     -- save at once; the Discord and the messages with the card's Save.
     ----------------------------------------------------------------
     local welcomeCard = board:Card(L["Welcome Message (New Members)"], { col = 2 })
+    local welcomeResult   -- the card's result line (#597), under its Save
     if UI.RegisterTourAnchor then UI:RegisterTourAnchor("recruit.welcome", welcomeCard) end   -- the tour (UI/Tour.lua)
     local welcomeChk = welcomeCard:Check(noColon(L["Auto-Welcome:"]))
     local function UpdateWelcomeStatus()
@@ -3952,7 +3980,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
         GuildOS.db.recruitment.welcomeEnabled = checked and true or false
         R:WelcomeChanged()   -- the guild's switch, for every officer (#449)
         local state = GuildOS.db.recruitment.welcomeEnabled and L["enabled"] or L["disabled"]
-        GuildOS:Print(string.format(L["Welcome message %s."], state))
+        welcomeResult:Ok(string.format(L["Welcome message %s."], state))
     end
     local discordBox = UI:CreateInput(welcomeCard, 200, Forms.FIELD_H, { max = 100 })
     welcomeCard:Field(noColon(L["Discord:"]), discordBox)
@@ -3975,7 +4003,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
             if i <= #R:EditableWelcomes() then
                 local ok, why = R:RemoveWelcome(i)
                 if not ok then
-                    if why then GuildOS:Print(why) end
+                    if why then welcomeResult:Fail(why) end
                     return
                 end
             end
@@ -4072,7 +4100,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
         if txt and txt ~= "" and txt ~= GuildOS.db.recruitment.discord then
             GuildOS.db.recruitment.discord = txt
             R:WelcomeChanged()
-            GuildOS:Print(L["Discord link updated."])
+            welcomeResult:Ok(L["Discord link updated."])
         end
     end
     commitWelcome = function(i)
@@ -4081,8 +4109,8 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
         if R:EditableWelcomes()[i] == txt then return true end
         -- A text the game would refuse is not kept: the welcome would just never come (#270).
         local ok, problem = R:SetWelcome(i, txt)
-        if problem then GuildOS:Print(problem); return false end
-        if ok then GuildOS:Print(L["Welcome message updated."]) end
+        if problem then welcomeResult:Fail(problem); return false end
+        if ok then welcomeResult:Ok(L["Welcome message updated."]) end
         return true
     end
     local function saveWelcomeCard()
@@ -4100,6 +4128,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     local welcomeSave = Forms:Button(welcomeCard, L["Save"], "primary")
     welcomeSave:SetScript("OnClick", saveWelcomeCard)
     welcomeCard:Actions({ welcomeSave })
+    welcomeResult = welcomeCard:Status()
     discordBox.saveButton = welcomeSave
     -- The rows from the saved list; a row added and not saved yet stays open, empty.
     refreshWelcomes = function()
@@ -4128,6 +4157,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     -- with the card's Save.
     ----------------------------------------------------------------
     local aiCard = board:Card(L["Auto-Invite (whisper keyword)"], { col = 2 })
+    local aiResult   -- the card's result line (#597), under its Save
     if UI.RegisterTourAnchor then UI:RegisterTourAnchor("recruit.invite", aiCard) end   -- the tour (UI/Tour.lua)
     local function aiCfg() return GuildOS.db.recruitment and GuildOS.db.recruitment.autoInvite end
     -- A game that lets no addon invite (WoW: Forever, #256) says so first: there the keyword brings up the
@@ -4155,7 +4185,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
         local txt = kwBox:GetText()
         if txt ~= cfg.keyword then
             if R:SetAutoInviteKeyword(cfg, txt) then
-                GuildOS:Print(L["Auto-invite keyword set to |cffFFFFFF"] .. cfg.keyword .. "|r.")
+                aiResult:Ok(L["Auto-invite keyword set to |cffFFFFFF"] .. cfg.keyword .. "|r.")
             end
         end
         kwBox:SetText(cfg.keyword)
@@ -4219,6 +4249,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     local aiSave = Forms:Button(aiCard, L["Save"], "primary")
     aiSave:SetScript("OnClick", saveInvite)
     aiCard:Actions({ aiSave })
+    aiResult = aiCard:Status()
     kwBox.saveButton, lvlBox.saveButton = aiSave, aiSave
     if not canInvite then
         -- The filters greyed out and kept, under the sentence that says why (#371): the copied line has no /who.

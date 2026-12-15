@@ -454,6 +454,23 @@ function Card:Note(text, opts)
     return fs
 end
 
+-- The card's result line (#597, UI:CreateStatusLine): a row only while it shows, the board laid out again as
+-- it comes and goes. opts.gap, opts.indent. Returns the line (line:Ok, line:Fail, line:Clear).
+function Card:Status(opts)
+    opts = opts or {}
+    local line = UI:CreateStatusLine(self, opts.size)
+    local card = self
+    line.onChange = function()
+        if card.board and card.board.width then card.board:Layout() end
+    end
+    self:Add(line, { gap = opts.gap, indent = opts.indent, shown = function() return line:Active() end,
+        place = function(_, w)
+            line:SetWidth(math.max(1, w))
+            return textHeight(line)
+        end })
+    return line
+end
+
 -- A frame that fills its row's width, `h` tall (more when it is the card's fill row: opts.fill). The body
 -- of a list: place a scroll frame or rows in it by its anchors. Returns the frame.
 function Card:Body(h, opts)

@@ -200,10 +200,17 @@ function GuildOS:CreateOrderQueue(parent)
     local scroll = CreateFrame("ScrollFrame", "GuildOSOrderQueueScroll", area, "FauxScrollFrameTemplate")
     scroll:SetAllPoints()
     UI:SkinScrollBar(scroll, "GuildOSOrderQueueScroll")
-    local empty = UI:CreateText(area, "", 12, P.soft.r, P.soft.g, P.soft.b)
-    empty:SetPoint("TOPLEFT", 4, -8)
-    empty:SetPoint("RIGHT", -GUTTER, 0)
-    empty:SetJustifyH("LEFT")
+    -- A view with no order (#597): the standard empty state, as wide as the column allows.
+    local empty = UI:CreateEmptyState(area, "?", 300)
+    empty:SetPoint("TOP", area, "TOP", -GUTTER / 2, -8)
+    empty:Hide()
+    local emptyArgs = {}
+    -- Its width follows the column's (less the scroll bar's gutter), its height its wrapped line.
+    local function fitEmpty()
+        local w = math.floor((area:GetWidth() or 0) - GUTTER - 8)
+        empty:SetWidth(math.max(120, math.min(300, w > 0 and w or 300)))
+        empty:Set(emptyArgs[1], emptyArgs[2], emptyArgs[3])
+    end
 
     local cards, visible = {}, 0
     local function buildCard(i)
@@ -326,6 +333,7 @@ function GuildOS:CreateOrderQueue(parent)
         for i = #cards + 1, n do buildCard(i) end
         for i = n + 1, #cards do cards[i]:Hide() end
         visible = n
+        if #data == 0 then fitEmpty() end
         q:LayoutTabs()
         update()
     end
@@ -351,7 +359,17 @@ function GuildOS:CreateOrderQueue(parent)
             UI:SetSelected(b, b.key == self.view)
         end
         data = O:Rows(self.view)
-        empty:SetText(EMPTY[self.view] or "")
+        if #data == 0 then
+            -- Nothing for me: the open orders are where one is taken.
+            local openTab
+            for _, b in ipairs(self.tabs) do if b.key == "open" then openTab = b end end
+            if self.view == "forme" and openTab then
+                emptyArgs = { EMPTY.forme, openTab.base, function() q:Select("open") end }
+            else
+                emptyArgs = { EMPTY[self.view] or "" }
+            end
+            fitEmpty()
+        end
         update()
     end
     function q:Select(view)

@@ -3440,3 +3440,6 @@ L["Lower Blackrock Spire"] = "Lower Blackrock Spire"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Upper Blackrock Spire"
 L["UBRS"] = "UBRS"
+
+-- UI/FeaturePanels.lua (Sessions with none to list, #597)
+L["No raid recorded here yet. GuildOS records each raid you enter with the guild."] = "No raid recorded here yet. GuildOS records each raid you enter with the guild."

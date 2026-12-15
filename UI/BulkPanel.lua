@@ -279,6 +279,8 @@ function GuildOS:BuildBulkSub(panel)
     local startBtn = UI:CreateButton(card, L["Start"], 90, 24)
     UI:SetButtonVariant(startBtn, "primary")
     card:Actions({ previewBtn, startBtn })
+    -- Why Start did not start, under it (#597), until the next click.
+    local startResult = card:Status()
     previewBtn:SetScript("OnClick", function()
         preview, previewWhy = BA:Preview(rules(), action)
         refresh()
@@ -289,9 +291,10 @@ function GuildOS:BuildBulkSub(panel)
         local act = action
         local live, why = BA:Preview(rules(), act)
         if why or #live == 0 then
-            GuildOS:Print(BA:WhyText(why or "empty"))
+            startResult:Fail(BA:WhyText(why or "empty"))
             return
         end
+        startResult:Clear()
         local names = {}
         for i = 1, math.min(NAMES_SHOWN, #live) do names[i] = live[i].name end
         local list = table.concat(names, ", ")
@@ -471,7 +474,9 @@ function GuildOS:BuildBulkSub(panel)
             if not allowed then
                 summary:SetText(BA:WhyText("permission"))
             elseif preview then
-                summary:SetText(previewWhy and BA:WhyText(previewWhy) or string.format(L["%d member(s)"], #preview))
+                -- How many the rules pick of the whole guild, as the roster counts (#597).
+                summary:SetText(previewWhy and BA:WhyText(previewWhy)
+                    or UI:CountOf(#preview, GetNumGuildMembers() or 0, summary))
             else
                 summary:SetText("")
             end

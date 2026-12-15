@@ -5575,3 +5575,6 @@ L["Lower Blackrock Spire"] = "Untere Schwarzfelsspitze"
 L["LBRS"] = "UBS"
 L["Upper Blackrock Spire"] = "Obere Schwarzfelsspitze"
 L["UBRS"] = "OBS"
+
+-- UI/FeaturePanels.lua (Sessions with none to list, #597)
+L["No raid recorded here yet. GuildOS records each raid you enter with the guild."] = "Hier ist noch kein Schlachtzug erfasst. GuildOS erfasst jeden Schlachtzug, den du mit der Gilde betrittst."

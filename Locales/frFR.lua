@@ -5575,3 +5575,6 @@ L["Lower Blackrock Spire"] = "Pic Rochenoire inférieur"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Pic Rochenoire supérieur"
 L["UBRS"] = "UBRS"
+
+-- UI/FeaturePanels.lua (Sessions with none to list, #597)
+L["No raid recorded here yet. GuildOS records each raid you enter with the guild."] = "Aucun raid enregistré ici pour l'instant. GuildOS enregistre chaque raid où vous entrez avec la guilde."
