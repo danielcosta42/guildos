@@ -963,6 +963,26 @@ local function popup()
   check(f.clock.text == "0:30" and f.ruleText.text:find("Rule of", 1, true), "the clock and the rule's line are this roll's")
   click(f, "Main spec")
   check(sent[#sent].key == "MS" and not f:IsShown(), "and its answer still goes and closes it")
+
+  -- The time left comes from the clock, not from counting ticks (#619): at 2 FPS a 0.1 s ticker fires twice a
+  -- second, and a 30 s roll still ends at 30 s of real time.
+  local now, onTick = 500, nil
+  local realGetTime, realNewTicker = GetTime, C_Timer.NewTicker
+  GetTime = function() return now end
+  C_Timer.NewTicker = function(_, fn) onTick = fn; return { Cancel = function() end } end
+  local sounds = 0
+  PlaySound = function() sounds = sounds + 1 end
+  LM:ShowRollPopup(LINK1, 30, 28770, ask)
+  f = LM.rollPopup
+  check(f:IsShown() and f.clock.text == "0:30" and onTick, "a roll opens at 0:30 with its ticker")
+  for _ = 1, 20 do now = now + 0.5; onTick() end   -- 10 s at 2 ticks a second
+  check(f.clock.text == "0:20", "after 10 s at 2 FPS the clock reads 0:20, not 0:28: " .. tostring(f.clock.text))
+  now = now + 15; onTick()                         -- a 15 s freeze (a loading screen)
+  check(f:IsShown() and f.clock.text == "0:05", "a long frame is counted whole: " .. tostring(f.clock.text))
+  check(sounds == 1, "and the last 5 s warn once")
+  now = now + 5; onTick()
+  check(not f:IsShown(), "and at 30 s of real time the popup closes")
+  GetTime, C_Timer.NewTicker, PlaySound = realGetTime, realNewTicker, nil
 end
 
 -- ── 5. Raids › Cores ───────────────────────────────────────────────────

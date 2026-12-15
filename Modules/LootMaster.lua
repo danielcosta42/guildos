@@ -3694,15 +3694,16 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
     timerBar:SetStatusBarColor(C.textSoft.r, C.textSoft.g, C.textSoft.b, 0.9)   -- progress, as the shared bars (#371)
     timerBar:SetMinMaxValues(0, duration)
     timerBar:SetValue(duration)
-    local elapsed, warned = 0, false
+    -- Time left from the clock, not from counting ticks: at low FPS a 0.1 s ticker fires less often, and a
+    -- count of ticks ran slow and kept the popup open past the roll's end (#619).
+    local startedAt, warned = GetTime(), false
     local function tick()
-        local remaining = math.max(0, duration - elapsed)
+        local remaining = math.max(0, duration - (GetTime() - startedAt))
         clock:SetText(string.format("%d:%02d", math.floor(remaining / 60), math.floor(remaining % 60)))
     end
     tick()
     f.ticker = GuildOS.Compat.NewTicker(0.1, function()
-        elapsed = elapsed + 0.1
-        local remaining = duration - elapsed
+        local remaining = duration - (GetTime() - startedAt)
         if remaining <= 0 then
             f:Hide()
             return
