@@ -5462,3 +5462,8 @@ L["Guild name on allied /g: short code"] = "Название гильдии в �
 L["Guild name on allied /g: hidden"] = "Название гильдии в союзном /g: скрыто"
 L["Preview: %s"] = "Пример: %s"
 L["Name: hello!"] = "Имя: привет!"
+
+-- Cores: where a linked core is edited (#550)
+L["Name and description of this core are edited on guildos.me (your guild › Cores) or with /core edit on Discord."] = "Название и описание этого ядра меняются на guildos.me (ваша гильдия › Cores) или командой /core edit в Discord."
+L["This core exists only in the game. To have it on the site, adopt it: guildos.me › your guild › Cores › Adopt on Discord."] = "Это ядро есть только в игре. Чтобы перенести его на сайт, примите его: guildos.me › ваша гильдия › Cores › Принять в Discord."
+L["Shows the address to copy: the game opens no links."] = "Показывает адрес для копирования: игра не открывает ссылки."

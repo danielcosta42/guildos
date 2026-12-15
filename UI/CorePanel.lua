@@ -335,6 +335,15 @@ function GuildOS:CreateCoresPanel(panel)
         noCoreLbl:Hide()
     end
 
+    -- The guild's Cores page on guildos.me (#550): with the site's key for this guild when the site has sent it (the
+    -- Winter Veil event carries it), encoded as the site encodes it; else the site's front page.
+    local function CoreSiteLink()
+        local e = GuildOS.WinterVeil and GuildOS.WinterVeil.Event and GuildOS.WinterVeil:Event()
+        local key = type(e) == "table" and e.guildKey
+        if type(key) ~= "string" or key == "" then return "https://guildos.me/dashboard" end
+        return string.format("https://guildos.me/guild/%s/cores",
+            (key:gsub("[^%w%-_%.~]", function(c) return string.format("%%%02X", c:byte()) end)))
+    end
     local BuildSettings, RebuildList
 
     -- The width the cards under the header have: the scroll child's, as its anchors make it.
@@ -1143,6 +1152,26 @@ function GuildOS:CreateCoresPanel(panel)
         end
 
         y = MakeSectionHeader(body, L["General"], y)
+        -- Where this core's name and description are edited (#550): in a guild linked to guildos.me the game has no
+        -- field for them, so players looked for one here. Said plainly, with the site's address to copy (the game
+        -- opens no links) and the Discord command; a core only in the game is brought over by adopting it there.
+        if CM:IsLinked() then
+            local note = MakeLabel(body, fromDiscord
+                and L["Name and description of this core are edited on guildos.me (your guild › Cores) or with /core edit on Discord."]
+                or L["This core exists only in the game. To have it on the site, adopt it: guildos.me › your guild › Cores › Adopt on Discord."],
+                SP.BODY, C.label.r, C.label.g, C.label.b)
+            note:SetPoint("TOPLEFT", 0, y)
+            note:SetWidth(W - 150)
+            note:SetJustifyH("LEFT")
+            if note.SetWordWrap then note:SetWordWrap(true) end
+            local siteBtn = track(UI:CreateButton(body, L["Edit on the site"], 140, SP.FIELD))
+            siteBtn:SetPoint("TOPRIGHT", body, "TOPRIGHT", 0, y)
+            siteBtn:SetScript("OnClick", function() GuildOS:ShowExportPopup(L["Edit on the site"], CoreSiteLink()) end)
+            if UI.AddTooltip then
+                UI:AddTooltip(siteBtn, L["Edit on the site"], { L["Shows the address to copy: the game opens no links."] })
+            end
+            y = y - math.max(SP.FIELD, math.ceil(note:GetStringHeight() or 16)) - 10
+        end
         local curSize = CM:GetRaidSize(coreName)
         formLabel(L["Raid format:"])
         -- The Discord's size comes back at every import, so a core from the Discord only shows it (#135).

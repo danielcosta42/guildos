@@ -5462,3 +5462,8 @@ L["Guild name on allied /g: short code"] = "동맹 /g의 길드 이름: 약칭"
 L["Guild name on allied /g: hidden"] = "동맹 /g의 길드 이름: 숨김"
 L["Preview: %s"] = "미리 보기: %s"
 L["Name: hello!"] = "이름: 안녕하세요!"
+
+-- Cores: where a linked core is edited (#550)
+L["Name and description of this core are edited on guildos.me (your guild › Cores) or with /core edit on Discord."] = "이 코어의 이름과 설명은 guildos.me(내 길드 › Cores)나 디스코드의 /core edit 로 수정합니다."
+L["This core exists only in the game. To have it on the site, adopt it: guildos.me › your guild › Cores › Adopt on Discord."] = "이 코어는 게임에만 있습니다. 사이트에 올리려면 가져오세요: guildos.me › 내 길드 › Cores › 디스코드로 가져오기."
+L["Shows the address to copy: the game opens no links."] = "복사할 주소를 보여 줍니다. 게임은 링크를 열지 못합니다."

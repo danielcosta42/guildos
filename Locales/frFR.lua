@@ -5582,3 +5582,8 @@ L["Guild name on allied /g: short code"] = "Nom de guilde dans le /g allié : si
 L["Guild name on allied /g: hidden"] = "Nom de guilde dans le /g allié : masqué"
 L["Preview: %s"] = "Aperçu : %s"
 L["Name: hello!"] = "Nom : salut !"
+
+-- Cores: where a linked core is edited (#550)
+L["Name and description of this core are edited on guildos.me (your guild › Cores) or with /core edit on Discord."] = "Le nom et la description de ce core se modifient sur guildos.me (ta guilde › Cores) ou avec /core edit sur Discord."
+L["This core exists only in the game. To have it on the site, adopt it: guildos.me › your guild › Cores › Adopt on Discord."] = "Ce core n'existe que dans le jeu. Pour l'avoir sur le site, adopte-le : guildos.me › ta guilde › Cores › Adopter sur Discord."
+L["Shows the address to copy: the game opens no links."] = "Affiche l'adresse à copier : le jeu n'ouvre pas les liens."

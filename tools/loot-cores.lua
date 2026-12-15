@@ -611,6 +611,39 @@ for _, sys in ipairs(GuildOS:LootSystemsHere()) do
 end
 check(not button("Follow the guild") and not button("Roll") and not button("Import") and not button("Clear List")
   and not button("Edit this core's loot rule"), "the selector, the rule's window and the TMB paste are gone from it")
+-- Where a linked guild's core is edited (#550): nothing in an unlinked guild; in a linked one, the Config tab says
+-- where (the site, /core edit) and its button shows the guild's Cores page to copy, with the site's key encoded.
+check(not button("Edit on the site"), "an unlinked guild's Config has no site pointer")
+do
+  local shown
+  local realPopup, realVeil = GuildOS.ShowExportPopup, GuildOS.WinterVeil
+  GuildOS.ShowExportPopup = function(_, title, text) shown = { title = title, text = text } end
+  GuildOS.db.coreLink = { since = 1 }
+  GuildOS.WinterVeil = { Event = function() return { guildKey = "us:normal:Brasa Eterna" } end }
+  widgets, buttons, dropdowns = {}, {}, {}
+  coresPanel = widget()
+  drew, problem = pcall(GuildOS.CreateCoresPanel, GuildOS, coresPanel)
+  check(drew, "the cores panel draws for a linked guild (" .. tostring(problem) .. ")")
+  coresPanel.scripts.OnShow(coresPanel)
+  for _, w in ipairs(widgets) do
+    if w.coreName == "Gamma" and w.scripts.OnClick then w.scripts.OnClick(w) break end
+  end
+  click("Config")
+  -- The note is a font string (not a frame this stub lists): its two texts are read from the source, behind IsLinked.
+  local panelSrc = assert(io.open(ADDON .. "/UI/CorePanel.lua", "rb")):read("*a")
+  local at = panelSrc:find("if CM:IsLinked() then", 1, true)
+  check(at and panelSrc:find("exists only in the game", at, true) and panelSrc:find("/core edit on Discord", at, true),
+    "a linked guild's Config says where the core is edited, or to adopt a game-only core")
+  check(button("Edit on the site"), "and offers the site's address")
+  click("Edit on the site")
+  check(shown and shown.text == "https://guildos.me/guild/us%3Anormal%3ABrasa%20Eterna/cores",
+    "the address is the guild's Cores page, the key encoded as the site does (" .. tostring(shown and shown.text) .. ")")
+  GuildOS.WinterVeil = nil
+  shown = nil
+  click("Edit on the site")
+  check(shown and shown.text == "https://guildos.me/dashboard", "without the site's key, the dashboard")
+  GuildOS.db.coreLink, GuildOS.ShowExportPopup, GuildOS.WinterVeil = nil, realPopup, realVeil
+end
 local src = assert(io.open(ADDON .. "/UI/CorePanel.lua", "rb")):read("*a")
 check(not src:find("lootMethod", 1, true) and not src:find("METHOD_CYCLE", 1, true), "nothing in the panel saves the loot method of before")
 

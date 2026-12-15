@@ -5462,3 +5462,8 @@ L["Guild name on allied /g: short code"] = "盟友 /g 中的公會名：縮寫"
 L["Guild name on allied /g: hidden"] = "盟友 /g 中的公會名：隱藏"
 L["Preview: %s"] = "預覽：%s"
 L["Name: hello!"] = "名字：你好！"
+
+-- Cores: where a linked core is edited (#550)
+L["Name and description of this core are edited on guildos.me (your guild › Cores) or with /core edit on Discord."] = "這個 core 的名稱和簡介在 guildos.me（你的公會 › Cores）或 Discord 的 /core edit 中編輯。"
+L["This core exists only in the game. To have it on the site, adopt it: guildos.me › your guild › Cores › Adopt on Discord."] = "這個 core 只存在於遊戲中。要放到網站上，請接管它：guildos.me › 你的公會 › Cores › 在 Discord 中接管。"
+L["Shows the address to copy: the game opens no links."] = "顯示可複製的網址：遊戲無法開啟連結。"
