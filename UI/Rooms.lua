@@ -1,7 +1,7 @@
 ----------------------------------------------------------------------
 -- Guild OS - The rooms (the Salão, specs/salao, #445)
 -- The window's top bar holds a few rooms named from the game instead of one tab per feature: the
--- Salão, Raids, Members, Loot, Workshop, Chronicle and, for officers, the Officers' Room. Settings
+-- Salão, Groups, Raids, Members, Loot, Workshop, Chronicle and, for officers, the Officers' Room. Settings
 -- and Web are reached from the title bar's gear. A room is only a list of entries; an entry opens a
 -- feature's panel as today, on one of its sub-tabs when it names one. The feature registry
 -- (UI/Features.lua) is untouched: /gos open, the minimap menu and Settings keep reading it.
@@ -12,7 +12,8 @@ local UI = GuildOS.UI
 local L  = GuildOS.L
 
 -- `officer`: an officers' entry in a room everybody has (Raids' Cores). `cond`: a test of its own (a sub-tab
--- whose module is absent). `run`: an action instead of a screen (Core Sign-up). `group`: its heading in a
+-- whose module is absent). `run`: an action instead of a screen (Core Sign-up, the Guild Map; never where a room
+-- opens, #599). `group`: its heading in a
 -- side bar (`side` rooms).
 -- `feature`: the feature whose panel the entry opens. `sub`: the panel's sub-tab, opened with its own
 -- sub-tab bar hidden where the panel allows it (a hub split over rooms). `needs`: another feature the
@@ -31,6 +32,14 @@ UI.ROOMS = {
         { id = "veil",     label = L["Secret Santa"], feature = "winterveil" },
         { id = "recruit",  label = L["Recruitment"],  feature = "recruitment", members = true },
     } },
+    -- The guild's group finder, a room of its own (#599): its filters are the entries, the panel's chips give way.
+    -- The Salão's "Groups now", the bar's Groups tool, /gos avail and /gos open groups land here.
+    { id = "groups", label = L["Groups"], entries = {
+        { id = "active",  label = L["All"],             feature = "groups", sub = "active" },
+        { id = "dungeon", label = L["Dungeons"],        feature = "groups", sub = "dungeon" },
+        { id = "raid",    label = L["Raids"],           feature = "groups", sub = "raid" },
+        { id = "other",   label = L["Quests and more"], feature = "groups", sub = "other" },
+    } },
     { id = "raids", label = L["Raids"], entries = {
         { id = "calendar",  label = L["Calendar"],    feature = "guild", sub = "calendar" },
         { id = "sessions",  label = L["Sessions"],    feature = "raids", sub = "sessions" },
@@ -38,13 +47,20 @@ UI.ROOMS = {
         { id = "cores",     label = L["Cores"],       feature = "raids", sub = "cores", officer = true },
         { id = "audit",     label = L["Audit"],       feature = "raids", sub = "audit" },
         { id = "raidtools", label = L["Raid Tools"],  feature = "raids", sub = "raidtools" },
-        { id = "groups",    label = L["Groups"],      feature = "groups" },
         -- Not a screen: the sign-up window, which the Raids bar's button opened before the rooms.
         { id = "signup",    label = L["Core Sign-up"], feature = "raids",
           run = function() if GuildOS.ShowCoreSignupFrame then GuildOS:ShowCoreSignupFrame() end end },
     } },
+    -- The minimap menu's tools are entries too (#599), so the window's search finds them and a hidden minimap
+    -- button loses nothing.
     { id = "members", label = L["Members"], entries = {
-        { id = "roster", label = L["Members"], feature = "roster" },
+        { id = "roster", label = L["List"], feature = "roster" },
+        { id = "map",    label = L["Guild Map"], feature = "roster",
+          cond = function() return GuildOS.ToggleGuildMap ~= nil end,
+          run = function() GuildOS:ToggleGuildMap() end },
+        { id = "pug",    label = L["Do I know this pug?"], feature = "roster",
+          cond = function() return GuildOS.TogglePugInspector ~= nil end,
+          run = function() GuildOS:TogglePugInspector() end },
     } },
     { id = "loot", label = L["Loot"], entries = {
         { id = "rule",     label = L["Rule"],     feature = "loot", sub = "rule" },
@@ -54,17 +70,18 @@ UI.ROOMS = {
           cond = function() return GuildOS.Wishlist ~= nil or GuildOS.SoftRes ~= nil end },
         { id = "history",  label = L["History"],  feature = "loot", sub = "history" },
     } },
-    { id = "workshop", label = L["Workshop"], entries = {
-        { id = "crafts",   label = L["Crafts"],   feature = "recipes" },
+    -- A side bar in two groups (#599): the crafts, then the bank.
+    { id = "workshop", label = L["Workshop"], side = true, entries = {
+        { id = "crafts",   label = L["Crafts"],   feature = "recipes", group = L["Crafts"] },
         -- Who crafts an item on the whole realm, the guild's crafters first (audit B27): a screen of the Crafts tab
         -- (#449), GuildOS:ShowCraftFinder's and /gos craft's.
-        { id = "realm",    label = L["Search the realm"], feature = "recipes", sub = "realm" },
-        { id = "bank",     label = L["Bank"],     feature = "bank", sub = "inventory" },
-        { id = "tabs",     label = L["Tabs"],     feature = "bank", sub = "tabs" },
-        { id = "ledger",   label = L["Ledger"],   feature = "bank", sub = "ledger" },
-        { id = "needs",    label = L["Needs"],    feature = "bank", sub = "needs" },
-        { id = "requests", label = L["Requests"], feature = "bank", sub = "requests" },
-        { id = "cleanup",  label = L["Cleanup"],  feature = "bank", sub = "cleanup",
+        { id = "realm",    label = L["Search the realm"], feature = "recipes", sub = "realm", group = L["Crafts"] },
+        { id = "bank",     label = L["Bank"],     feature = "bank", sub = "inventory", group = L["Bank"] },
+        { id = "tabs",     label = L["Tabs"],     feature = "bank", sub = "tabs",      group = L["Bank"] },
+        { id = "ledger",   label = L["Ledger"],   feature = "bank", sub = "ledger",    group = L["Bank"] },
+        { id = "needs",    label = L["Needs"],    feature = "bank", sub = "needs",     group = L["Bank"] },
+        { id = "requests", label = L["Requests"], feature = "bank", sub = "requests",  group = L["Bank"] },
+        { id = "cleanup",  label = L["Cleanup"],  feature = "bank", sub = "cleanup",   group = L["Bank"],
           cond = function() return GuildOS.GuildBankCleanup ~= nil end },
     } },
     { id = "chronicle", label = L["Chronicle"], entries = {
@@ -72,8 +89,14 @@ UI.ROOMS = {
         { id = "journal",      label = L["Journal"],      feature = "guild", sub = "journal", needs = "journal" },
         { id = "activity",     label = L["Activity"],     feature = "guild", sub = "activity" },
     } },
-    -- Nineteen entries: a side bar in groups instead of the row (`side`, UI/Window.lua).
+    -- Twenty entries: a side bar in groups instead of the row (`side`, UI/Window.lua). Members is the care of the
+    -- members, Maintenance the rare clean-up (#599).
     { id = "officers", label = L["Officers' Room"], officer = true, side = true, entries = {
+        -- The site's and the game's join requests (Invite, Whisper, Decline), the minimap menu's (#599).
+        { id = "requests",   label = L["Join requests"],    feature = "recruitment", group = L["Recruitment"], officer = true,
+          count = "joinrequests",   -- Agora:OfficerCounts' by.joinrequests, read by UI/Window.lua's countOf (R3)
+          cond = function() return GuildOS.JoinRequests ~= nil and GuildOS.ShowJoinRequests ~= nil end,
+          run = function() GuildOS:ShowJoinRequests() end },
         { id = "recruiting", label = L["Recruiting"],       feature = "recruitment", sub = "recruiting", group = L["Recruitment"] },
         { id = "scanner",    label = L["Scanner"],          feature = "recruitment", sub = "scanner",    group = L["Recruitment"] },
         { id = "trials",     label = L["Trials"],           feature = "recruitment", sub = "trials",     group = L["Recruitment"],
@@ -82,14 +105,14 @@ UI.ROOMS = {
         { id = "suggest",    label = L["Suggestions"],      feature = "management",  sub = "suggest",    group = L["Members"] },
         { id = "ranks",      label = L["Ranks"],            feature = "management",  sub = "ranks",      group = L["Members"] },
         { id = "inactive",   label = L["Inactivity"],       feature = "management",  sub = "inactive",   group = L["Members"] },
-        { id = "bulk",       label = L["Bulk actions"],     feature = "management",  sub = "bulk",       group = L["Members"] },
-        { id = "presets",    label = L["Presets"],          feature = "management",  sub = "presets",    group = L["Members"] },
         { id = "remind",     label = L["Without GuildOS"],  feature = "management",  sub = "remind",     group = L["Members"] },
         { id = "marks",      label = L["Notes and marks"],  feature = "management",  sub = "marks",      group = L["Members"] },
+        { id = "bulk",       label = L["Bulk actions"],     feature = "management",  sub = "bulk",       group = L["Maintenance"] },
+        { id = "presets",    label = L["Presets"],          feature = "management",  sub = "presets",    group = L["Maintenance"] },
         -- Who lacks a real join date, an alt link, or has a note's date that is not the history's (manutencao-roster.md).
-        { id = "audit",      label = L["Data audit"],       feature = "management",  sub = "audit",      group = L["Members"] },
+        { id = "audit",      label = L["Data audit"],       feature = "management",  sub = "audit",      group = L["Maintenance"] },
         -- Who left the guild: history, bans, notes and alts, and Ban / Invite back / Forget (manutencao-roster.md §6).
-        { id = "former",     label = L["Former members"],   feature = "management",  sub = "former",     group = L["Members"] },
+        { id = "former",     label = L["Former members"],   feature = "management",  sub = "former",     group = L["Maintenance"] },
         { id = "alerts",     label = L["Chat alerts"],      feature = "management",  sub = "alerts",     group = L["Moderation"] },
         { id = "alertrules", label = L["Alert rules"],      feature = "management",  sub = "alertrules", group = L["Moderation"] },
         { id = "ban",        label = L["Ban List"],         feature = "management",  sub = "ban",        group = L["Moderation"] },
@@ -166,6 +189,51 @@ function UI:EntryAllowed(e)
     return self:IsFeatureAllowed(self:GetFeature(e.feature))
 end
 
+-- A feature this player could have here but switched off in Settings › Modules: present on this client, its
+-- condition met, the rank right, only its switch off.
+function UI:SwitchedOff(id)
+    local def = self:GetFeature(id)
+    if not def or (self.IsFeatureAbsent and self:IsFeatureAbsent(def)) then return false end
+    if def.condition and not def.condition() then return false end
+    if def.officerOnly and not officer() then return false end
+    return not GuildOS:IsFeatureEnabled(def.id)
+end
+
+-- An entry that would open but for a module switched off in Settings (ui-ux-pro-max `empty-nav-state`, #599):
+-- the room shows it dimmed, saying where to turn it on, instead of leaving a hole. An entry hidden by rank, by
+-- the client or by a module that is absent (a `cond`) stays hidden.
+function UI:EntryOff(e)
+    if not e or self:EntryAllowed(e) then return false end
+    if e.members and officer() then return false end
+    if e.officer and not officer() then return false end
+    if e.cond and not e.cond() then return false end
+    local off = false
+    for _, id in ipairs({ e.feature, e.needs }) do
+        if self:SwitchedOff(id) then
+            off = true
+        elseif not self:IsFeatureAllowed(self:GetFeature(id)) then
+            return false
+        end
+    end
+    return off
+end
+
+-- What a room's row or side bar draws: the entries that may open and, dimmed, those switched off (`off[e]`).
+-- Nothing for a room that may not show: a room whose every screen is off is not drawn at all.
+function UI:RoomNav(id)
+    local list, off = {}, {}
+    if not self:RoomAllowed(id) then return list, off end
+    for _, e in ipairs(self:RoomEntries(id, true)) do
+        if self:EntryAllowed(e) then
+            list[#list + 1] = e
+        elseif self:EntryOff(e) then
+            list[#list + 1] = e
+            off[e] = true
+        end
+    end
+    return list, off
+end
+
 -- A room's entries in order, the strays after the fallback room's own; `all` keeps the ones that may
 -- not open now.
 function UI:RoomEntries(id, all)
@@ -185,12 +253,15 @@ function UI:RoomEntries(id, all)
 end
 
 -- May this room show? An officers' room only to an officer, and any room only while one of its
--- entries may open.
+-- screens may open: actions alone (the Guild Map with the roster off) are no room to open (#599).
 function UI:RoomAllowed(id)
     local r = room(id)
     if not r then return false end
     if r.officer and not officer() then return false end
-    return #self:RoomEntries(id) > 0
+    for _, e in ipairs(self:RoomEntries(id)) do
+        if not e.run then return true end
+    end
+    return false
 end
 
 -- The rooms the top bar draws, in order (never the gear's).
@@ -236,11 +307,15 @@ function UI:RoomOf(id, sub)
     return hit[1], hit[2]
 end
 
--- The entry a room opens on: the one saved for it when it may still open, else its first.
+-- The entry a room opens on: the one saved for it when it may still open, else its first screen. Never an
+-- action (#599): opening the Officers' Room must not pop the join requests up.
 function UI:RoomDefault(id, saved)
     local list = self:RoomEntries(id)
     if saved then
-        for _, e in ipairs(list) do if e.id == saved then return e end end
+        for _, e in ipairs(list) do if e.id == saved and not e.run then return e end end
     end
-    return list[1]
+    for _, e in ipairs(list) do
+        if not e.run then return e end
+    end
+    return nil
 end

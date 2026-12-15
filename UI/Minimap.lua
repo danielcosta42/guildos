@@ -107,7 +107,8 @@ function GuildOS:MinimapMenuItems()
         if (type(g) == "table" and g.collapsed) or f.band == "bar" then f:ToggleCollapsed() end
         f:OpenRoom(id, true)
     end
-    -- Groups, near the top (#449): Raids › Groups in one click, with how many are open when any is.
+    -- Groups, near the top (#449): its room in one click, with how many are open when any is. The room itself is
+    -- not listed again below (#599).
     if UI.GetFeature and UI:GetFeature("groups") and GuildOS:IsFeatureEnabled("groups") then
         local S = UI.Salao
         local st = S and S.GroupsNow and S:GroupsNow()
@@ -117,9 +118,11 @@ function GuildOS:MinimapMenuItems()
     local first = true
     for _, room in ipairs(UI.VisibleRooms and UI:VisibleRooms() or {}) do
         local id = room.id
-        items[#items + 1] = { text = room.label, rule = first and #items > 1,
-            func = function() close(); openRoom(id) end }
-        first = false
+        if id ~= "groups" then
+            items[#items + 1] = { text = room.label, rule = first and #items > 1,
+                func = function() close(); openRoom(id) end }
+            first = false
+        end
     end
     if UI.RoomAllowed and UI:RoomAllowed("settings") then
         items[#items + 1] = { text = L["Settings"], rule = first and #items > 1,

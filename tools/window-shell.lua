@@ -469,8 +469,13 @@ check(settingsItem ~= nil and pugItem ~= nil, "and Settings, which the gear open
 check(groupsItem ~= nil and groupsItem.text == "Groups" and groupsAt <= 4 and (firstRoomAt == nil or groupsAt < firstRoomAt),
   "the minimap menu has Groups near its top, before the rooms (" .. tostring(groupsAt) .. ")")
 groupsItem.func()
-check(f:IsShown() and f.activeRoom == "raids" and f.activeEntry and f.activeEntry.id == "groups",
-  "Groups picked there opens Raids › Groups")
+check(f:IsShown() and f.activeRoom == "groups" and f.activeEntry and f.activeEntry.id == "active",
+  "Groups picked there opens the Groups room (#599)")
+local groupsLines = 0
+for _, item in ipairs(GuildOS:MinimapMenuItems()) do
+  if item.text == "Groups" or tostring(item.text):find("^Groups %(") then groupsLines = groupsLines + 1 end
+end
+check(groupsLines == 1, "and lists Groups once, not again among the rooms: " .. groupsLines)
 raidsItem.func()
 check(f:IsShown() and f.activeRoom == "raids", "a room picked there opens in the window")
 settingsItem.func()
@@ -482,7 +487,30 @@ raidsItem.func()
 check(f.band ~= "bar" and f.activeRoom == "raids", "a room picked while folded unfolds the window")
 f:ToggleCollapsed()
 groupsItem.func()
-check(f.band ~= "bar" and f.activeRoom == "raids" and f.activeEntry.id == "groups", "and Groups too")
+check(f.band ~= "bar" and f.activeRoom == "groups", "and Groups too")
+-- An entry switched off in Settings › Modules stays in its room, dimmed, and a click says where to turn it on
+-- and opens Settings › Modules there (ui-ux-pro-max empty-nav-state, #599).
+do
+  GuildOS.db.settings.modules = GuildOS.db.settings.modules or {}
+  GuildOS.db.settings.modules.raids = false
+  f:OpenRoom("raids", true)
+  local sessBtn
+  for _, b in ipairs(f.sideBtns) do if b.shown and b.entry and b.entry.id == "sessions" then sessBtn = b end end
+  for _, b in ipairs(f.entryTabs) do if b.shown and b.entry and b.entry.id == "sessions" then sessBtn = b end end
+  check(sessBtn ~= nil and sessBtn.off, "Raids' sessions switched off: the Sessions entry is drawn, dimmed")
+  printed = {}
+  if sessBtn then fire(sessBtn, "OnClick") end
+  local said = false
+  for _, m in ipairs(printed) do said = said or tostring(m):find("is off. Turn it on in Settings", 1, true) ~= nil end
+  check(said and f.activeRoom == "settings" and f.activeEntry and f.activeEntry.id == "modules",
+    "a click says where to turn it on and opens Settings › Modules")
+  GuildOS.db.settings.modules.raids = nil
+  f:OpenRoom("raids", true)
+  local still
+  for _, b in ipairs(f.sideBtns) do if b.shown and b.entry and b.entry.id == "sessions" then still = b end end
+  for _, b in ipairs(f.entryTabs) do if b.shown and b.entry and b.entry.id == "sessions" then still = b end end
+  check(still and not still.off, "switched back on, it is a plain entry again")
+end
 -- The compact bar moves on its own (thanks Max): dragged somewhere else, it folds back there next time, and the
 -- window unfolds where it was open.
 do
@@ -1179,10 +1207,10 @@ do
   check(point(gb) == "RIGHT,-6,0" and gb.points[1][2] == f.minimise and f.summaryText.points[2][2] == gb,
     "left of the fold, the numbers ending short of it")
   fire(gb, "OnEnter")
-  check(tip[1] == "Groups" and tip[#tip]:find("Raids", 1, true), "its tooltip says what it is and where it goes")
+  check(tip[1] == "Groups" and tip[#tip] == "Click to find a group.", "its tooltip says what it is and what a click does")
   fire(gb, "OnClick")
-  check(not g.collapsed and f.band ~= "bar" and f.activeRoom == "raids" and f.activeEntry.id == "groups",
-    "a click opens Raids › Groups, the window unfolded")
+  check(not g.collapsed and f.band ~= "bar" and f.activeRoom == "groups" and f.activeEntry.id == "active",
+    "a click opens the Groups room, the window unfolded")
   check(not gb.shown, "and open, it waits on the bar again")
   fire(f.minimise, "OnClick")
   GuildOS.db.settings.modules = GuildOS.db.settings.modules or {}

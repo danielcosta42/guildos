@@ -325,14 +325,37 @@ check(gc and sk and #buttons(gc, "+ Form a group") == 1 and #buttons(sk, "I am l
 check(insideCards(panel, "empty") > 10, "the empty board stays inside its cards")
 
 -- The categories are pills that filter the board; a deep link to one opens the board on it (#449)
+-- The categories are the panel's sub-tabs too, the Groups room's entries (#599): the sub-tab on screen is the
+-- category's, "active" being All.
 for _, sub in ipairs({ "dungeon", "raid", "other" }) do
   panel.SelectSub(sub)
-  check(panel.activeSub == "active" and Board:Pref("filterCat") == sub, sub .. " opens the board on that filter")
+  check(panel.activeSub == sub and Board:Pref("filterCat") == sub, sub .. " opens the board on that filter")
 end
 panel.SelectSub("all")
-check(Board:Pref("filterCat") == "all", "and All on them all")
+check(Board:Pref("filterCat") == "all" and panel.activeSub == "active", "and All on them all")
+panel.SelectSub("raid")
+panel.SelectSub("active")
+check(Board:Pref("filterCat") == "all" and panel.activeSub == "active", "Active is All too (/gos avail)")
 panel.SelectSub("nonsense")
-check(Board:Pref("filterCat") == "all", "a category that is none changes nothing")
+check(Board:Pref("filterCat") == "all" and panel.activeSub == "active", "a category that is none changes nothing")
+
+-- A chip picked on the panel tells the room which entry is now on screen (#599).
+do
+  local told
+  panel.OnSubChanged = function(sub) told = sub end
+  click(panel, "Dungeons")
+  check(told == "dungeon" and panel.activeSub == "dungeon" and Board:Pref("filterCat") == "dungeon",
+    "a chip picked on the panel marks its room entry")
+  panel.OnSubChanged = nil
+  -- Opened from the Groups room, its row stands for the chips: they give way, and come back without it.
+  check(type(panel.SetSubBarShown) == "function", "the panel lets the room hide its chips")
+  panel.SetSubBarShown(false)
+  check(#buttons(panel, "Dungeons") == 0 and #buttons(panel, "Quests and more") == 0 and #buttons(panel, "My level only") == 1,
+    "hidden, no category chip is left, My level only stays")
+  panel.SetSubBarShown(true)
+  check(#buttons(panel, "Dungeons") == 1, "shown again, the chips are back")
+  panel.SelectSub("active")
+end
 
 -- ── The forms, in place (#449, option E) ────────────────────────────────
 -- No window of their own: Form a group turns the left column into the form, I am looking the right one.

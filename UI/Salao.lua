@@ -725,7 +725,7 @@ function GuildOS:CreateSalaoPanel(panel)
 
     -- Groups now (#449): the guild's open groups seen from the Hall, without the Raids room. A summary line, up
     -- to MAX_GROUPS lines (those that fit this player first: a role of theirs, a quest in their log) and Find a
-    -- group, which opens Raids › Groups. Its lines are made once and kept.
+    -- group, which opens the Groups room (#599). Its lines are made once and kept.
     local openGroups = function() UI:OpenWindow("groups") end
     groupsNow.summary = text(groupsNow, 12, C.paperSoft)
     groupsNow.find = UI:SetButtonVariant(UI:CreateButton(groupsNow, L["Find a group"], 110, GROUP_BTN_H), "primary")

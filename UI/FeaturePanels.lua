@@ -491,6 +491,16 @@ function GuildOS:CreateRaidsPanel(parent, _mainFrame)
     statusText:SetJustifyH("LEFT")
     if statusText.SetWordWrap then statusText:SetWordWrap(false) end
 
+    -- The sessions and the attendance as CSV or for Discord (#599): the chooser Settings › Data and support opens
+    -- too, at the card's top right; the count and state end short of it.
+    local exportBtn = UI:CreateButton(sessCard, L["Export"], 70, 22)
+    exportBtn:SetPoint("TOPRIGHT", -SESS_PAD, -SESS_PAD + 4)
+    exportBtn:SetScript("OnClick", function()
+        if GuildOS.ShowExportChooser then GuildOS:ShowExportChooser() end
+    end)
+    parent.exportButton = exportBtn
+    statusText:SetPoint("RIGHT", exportBtn, "LEFT", -8, 0)
+
     -- The filter: the shown one marked by UI:SetSelected, as every choice of a set (#371), as pills.
     local filterAllBtn = UI:SetButtonVariant(UI:CreateButton(sessCard, L["All"], 44, 22), "chip")
     local filter25Btn  = UI:SetButtonVariant(UI:CreateButton(sessCard, Prog(L["25-man"]), 52, 22), "chip")
