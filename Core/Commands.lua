@@ -282,6 +282,44 @@ function GuildOS:MergeRaidSessions()
     end
 end
 
+-- Data audit's Merge duplicate sessions: asked first, with how many it folds (issue #596). None: said, nothing asked.
+-- `after` runs once they were merged (the panel's refresh).
+function GuildOS:AskMergeRaidSessions(after)
+    local RT = GuildOS.RaidTracker
+    if not RT then return end
+    local n = RT.CountDuplicateSessions and RT:CountDuplicateSessions() or 0
+    if n == 0 then
+        GuildOS:Print(L["|cffAAAAAA[GuildOS] No duplicates found.|r"])
+        return
+    end
+    GuildOS.Dialogs["GUILDOS_MERGE_RAID_SESSIONS"] = GuildOS.Dialogs["GUILDOS_MERGE_RAID_SESSIONS"] or {
+        text = L["Merge %d duplicate raid session(s)? Each joins the session it repeats, and this cannot be undone."],
+        button1 = function(data) return string.format(L["Merge %d"], data and data.n or 0) end,
+        button2 = L["Cancel"], danger = true,
+        OnAccept = function(_, data)
+            GuildOS:MergeRaidSessions()
+            if data and data.after then data.after() end
+        end,
+        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+    GuildOS:ShowDialog("GUILDOS_MERGE_RAID_SESSIONS", n, nil, { n = n, after = after })
+end
+
+-- Data audit's Zero the counters (/gos perf reset): asked first (issue #596). `after` runs once they were zeroed.
+function GuildOS:AskZeroPerfCounters(after)
+    if not GuildOS.Perf then return end
+    GuildOS.Dialogs["GUILDOS_ZERO_PERF"] = GuildOS.Dialogs["GUILDOS_ZERO_PERF"] or {
+        text = L["Zero this session's performance counters? What they measured so far is lost."],
+        button1 = L["Zero the counters"], button2 = L["Cancel"], danger = true,
+        OnAccept = function(_, data)
+            GuildOS.Perf:Reset()
+            if data and data.after then data.after() end
+        end,
+        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+    GuildOS:ShowDialog("GUILDOS_ZERO_PERF", nil, nil, { after = after })
+end
+
 -- Start-up problems first: the ring below is capped and shared with runtime
 -- errors, so it can already have lost them.
 function GuildOS:ShowErrors()
@@ -362,7 +400,7 @@ end
 function GuildOS:AskEraseGuildData()
     GuildOS.Dialogs["GUILDOS_ERASE_GUILD"] = GuildOS.Dialogs["GUILDOS_ERASE_GUILD"] or {
         text = "%s",
-        button1 = L["Erase guild data"], button2 = L["Cancel"],
+        button1 = L["Erase guild data"], button2 = L["Cancel"], danger = true,
         OnAccept = function() GuildOS:EraseGuildData() end,
         timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
     }

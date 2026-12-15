@@ -1286,6 +1286,42 @@ function RaidTracker:MergeDuplicateSessions()
     return totalMerged
 end
 
+-- How many sessions MergeDuplicateSessions would fold now, changing nothing: Data audit's Merge asks
+-- with the number first (issue #596). The same buckets, order and window, run over copies of the times.
+function RaidTracker:CountDuplicateSessions()
+    local sessions = GuildOS.db.raidTracker and GuildOS.db.raidTracker.sessions
+    if not sessions then return 0 end
+    local MERGE_WINDOW = 1800   -- MergeDuplicateSessions' window
+    local byInstance = {}
+    for id, s in pairs(sessions) do
+        if s and s.instanceID then
+            local bucketKey = (s.groupTag or "") .. "|" .. s.instanceID .. "|" .. (s.difficulty or "")
+            local list = byInstance[bucketKey] or {}
+            byInstance[bucketKey] = list
+            list[#list + 1] = { id = id, startTime = s.startTime, endTime = s.endTime, duration = s.duration }
+        end
+    end
+    local total = 0
+    for _, list in pairs(byInstance) do
+        table.sort(list, function(a, b) return a.id < b.id end)
+        -- Folding b into a only moves a's end, so one pass that keeps folding into the open session counts
+        -- what the restart-after-each-merge loop of MergeDuplicateSessions does.
+        local a = list[1]
+        for i = 2, #list do
+            local b = list[i]
+            local aEnd = a.endTime or (a.id + (a.duration or 0))
+            local bStart = b.startTime or b.id
+            if bStart - aEnd <= MERGE_WINDOW then
+                a.endTime = math.max(a.endTime or a.id, b.endTime or b.id)
+                total = total + 1
+            else
+                a = b
+            end
+        end
+    end
+    return total
+end
+
 ----------------------------------------------------------------------
 -- Rebuild attendance table from scratch using saved sessions.
 -- Sessions are grouped by lockout (groupTag + instanceID + reset week, and

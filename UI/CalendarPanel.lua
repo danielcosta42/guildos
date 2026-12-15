@@ -400,7 +400,7 @@ end
 -- Delete confirmation (standard Blizzard popup; avoids accidental loss).
 GuildOS.Dialogs["GUILDOS_CALENDAR_DELETE"] = {
     text = L["Remove \"%s\" from the calendar? This cannot be undone."],
-    button1 = YES, button2 = NO,
+    button1 = L["Delete"], button2 = L["Cancel"], danger = true,
     OnAccept = function(self, data)
         local id = data
         if id == nil and self then id = self.data end   -- older clients pass via dialog.data
@@ -417,7 +417,7 @@ end
 -- Ending a series from one date on (#267): the earlier dates stay.
 GuildOS.Dialogs["GUILDOS_CALENDAR_END_SERIES"] = {
     text = L["End \"%s\" from this date on? Earlier dates stay."],
-    button1 = YES, button2 = NO,
+    button1 = L["End series"], button2 = L["Cancel"], danger = true,
     OnAccept = function(self, data)
         local id = data
         if id == nil and self then id = self.data end

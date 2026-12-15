@@ -1997,7 +1997,8 @@ function Import:AskTrim()
     if #out == 0 then return GuildOS:Print(L["Everyone in the group is in the plan."]) end
     if not GuildOS.Dialogs["GUILDOS_TRIM_PLAN"] then
         GuildOS.Dialogs["GUILDOS_TRIM_PLAN"] = {
-            text = "%s", button1 = L["Remove"], button2 = L["Cancel"],
+            text = "%s", button2 = L["Cancel"], danger = true,
+            button1 = function(data) return string.format(L["Remove %d"], data or 0) end,
             OnAccept = function()
                 local n, err = Import:TrimToPlan()
                 GuildOS:Print(err or string.format(L["Removed %d from the group."], n))
@@ -2005,7 +2006,8 @@ function Import:AskTrim()
             timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
         }
     end
-    GuildOS:ShowDialog("GUILDOS_TRIM_PLAN", string.format(L["Remove %d who are not in the plan?\n%s"], #out, table.concat(out, ", ")))
+    GuildOS:ShowDialog("GUILDOS_TRIM_PLAN", string.format(L["Remove %d who are not in the plan?\n%s"], #out, table.concat(out, ", ")),
+        nil, #out)
 end
 
 --- Take out of the group whoever is outside the plan. The panel asks first, naming them; this only

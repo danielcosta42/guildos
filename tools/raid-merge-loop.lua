@@ -107,4 +107,19 @@ RT:HandleIncoming(LibStub("GuildOS-LibSerialize"):Serialize(peer))
 check(raidDB.sessions[T] == nil and raidDB.sessions[T + 7200] ~= nil,
   "with 20:00 deleted by a peer, its 22:00 half is taken back")
 
+-- Data audit asks with the number first (issue #596): the count is a dry run that matches the merge.
+local W = T + 86400 * 7
+raidDB.sessions, raidDB.mergedSessions, printed = {}, {}, {}
+raidDB.sessions[W] = session(W, W + 6000, "Aaa-Realm")
+raidDB.sessions[W + 7200] = session(W + 7200, W + 9000, "Bbb-Realm")             -- 20 min after: folds
+raidDB.sessions[W + 86400] = session(W + 86400, W + 87000, "Ccc-Realm")
+raidDB.sessions[W + 87600] = session(W + 87600, W + 88200, "Ccc-Realm")          -- a chain of three
+raidDB.sessions[W + 88800] = session(W + 88800, W + 89400, "Ccc-Realm")
+raidDB.sessions[W + 200000] = session(W + 200000, W + 201000, "Ddd-Realm")       -- alone
+check(RT:CountDuplicateSessions() == 3, "the count: the pair and the chain of three, 3 folds")
+local left = 0
+for _ in pairs(raidDB.sessions) do left = left + 1 end
+check(left == 6 and merges() == 0 and next(raidDB.mergedSessions) == nil, "and it changed nothing")
+check(RT:MergeDuplicateSessions() == 3 and RT:CountDuplicateSessions() == 0, "the merge folds what the count said")
+
 print(("raid-merge-loop: %d checks passed"):format(checks))

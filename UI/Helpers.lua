@@ -2110,9 +2110,20 @@ end
 -- protected calls blocked from then on. A definition keeps StaticPopup's names: text, button1,
 -- button2, OnAccept, OnCancel, OnShow, OnHide, hasEditBox, maxLetters, EditBoxOnEnterPressed,
 -- EditBoxOnEscapePressed, timeout. Closing any way but button1 is a cancel.
+-- A definition that removes, deletes, bans or resets takes `danger` (true, or a function of the data):
+-- its confirm button is the danger one and says the verb, never OK, and Enter does not confirm it
+-- (issue #596). `button1` may be a function (data, textArg1, textArg2) that returns the label ("Remove 12").
 ----------------------------------------------------------------------
 local DIALOG_WIDTH = 360
 local dialogFrames = {}
+
+-- Whether the definition shown on `f` is a danger one, for its data.
+local function isDanger(f)
+    local def = f.def
+    if not def then return false end
+    if type(def.danger) == "function" then return def.danger(f.data) and true or false end
+    return def.danger and true or false
+end
 
 local function acceptDialog(f)
     local def = f.def
@@ -2147,7 +2158,7 @@ local function newDialog(i)
         local def = f.def
         if def and def.EditBoxOnEnterPressed then
             GuildOS:SafeCall(def.EditBoxOnEnterPressed, self, f.data)
-        else
+        elseif not isDanger(f) then
             acceptDialog(f)
         end
     end)
@@ -2182,11 +2193,28 @@ local function newDialog(i)
     f:SetScript("OnHide", function(self)
         -- Still shown: it went with the whole interface (Alt-Z), and comes back with it.
         if self:IsShown() then return end
+        -- Enter's key was kept from the game for the answer: every key goes on again, so a dialog shown in
+        -- combat (where this cannot change) never holds the keyboard.
+        if self.SetPropagateKeyboardInput and not (InCombatLockdown and InCombatLockdown()) then
+            self:SetPropagateKeyboardInput(true)
+        end
         local def, data = self.def, self.data
         self.def, self.data, self.data2 = nil, nil, nil
         if not def then return end
         if not self.answered and def.OnCancel then GuildOS:SafeCall(def.OnCancel, self, data, "clicked") end
         if def.OnHide then GuildOS:SafeCall(def.OnHide, self, data) end
+    end)
+
+    -- Enter confirms a plain question; on a danger one it does nothing here and goes on to the game, as every
+    -- other key does (issue #596). Escape goes on too: UISpecialFrames closes the dialog, as a cancel. In
+    -- combat the propagation cannot change (protected), so the keys pass on untouched.
+    f:EnableKeyboard(true)
+    if f.SetPropagateKeyboardInput then f:SetPropagateKeyboardInput(true) end
+    f:SetScript("OnKeyDown", function(self, key)
+        if InCombatLockdown and InCombatLockdown() then return end
+        local mine = (key == "ENTER" or key == "NUMPADENTER") and self.def ~= nil and not isDanger(self)
+        if self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(not mine) end
+        if mine then acceptDialog(self) end
     end)
 
     table.insert(UISpecialFrames, name)   -- ESC closes it
@@ -2222,7 +2250,11 @@ function GuildOS:ShowDialog(which, textArg1, textArg2, data)
     f.showing = (f.showing or 0) + 1
     local showing = f.showing
     f.text:SetText(string.format(def.text or "%s", textArg1 or "", textArg2 or ""))
-    f.button1.label:SetText(def.button1)
+    local label = def.button1
+    if type(label) == "function" then label = label(data, textArg1, textArg2) end
+    f.button1.label:SetText(label)
+    -- The danger variant on a danger question, the dressed dialog's primary (or the plain secondary) on any other.
+    Helpers:SetButtonVariant(f.button1, isDanger(f) and "danger" or (f.__kitDressed and "primary" or "secondary"))
     f.button2.label:SetText(def.button2 or CANCEL)
     f.button3:SetShown(def.button3 ~= nil)
     if def.button3 then f.button3.label:SetText(def.button3) end

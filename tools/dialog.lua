@@ -185,4 +185,92 @@ d = GuildOS:ShowDialog("T", 1, "Bo", "two")
 check(not d.button3:IsShown(), "a two-answer dialog hides it")
 d:Hide()
 
+-- ── Danger dialogs and the keys (issue #596) ────────────────────────────
+log = {}
+GuildOS.Dialogs.DANGER = {
+  text = "Remove %d?", danger = true, button2 = "Cancel",
+  button1 = function(data) return "Remove " .. tostring(data and data.n) end,
+  OnAccept = function() log[#log + 1] = "accept" end,
+  OnCancel = function() log[#log + 1] = "cancel" end,
+}
+d = GuildOS:ShowDialog("DANGER", 12, nil, { n = 12 })
+check(d.button1.variant == "danger", "a danger dialog's confirm is the danger button")
+check(d.button1.label:GetText() == "Remove 12", "and says the verb with the count, from the data")
+d.scripts.OnKeyDown(d, "ENTER")
+check(d:IsShown() and #log == 0, "Enter on a danger dialog does nothing to it")
+d.scripts.OnKeyDown(d, "NUMPADENTER")
+check(d:IsShown() and #log == 0, "nor the keypad's Enter")
+d:Hide()   -- Escape, through UISpecialFrames
+check(table.concat(log, ",") == "cancel", "Escape still closes it, as a cancel")
+
+-- danger as a function of the data: the bulk panel asks one question for promote and remove.
+GuildOS.Dialogs.MAYBE = {
+  text = "%s", button1 = "Go", danger = function(data) return data == "remove" end,
+  OnAccept = function(_, data) log[#log + 1] = "accept:" .. data end,
+}
+log = {}
+d = GuildOS:ShowDialog("MAYBE", "x", nil, "remove")
+check(d.button1.variant == "danger", "danger when the data says so")
+d.scripts.OnKeyDown(d, "ENTER")
+check(d:IsShown() and #log == 0, "and Enter leaves it")
+d:Hide()
+d = GuildOS:ShowDialog("MAYBE", "x", nil, "promote")
+check(d.button1.variant ~= "danger", "a plain question on the same frame is no danger button any more")
+d.scripts.OnKeyDown(d, "ENTER")
+check(not d:IsShown() and log[#log] == "accept:promote", "Enter confirms a plain dialog")
+local passes
+d = GuildOS:ShowDialog("MAYBE", "x", nil, "promote")
+d.SetPropagateKeyboardInput = function(_, on) passes = on end
+d.scripts.OnKeyDown(d, "ENTER")
+check(not d:IsShown() and passes == true, "the Enter it kept from the game: every key goes on again once it closed")
+d.SetPropagateKeyboardInput = nil
+
+-- Any other key leaves a plain dialog alone; its edit box keeps Enter, but not on a danger one.
+log = {}
+d = GuildOS:ShowDialog("T", 1, "Bo", "k")
+d.scripts.OnKeyDown(d, "A")
+check(d:IsShown() and #log == 0, "another key does nothing to it")
+d:Hide()
+saved = nil
+GuildOS.Dialogs.DANGERBOX = { text = "%s", button1 = "Ban", danger = true, hasEditBox = true,
+  OnAccept = function() saved = "accepted" end }
+d = GuildOS:ShowDialog("DANGERBOX", "Ana")
+box = GuildOS.Compat.PopupEditBox(d)
+box.scripts.OnEnterPressed(box)
+check(d:IsShown() and saved == nil, "Enter in a danger dialog's box does not confirm it")
+d.button1.scripts.OnClick()
+check(saved == "accepted", "its button does")
+
+-- In combat the keys pass on untouched (the propagation is protected there).
+InCombatLockdown = function() return true end
+log = {}
+d = GuildOS:ShowDialog("T", 1, "Bo", "fight")
+d.scripts.OnKeyDown(d, "ENTER")
+check(d:IsShown() and #log == 0, "in combat Enter goes on to the game")
+InCombatLockdown = nil
+d:Hide()
+
+-- Every dialog that removes, deletes, bans or resets is a danger one, and none of them says OK or Yes.
+local DANGER = {
+  ["UI/BulkPanel.lua"] = { "GUILDOS_BULK_REMOVE" },
+  ["UI/CalendarPanel.lua"] = { "GUILDOS_CALENDAR_DELETE", "GUILDOS_CALENDAR_END_SERIES" },
+  ["Modules/FormerMembers.lua"] = { "GUILDOS_FORMER_BAN", "GUILDOS_FORMER_FORGET" },
+  ["Modules/Backup.lua"] = { "GUILDOS_RESTORE_BACKUP" },
+  ["UI/SettingsPanel.lua"] = { "GUILDOS_CLEAR_WORDS" },
+  ["Core/Utils.lua"] = { "GUILDOS_DELETE_GUILD_DB" },
+  ["Core/Commands.lua"] = { "GUILDOS_ERASE_GUILD", "GUILDOS_MERGE_RAID_SESSIONS", "GUILDOS_ZERO_PERF" },
+  ["Modules/CompanionImport.lua"] = { "GUILDOS_TRIM_PLAN" },
+}
+for path, names in pairs(DANGER) do
+  local src = assert(io.open(ADDON .. "/" .. path)):read("*a")
+  for _, name in ipairs(names) do
+    local at = src:find('GuildOS.Dialogs["' .. name .. '"] =', 1, true)
+    local body = at and src:match("%b{}", at) or ""
+    check(body:find("danger = ", 1, true), name .. " is a danger dialog")
+    local b1 = body:match("button1 = ([^,\n]+)") or ""
+    check(b1 ~= "" and not b1:find("^YES") and not b1:find("^OKAY") and not b1:find("^ACCEPT")
+      and not b1:find('L%["OK"%]') and not b1:find('L%["Yes"%]'), name .. " says its verb, not OK or Yes")
+  end
+end
+
 print(("dialog: %d checks passed"):format(checks))
