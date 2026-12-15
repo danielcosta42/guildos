@@ -664,7 +664,8 @@ function GuildOS:CreateRecipeCard(parent)
 
         -- Materials, for the quantity chosen
         local crafts = math.ceil(self.qty / math.max(1, yield))
-        local rg = r.item and O:Reagents(r.item, nil, r.recipeId, self.toKey) or {}
+        -- An enchant makes no item, but its recipe has reagents in the catalog (#601): read them by the recipe.
+        local rg = (r.item or r.recipeId) and O:Reagents(r.item, nil, r.recipeId, self.toKey) or {}
         matHead:SetText(self.qty > 1 and string.format(L["Materials × %d"], self.qty) or L["Materials"])
         local y = 0
         for _, m in ipairs(self.mats) do m:Hide() end

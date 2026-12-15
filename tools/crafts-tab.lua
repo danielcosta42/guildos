@@ -416,4 +416,13 @@ check(showing("Nobody in the guild crafts this.") and not showing("Waiting for t
 container.SetSubBarShown(true)
 check(container.activeSub == nil and panel.parent.shown and container.dock.shown, "the Crafts entry gives the catalog back")
 
+-- ── An enchant's materials (#601) ───────────────────────────────────────
+-- An enchant makes no item (`out` 0), but its recipe lists reagents: the card reads them by the recipe.
+GuildOS.ProfCatalog.recipes[7418] = { 186, 1, 25, 0, 0, 7418, 0, 0, 0, 3, 0, 0, { 10940, 2 } }
+local card = panel.detail
+card:SetRecipe({ id = 7418, recipeId = 7418, spell = 7418, name = "Enchant Bracer", crafters = {} }, nil, true)
+local mat = card.mats and card.mats[1]
+check(mat ~= nil and mat.shown and mat.name.text == "Item 10940" and mat.have.text:find("/ 2", 1, true) ~= nil,
+      "an enchant's card lists its reagents: " .. tostring(mat and mat.name.text))
+
 print("crafts-tab: " .. checks .. " checks passed")
