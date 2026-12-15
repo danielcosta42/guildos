@@ -623,13 +623,15 @@ end
 -- this says it where the player looks. line:Ok(text) prints `text` and shows it in green, gone after
 -- STATUS_OK_SECONDS; line:Fail(text) prints it and shows it in red until the next result or line:Clear().
 -- line:Active() says whether it shows; line.onChange(line), when set, runs on each change (a board lays out).
--- `quiet` on Ok or Fail: shown, not printed (a result the chat already has). A text only: it never takes the
+-- `quiet` on Ok or Fail: shown, not printed (a result the chat already has). line:Say(text): neutral, soft ink.
+-- `act` on Ok, { text, onClick }: the way back (ui-ux-pro-max `undo-support`), while the success shows: line.act;
+-- card:Status() draws it as a button beside the text. A text only: it never takes the
 -- focus (ui-ux-pro-max `toast-accessibility`), and a red one stays (`persistent-errors`).
 local STATUS_OK_SECONDS = 4
 Helpers.STATUS_OK_SECONDS = STATUS_OK_SECONDS
 -- Never the colour alone (ui-ux-pro-max `color-not-decorative-only`): a tick or a cross before the text.
 local STATUS_ICON = { ok = "|TInterface\\RAIDFRAME\\ReadyCheck-Ready:12:12|t ",
-    bad = "|TInterface\\RAIDFRAME\\ReadyCheck-NotReady:12:12|t " }
+    bad = "|TInterface\\RAIDFRAME\\ReadyCheck-NotReady:12:12|t ", mute = "" }
 Helpers.STATUS_ICON = STATUS_ICON
 function Helpers:CreateStatusLine(parent, size)
     local line = self:CreateText(parent, "", size or SP.META)
@@ -640,22 +642,31 @@ function Helpers:CreateStatusLine(parent, size)
     local function changed(self)
         if self.onChange then GuildOS:SafeCall(self.onChange, self) end
     end
-    local function show(self, text, kind, quiet)
+    local function show(self, text, kind, quiet, act)
         text = tostring(text or "")
         if not quiet then GuildOS:Print(text) end
         self.gen = self.gen + 1
         self.kind = kind
+        self.act = act
         self:SetTextColor(Helpers:InkFor(self, "status", kind))
         self:SetText(STATUS_ICON[kind] .. (Helpers:OnPaper(self) and Helpers:PaperText(text, "paper") or text))
         self:Show()
         changed(self)
     end
-    function line:Ok(text, quiet)
-        show(self, text, "ok", quiet)
+    local function fade(self)
         local gen = self.gen
         GuildOS.Compat.After(STATUS_OK_SECONDS, function()
             if self.gen == gen then self:Clear() end
         end)
+    end
+    function line:Ok(text, quiet, act)
+        show(self, text, "ok", quiet, act)
+        fade(self)
+    end
+    -- Neither a success nor an error (a queue stopped): the soft ink, no icon, gone as a success is.
+    function line:Say(text, quiet)
+        show(self, text, "mute", quiet)
+        fade(self)
     end
     function line:Fail(text, quiet)
         show(self, text, "bad", quiet)
@@ -663,7 +674,7 @@ function Helpers:CreateStatusLine(parent, size)
     function line:Clear()
         self.gen = self.gen + 1
         if self.kind == nil then return end
-        self.kind = nil
+        self.kind, self.act = nil, nil
         self:SetText("")
         self:Hide()
         changed(self)

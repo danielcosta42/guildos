@@ -52,6 +52,7 @@ local function RosterResult(host, ok, text)
         local line = h.statusLine
         if line then
             if ok then line:Ok(text, true) else line:Fail(text, true) end
+            line.countAt = h.lastShown   -- the count it hides: a new one (filters, search) clears it
         end
     end
 end
@@ -1961,6 +1962,11 @@ function GuildOS:CreateRosterPanel(parent, host)
         if self.resultText then
             local shown = self.sortedMembers and #self.sortedMembers or 0
             self.resultText:SetText(UI:CountOf(shown, numTotal, self.resultText))
+            self.lastShown = shown
+            -- The result line covers "N of M": once the filters or the search change what it counts, the count
+            -- comes back, a red line too.
+            local line = self.statusLine
+            if line and line:Active() and line.countAt ~= shown then line:Clear() end
         end
 
         -- Rail counts + active highlight

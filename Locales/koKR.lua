@@ -5456,5 +5456,6 @@ L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "검은바위 첨탑 상층"
 L["UBRS"] = "UBRS"
 
--- UI/FeaturePanels.lua (Sessions with none to list, #597)
+-- UI/FeaturePanels.lua, UI/BulkPanel.lua (#597)
 L["No raid recorded here yet. GuildOS records each raid you enter with the guild."] = "아직 기록된 공격대가 없습니다. GuildOS는 길드와 함께 입장하는 모든 공격대를 기록합니다."
+L["Undo"] = "실행 취소"

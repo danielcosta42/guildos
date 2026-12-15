@@ -279,8 +279,30 @@ function GuildOS:BuildBulkSub(panel)
     local startBtn = UI:CreateButton(card, L["Start"], 90, 24)
     UI:SetButtonVariant(startBtn, "primary")
     card:Actions({ previewBtn, startBtn })
-    -- Why Start did not start, under it (#597), until the next click.
+    -- Why Start did not start, under it (#597), until the next click; a queue through, its summary and, for a rank
+    -- change, the way back (ui-ux-pro-max `undo-support`): the same members the other way, one click each again.
     local startResult = card:Status()
+    local UNDO = { promote = "demote", demote = "promote" }
+    local announced = setmetatable({}, { __mode = "k" })   -- the queues whose end was said
+    local function undo(act, keys)
+        local ok, why = BA:StartList(act, BA:ListFor(keys))
+        if ok then startResult:Clear() else startResult:Fail(BA:WhyText(why == "empty" and "listEmpty" or why)) end
+    end
+    local function sayDone(q, c)
+        if announced[q] then return end
+        announced[q] = true
+        local text = string.format(L["Bulk actions done: %d done, %d waiting for the roster, %d skipped."],
+            c.done, c.sent, c.skipped)
+        local back, keys = UNDO[q.action], {}
+        for _, it in ipairs(q.items or {}) do
+            if it.status == "done" and it.key then keys[#keys + 1] = it.key end
+        end
+        if back and #keys > 0 then
+            startResult:Ok(text, true, { L["Undo"], function() undo(back, keys) end })
+        else
+            startResult:Ok(text, true)
+        end
+    end
     previewBtn:SetScript("OnClick", function()
         preview, previewWhy = BA:Preview(rules(), action)
         refresh()
@@ -427,6 +449,7 @@ function GuildOS:BuildBulkSub(panel)
             local c = BA:Counts()
             local item = BA:Focus()
             local pos, total = BA:Progress()
+            if not item and c.sent == 0 and c.unconfirmed == 0 then sayDone(q, c) end
             queueFS:SetText(item and string.format(L["Next: %s (%s), %d of %d"], item.name, item.rankName or "?",
                     pos, total)
                 or string.format(L["Bulk actions done: %d done, %d waiting for the roster, %d skipped."],

@@ -126,6 +126,11 @@ line:Fail("Officers only.")
 fire()   -- the success's timer, after an error took its place
 check(line:IsShown() and line:GetText() == BAD .. "Officers only.", "an older success's timer never clears a newer result")
 
+line:Say("Bulk action stopped.", true)
+check(line:GetText() == "Bulk action stopped." and #timers == 1, "neutral (a queue stopped): no tick, gone as a success is")
+fire()
+check(not line:Active(), "and gone")
+
 line:Ok("A", true)
 check(lastPrinted() ~= "|cffFFD700[GuildOS]|r A", "quiet: shown, not printed (the chat already has it)")
 line:Clear()
@@ -162,6 +167,18 @@ check(laid == 2, "each result lays it out")
 fire()
 check(not card.rows[1].shown() and laid == 3, "gone, the board is laid out without it")
 
+-- The way back (undo-support): a button beside a success, for as long as it shows.
+local undone = 0
+cline:Ok("Bulk actions done: 3 done, 0 waiting for the roster, 0 skipped.", true, { "Undo", function() undone = undone + 1 end })
+local undoBtn = cline.actButton()
+check(undoBtn and undoBtn:IsShown() and undoBtn.label:GetText() == "Undo", "a success with a way back shows its button")
+check(card.rows[1].place(cline, 260) >= UI.SP.HIT, "the row is as tall as the button")
+undoBtn.scripts.OnClick()
+check(undone == 1 and not cline:Active() and not undoBtn:IsShown(), "a click runs it once and the line goes")
+cline:Ok("Saved", true)
+check(not undoBtn:IsShown(), "a success with no way back shows no button")
+fire()
+
 -- ── "x of y" ─────────────────────────────────────────────────────────────
 local s = UI:CountOf(12, 340, wood)
 check(s == "|cfff6e9cf12|r of 340", "on the wood, the roster's count as it always read (got " .. s .. ")")
@@ -181,6 +198,7 @@ check(roster:find("statusLine:SetAllPoints(resultText)", 1, true), "the roster's
 check(roster:find('RosterResult(host, true, string.format(L["Guild invite sent to %s."]', 1, true)
   and roster:find('RosterResult(host, false, L["Enter a player name to invite."])', 1, true), "the invite says its result there")
 check(roster:find('RosterResult(nil, true, L["Note added for "]', 1, true), "an officer note added from a row too")
+check(roster:find("line.countAt ~= shown then line:Clear()", 1, true), "a new count (filters, search) clears the line over it, a red one too")
 for _, card in ipairs({ "postResult", "msgResult", "chanResult", "welcomeResult", "aiResult" }) do
   check(roster:find(card .. " = ", 1, true) and roster:find(card .. ":", 1, true), "Recruitment's " .. card .. " card has its result line")
 end
@@ -193,9 +211,13 @@ check(has("UI/ManagementPanel.lua", "local banResult = formCard:Status()")
   and has("UI/ManagementPanel.lua", 'banResult:Ok(L["Banned "] .. n)'), "a ban says it on its card")
 check(has("UI/ManagementPanel.lua", "local presetResult = card:Status()")
   and has("UI/ManagementPanel.lua", 'presetResult:Fail(L["No members match this preset."])')
-  and has("UI/ManagementPanel.lua", 'presetResult:Ok(L["Bulk action stopped."])'), "the presets say Apply's and Stop's result")
+  , "the presets say Apply's result")
 check(has("UI/BulkPanel.lua", "local startResult = card:Status()")
   and has("UI/BulkPanel.lua", 'startResult:Fail(BA:WhyText(why or "empty"))'), "Bulk actions says why Start did not start")
+check(has("UI/BulkPanel.lua", 'startResult:Ok(text, true, { L["Undo"], function() undo(back, keys) end })')
+  and has("UI/BulkPanel.lua", 'local UNDO = { promote = "demote", demote = "promote" }'),
+  "a promotion or a demotion through offers Undo: the same members the other way; a removal does not")
+check(has("UI/ManagementPanel.lua", 'presetResult:Say(L["Bulk action stopped."])'), "Stop is neutral, not a success")
 check(has("UI/BulkPanel.lua", "UI:CountOf(#preview, GetNumGuildMembers() or 0, summary)"), "Bulk actions' preview says x of y")
 check(has("UI/FeaturePanels.lua", 'UI:CreateEmptyState(sessCard, "R", 380)')
   and has("UI/FeaturePanels.lua", "sessionContent.showAll()"), "Sessions with none: the empty state, and All while only 25-man show")

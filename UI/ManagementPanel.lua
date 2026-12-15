@@ -1646,7 +1646,7 @@ local function BuildPresetsSub(panel)
                 closeBtn:ClearAllPoints()
                 closeBtn:SetPoint("BOTTOMLEFT", 8, 7)
                 closeBtn:SetScript("OnClick", function() BA:Stop() end)
-                stopBtn:SetScript("OnClick", function() BA:Stop() presetResult:Ok(L["Bulk action stopped."]) end)
+                stopBtn:SetScript("OnClick", function() BA:Stop() presetResult:Say(L["Bulk action stopped."]) end)
                 local BN = GuildOS.BulkNext
                 if item then
                     local q = BA:Queue()

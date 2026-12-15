@@ -5456,5 +5456,6 @@ L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "黑石塔上层"
 L["UBRS"] = "UBRS"
 
--- UI/FeaturePanels.lua (Sessions with none to list, #597)
+-- UI/FeaturePanels.lua, UI/BulkPanel.lua (#597)
 L["No raid recorded here yet. GuildOS records each raid you enter with the guild."] = "这里还没有记录任何团队副本。GuildOS 会记录你与公会一起进入的每个团队副本。"
+L["Undo"] = "撤销"

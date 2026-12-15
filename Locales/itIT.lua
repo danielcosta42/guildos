@@ -5600,5 +5600,6 @@ L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Cima di Roccianera superiore"
 L["UBRS"] = "UBRS"
 
--- UI/FeaturePanels.lua (Sessions with none to list, #597)
+-- UI/FeaturePanels.lua, UI/BulkPanel.lua (#597)
 L["No raid recorded here yet. GuildOS records each raid you enter with the guild."] = "Ancora nessuna incursione registrata qui. GuildOS registra ogni incursione in cui entri con la gilda."
+L["Undo"] = "Annulla"
