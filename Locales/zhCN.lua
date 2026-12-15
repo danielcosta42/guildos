@@ -5467,3 +5467,11 @@ L["Name: hello!"] = "名字：你好！"
 L["Name and description of this core are edited on guildos.me (your guild › Cores) or with /core edit on Discord."] = "这个 core 的名称和简介在 guildos.me（你的公会 › Cores）或 Discord 的 /core edit 中编辑。"
 L["This core exists only in the game. To have it on the site, adopt it: guildos.me › your guild › Cores › Adopt on Discord."] = "这个 core 只存在于游戏中。要放到网站上，请接管它：guildos.me › 你的公会 › Cores › 在 Discord 中接管。"
 L["Shows the address to copy: the game opens no links."] = "显示可复制的地址：游戏无法打开链接。"
+
+-- Groups: start at a clock time (#542)
+L["starts %s (in %dm)"] = "%s 开始（%d 分钟后）"
+L["At a time..."] = "指定时间..."
+L["Type the start time, e.g. 21:30."] = "输入开始时间，例如 21:30。"
+L["Type the time as HH:MM."] = "请按 HH:MM 输入时间。"
+L["Up to 1h50 ahead. For later, add it to the Calendar."] = "最多提前 1 小时 50 分。更晚请加到日历。"
+L["Starts at %s, in %d min. The listing stays up until it has started."] = "%s 开始，%d 分钟后。开始前列表一直保留。"

@@ -3452,3 +3452,11 @@ L["Name: hello!"] = "Name: hello!"
 L["Name and description of this core are edited on guildos.me (your guild › Cores) or with /core edit on Discord."] = "Name and description of this core are edited on guildos.me (your guild › Cores) or with /core edit on Discord."
 L["This core exists only in the game. To have it on the site, adopt it: guildos.me › your guild › Cores › Adopt on Discord."] = "This core exists only in the game. To have it on the site, adopt it: guildos.me › your guild › Cores › Adopt on Discord."
 L["Shows the address to copy: the game opens no links."] = "Shows the address to copy: the game opens no links."
+
+-- Groups: start at a clock time (#542)
+L["starts %s (in %dm)"] = "starts %s (in %dm)"
+L["At a time..."] = "At a time..."
+L["Type the start time, e.g. 21:30."] = "Type the start time, e.g. 21:30."
+L["Type the time as HH:MM."] = "Type the time as HH:MM."
+L["Up to 1h50 ahead. For later, add it to the Calendar."] = "Up to 1h50 ahead. For later, add it to the Calendar."
+L["Starts at %s, in %d min. The listing stays up until it has started."] = "Starts at %s, in %d min. The listing stays up until it has started."

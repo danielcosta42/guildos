@@ -5467,3 +5467,11 @@ L["Name: hello!"] = "이름: 안녕하세요!"
 L["Name and description of this core are edited on guildos.me (your guild › Cores) or with /core edit on Discord."] = "이 코어의 이름과 설명은 guildos.me(내 길드 › Cores)나 디스코드의 /core edit 로 수정합니다."
 L["This core exists only in the game. To have it on the site, adopt it: guildos.me › your guild › Cores › Adopt on Discord."] = "이 코어는 게임에만 있습니다. 사이트에 올리려면 가져오세요: guildos.me › 내 길드 › Cores › 디스코드로 가져오기."
 L["Shows the address to copy: the game opens no links."] = "복사할 주소를 보여 줍니다. 게임은 링크를 열지 못합니다."
+
+-- Groups: start at a clock time (#542)
+L["starts %s (in %dm)"] = "%s 시작 (%d분 후)"
+L["At a time..."] = "시간 지정..."
+L["Type the start time, e.g. 21:30."] = "시작 시간을 입력하세요. 예: 21:30."
+L["Type the time as HH:MM."] = "시간을 HH:MM 형식으로 입력하세요."
+L["Up to 1h50 ahead. For later, add it to the Calendar."] = "최대 1시간 50분 뒤까지. 더 늦으면 캘린더에 추가하세요."
+L["Starts at %s, in %d min. The listing stays up until it has started."] = "%s에 시작, %d분 후. 시작할 때까지 목록에 남아 있습니다."
