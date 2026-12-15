@@ -89,7 +89,7 @@ UI.ROOMS = {
         { id = "journal",      label = L["Journal"],      feature = "guild", sub = "journal", needs = "journal" },
         { id = "activity",     label = L["Activity"],     feature = "guild", sub = "activity" },
     } },
-    -- Twenty entries: a side bar in groups instead of the row (`side`, UI/Window.lua). Members is the care of the
+    -- Twenty-one entries: a side bar in groups instead of the row (`side`, UI/Window.lua). Members is the care of the
     -- members, Maintenance the rare clean-up (#599).
     -- `folded`: the groups that start folded in its side bar, the rare clean-up work (#599).
     { id = "officers", label = L["Officers' Room"], officer = true, side = true,
@@ -108,6 +108,7 @@ UI.ROOMS = {
         { id = "ranks",      label = L["Ranks"],            feature = "management",  sub = "ranks",      group = L["Members"] },
         { id = "inactive",   label = L["Inactivity"],       feature = "management",  sub = "inactive",   group = L["Members"] },
         { id = "remind",     label = L["Without GuildOS"],  feature = "management",  sub = "remind",     group = L["Members"] },
+        { id = "absences",   label = L["Absences"],         feature = "management",  sub = "absences",   group = L["Members"] },
         { id = "marks",      label = L["Notes and marks"],  feature = "management",  sub = "marks",      group = L["Members"] },
         { id = "bulk",       label = L["Bulk actions"],     feature = "management",  sub = "bulk",       group = L["Maintenance"] },
         { id = "presets",    label = L["Presets"],          feature = "management",  sub = "presets",    group = L["Maintenance"] },

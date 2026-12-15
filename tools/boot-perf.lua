@@ -209,7 +209,9 @@ function ALLOC_HARNESS(H)
   -- every screen it has.
   local FIRST_BUILD = {   -- frames: what the tab measured here, with room to grow
     -- Measured before issue #493: guild 171 frames, raids 116, management 421, recipes 70 (after: 26, 26, 87, 58).
-    home = 260, roster = 100, guild = 50, raids = 50, recipes = 80, management = 120, settings = 80, loot = 100,
+    -- recipes: the Workshop is a side room since #599, so its first opening also makes the window's side bar (its
+    -- rows and headings, ~20 frames made once and kept for every side room): 61 + 20 measured.
+    home = 260, roster = 100, guild = 50, raids = 50, recipes = 100, management = 120, settings = 80, loot = 100,
     groups = 140,
   }
   local firstBuild = {}

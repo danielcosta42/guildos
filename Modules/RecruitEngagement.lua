@@ -4,10 +4,17 @@
 -- many invites they issued, and how many joins came from their OWN
 -- invites, plus guild totals and a week-over-week trend.
 --
--- Honesty: WoW exposes no who-invited-whom attribution. Everything here is
--- what a client observes about ITSELF and self-reports. A "join" is a name
--- THIS client invited (a GuildInvite it issued) that then appeared in a
--- "has joined the guild" system message within JOIN_WINDOW.
+-- Two sources, kept apart:
+--   * self-reports (posts, invites, the joins of one's own invites): what a
+--     client running Guild OS observes about ITSELF and syncs. A member without
+--     Guild OS, or an invite made with /ginvite, never shows here.
+--   * the guild's own record of who recruited whom: the game's Guild Log
+--     (Modules/GuildEventLog.lua) names the inviter of each join and folds it
+--     into the audit log's join line (RosterLog, `author`). Every member's
+--     recruits come from there, whoever made the invite and with whatever
+--     client. The log's invites, and this client's own "You have invited X"
+--     line, are kept in db.recruitSeenInvites (NoteInvite).
+-- The screen shows the greater of the two for invites and joins, never the sum.
 --
 -- Security: the sync is self-reported vanity data (a member can inflate
 -- their OWN numbers, and no permission ever rides on it). The one guarantee
@@ -17,6 +24,7 @@
 -- incoming number is clamped to a sane ceiling so a hostile or corrupt
 -- packet cannot break the officer UI. Same rules as LFGBoard/RECRUIT_INFO.
 ----------------------------------------------------------------------
+local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local RecruitEngagement = {}
 GuildOS.RecruitEngagement = RecruitEngagement
 local LibSerialize = LibStub("GuildOS-LibSerialize")
@@ -28,6 +36,10 @@ local JOIN_WINDOW = 1800             -- 30 min: pending-invite lifetime and the 
 local DAILY_MAX   = 500              -- per-day count ceiling on receipt
 local PREV_MAX    = 5000             -- prev-week total ceiling on receipt
 local STALE       = 86400            -- a row is "stale" when its report is older than this
+local LOG_AGE     = 90 * DAY         -- the audit log's and the game log's reach: the "Recruited" total
+local SAME_JOIN   = 2 * 3600         -- two join lines of one member this close (or within their `tol`) are one join
+local SEEN_CAP    = 1000             -- invites kept in db.recruitSeenInvites
+RecruitEngagement.LOG_AGE = LOG_AGE
 
 ----------------------------------------------------------------------
 -- Pure helpers (unit tested; take an explicit `now`, touch no db/time/comm)
@@ -176,61 +188,208 @@ function RecruitEngagement:_PruneStore(store, now)
     return removed
 end
 
--- Aggregate a fake-able store into the shape the officer UI renders. Pure
--- (explicit store + now) so a self test pins the sums/sort/conversion.
---   rows: one per member { key, name, part, posts7, invites7, joins7,
---         dailyInvites (7-array), last, stale }, sorted posts7 desc, then
---         joins7 desc, then key asc (a total order so rows never swap places
---         between repaints).
---   totals: { posts7, invites7, joins7, conv = joins7/invites7 (0 when no
---         invites), postsPrev, invitesPrev, joinsPrev }.
-function RecruitEngagement:_Aggregate(store, now)
+-- Which window a timestamp falls in at `now`: "week" (age under 7 days), "prev" (7 to 14 days), "old" (14 to
+-- LOG_AGE days) or nil (older, or no time). A time in the future (clock skew) counts as now.
+local function windowOf(ts, now)
+    ts = tonumber(ts)
+    if not ts then return nil end
+    local age = now - ts
+    if age < 0 then age = 0 end
+    if age < WEEK then return "week" end
+    if age < KEEP then return "prev" end
+    if age <= LOG_AGE then return "old" end
+    return nil
+end
+
+local function tally(map, key, ts, now, w)
+    local c = map[key]
+    if not c then
+        c = { week = 0, prev = 0, total = 0, last = 0, daily = { 0, 0, 0, 0, 0, 0, 0 } }
+        map[key] = c
+    end
+    if w == "week" then
+        c.week = c.week + 1
+        local age = math.max(0, now - ts)
+        local idx = math.floor(age / DAY) + 1
+        if idx >= 1 and idx <= 7 then c.daily[idx] = c.daily[idx] + 1 end
+    elseif w == "prev" then
+        c.prev = c.prev + 1
+    end
+    c.total = c.total + 1
+    if ts > c.last then c.last = ts end
+end
+
+-- Who recruited whom, from the audit log's lines (RosterLog's store, any order). A recruit is a "join" line
+-- that names an inviter (`author`): the game's Guild Log folded the invite into it (GuildEventLog). Each
+-- member's join counts once: two join lines of the same member within SAME_JOIN (or the wider `tol` an
+-- approximate line carries) are the same join, credited to the first inviter met. A member who left and was
+-- recruited again later counts again. `keyOf(name)` turns the inviter's name into the row's key (identity
+-- when nil). Pure. Returns { [key] = { week, prev, total, last, daily } }, and whether any line named an
+-- inviter at all (`known`, even an older one).
+function RecruitEngagement:_Recruits(events, now, keyOf)
     now = now or 0
+    keyOf = keyOf or function(n) return n end
+    local joins = {}
+    for _, e in ipairs(events or {}) do
+        if type(e) == "table" and e.action == "join" and type(e.author) == "string" and e.author ~= ""
+            and type(e.target) == "string" and e.target ~= "" and e.author ~= e.target and tonumber(e.timestamp) then
+            joins[#joins + 1] = e
+        end
+    end
+    table.sort(joins, function(a, b)
+        if a.timestamp ~= b.timestamp then return a.timestamp < b.timestamp end
+        return tostring(a.id or "") < tostring(b.id or "")
+    end)
+    local out, seen, known = {}, {}, #joins > 0
+    for _, e in ipairs(joins) do
+        local ts = tonumber(e.timestamp)
+        local tol = math.max(SAME_JOIN, tonumber(e.tol) or 0)
+        local prior = seen[e.target]
+        local dup = false
+        for _, p in ipairs(prior or {}) do
+            if math.abs(ts - p.ts) <= math.max(tol, p.tol) then dup = true; break end
+        end
+        if not dup then
+            prior = prior or {}
+            prior[#prior + 1] = { ts = ts, tol = tol }
+            seen[e.target] = prior
+            local w = windowOf(ts, now)
+            local key = w and keyOf(e.author)
+            if key then tally(out, key, ts, now, w) end
+        end
+    end
+    return out, known
+end
+
+-- Invites seen in the game's Guild Log or in this client's own "You have invited X" line (db.recruitSeenInvites:
+-- { by, target, t, tol }), counted per inviter like _Recruits. Pure.
+function RecruitEngagement:_SeenInvites(list, now, keyOf)
+    now = now or 0
+    keyOf = keyOf or function(n) return n end
+    local out = {}
+    for _, inv in ipairs(list or {}) do
+        if type(inv) == "table" and type(inv.by) == "string" and inv.by ~= "" and tonumber(inv.t) then
+            local w = windowOf(inv.t, now)
+            local key = w and keyOf(inv.by)
+            if key then tally(out, key, tonumber(inv.t), now, w) end
+        end
+    end
+    return out
+end
+
+-- Adds one invite to `list` unless it is already there: the same inviter and member within the wider of the
+-- two tolerances (the Guild Log says "N hours ago", so the same invite comes back at every login a little
+-- apart, and the system line of the invite this client made comes before the log's copy). Drops what is older
+-- than LOG_AGE and keeps the newest SEEN_CAP. Pure on `list`. True when added.
+function RecruitEngagement:_AddSeenInvite(list, inv, now)
+    if type(list) ~= "table" or type(inv) ~= "table" then return false end
+    local by, target, t = inv.by, inv.target, tonumber(inv.t)
+    if type(by) ~= "string" or by == "" or type(target) ~= "string" or target == "" or not t then return false end
+    now = now or t
+    if now - t > LOG_AGE then return false end
+    local tol = math.max(SAME_JOIN, tonumber(inv.tol) or 0)
+    for _, e in ipairs(list) do
+        if e.by == by and e.target == target and math.abs((tonumber(e.t) or 0) - t) <= math.max(tol, tonumber(e.tol) or 0) then
+            return false
+        end
+    end
+    list[#list + 1] = { by = by, target = target, t = math.floor(t), tol = tol }
+    for i = #list, 1, -1 do
+        if now - (tonumber(list[i].t) or 0) > LOG_AGE then table.remove(list, i) end
+    end
+    if #list > SEEN_CAP then
+        table.sort(list, function(a, b) return (a.t or 0) < (b.t or 0) end)
+        while #list > SEEN_CAP do table.remove(list, 1) end
+    end
+    return true
+end
+
+-- Aggregate a fake-able store into the shape the officer UI renders. Pure
+-- (explicit store + now + evidence) so a self test pins the sums/sort/conversion.
+--   store: the self-reports (db.recruitStats, plus the viewer's own).
+--   ev (optional): { recruits = _Recruits' map, invites = _SeenInvites' map, known = any inviter seen }.
+--   rows: one per member who reported or whom the guild log credits { key, name, part, reported,
+--         posts7, invites7, joins7, joinsPrev, recruited, dailyInvites, dailyJoins (7-arrays), last,
+--         stale }. invites7 and joins7 are the greater of the self-report and the guild log's, never the
+--         sum; recruited is the log's total over LOG_AGE (at least the self-reported joins of 14 days).
+--         Sorted recruited desc, then joins7 desc, then posts7 desc, then key asc (a total order so rows
+--         never swap places between repaints).
+--   totals: { posts7, invites7, joins7, postsPrev, invitesPrev, joinsPrev, recruited, conv = joins7/invites7
+--         (0 without invites, at most 1), top = up to 3 { name, recruited }, known }.
+function RecruitEngagement:_Aggregate(store, now, ev)
+    now = now or 0
+    ev = ev or {}
+    local recruits, seenInv = ev.recruits or {}, ev.invites or {}
     local function sumArr(a)
         local s = 0
         for i = 1, 7 do s = s + (tonumber(a and a[i]) or 0) end
         return s
     end
+    local zero = { week = 0, prev = 0, total = 0, last = 0, daily = { 0, 0, 0, 0, 0, 0, 0 } }
     local rows = {}
     local totals = {
         posts7 = 0, invites7 = 0, joins7 = 0,
-        postsPrev = 0, invitesPrev = 0, joinsPrev = 0, conv = 0,
+        postsPrev = 0, invitesPrev = 0, joinsPrev = 0, recruited = 0, conv = 0,
+        top = {}, known = ev.known and true or false,
     }
-    for key, e in pairs(store or {}) do
-        if type(e) == "table" then
-            local d = e.daily or {}
-            local posts7   = sumArr(d.posts)
-            local invites7 = sumArr(d.invites)
-            local joins7   = sumArr(d.joins)
-            local prev = e.prev or {}
-            local recv = tonumber(e.receivedAt) or 0
-            rows[#rows + 1] = {
-                key          = key,
-                name         = key:match("^([^-]+)") or key,
-                part         = e.part ~= false,
-                posts7       = posts7,
-                invites7     = invites7,
-                joins7       = joins7,
-                dailyInvites = d.invites or { 0, 0, 0, 0, 0, 0, 0 },
-                last         = tonumber(e.last) or 0,
-                stale        = (now - recv) > STALE,
-            }
-            totals.posts7      = totals.posts7 + posts7
-            totals.invites7    = totals.invites7 + invites7
-            totals.joins7      = totals.joins7 + joins7
-            totals.postsPrev   = totals.postsPrev + (tonumber(prev.posts) or 0)
-            totals.invitesPrev = totals.invitesPrev + (tonumber(prev.invites) or 0)
-            totals.joinsPrev   = totals.joinsPrev + (tonumber(prev.joins) or 0)
-        end
+    local keys = {}
+    for key, e in pairs(store or {}) do if type(e) == "table" then keys[key] = true end end
+    for key in pairs(recruits) do keys[key] = true end
+    for key in pairs(seenInv) do keys[key] = true end
+    for key in pairs(keys) do
+        local e = store and store[key]
+        local reported = type(e) == "table"
+        e = reported and e or {}
+        local d = e.daily or {}
+        local prev = e.prev or {}
+        local rc, si = recruits[key] or zero, seenInv[key] or zero
+        local posts7     = sumArr(d.posts)
+        local invites7   = math.max(sumArr(d.invites), si.week)
+        local invitesPrv = math.max(tonumber(prev.invites) or 0, si.prev)
+        local selfJoins7 = sumArr(d.joins)
+        local selfJoinsP = tonumber(prev.joins) or 0
+        local joins7     = math.max(selfJoins7, rc.week)
+        local joinsPrev  = math.max(selfJoinsP, rc.prev)
+        local recruited  = math.max(rc.total, selfJoins7 + selfJoinsP)
+        local dailyJoins = {}
+        for i = 1, 7 do dailyJoins[i] = math.max(tonumber(d.joins and d.joins[i]) or 0, rc.daily[i] or 0) end
+        local recv = tonumber(e.receivedAt) or 0
+        rows[#rows + 1] = {
+            key          = key,
+            name         = key:match("^([^-]+)") or key,
+            part         = e.part ~= false,
+            reported     = reported,
+            posts7       = posts7,
+            invites7     = invites7,
+            joins7       = joins7,
+            joinsPrev    = joinsPrev,
+            recruited    = recruited,
+            dailyInvites = d.invites or { 0, 0, 0, 0, 0, 0, 0 },
+            dailyJoins   = dailyJoins,
+            last         = math.max(tonumber(e.last) or 0, rc.last, si.last),
+            stale        = reported and (now - recv) > STALE or false,
+        }
+        totals.posts7      = totals.posts7 + posts7
+        totals.invites7    = totals.invites7 + invites7
+        totals.joins7      = totals.joins7 + joins7
+        totals.postsPrev   = totals.postsPrev + (tonumber(prev.posts) or 0)
+        totals.invitesPrev = totals.invitesPrev + invitesPrv
+        totals.joinsPrev   = totals.joinsPrev + joinsPrev
+        totals.recruited   = totals.recruited + recruited
     end
     if totals.invites7 > 0 then
-        totals.conv = totals.joins7 / totals.invites7
+        totals.conv = math.min(1, totals.joins7 / totals.invites7)
     end
     table.sort(rows, function(a, b)
-        if a.posts7 ~= b.posts7 then return a.posts7 > b.posts7 end
+        if a.recruited ~= b.recruited then return a.recruited > b.recruited end
         if a.joins7 ~= b.joins7 then return a.joins7 > b.joins7 end
+        if a.posts7 ~= b.posts7 then return a.posts7 > b.posts7 end
         return a.key < b.key
     end)
+    for _, r in ipairs(rows) do
+        if #totals.top >= 3 or r.recruited <= 0 then break end
+        totals.top[#totals.top + 1] = { name = r.name, recruited = r.recruited }
+    end
     return { rows = rows, totals = totals }
 end
 
@@ -290,6 +449,32 @@ function RecruitEngagement:RecordJoin(name)
     end
     self:_PruneLocal(now)
     return matched
+end
+
+-- An invite the guild's record shows: one of the game's Guild Log (GuildEventLog:Merge, any member's) or this
+-- client's own "You have invited X to join your guild." line (a /ginvite, the game's menus, or Guild OS).
+-- `by` and `target` as the audit log spells names (RosterLog:_NormShort), `t` a server time, `tol` how far
+-- it may be off. Kept 90 days in db.recruitSeenInvites; the same invite seen twice is one.
+function RecruitEngagement:NoteInvite(by, target, t, tol)
+    if not GuildOS.db then return false end
+    GuildOS.db.recruitSeenInvites = GuildOS.db.recruitSeenInvites or {}
+    local now = GetServerTime and GetServerTime() or time()
+    local added = self:_AddSeenInvite(GuildOS.db.recruitSeenInvites,
+        { by = by, target = target, t = t or now, tol = tol }, now)
+    if added and GuildOS.recruitEngagementRefresh then GuildOS:SafeCall(GuildOS.recruitEngagementRefresh) end
+    return added
+end
+
+-- "You have invited X to join your guild.": the game's only word that this client's invite went, whoever
+-- sent it (/ginvite, a right-click, Guild OS). A secret line, or none, is nothing.
+function RecruitEngagement:_OnSystem(msg)
+    if type(msg) ~= "string" or GuildOS.Compat.IsSecret(msg) or not ERR_GUILD_INVITE_S then return end
+    local args = GuildOS:MatchFormat(msg, ERR_GUILD_INVITE_S)
+    local name = args and args[1]
+    if not name or name == "" then return end
+    local RL = GuildOS.RosterLog
+    local norm = function(n) return (RL and RL._NormShort) and RL:_NormShort(n) or n end
+    self:NoteInvite(norm(GuildOS.Compat.PlayerName()), norm(name))
 end
 
 ----------------------------------------------------------------------
@@ -368,7 +553,17 @@ function RecruitEngagement:GetAggregate(now)
         local me = GuildOS:GetPlayerKey(GuildOS.Compat.PlayerName(), GetRealmName())
         if me then store[me] = self:_SanitizeStats(self:_OwnPacket(now), now) end
     end
-    return self:_Aggregate(store, now)
+    -- Who recruited whom, from the guild's record: the audit log's joins with their inviter, and the invites
+    -- the game's log and this client saw. A name there is the audit log's spelling; its row is the roster's key.
+    local keyOf = function(n) return GuildOS:KeyOfRosterName(n) end
+    local rl = GuildOS.db and GuildOS.db.rosterLog
+    local recruits, known = self:_Recruits(rl and rl.events, now, keyOf)
+    local invites = self:_SeenInvites(GuildOS.db and GuildOS.db.recruitSeenInvites, now, keyOf)
+    local agg = self:_Aggregate(store, now, { recruits = recruits, invites = invites, known = known })
+    -- No inviter anywhere and no guild log to read on this client: the recruit columns would be zeros that
+    -- look like data. The screen says so instead.
+    agg.totals.noLog = not known and not GuildOS.Compat.HasGuildEventLog()
+    return agg
 end
 
 ----------------------------------------------------------------------
@@ -376,7 +571,11 @@ end
 ----------------------------------------------------------------------
 function RecruitEngagement:Initialize()
     GuildOS.db.recruitStats = GuildOS.db.recruitStats or {}
+    GuildOS.db.recruitSeenInvites = GuildOS.db.recruitSeenInvites or {}
     self:_Stats()
+    local f = CreateFrame("Frame")
+    GuildOS.Compat.RegisterEvent(f, "CHAT_MSG_SYSTEM")
+    f:SetScript("OnEvent", function(_, _, msg) GuildOS:SafeCall(RecruitEngagement._OnSystem, RecruitEngagement, msg) end)
     local now = time()
     self:_PruneLocal(now)
     self:_PruneStore(GuildOS.db.recruitStats, now)
@@ -515,13 +714,125 @@ function RecruitEngagement:_RegisterTests()
         if t.joinsPrev ~= 1 then return false, "joinsPrev total" end
         if math.abs(t.conv - 0.25) > 1e-9 then return false, "conversion joins7/invites7" end
         if #agg.rows ~= 2 then return false, "row count" end
-        if agg.rows[1].name ~= "Bob" or agg.rows[2].name ~= "Ann" then return false, "sorted posts7 desc" end
-        if agg.rows[1].part ~= false then return false, "participation carried" end
-        if agg.rows[1].stale ~= true then return false, "Bob report stale" end
-        if agg.rows[2].stale ~= false then return false, "Ann report fresh" end
-        if agg.rows[2].dailyInvites[1] ~= 2 then return false, "dailyInvites passthrough" end
+        -- No guild log here: Ann's own reported join is her recruit, and it sorts her first.
+        if agg.rows[1].name ~= "Ann" or agg.rows[2].name ~= "Bob" then return false, "sorted recruited desc" end
+        if agg.rows[1].recruited ~= 2 then return false, "self-reported joins of 14 days are the floor" end
+        if agg.rows[2].part ~= false then return false, "participation carried" end
+        if agg.rows[2].stale ~= true then return false, "Bob report stale" end
+        if agg.rows[1].stale ~= false then return false, "Ann report fresh" end
+        if agg.rows[1].dailyInvites[1] ~= 2 then return false, "dailyInvites passthrough" end
+        if not agg.rows[1].reported then return false, "a self-report is a reported row" end
         local empty = RecruitEngagement:_Aggregate({}, now)
         if empty.totals.conv ~= 0 or #empty.rows ~= 0 then return false, "empty aggregate is safe" end
+        return true
+    end)
+
+    -- The audit log's joins with an inviter: the guild's record of who recruited whom (synthetic names).
+    S:Register("recruiteng.recruits", function()
+        local now = 20000000
+        local events = {
+            { action = "join", target = "Newa", author = "Ivo", timestamp = now - 3600, id = "a" },
+            -- the same join twice (the game's line, then the log's approximate copy): one recruit
+            { action = "join", target = "Newa", author = "Ivo", timestamp = now - 5000, approx = true, tol = 7200, id = "b" },
+            { action = "join", target = "Newb", author = "Ivo", timestamp = now - 8 * DAY, id = "c" },
+            { action = "join", target = "Newc", author = "Pia", timestamp = now - 40 * DAY, id = "d" },
+            { action = "join", target = "Newd", timestamp = now - DAY, id = "e" },                -- no inviter: nobody's
+            { action = "leave", target = "Newe", author = "Ivo", timestamp = now - DAY, id = "f" },
+            { action = "join", target = "Newf", author = "Ivo", timestamp = now - 100 * DAY, id = "g" },  -- past 90 days
+            -- left and recruited again a month later: a second recruit
+            { action = "join", target = "Newc", author = "Ivo", timestamp = now - 5 * DAY, id = "h" },
+        }
+        local r, known = RecruitEngagement:_Recruits(events, now)
+        if not known then return false, "an inviter was seen" end
+        local ivo, pia = r.Ivo, r.Pia
+        if not ivo or ivo.week ~= 2 then return false, "Ivo: two recruits this week, the duplicate once" end
+        if ivo.prev ~= 1 then return false, "Ivo: one last week" end
+        if ivo.total ~= 3 then return false, "Ivo: three in 90 days, the 100-day one out" end
+        if ivo.daily[1] ~= 1 or ivo.daily[6] ~= 1 then return false, "Ivo: by day" end
+        if not pia or pia.week ~= 0 or pia.prev ~= 0 or pia.total ~= 1 then return false, "Pia: one, 40 days ago" end
+        if r.Newd ~= nil then return false, "a join without inviter credits nobody" end
+        local keyed = RecruitEngagement:_Recruits(events, now, function(n) return n .. "-Realm" end)
+        if not keyed["Ivo-Realm"] or keyed.Ivo then return false, "keyOf names the row" end
+        local _, none = RecruitEngagement:_Recruits({ { action = "join", target = "X", timestamp = now } }, now)
+        if none then return false, "no inviter anywhere: not known" end
+        return true
+    end)
+
+    S:Register("recruiteng.seen_invites", function()
+        local now = 20000000
+        local list = {}
+        if not RecruitEngagement:_AddSeenInvite(list, { by = "Ivo", target = "Newa", t = now - 60 }, now) then
+            return false, "the system line's invite is kept"
+        end
+        -- the guild log's copy of the same invite, an hour off: the same one
+        if RecruitEngagement:_AddSeenInvite(list, { by = "Ivo", target = "Newa", t = now - 3600, tol = 7200 }, now) then
+            return false, "the log's copy is not a second invite"
+        end
+        RecruitEngagement:_AddSeenInvite(list, { by = "Ivo", target = "Newb", t = now - 9 * DAY }, now)
+        RecruitEngagement:_AddSeenInvite(list, { by = "Pia", target = "Newc", t = now - 2 * DAY }, now)
+        if RecruitEngagement:_AddSeenInvite(list, { by = "Pia", target = "Old", t = now - 91 * DAY }, now) then
+            return false, "older than 90 days is not kept"
+        end
+        if RecruitEngagement:_AddSeenInvite(list, { by = "", target = "X", t = now }, now) then return false, "no inviter" end
+        if #list ~= 3 then return false, "three invites kept" end
+        local c = RecruitEngagement:_SeenInvites(list, now)
+        if c.Ivo.week ~= 1 or c.Ivo.prev ~= 1 or c.Ivo.total ~= 2 then return false, "Ivo's invites by week" end
+        if c.Pia.week ~= 1 then return false, "Pia's invite" end
+        return true
+    end)
+
+    -- Self-reports and the guild's record together: the greater of the two, never the sum.
+    S:Register("recruiteng.aggregate_log", function()
+        local now = 20000000
+        local zeros = { 0, 0, 0, 0, 0, 0, 0 }
+        local store = {
+            -- runs Guild OS, posts a lot, invited 3 through Guild OS, one of them joined while this client watched
+            ["Ivo-R"] = {
+                daily = { posts = { 40, 0, 0, 0, 0, 0, 0 }, invites = { 3, 0, 0, 0, 0, 0, 0 }, joins = { 1, 0, 0, 0, 0, 0, 0 } },
+                prev = { posts = 10, invites = 0, joins = 0 }, part = false, last = now - 50, receivedAt = now - 10,
+            },
+            -- runs Guild OS, posts, never recruited
+            ["Zed-R"] = {
+                daily = { posts = { 90, 0, 0, 0, 0, 0, 0 }, invites = zeros, joins = zeros },
+                prev = {}, part = true, last = now - 50, receivedAt = now - 10,
+            },
+        }
+        local ev = {
+            recruits = {
+                ["Ivo-R"] = { week = 2, prev = 1, total = 5, last = now - 100, daily = { 2, 0, 0, 0, 0, 0, 0 } },
+                -- no Guild OS at all: only the guild log knows her
+                ["Pia-R"] = { week = 1, prev = 0, total = 7, last = now - 200, daily = { 0, 1, 0, 0, 0, 0, 0 } },
+            },
+            invites = {
+                ["Ivo-R"] = { week = 2, prev = 4, total = 6, last = now - 100, daily = zeros },
+                ["Pia-R"] = { week = 6, prev = 0, total = 9, last = now - 200, daily = zeros },
+            },
+            known = true,
+        }
+        local agg = RecruitEngagement:_Aggregate(store, now, ev)
+        local by = {}
+        for _, r in ipairs(agg.rows) do by[r.name] = r end
+        if #agg.rows ~= 3 then return false, "a member known only to the guild log has a row" end
+        if agg.rows[1].name ~= "Pia" or agg.rows[2].name ~= "Ivo" or agg.rows[3].name ~= "Zed" then
+            return false, "sorted by Recruited, not by posts"
+        end
+        if by.Pia.reported ~= false or by.Pia.posts7 ~= 0 or by.Pia.stale ~= false then return false, "Pia: no report" end
+        if by.Pia.invites7 ~= 6 or by.Pia.joins7 ~= 1 or by.Pia.recruited ~= 7 then return false, "Pia: from the log" end
+        if by.Ivo.invites7 ~= 3 then return false, "Ivo: invites the greater of 3 reported and 2 seen" end
+        if by.Ivo.joins7 ~= 2 then return false, "Ivo: joins the greater of 1 reported and 2 in the log, not 3" end
+        if by.Ivo.recruited ~= 5 or by.Ivo.joinsPrev ~= 1 then return false, "Ivo: 90 days and last week from the log" end
+        if by.Ivo.part ~= false then return false, "off the post rotation, still counted" end
+        if by.Ivo.dailyJoins[1] ~= 2 or by.Pia.dailyJoins[2] ~= 1 then return false, "recruits by day" end
+        if by.Zed.recruited ~= 0 or by.Zed.posts7 ~= 90 then return false, "Zed: posts, no recruits" end
+        local t = agg.totals
+        if t.joins7 ~= 3 or t.joinsPrev ~= 1 or t.recruited ~= 12 then return false, "guild recruits this week, last, 90 days" end
+        if t.invites7 ~= 9 or t.invitesPrev ~= 4 then return false, "guild invites" end
+        if t.posts7 ~= 130 or t.postsPrev ~= 10 then return false, "guild posts" end
+        if #t.top ~= 2 or t.top[1].name ~= "Pia" or t.top[1].recruited ~= 7 or t.top[2].name ~= "Ivo" then
+            return false, "top recruiters, nobody with zero"
+        end
+        if not t.known then return false, "known carried" end
+        if math.abs(t.conv - 3 / 9) > 1e-9 then return false, "conversion" end
         return true
     end)
 end

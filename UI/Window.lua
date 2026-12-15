@@ -56,7 +56,7 @@ local SEARCH_FIELD = 28      -- its field, rounded to a pill
 local SIDE_W       = 190     -- a side room's bar of entries (the Officers' Room, #447): the mockup's .side-nav
 local SIDE_ROW     = 24      -- a side bar row: a 24px pointer target (WCAG 2.2 target size, ui-ux-pro-max, #599)
 local SIDE_HEAD    = 24      -- a group's heading, a button that folds its group: a 24px target too (#599)
-local SIDE_GAP     = 6       -- between one group and the next heading
+local SIDE_GAP     = 4       -- between one group and the next heading (the default window holds 15 open rows, 5 headings)
 local TAB_MIN_W    = 40
 local MORE_W       = 36
 local FOOT_H       = 24
@@ -73,6 +73,7 @@ local RAQUO        = "\194\187"
 
 BINDING_HEADER_GUILDOS = "GuildOS"
 BINDING_NAME_GUILDOS_TOGGLE = L["Open or close GuildOS"]
+BINDING_NAME_GUILDOS_SEARCH = L["Search in GuildOS"]
 
 local function round(n) return math.floor(n + 0.5) end
 
@@ -1157,6 +1158,8 @@ local function createWindow()
         local top, pad = self.layoutTop or 0, self.layoutPad or PAD
         local _, counts = officerCounts()
         local function countOf(e)
+            -- `count`: an action's own count (the join requests' entry runs a window, UI.Agora's key).
+            if e.count then return counts[e.count] or 0 end
             return (e.sub and counts[e.feature .. ":" .. e.sub]) or (not e.sub and counts[e.feature])
                 or (e.needs and counts[e.needs]) or 0
         end
@@ -1785,6 +1788,18 @@ function UI:OpenSearch(text)
     if store().collapsed or f.band == "bar" then f:ToggleCollapsed() end
     f:OpenSearch(text)
     return true
+end
+
+-- The key "Search in GuildOS" (Bindings.xml, Search:Focus): the window with its search strip open and focused.
+-- A strip already open keeps its query and gets the focus back, so the key never wipes a search.
+function UI:FocusSearch()
+    local f = self:GetMainWindow()
+    if not f then return false end
+    if f:IsShown() and f.searchOpen and f.band ~= "bar" and not store().collapsed then
+        f.searchBox:SetFocus()
+        return true
+    end
+    return self:OpenSearch("")
 end
 
 function UI:ToggleMain()
