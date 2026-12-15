@@ -457,11 +457,13 @@ do
         "a queue started without the panel's confirmation: one a press, no key")
   BA:AfterClick(false)
   BA:Stop()
-  -- No popup's OK or Enter reaches the secure button: the dialogs bind no key and never click it.
+  -- No popup's OK or Enter reaches the secure button: the dialogs bind no key and never click it. Enter on a
+  -- dialog (issue #596) is read by the dialog alone and only answers it (acceptDialog): it binds nothing.
   local helpers = io.open(ADDON .. "/UI/Helpers.lua"):read("*a")
   local dlg = helpers:match("local function newDialog.-\nend\n") or ""
-  check(dlg ~= "" and not dlg:find("OnKeyDown", 1, true) and not dlg:find("GuildOSBulkNext", 1, true)
-        and not dlg:find("Binding", 1, true), "the addon's dialogs bind no key and never reach Next")
+  local keys = dlg:match('SetScript%("OnKeyDown".-\n    end%)') or ""
+  check(dlg ~= "" and keys ~= "" and not dlg:find("GuildOSBulkNext", 1, true) and not dlg:find("Binding", 1, true)
+        and not keys:find("Click", 1, true), "the addon's dialogs bind no key and never reach Next")
   for _, f in ipairs({ "Modules/TrialTracker.lua", "UI/ManagementPanel.lua", "Modules/ModPresets.lua", "UI/Helpers.lua" }) do
     local src = io.open(ADDON .. "/" .. f):read("*a")
     check(not src:find(":Click(", 1, true) and not src:find("GuildOSBulkNext", 1, true),

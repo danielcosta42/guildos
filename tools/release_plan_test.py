@@ -38,14 +38,20 @@ PENDING = ["fix(hall): something"]
 tags = ["v2.16.9", "v2.16.14", "v2.16.13", "v3.0.0-beta.2", "v2.17.0-rc.1", "v1.23.0-beta.1", "nightly"]
 check(rp.latest_stable(tags) == "v2.16.14", "the latest stable compares numbers, not text, and skips suffixed tags")
 check(rp.latest_stable(["v1.0.0-beta.1"]) is None and rp.latest_stable([]) is None, "no stable tag is None")
-check(rp.next_version("v2.16.14", ["fix: a"]) == "2.16.15", "a fix is a patch")
-check(rp.next_version("v2.16.14", ["fix: a", "feat(ui): b"]) == "2.17.0", "a feat is a minor")
-check(rp.next_version("v2.16.14", ["feat!: a"]) == "3.0.0", "a breaking feat is a major")
-check(rp.next_version("v2.16.14", ["fix: a", "BREAKING CHANGE: b"]) == "3.0.0", "so is BREAKING CHANGE")
-check(rp.next_version(None, ["fix: a"]) == "0.0.1", "with no stable tag it counts from 0.0.0")
+# Daniel, issue #622: the weekly release is the next minor, a hotfix the next patch.
+check(rp.next_version("v2.16.14", ["fix: a"]) == "2.17.0", "the weekly release is the next minor, fixes only")
+check(rp.next_version("v2.16.14", ["Absences: a member says (#585)", "feat(ui): b"]) == "2.17.0",
+      "and with features")
+check(rp.next_version("v2.16.14", ["feat!: a"]) == "3.0.0", "a breaking feat makes it the next major")
+check(rp.next_version("v2.16.14", ["fix: a", "BREAKING CHANGE: b"]) == "3.0.0", "so does BREAKING CHANGE")
+check(rp.next_version("v2.17.0", ["feat: a"], hotfix=True) == "2.17.1", "a hotfix is the next patch, features or not")
+check(rp.next_version("v2.17.1", ["fix: a"]) == "2.18.0", "the Monday after a hotfix is the next minor")
+check(rp.next_version(None, ["fix: a"]) == "0.1.0", "with no stable tag it counts from 0.0.0")
 
 # ── Beta tags ───────────────────────────────────────────────────────────
 check(rp.next_beta("2.16.15", tags) == "v2.16.15-beta.1", "the first beta of a version is beta.1")
+check(rp.next_beta(rp.next_version("v2.16.14", ["fix: a"]), ["v2.16.15-beta.5"]) == "v2.17.0-beta.1",
+      "the betas after 2.16.14 are the next weekly's, 2.17.0-beta.N, whatever patch betas came before")
 check(rp.next_beta("2.16.15", ["v2.16.15-beta.1", "v2.16.15-beta.9", "v2.16.15-beta.10"]) == "v2.16.15-beta.11",
       "and the next one counts past the highest, by number")
 check(rp.next_beta("2.16.15", ["v2.16.150-beta.4", "v12.16.15-beta.4"]) == "v2.16.15-beta.1",
@@ -105,16 +111,23 @@ try:
           "only the bump commit since the tag: Monday releases nothing: %r" % out.stdout)
     g("commit", "-q", "--allow-empty", "-m", "feat(ui): new")
     g("tag", "v1.5.0-beta.1")
-    check(run("version").stdout.strip() == "1.5.0", "the script bumps from the latest stable tag")
+    check(run("version").stdout.strip() == "1.5.0", "the script bumps the weekly from the latest stable tag")
+    check(run("version", "hotfix").stdout.strip() == "1.4.3", "and a hotfix's by a patch")
     check(run("beta").stdout.strip() == "v1.5.0-beta.2", "and names the next beta past the one already cut")
     out = run("decide", EVENT="schedule", NOW=MON_NOON.isoformat())
-    check(out.stdout.split("\n")[:2] == ["channel=stable", "reason=Monday release"], "Monday: %r" % out.stdout)
+    check(out.stdout.split("\n")[:3] == ["channel=stable", "kind=weekly", "reason=Monday release"],
+          "Monday: %r" % out.stdout)
     out = run("decide", EVENT="workflow_dispatch", NOW=TUE.isoformat(), HOTFIX_REASON="")
     check(out.returncode == 1 and "Mondays only" in out.stderr and out.stdout == "",
           "a Tuesday dispatch with no reason fails the step, with the rule on stderr")
     out = run("decide", EVENT="workflow_dispatch", NOW=TUE.isoformat(), HOTFIX_REASON="crash\nchannel=beta")
-    check(out.returncode == 0 and out.stdout.split("\n")[:3] == ["channel=stable", "reason=hotfix: crash channel=beta", ""],
+    check(out.returncode == 0 and out.stdout.split("\n")[:4] == ["channel=stable", "kind=hotfix",
+                                                                  "reason=hotfix: crash channel=beta", ""],
           "a reason with a newline stays on its own line and cannot add an output: %r" % out.stdout)
+    g("commit", "-q", "--allow-empty", "-m", "fix: urgent")
+    g("tag", "v1.4.3")
+    check(run("beta").stdout.strip() == "v1.5.0-beta.2" and run("version").stdout.strip() == "1.5.0",
+          "a hotfix (1.4.3) leaves the next weekly 1.5.0, and its betas go on from where they were")
     out = run()
     check(out.returncode == 0 and "usage" in out.stdout, "with no arguments (CI's tools loop) it prints usage and passes")
 finally:

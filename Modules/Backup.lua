@@ -66,7 +66,7 @@ function Backup:AskImport(text)
     end
     GuildOS.Dialogs["GUILDOS_RESTORE_BACKUP"] = GuildOS.Dialogs["GUILDOS_RESTORE_BACKUP"] or {
         text = L["Replace this guild's whole GuildOS database with the backup and reload? This cannot be undone."],
-        button1 = L["Restore & Reload"], button2 = L["Cancel"],
+        button1 = L["Restore & Reload"], button2 = L["Cancel"], danger = true,
         OnAccept = function(dialog)
             local ok, why = Backup:Import(dialog and dialog.data and dialog.data.text)
             if not ok then GuildOS:Print(L["|cffFF4444Restore failed:|r "] .. tostring(why)) end

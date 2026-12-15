@@ -353,6 +353,8 @@ function GuildOS:BuildModAlertsSub(panel)
         -- Off screen nothing is drawn: showing the tab draws it (as Engagement, #371).
         if not M or not panel:IsVisible() then return end
         local feed = M:Feed()
+        -- On screen, so seen: For you stops counting them (UI.Agora:NeedsMe).
+        M:MarkFeedSeen()
         for i, a in ipairs(feed) do
             local row = rowAt(i)
             row.id = a.id

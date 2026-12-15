@@ -145,6 +145,11 @@ check(not lastSent().data.k:find("gold") and lastSent().opts.priority == "ALERT"
 say("Thrall-Classic Beta PvE 2", "I can sell gold cheap, whisper")
 runTimers()
 check(#shown == 1 and #M:Feed() == 1, "the same line again on this client: never twice")
+-- For you (R3): an alert the window showed is seen; one on the list only waits until the panel draws it.
+check(M:UnseenCount() == 0 and a.viewed, "the alert its window showed is seen")
+officer = false
+check(M:UnseenCount() == 0, "a member has no alerts to see")
+officer = true
 
 -- Another officer claims first.
 local nSent = #sent
@@ -163,6 +168,9 @@ say("Garrosh", "buy gold now")
 check(M:Feed()[1].by == "Uther", "a claim heard before the line: listed as theirs")
 runTimers()
 check(#shown == 1, "and not shown")
+check(M:UnseenCount() == 2, "the lines another officer's screen took wait unseen here: " .. M:UnseenCount())
+M:MarkFeedSeen()
+check(M:UnseenCount() == 0, "the panel on screen sees them all")
 
 -- Lines that do not fire.
 local before = #M:Feed()

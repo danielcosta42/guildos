@@ -87,6 +87,7 @@ jobs:
       pull-requests: read
     outputs:
       channel: ${{ steps.decide.outputs.channel }}
+      kind: ${{ steps.decide.outputs.kind }}
       reason: ${{ steps.decide.outputs.reason }}
     steps:
       - name: Checkout
@@ -179,10 +180,12 @@ jobs:
 
       - name: Compute next version
         id: version
-        # The bump release.yml always made (feat minor, breaking major, else patch), from the latest
-        # stable tag; beta tags are skipped.
+        # From the latest stable tag, beta tags skipped (issue #622): the Monday release is the next minor
+        # (a breaking change, the next major), a hotfix the next patch.
+        env:
+          KIND: ${{ needs.plan.outputs.kind }}
         run: |
-          NEXT=$(python3 tools/release_plan.py version)
+          NEXT=$(python3 tools/release_plan.py version "$KIND")
           echo "Next version: $NEXT"
           echo "next=$NEXT" >> "$GITHUB_OUTPUT"
 

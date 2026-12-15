@@ -1,18 +1,22 @@
 """Which release a run of release.yml makes (issue #600): the addon reaches the stores on Mondays only,
 unless it is an important hotfix (Daniel's rule, 2026-12-15).
 
-    python3 tools/release_plan.py version          the next stable version, X.Y.Z
-    python3 tools/release_plan.py beta             the next beta tag, vX.Y.Z-beta.N
+    python3 tools/release_plan.py version [hotfix] the next stable version, X.Y.Z: the next weekly, or a hotfix's
+    python3 tools/release_plan.py beta             the next beta tag, vX.Y.0-beta.N (of the next weekly)
     python3 tools/release_plan.py decide           beta, stable or none (reads the env below)
 
 `decide` reads EVENT (github.event_name), HOTFIX_REASON (the dispatch input), HOTFIX_PR (the merged pull
 request's "#n: title" when it carries the `hotfix` label) and NOW (an ISO time, for tests; default now). It
-prints `channel=...` and `reason=...` lines for $GITHUB_OUTPUT, and exits 1 with the reason on stderr when a
+prints `channel=...`, `kind=...` (weekly or hotfix) and `reason=...` lines for $GITHUB_OUTPUT, and exits 1 with the reason on stderr when a
 stable release is asked for outside Monday without a hotfix reason.
 
 - push to main: a beta, or a stable release at once when the merged pull request is labelled `hotfix`;
 - schedule (Mondays): a stable release when anything was merged since the last one;
 - workflow_dispatch: a stable release on a Monday, or on any day with a hotfix reason.
+
+Versions (Daniel, 2026-12-15, issue #622): the Monday release is the next minor (2.16.14 -> 2.17.0; a breaking
+change, the next major), a hotfix the next patch (2.17.0 -> 2.17.1), and the betas between are the next weekly's,
+counted from the latest stable: 2.17.0-beta.N, and after 2.17.0 or 2.17.1, 2.18.0-beta.N.
 
 Monday is Monday in Brasília (UTC-3, no daylight saving since 2019), so a dispatch on Sunday night there is
 not taken for Monday. Tested by tools/release_plan_test.py.
@@ -40,16 +44,15 @@ def latest_stable(tags):
     return "v%d.%d.%d" % max(found) if found else None
 
 
-def next_version(latest, subjects):
-    """The version after `latest` (vX.Y.Z or None), bumped as release.yml always did: a breaking change is
-    major, a feat is minor, anything else a patch."""
+def next_version(latest, subjects, hotfix=False):
+    """The version after `latest` (vX.Y.Z or None). A hotfix is the next patch; the weekly release is the next
+    minor, or the next major when a commit since `latest` is a breaking change."""
     major, minor, patch = (int(p) for p in STABLE.match(latest or "v0.0.0").groups())
-    text = "\n".join(subjects)
-    if re.search(r"^(feat|feature)(\(.+\))?!:|BREAKING CHANGE", text, re.I | re.M):
+    if hotfix:
+        return "%d.%d.%d" % (major, minor, patch + 1)
+    if re.search(r"^(feat|feature)(\(.+\))?!:|BREAKING CHANGE", "\n".join(subjects), re.I | re.M):
         return "%d.0.0" % (major + 1)
-    if re.search(r"^(feat|feature)(\(.+\))?:", text, re.I | re.M):
-        return "%d.%d.0" % (major, minor + 1)
-    return "%d.%d.%d" % (major, minor, patch + 1)
+    return "%d.%d.0" % (major, minor + 1)
 
 
 def next_beta(version, tags):
@@ -107,7 +110,7 @@ def main(argv):
     latest = latest_stable(tags)
     subjects = subjects_since(latest)
     if cmd == "version":
-        print(next_version(latest, subjects))
+        print(next_version(latest, subjects, hotfix=argv[2:3] == ["hotfix"]))
     elif cmd == "beta":
         print(next_beta(next_version(latest, subjects), tags))
     else:
@@ -121,6 +124,7 @@ def main(argv):
             return 1
         # One line each: a reason typed with a newline must not add an output of its own.
         print("channel=%s" % channel)
+        print("kind=%s" % ("hotfix" if reason.startswith("hotfix:") else "weekly"))
         print("reason=%s" % " ".join(reason.split()))
     return 0
 

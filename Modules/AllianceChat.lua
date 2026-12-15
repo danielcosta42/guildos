@@ -25,6 +25,7 @@ AllianceChat.DEFAULTS = {
     system      = true,   -- alliance events in the feed, not just conversation
     guildBridge = true,   -- the shared /g: the allied guilds' /g in our guild chat (issue #344)
     chatFrame   = 0,      -- the chat window it is drawn in: 0 every one that shows /g, else that window (#540)
+    guildTag    = "full", -- the guild's name in front of an allied or family /g line: "full", "short" or "off" (#589)
 }
 
 -- Capped on purpose: this is plain text on the player's disk, and an
@@ -87,6 +88,64 @@ function AllianceChat:Prefs()
         end
     end
     return GuildOS.db.alliancePrefs
+end
+
+-- The guild's name in front of an allied or family /g line (#589): the whole name, a short code or nothing.
+AllianceChat.GUILD_TAGS = { "full", "short", "off" }
+
+-- Pure. A guild's short code: the initials of its words ("Filhos da Horda" → "FdH"), or the first four letters of
+-- a one-word name ("Netos" → "Neto"). Letters are whole UTF-8 characters, so a Cyrillic or CJK name is never cut
+-- in the middle of one. At most five; an empty name gives "".
+local CHAR = "[%z\1-\127\194-\244][\128-\191]*"
+function AllianceChat.ShortTag(name)
+    name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" then return "" end
+    local words = {}
+    for w in name:gmatch("[^%s%-_]+") do words[#words + 1] = w end
+    local out = {}
+    if #words >= 2 then
+        for _, w in ipairs(words) do
+            out[#out + 1] = w:match(CHAR)
+            if #out == 5 then break end
+        end
+    else
+        for c in name:gmatch(CHAR) do
+            out[#out + 1] = c
+            if #out == 4 then break end
+        end
+    end
+    return table.concat(out)
+end
+
+-- The guild's tag as the player chose to see it; nil when they chose none.
+function AllianceChat:TagFor(guild)
+    local style = self:Prefs().guildTag
+    if style == "off" then return nil end
+    guild = tostring(guild or "")
+    if style == "short" then
+        local short = AllianceChat.ShortTag(guild)
+        return short ~= "" and short or guild
+    end
+    return guild
+end
+
+-- The next choice after the one in force: full, short, off, full again.
+function AllianceChat:NextGuildTag()
+    local cur = self:Prefs().guildTag
+    local nextOne = "full"
+    for i, v in ipairs(self.GUILD_TAGS) do
+        if v == cur then nextOne = self.GUILD_TAGS[i % #self.GUILD_TAGS + 1] end
+    end
+    self:Prefs().guildTag = nextOne
+    return nextOne
+end
+
+-- What the choice reads as on its button.
+function AllianceChat:GuildTagLabel()
+    local style = self:Prefs().guildTag
+    if style == "short" then return L["Guild name on allied /g: short code"] end
+    if style == "off" then return L["Guild name on allied /g: hidden"] end
+    return L["Guild name on allied /g: full name"]
 end
 
 -- The chat window the allied and family /g is drawn in (#540, AllianceLink.DrawGuildLine): 0 automatic, else 1 to

@@ -243,7 +243,10 @@ check(beta_dispatch and "for (const workflow_id of ['beta.yml', 'publish.yml'])"
       and "ref: '${{ steps.tag.outputs.tag }}'" in beta_dispatch["with"]["script"]
       and "release_plan.py beta" in beta_job_text,
       "it tags the next beta and dispatches, on that tag, beta.yml and publish.yml (the stores' beta channel)")
-check("release_plan.py version" in yaml.safe_dump(rjobs["release"]), "the stable bump comes from tools/release_plan.py")
+check('release_plan.py version "$KIND"' in yaml.safe_dump(rjobs["release"])
+      and step(rjobs["release"], "Compute next version").get("env") == {"KIND": "${{ needs.plan.outputs.kind }}"}
+      and rjobs["plan"]["outputs"].get("kind") == "${{ steps.decide.outputs.kind }}",
+      "the stable bump comes from tools/release_plan.py, weekly or hotfix as the plan says")
 patterns = re.findall(r"grep -E '(\^v\[0-9\]\+[^']*)'", rel_text)
 check(len(patterns) == 1, "release.yml reads the latest tag itself once more: for the changelog")
 for p in patterns:

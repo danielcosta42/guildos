@@ -178,6 +178,18 @@ function ProfDirectory.ItemRecipes(itemID)
     return out
 end
 
+-- The roster key of a key the professions are filed under. On WoW: Forever a record filed before 2.9.6 (#482) is
+-- keyed by the first name alone ("Ana-Realm"): it is the roster's one member of that first name (WhisperName), so
+-- the crafter is named, whispered and sent orders by their whole name, and listed once. Any other key as it is.
+local function rosterKeyOf(key, who)
+    if who[key] or not (GuildOS.Client and GuildOS.Client.has and GuildOS.Client.has.surnames) then return key end
+    local name = key:match("^([^-]+)") or key
+    if name:find(" ", 1, true) then return key end
+    local whole = GuildOS:WhisperName(nil, key)
+    local real = whole and GuildOS.Professions.KeyFor(whole)
+    return (real and who[real]) and real or key
+end
+
 -- RecipeTracker's crafter shape { { playerName, playerKey, class, profName } }, or nil. profName
 -- is the English name, as Anniversary's: the screens show it through L (issue #114).
 local function crafters(recipeIDs)
@@ -185,14 +197,15 @@ local function crafters(recipeIDs)
     local who, out, seen = nil, {}, {}
     for _, id in ipairs(recipeIDs) do
         local r = cat.recipes[id]
-        for _, key in ipairs(P:CraftersOf(id)) do
+        for _, stored in ipairs(P:CraftersOf(id)) do
+            who = who or roster()
+            local key = rosterKeyOf(stored, who)
             if not seen[key] then
                 seen[key] = true
-                who = who or roster()
                 local w = who[key] or {}
                 -- A recipe two professions learn is recorded under one line: name the member's own.
                 local line = r and r[cat.F.line]
-                local rec = P:Get(key)
+                local rec = P:Get(key) or P:Get(stored)
                 if rec and line and not rec.profs[line] then
                     for l in pairs(rec.profs) do
                         for _, x in ipairs(cat.byLine[l] or {}) do

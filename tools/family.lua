@@ -1542,4 +1542,147 @@ addonLine(CH, F.EncodeMsg("fwd", 3, 1, 0, { "Gmdois-Realm", "2", "1" }), "Daniel
 local typed = {}
 while AQ:NextTyped() do typed[#typed + 1] = AQ:NextTyped(); AQ:DoneTyped() end
 check(typed[1] == "Gm-Realm" and typed[2] == "Gmdois-Realm", "(9) and by the addon message too")
+
+-- ════════════════════════════════════════════════════════════════════════
+-- 10. The shared /g's diagnostics: echo, drops by reason, coverage, versions
+-- ════════════════════════════════════════════════════════════════════════
+load("tbc", BRANCH, 2)
+F, Link = GuildOS.Family, GuildOS.AllianceLink
+env.block = { guild = BRANCH, at = 1790999000, family = contract() }
+env.roster = { { "Ana", 2 }, { "Ofi", 0 }, { "Neto", 5 } }
+fire("PLAYER_ENTERING_WORLD")
+runTimers(130)
+CH = F:ChannelName()
+local function famSent()
+  local out = {}
+  for _, x in ipairs(env.sent) do if x.chatType == "CHANNEL" and x.target == 7 then out[#out + 1] = x.msg end end
+  return out
+end
+
+-- Our own /g comes back from the channel: confirmed; one that never does reads lost.
+local n0 = #famSent()
+pressEnter("GUILD", "eco")
+local mine1 = famSent()[n0 + 1]
+check(mine1 and F.stats.echo.sent == 1 and #F.pending == 1, "(10) a /g part sent waits for its echo")
+channelLine(CH, mine1, "Ana-Realm")
+check(F.stats.echo.confirmed == 1 and #F.pending == 0, "(10) its echo confirms it")
+pressEnter("GUILD", "perdido")
+runTimers(env.clock + F.ECHO_WAIT + 1)
+check(F.stats.echo.lost == 1 and #F.pending == 0, "(10) no echo within ECHO_WAIT: lost")
+
+-- A long /g in two parts whose second never comes back: one line a press from then on, said once.
+n0 = #famSent()
+pressEnter("GUILD", string.rep("palavra ", 60))
+local parts = {}
+for i = n0 + 1, #famSent() do parts[#parts + 1] = famSent()[i] end
+check(#parts >= 2, "(10) a long /g goes in parts")
+channelLine(CH, parts[1], "Ana-Realm")
+check(not F:OnePerPress(), "(10) not yet: only the first came back so far")
+runTimers(env.clock + F.ECHO_WAIT + 1)
+check(F:OnePerPress() and printedHas("each /g goes to the family in one line"), "(10) the second part lost: one line a press, said")
+n0 = #famSent()
+pressEnter("GUILD", string.rep("palavra ", 60))
+check(#famSent() == n0 + 1 and F.stats.drop.unsent >= 1, "(10) the next long /g goes in one line, the rest counted unsent")
+
+-- The server says too fast: the part just sent is the one it dropped.
+runTimers(env.clock + F.ECHO_WAIT + 1)
+env.clock = env.clock + 10
+pressEnter("GUILD", "rapido")
+F:_OnNotice("THROTTLED", "7. " .. CH)
+check(F.stats.drop.throttled == 1 and #F.pending == 0, "(10) throttled: counted, not left waiting")
+
+-- Chat held by the game.
+env.clock = env.clock + 10
+local held = GuildOS.Compat.InChatLockdown
+GuildOS.Compat.InChatLockdown = function() return true end
+pressEnter("GUILD", "em combate")
+GuildOS.Compat.InChatLockdown = held
+check(F.stats.drop.lockdown == 1, "(10) a lockdown: counted as held by the game")
+
+-- In: why a family line was not drawn.
+local mainLine = Link.Split("G", Link.Code(MAIN), "ola", MAIN)[1]
+channelLine(CH, Link.Split("G", Link.Code("Outra"), "oi", "Outra")[1], "Zed-Realm")
+check(F.stats.drop.code == 1, "(10) an unknown guild's line: code")
+env.ignored["Iggy-Realm"] = true
+channelLine(CH, mainLine, "Iggy-Realm")
+check(F.stats.drop.ignored == 1, "(10) an ignored player's: ignored")
+F:SetBridge(false)
+env.clock = env.clock + 20
+channelLine(CH, Link.Split("G", Link.Code(MAIN), "escondido", MAIN)[1], "Bob-Realm")
+F:SetBridge(true)
+check(F.stats.drop.hidden == 1, "(10) the player's switch: hidden")
+ChatFrame1.shows = false
+local shown = F.stats.shown
+env.clock = env.clock + 20
+channelLine(CH, Link.Split("G", Link.Code(MAIN), "ninguem ve", MAIN)[1], "Bob-Realm")
+env.clock = env.clock + 20
+channelLine(CH, Link.Split("G", Link.Code(MAIN), "de novo", MAIN)[1], "Bob-Realm")
+ChatFrame1.shows = true
+local warned = 0
+for _, x in ipairs(env.printed) do if x:find("no chat window here shows guild chat", 1, true) then warned = warned + 1 end end
+check(F.stats.drop.undrawn == 2 and F.stats.shown == shown and warned == 1, "(10) no frame shows /g: undrawn, not shown, warned once")
+env.clock = env.clock + 20
+channelLine(CH, Link.Split("G", Link.Code(MAIN), "visto", MAIN)[1], "Bob-Realm", "Player-1-B")
+check(F.stats.shown == shown + 1, "(10) a drawn line counts as shown")
+
+-- The last /g of each guild, kept across sessions.
+check(GuildOS.db.familyLast and GuildOS.db.familyLast[MAIN] and GuildOS.db.familyLast[MAIN].who == "Bob"
+  and F:LastHeard(MAIN).who == "Bob", "(10) the last /g heard of a guild is kept in the db")
+F.last = {}
+check(F:LastHeard(MAIN) and F:LastHeard(MAIN).who == "Bob", "(10) and read back after a reload")
+GuildOS.db.familyLast.Outra = { t = 1, who = "X" }
+env.clock = env.clock + 20
+channelLine(CH, Link.Split("G", Link.Code(MAIN), "poda", MAIN)[1], "Bob-Realm", "Player-1-B")
+check(GuildOS.db.familyLast.Outra == nil, "(10) only the family's guilds are kept")
+
+-- The version in "hi", and who runs an old one.
+check(F.HiVersion({ "-", "v:2.16.15" }) == "2.16.15" and F.HiVersion({ "-", "Ana-Realm@2" }) == nil
+  and F.HiVersion({ "-", "v:x|y" }) == nil, "(10) HiVersion reads v:<version> only")
+check(F.ReadAccount(F:Get(), GuildOS:LocalMemberKey("Ana-Realm"), { "-", "v:2.16.15", "Ana-Realm@2", "Ana-Outro@1" }) ~= nil,
+  "(10) the account's characters still read with the version beside them")
+GuildOS.VERSION = "2.16.15"
+F._hiSaid = nil
+env.addon = {}
+F:SayHi(true)
+local hi = env.addon[#env.addon]
+check(hi and hi.text:find("\tv:2.16.15", 1, true), "(10) our hello says our version")
+local function famMsg2(kind, gi_, rank_, fields_, sender)
+  addonLine(CH, F.EncodeMsg(kind, 3, gi_, rank_, fields_), sender)
+end
+env.clock = env.clock + 10
+famMsg2("hi", 1, 0, { "-", "v:2.14.0" }, "Velho-Realm")
+famMsg2("hi", 1, 0, { "-", "v:2.16.15" }, "Novo-Realm")
+famMsg2("hi", 1, 5, { "-" }, "Neto-Realm")
+local old = {}
+for _, o in ipairs(F:Outdated()) do old[o.who] = o.v or "none" end
+check(old.Velho == "2.14.0" and old.Neto == "none" and old.Novo == nil, "(10) older than 2.15.1, or no version said: listed")
+
+check(F.Older("2.14.0", "2.15.1") and F.Older("2.15", "2.15.1") and not F.Older("2.15.1", "2.15.1")
+  and not F.Older("2.16.0", "2.15.1") and not F.Older("3.0", "2.15.1"), "(10) Older compares dotted numbers")
+
+-- Who of ours is on the channel, against who is online.
+local cov
+for _, r in ipairs(F:Coverage({ "Ana", "Ofi", "Neto" })) do if r.mine then cov = r end end
+check(cov and cov.online == 3 and cov.onChannel == 2 and #cov.missing == 1 and cov.missing[1] == "Ofi",
+  "(10) our guild: online, on the channel, the missing named")
+local main
+for _, r in ipairs(F:Coverage({})) do if r.guild == MAIN then main = r end end
+check(main and main.onChannel == 2 and main.online == nil, "(10) another guild: who the channel heard, its online unknown")
+
+-- "Too many channels" lifts itself once a slot is free.
+F._joinError = { name = CH, reason = "TOO_MANY_CHANNELS", t = 1 }
+GetChannelList = function()
+  local out = {}
+  for i = 1, 10 do out[#out + 1] = i; out[#out + 1] = "C" .. i; out[#out + 1] = false end
+  return unpack(out)
+end
+check(not F:_FreeSlot() and F:JoinError(), "(10) ten channels: the refusal stands")
+GetChannelList = function() return 1, "General", false, 2, "Trade", false end
+check(F:_FreeSlot() and F:JoinError() == nil, "(10) a slot free: lifted, to be tried again")
+GetChannelList = nil
+
+-- /gos family status says it all, never the key.
+local report = table.concat(F:StatusReport(), "\n")
+check(report:find("not shown / not delivered:", 1, true) and report:find("your /g echo:", 1, true)
+  and not report:find(KEY, 1, true), "(10) the status report lists drops and the echo")
 print(("family: %d checks passed"):format(checks))

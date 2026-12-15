@@ -388,3 +388,14 @@ function Search:Show(initial)
     local UI = GuildOS.UI
     if UI and UI.OpenSearch then return UI:OpenSearch(initial) end
 end
+
+----------------------------------------------------------------------
+-- The key binding "Search in GuildOS" (Bindings.xml, GUILDOS_SEARCH; no default key): the window, its strip
+-- open and focused, the query kept when it is open already. Out of a guild it does what the window's key does.
+----------------------------------------------------------------------
+function Search:Focus()
+    if not GuildOS.db or not IsInGuild() then return GuildOS:ToggleRoster() end
+    if GuildOS.Compat and GuildOS.Compat.GuildRoster then GuildOS.Compat.GuildRoster() end
+    local UI = GuildOS.UI
+    if UI and UI.FocusSearch then return UI:FocusSearch() end
+end
