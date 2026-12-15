@@ -5648,3 +5648,10 @@ L["Price each item at:"] = "Preço de cada item:"
 L["Each item taken out owes the guild this share of its value: the auction price from Auctionator or TSM, or the vendor price, as chosen above. A value is fixed when the item is taken out. A gold deposit pays it back. Empty or 0: off."] = "Cada item retirado deve à guilda esta parte do seu valor: o preço de leilão do Auctionator ou TSM, ou o do vendedor, como escolhido acima. O valor fica fixo na retirada. Um depósito de ouro paga. Vazio ou 0: desligado."
 L["Bank tax: priced at the auction price"] = "Imposto do banco: pelo preço de leilão"
 L["Bank tax: priced at the vendor price"] = "Imposto do banco: pelo preço do vendedor"
+
+-- Modules/LootRule.lua, Modules/LootMaster.lua, UI/LootWindow.lua (#554: the Award click)
+L[" - the master looter clicks Award"] = " - o mestre do saque clica em Entregar"
+L["Click Award to hand it over."] = "Clique em Entregar para passar o item."
+L["The master looter then clicks “Award to <name>”: the item is handed over by that click, never by the rule itself."] = "Depois o mestre do saque clica em “Entregar a <nome>”: o item passa por esse clique, nunca pela regra sozinha."
+L["How it is handed over."] = "Como o item é entregue."
+L["The order names the winner in the raid; the master looter still clicks Award to hand the item over. The game moves loot only from that click."] = "A ordem diz quem venceu na raide; o mestre do saque ainda clica em Entregar para passar o item. O jogo só move o saque com esse clique."

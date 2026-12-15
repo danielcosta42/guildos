@@ -3448,3 +3448,10 @@ L["Price each item at:"] = "Price each item at:"
 L["Each item taken out owes the guild this share of its value: the auction price from Auctionator or TSM, or the vendor price, as chosen above. A value is fixed when the item is taken out. A gold deposit pays it back. Empty or 0: off."] = "Each item taken out owes the guild this share of its value: the auction price from Auctionator or TSM, or the vendor price, as chosen above. A value is fixed when the item is taken out. A gold deposit pays it back. Empty or 0: off."
 L["Bank tax: priced at the auction price"] = "Bank tax: priced at the auction price"
 L["Bank tax: priced at the vendor price"] = "Bank tax: priced at the vendor price"
+
+-- Modules/LootRule.lua, Modules/LootMaster.lua, UI/LootWindow.lua (#554: the Award click)
+L[" - the master looter clicks Award"] = " - the master looter clicks Award"
+L["Click Award to hand it over."] = "Click Award to hand it over."
+L["The master looter then clicks “Award to <name>”: the item is handed over by that click, never by the rule itself."] = "The master looter then clicks “Award to <name>”: the item is handed over by that click, never by the rule itself."
+L["How it is handed over."] = "How it is handed over."
+L["The order names the winner in the raid; the master looter still clicks Award to hand the item over. The game moves loot only from that click."] = "The order names the winner in the raid; the master looter still clicks Award to hand the item over. The game moves loot only from that click."

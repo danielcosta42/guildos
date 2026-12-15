@@ -5463,3 +5463,10 @@ L["Price each item at:"] = "아이템 가격 기준:"
 L["Each item taken out owes the guild this share of its value: the auction price from Auctionator or TSM, or the vendor price, as chosen above. A value is fixed when the item is taken out. A gold deposit pays it back. Empty or 0: off."] = "꺼낸 아이템마다 그 가치의 이 비율을 길드에 빚집니다: 위에서 고른 대로 Auctionator나 TSM의 경매장 가격, 또는 상점 가격입니다. 가치는 꺼낼 때 정해집니다. 골드를 입금하면 갚아집니다. 비우거나 0: 꺼짐."
 L["Bank tax: priced at the auction price"] = "은행 세금: 경매장 가격으로 계산"
 L["Bank tax: priced at the vendor price"] = "은행 세금: 상점 가격으로 계산"
+
+-- Modules/LootRule.lua, Modules/LootMaster.lua, UI/LootWindow.lua (#554: the Award click)
+L[" - the master looter clicks Award"] = " - 전리품 담당자가 지급을 누릅니다"
+L["Click Award to hand it over."] = "지급을 눌러 넘겨주세요."
+L["The master looter then clicks “Award to <name>”: the item is handed over by that click, never by the rule itself."] = "그다음 전리품 담당자가 “<이름>에게 지급”을 누릅니다: 아이템은 그 클릭으로 넘어가며, 규칙이 혼자 넘겨주지 않습니다."
+L["How it is handed over."] = "넘겨주는 방법."
+L["The order names the winner in the raid; the master looter still clicks Award to hand the item over. The game moves loot only from that click."] = "순서는 공격대에 승자를 알릴 뿐이며, 아이템을 넘기려면 전리품 담당자가 여전히 지급을 눌러야 합니다. 게임은 그 클릭으로만 전리품을 옮깁니다."

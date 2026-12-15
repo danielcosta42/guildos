@@ -5583,3 +5583,10 @@ L["Price each item at:"] = "Gegenstände bewerten mit:"
 L["Each item taken out owes the guild this share of its value: the auction price from Auctionator or TSM, or the vendor price, as chosen above. A value is fixed when the item is taken out. A gold deposit pays it back. Empty or 0: off."] = "Jeder entnommene Gegenstand schuldet der Gilde diesen Anteil seines Werts: Auktionspreis aus Auctionator oder TSM oder Händlerpreis, wie oben gewählt. Der Wert gilt ab der Entnahme. Eine Goldeinzahlung begleicht es. Leer oder 0: aus."
 L["Bank tax: priced at the auction price"] = "Banksteuer: zum Auktionspreis bewertet"
 L["Bank tax: priced at the vendor price"] = "Banksteuer: zum Händlerpreis bewertet"
+
+-- Modules/LootRule.lua, Modules/LootMaster.lua, UI/LootWindow.lua (#554: the Award click)
+L[" - the master looter clicks Award"] = " - der Plündermeister klickt auf Zuteilen"
+L["Click Award to hand it over."] = "Klicke auf Zuteilen, um ihn zu übergeben."
+L["The master looter then clicks “Award to <name>”: the item is handed over by that click, never by the rule itself."] = "Danach klickt der Plündermeister auf „Zuteilen an <Name>“: Der Gegenstand wird durch diesen Klick übergeben, nie von der Regel selbst."
+L["How it is handed over."] = "Wie er übergeben wird."
+L["The order names the winner in the raid; the master looter still clicks Award to hand the item over. The game moves loot only from that click."] = "Die Reihenfolge nennt den Gewinner im Schlachtzug; der Plündermeister klickt trotzdem auf Zuteilen, um den Gegenstand zu übergeben. Das Spiel bewegt Beute nur durch diesen Klick."

@@ -5463,3 +5463,10 @@ L["Price each item at:"] = "Оценивать предметы по:"
 L["Each item taken out owes the guild this share of its value: the auction price from Auctionator or TSM, or the vendor price, as chosen above. A value is fixed when the item is taken out. A gold deposit pays it back. Empty or 0: off."] = "Каждый взятый предмет должен гильдии эту долю своей стоимости: цену аукциона из Auctionator или TSM либо цену торговца, как выбрано выше. Стоимость фиксируется при взятии. Взнос золотом погашает долг. Пусто или 0: выкл."
 L["Bank tax: priced at the auction price"] = "Налог банка: по цене аукциона"
 L["Bank tax: priced at the vendor price"] = "Налог банка: по цене торговца"
+
+-- Modules/LootRule.lua, Modules/LootMaster.lua, UI/LootWindow.lua (#554: the Award click)
+L[" - the master looter clicks Award"] = " - ответственный за добычу нажимает «Выдать»"
+L["Click Award to hand it over."] = "Нажмите «Выдать», чтобы передать предмет."
+L["The master looter then clicks “Award to <name>”: the item is handed over by that click, never by the rule itself."] = "Затем ответственный за добычу нажимает «Выдать <имя>»: предмет передаётся этим нажатием, а не самим правилом."
+L["How it is handed over."] = "Как его передают."
+L["The order names the winner in the raid; the master looter still clicks Award to hand the item over. The game moves loot only from that click."] = "Порядок называет победителя в рейде; чтобы передать предмет, ответственный за добычу всё равно нажимает «Выдать». Игра передаёт добычу только этим нажатием."

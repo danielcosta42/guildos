@@ -5463,3 +5463,10 @@ L["Price each item at:"] = "物品估价依据："
 L["Each item taken out owes the guild this share of its value: the auction price from Auctionator or TSM, or the vendor price, as chosen above. A value is fixed when the item is taken out. A gold deposit pays it back. Empty or 0: off."] = "每取出一件物品，需向公会缴纳其价值的这一比例：按上方选择，取 Auctionator 或 TSM 的拍卖价，或商人价。价值在取出时固定。存入金币即可还清。留空或 0：关闭。"
 L["Bank tax: priced at the auction price"] = "银行税：按拍卖价计算"
 L["Bank tax: priced at the vendor price"] = "银行税：按商人价计算"
+
+-- Modules/LootRule.lua, Modules/LootMaster.lua, UI/LootWindow.lua (#554: the Award click)
+L[" - the master looter clicks Award"] = " - 拾取者点击分配"
+L["Click Award to hand it over."] = "点击分配即可交出物品。"
+L["The master looter then clicks “Award to <name>”: the item is handed over by that click, never by the rule itself."] = "随后拾取者点击“分配给<名字>”：物品由这一次点击交出，规则本身从不自动发放。"
+L["How it is handed over."] = "如何交出。"
+L["The order names the winner in the raid; the master looter still clicks Award to hand the item over. The game moves loot only from that click."] = "顺序只在团队中宣布获胜者；拾取者仍需点击分配才能交出物品。游戏只通过这一次点击转移战利品。"

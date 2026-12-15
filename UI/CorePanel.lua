@@ -1103,6 +1103,7 @@ function GuildOS:CreateCoresPanel(panel)
         line(L["Who may ask."] .. " " .. d.who)
         line(L["How to ask."] .. " " .. d.how)
         line(L["Who takes it."] .. " " .. table.concat(d.order, " > "))
+        if d.handover then line(L["How it is handed over."] .. " " .. d.handover) end
         if d.exceptions then line(L["Exceptions."] .. " " .. d.exceptions) end
         if site then line(L["This core's loot rule is set on guildos.me, which sends it with the raid's roster."]) end
         return -y

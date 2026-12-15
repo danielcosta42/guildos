@@ -5583,3 +5583,10 @@ L["Price each item at:"] = "Valeur de chaque objet :"
 L["Each item taken out owes the guild this share of its value: the auction price from Auctionator or TSM, or the vendor price, as chosen above. A value is fixed when the item is taken out. A gold deposit pays it back. Empty or 0: off."] = "Chaque objet retiré doit à la guilde cette part de sa valeur : le prix aux enchères d’Auctionator ou TSM, ou le prix du marchand, selon le choix ci-dessus. La valeur est fixée au retrait. Un dépôt d’or la rembourse. Vide ou 0 : désactivé."
 L["Bank tax: priced at the auction price"] = "Taxe de banque : évaluée au prix des enchères"
 L["Bank tax: priced at the vendor price"] = "Taxe de banque : évaluée au prix du marchand"
+
+-- Modules/LootRule.lua, Modules/LootMaster.lua, UI/LootWindow.lua (#554: the Award click)
+L[" - the master looter clicks Award"] = " - le maître du butin clique sur Attribuer"
+L["Click Award to hand it over."] = "Cliquez sur Attribuer pour le remettre."
+L["The master looter then clicks “Award to <name>”: the item is handed over by that click, never by the rule itself."] = "Le maître du butin clique ensuite sur « Attribuer à <nom> » : l’objet est remis par ce clic, jamais par la règle seule."
+L["How it is handed over."] = "Comment il est remis."
+L["The order names the winner in the raid; the master looter still clicks Award to hand the item over. The game moves loot only from that click."] = "L’ordre désigne le gagnant dans le raid ; le maître du butin clique quand même sur Attribuer pour remettre l’objet. Le jeu ne déplace le butin que par ce clic."
