@@ -316,6 +316,29 @@ function Points:KeyOf(name)
     return GuildOS:GetPlayerKey(name, GetRealmName())
 end
 
+-- Whether `key` can be a player's: its name (before the realm) holds a letter and none of the signs no
+-- WoW name has. A "*" typed as everyone in the Accounts tab became a player named "*" (2.16.14): such a
+-- key is refused when given, never made a standing by an entry or a snapshot, and dropped where it was
+-- kept (Tidy). To give the whole raid, Award Raid.
+local NOT_IN_NAMES = "[%*%?%%,;:!@#%$&%+=<>/\\|\"%(%)%[%]{}~%^`]"
+function Points.IsName(key)
+    if type(key) ~= "string" then return false end
+    local short = (key:match("^([^-]*)") or ""):match("^%s*(.-)%s*$")
+    if short == "" or not short:find("[%a\128-\255]") then return false end
+    return not short:find(NOT_IN_NAMES)
+end
+
+-- Drops from a pool's standings every key no player can have (IsName). Returns how many went.
+function Points:Tidy(pool)
+    pool = pool or self:Pool()
+    local stnd, n = type(pool) == "table" and pool.standings, 0
+    if type(stnd) ~= "table" then return 0 end
+    for key in pairs(stnd) do
+        if not Points.IsName(key) then stnd[key] = nil; n = n + 1 end
+    end
+    return n
+end
+
 function Points:Get(key)
     local s = standings()[key]
     return s and s.current or cfg().startingPoints
@@ -324,6 +347,7 @@ end
 -- Sorted standings list: { { key, name, class, current, earned, spent }, ... }
 function Points:GetStandings()
     local list = {}
+    self:Tidy()
     for key, s in pairs(standings()) do
         list[#list + 1] = {
             key = key, name = s.name or (key:match("^([^-]+)") or key),
@@ -373,6 +397,7 @@ end
 -- What an entry moves on its player's standing, and nothing else: no history line, no weekly figure.
 -- ApplyEntry's first step, and what a snapshot's receiver plays again of its own entries (OnSync).
 local function moveStanding(pool, e)
+    if not Points.IsName(e.key) then return end   -- no player's: its line stays in the history, no standing
     local stnd = pool.standings
     local s = stnd[e.key]
     if not s then
@@ -983,7 +1008,7 @@ function Points:Adjust(key, amount, reason, kind, rk, op)
         GuildOS:Print(L["|cffFF4444Points are officer-managed.|r"])
         return nil
     end
-    if not key or not amount or amount == 0 then return nil end
+    if not key or not amount or amount == 0 or not Points.IsName(key) then return nil end
     if op and self:Pool().appliedOps[op] then return nil end
     local e
     if amount > 0 and EARN_KINDS[kind or ""] then
@@ -1016,14 +1041,16 @@ end
 -- The award row of the Loot window's Accounts tab (issue #346): who, a named reason or a typed one,
 -- how many times or how many points, and whether it is an award or a charge. A named reason given is
 -- its points `times` over, held to its weekly cap; charged, it takes its points `times` over. A typed
--- reason moves `amount` points. Returns the entry, or nil and why ("name", "amount", "reason").
+-- reason moves `amount` points. Returns the entry, or nil and why ("name", "badname", "amount", "reason").
 -- In EPGP a charge may instead take back (`spec.take`, "ep" or "gp") what was given or charged by
 -- mistake (#511, Points:Correct); in DKP `take` is ignored and a charge is a charge, as before.
 function Points:AwardRow(spec)
     spec = spec or {}
     local name = strtrim(tostring(spec.name or ""))
     if name == "" then return nil, "name" end
+    if not Points.IsName(name) then return nil, "badname" end
     local key = self:KeyOf(name)
+    if not Points.IsName(key) then return nil, "badname" end
     local times = math.max(1, math.floor(tonumber(spec.times) or 1))
     local take = spec.charge and (spec.take == "ep" or spec.take == "gp") and self:GetMode() == "epgp" and spec.take
     if spec.reason then
@@ -2579,6 +2606,7 @@ function Points:TakeSnapshot(pool, d, domain, rev)
             a.spent   = (a.spent or 0) + (b.spent or 0)
             return a
         end)
+        self:Tidy(pool)
         if h then self:Adopt(pool, h) end
     end
     -- The counters, when the officer's client keeps them (issue #334); one from before says

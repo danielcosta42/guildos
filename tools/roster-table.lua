@@ -1094,7 +1094,7 @@ do
   GuildOS.IsOfficer, GuildOS.ShowCoreSignupFrame = isOfficer, show
 end
 
--- ── Members › From the alliance (alianca.md §3.2): guildos.me's directory, read-only ──
+-- ── Members › From the alliance (alianca.md §3.2): guildos.me's directory, read-only, Show Offline obeyed ──
 do
   local keepAlly, keepTell, keepDetail, keepMenu = GuildOS.Alliance, ChatFrame_SendTell, GuildOS.ShowMemberDetail, GuildOS.ShowMemberContextMenu
   local dir = {}
@@ -1131,6 +1131,15 @@ do
   GuildOS:RefreshRosterUI()
   check(order() == "Yuri", "the class chips filter them as the guild's")
   parent.classFilter = nil
+  -- Show Offline unchecked hides the allied members the channel has not heard from (#631, tulpa88).
+  local keepOffline = GuildOS.db.settings.showOffline
+  GuildOS.db.settings.showOffline = false
+  GuildOS:RefreshRosterUI()
+  check(order() == "Zeca", "Show Offline unchecked: only the allied members on now")
+  GuildOS.db.settings.showOffline = true
+  GuildOS:RefreshRosterUI()
+  check(order():find("Yuri", 1, true) and order():find("Xan", 1, true), "checked again: every allied member")
+  GuildOS.db.settings.showOffline = keepOffline
   dir = {}
   GuildOS:RefreshRosterUI()
   GuildOS:RefreshRosterUI()
