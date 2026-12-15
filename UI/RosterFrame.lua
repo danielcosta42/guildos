@@ -3945,8 +3945,14 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     local welcomeCard = board:Card(L["Welcome Message (New Members)"], { col = 2 })
     if UI.RegisterTourAnchor then UI:RegisterTourAnchor("recruit.welcome", welcomeCard) end   -- the tour (UI/Tour.lua)
     local welcomeChk = welcomeCard:Check(noColon(L["Auto-Welcome:"]))
+    -- Why the last welcome did not come from this client, in words (Forever report: "only works sometimes"); the
+    -- whole list is /gos welcome why. Hidden while nothing was skipped.
+    local skipText = ""
+    local skipLine = welcomeCard:Note("", { shown = function() return skipText ~= "" end })
     local function UpdateWelcomeStatus()
         welcomeChk.checkbox:SetChecked(GuildOS.db.recruitment.welcomeEnabled and true or false)
+        skipText = (R.LastSkipLine and R:LastSkipLine()) or ""
+        skipLine:SetText(skipText)
     end
     welcomeChk.checkbox.onChanged = function(_, checked)
         GuildOS.db.recruitment.welcomeEnabled = checked and true or false
