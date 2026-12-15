@@ -5642,7 +5642,7 @@ L["Upper Blackrock Spire"] = "Pico da Rocha Negra Superior"
 L["UBRS"] = "UBRS"
 
 -- UI/Agora.lua (For you: join requests, chat alerts, bank requests, craft orders)
-L["%d join request(s) waiting"] = "%d pedido(s) para entrar aguardando"
+L["%d join request(s) waiting"] = "%d pedido(s) de entrada aguardando"
 L["%d chat alert(s) not seen"] = "%d alerta(s) do chat não visto(s)"
 L["%d bank request(s) open"] = "%d pedido(s) ao banco em aberto"
 L["%d craft order(s) you can make"] = "%d encomenda(s) que você pode fabricar"

@@ -141,7 +141,9 @@ function Agora:NeedsMe()
     local inGame = raid and not (cal.IsWebEvent and cal:IsWebEvent(raid))
     if inGame and cal.MyRsvp and not cal:MyRsvp(raid) and raid.when - now() <= ANSWER_WITHIN then
         local title = raid.title or "?"   -- a member's or the site's text (#377)
-        add(normal, string.format(L["You have not answered: %s"],
+        -- Urgent (#602): For you holds three lines and an officer's urgent work could fill them all, while the
+        -- raid is this player's own answer and soon too late. It leads.
+        add(urgent, string.format(L["You have not answered: %s"],
             GuildOS.SanitizeUserText and GuildOS:SanitizeUserText(title) or title), "guild", "calendar", raid.when)
     end
 

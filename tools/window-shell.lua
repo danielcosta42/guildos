@@ -1279,10 +1279,11 @@ GuildOS.RecruitScanner = replies(2)
 do
   local needs = A:NeedsMe()
   check(#needs == 5, "an officer's five kinds of work")
-  check(needs[1].text == "1 trial(s) ready to review" and needs[1].urgent and needs[1].id == "trials",
-    "urgent first: the trials ready to review")
-  check(needs[2].text == "You have not answered: Karazhan" and not needs[2].urgent and needs[2].id == "guild"
-    and needs[2].sub == "calendar" and needs[2].filter == KARAZHAN, "an unanswered raid this week opens the calendar on its day")
+  check(needs[1].text == "You have not answered: Karazhan" and needs[1].urgent and needs[1].id == "guild"
+    and needs[1].sub == "calendar" and needs[1].filter == KARAZHAN,
+    "an unanswered raid this week leads, urgent (#602), and opens the calendar on its day")
+  check(needs[2].text == "1 trial(s) ready to review" and needs[2].urgent and needs[2].id == "trials",
+    "then the trials ready to review")
   check(needs[3].text == "4 inactive over 30d" and needs[3].id == "management" and needs[3].sub == "inactive",
     "inactivity opens Leadership on inactivity")
   check(needs[4].text == "2 promotions to review" and needs[4].sub == "suggest",
@@ -1336,15 +1337,15 @@ do
     for i, n in ipairs(needs) do if n.text == text then return n, i end end
   end
   local jr, ijr = find("2 join request(s) waiting")
-  check(jr and jr.urgent and ijr == 2 and jr.id == "recruitment" and jr.count == 2 and jr.officer and jr.key == "joinrequests",
-    "join requests waiting: urgent, after the trials, counted for the officers")
+  check(jr and jr.urgent and ijr == 3 and jr.id == "recruitment" and jr.count == 2 and jr.officer and jr.key == "joinrequests",
+    "join requests waiting: urgent, after the raid and the trials, counted for the officers")
   jr.run()
   check(shown == 1, "and the line opens the join requests' window")
   local al, ial = find("3 chat alert(s) not seen")
-  check(al and al.urgent and ial == 3 and al.id == "management" and al.sub == "alerts" and al.count == 3,
+  check(al and al.urgent and ial == 4 and al.id == "management" and al.sub == "alerts" and al.count == 3,
     "chat alerts not seen: urgent, opening Leadership on the alerts")
   local bk, ibk = find("4 bank request(s) open")
-  check(bk and not bk.urgent and ibk > 3 and bk.id == "bank" and bk.sub == "requests" and bk.officer,
+  check(bk and not bk.urgent and ibk > 4 and bk.id == "bank" and bk.sub == "requests" and bk.officer,
     "open bank requests: in line, opening the bank's requests")
   local co = find("5 craft order(s) you can make")
   check(co and not co.urgent and co.id == "recipes" and co.sub == "forme" and not co.officer,
@@ -1447,9 +1448,10 @@ local function shownRows(c)
 end
 local you = shownRows(cards.forYou)
 check(#you == 3, "For you holds three lines at most, of five things that need this officer")
-check(you[1].main.text == "1 trial(s) ready to review" and you[1].btn.shown and you[1].btn.label.text == "Open",
-  "the urgent one first, each with one action")
-fire(you[1].btn, "OnClick")
+check(you[1].main.text == "You have not answered: Karazhan" and you[2].main.text == "1 trial(s) ready to review"
+  and you[2].btn.shown and you[2].btn.label.text == "Open",
+  "the urgent ones first, this player's raid answer leading (#602), each with one action")
+fire(you[2].btn, "OnClick")
 check(f.activeTab == "recruitment" and selected[#selected] == "CreateRecruitmentPanel:trials" and f.activeRoom == "officers",
   "which opens the screen that owns it, in its room")
 UI:OpenWindow("home")

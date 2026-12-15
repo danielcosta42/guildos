@@ -382,6 +382,18 @@ local function run(style, gameFont)
     G.CraftOrders = { InboxCount = function() return 5 end }
     P.Refresh()
     flush()
+    -- And an unanswered raid this week (#602): the player's own answer leads, so the officers' work never
+    -- pushes it off the card.
+    kit.events[1].mine = nil
+    P.Refresh()
+    flush()
+    local raidFirst = shownRows(cards.forYou)
+    check(#raidFirst == 3 and raidFirst[1].main.text == "You have not answered: Karazhan"
+      and raidFirst[2].main.text == "1 trial(s) ready to review" and raidFirst[3].main.text == "2 join request(s) waiting",
+      style .. ": an unanswered raid leads For you, ahead of the officers' urgent work")
+    kit.events[1].mine = { status = "yes" }
+    P.Refresh()
+    flush()
     local more = shownRows(cards.forYou)
     check(#more == 3 and more[1].main.text == "1 trial(s) ready to review"
       and more[2].main.text == "2 join request(s) waiting" and more[3].main.text == "3 chat alert(s) not seen",

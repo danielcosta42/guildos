@@ -17,6 +17,9 @@ player. Four kinds of work were only visible inside their own screens; they now 
   the alert (`viewed`), so it lasts as long as the feed (two hours, this client).
 - A bank request of the officer's own is not counted: they asked, someone else fills it.
 - The card still holds three lines at most (`Salao.MAX_FOR_YOU`), urgent first.
+- An unanswered in-game raid within a week (`You have not answered: %s`) is now urgent and leads: it is the
+  player's own and time-bound, and an officer's three urgent kinds of work would otherwise push it off the card
+  (UX review of #608).
 
 ## Officers' counts (`Agora:OfficerCounts`)
 
