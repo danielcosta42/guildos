@@ -250,6 +250,31 @@ function Import:DiscordWarnings()
     return out
 end
 
+-- The GOSGILD1's absences (guildos-web#1400, the site's specs/154): every absence still running or to come, and the
+-- ones that ended in the last week; never a reason. Each checked as the site's door checks one (Absences.Clean), its
+-- key made this client's, `officer` kept when an officer ended it. Nil with no block or no field (the site said
+-- nothing, never "every absence ended"); Absences:TakeSite folds them into its store by the meeting rule.
+function Import:Absences()
+    local block = self:GuildBlock()
+    local raw = block and block.absences
+    local A = GuildOS.Absences
+    if type(raw) ~= "table" or not A then return nil end
+    local out, t = {}, GetServerTime()
+    for i = 1, math.min(#raw, 1000) do
+        local r = raw[i]
+        if type(r) == "table" then
+            local a = A.Clean({ id = r.id, key = r.key, from = r.from, to = r.to, changedAt = r.changedAt,
+                endedAt = r.endedAt, endedBy = type(r.endedBy) == "string" and Import.Inert(r.endedBy) or nil,
+                officer = r.officer == true }, t)
+            if a then
+                a.key = GuildOS:LocalMemberKey(a.key)
+                if a.key then out[#out + 1] = a end
+            end
+        end
+    end
+    return out
+end
+
 -- Text off the network, for a line of ours: inert, no control character, trimmed, cut to `max` bytes
 -- without splitting a UTF-8 character. nil when nothing is left.
 local function siteText(v, max)
@@ -947,6 +972,27 @@ function Import:GuildBlock()
         end
     end
     return nil
+end
+
+-- The GOSGILD1's lootRule (guildos-web #1415, this repo's #613): the guild's loot rule as saved on the site,
+-- the one source of the guild's rule while the site sends one. A copy bounded as a raid's is (ReadLootRule) and
+-- read whole by LootRule:Validate, or nil: with none, or one this client cannot play, the guild's own rule stays.
+-- Returns the rule, when it was saved (seconds, 0 when the site said nothing) and the guild's key on the site
+-- (`lootRuleKey`, for the link to the page where it is changed; nil when the site sent none). Decoded once per block.
+function Import:SiteGuildRule()
+    local block = self:GuildBlock()
+    if not block or block.lootRule == nil then return nil end
+    if self._siteRuleOf ~= block then
+        local rule = Import.ReadLootRule(block.lootRule)
+        local LR = GuildOS.LootRule
+        if not (type(rule) == "table" and LR and LR:Validate(rule)) then rule = nil end
+        self._siteRuleOf, self._siteRule = block, rule
+        self._siteRuleAt = rule and math.floor(GuildOS.Finite(block.lootRuleAt) or 0) or nil
+        -- One line the game shows: nothing that could open a colour or a link (as the Winter Veil's guildKey).
+        local key = block.lootRuleKey
+        self._siteRuleKey = rule and type(key) == "string" and #key >= 1 and #key <= 96 and not key:find("[|%c]") and key or nil
+    end
+    return self._siteRule, self._siteRuleAt, self._siteRuleKey
 end
 
 -- The inbox's GOSRECR1 (specs/071 in guildos-web): every guild recruiting in this client's game, public

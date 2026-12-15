@@ -171,6 +171,10 @@ CommSystem.pendingMessages = {}  -- [sender] = { chunks = {}, total = 0, receive
 -- whisper may pass between two of them; so two of its slowest steps.
 CommSystem.CHUNK_SECONDS = 30
 CommSystem.WHISPER_CHUNK_SECONDS = 128
+-- Most chunks one message may claim (~14 KB on the wire; the largest seen are ~40). A header past it, an index
+-- outside 1..total or a total other than the first chunk's is dropped and counted: a sender can't make this
+-- client hold or walk a table of any size it names.
+CommSystem.MAX_CHUNKS = 64
 
 ----------------------------------------------------------------------
 -- Member-data counters (issue #312). Every drop on the way from a guildmate's broadcast to
@@ -511,9 +515,19 @@ function CommSystem:OnMessageReceived(msg, channel, sender)
         if not msgId then return end
         idx = tonumber(idx)
         total = tonumber(total)
+        if total < 1 or total > self.MAX_CHUNKS or idx < 1 or idx > total then
+            self:_CountPayload(sender, "dropped", "chunks")
+            return
+        end
 
         local key = sender .. ":" .. msgId
-        if not self.pendingMessages[key] then
+        local opened = self.pendingMessages[key]
+        if opened and opened.total ~= total then
+            -- Not a chunk of the message this id opened: dropped, and that message keeps waiting for its own.
+            self:_CountPayload(sender, "dropped", "chunks")
+            return
+        end
+        if not opened then
             local started = { chunks = {}, total = total, received = 0, last = GetTime() }
             self.pendingMessages[key] = started
             -- Timeout: given up once no chunk came for the window. Still waiting then, a chunk was
@@ -1158,6 +1172,7 @@ function CommSystem:FullSync()
 
     C_Timer.After(1.5, function()
         if GuildOS.Birthdays then GuildOS.Birthdays:Backfill() end   -- issue #428
+        if GuildOS.Absences then GuildOS.Absences:Backfill() end     -- guildos-web#1400
     end)
 
     C_Timer.After(2, function()

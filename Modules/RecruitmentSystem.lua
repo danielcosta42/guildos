@@ -962,6 +962,16 @@ function Recruitment:OnWelcomeClaim(member, sender)
     self._claimsHeard = self._claimsHeard or {}
     local k = Recruitment.StableName(member)
     self._claimsHeard[k] = (self._claimsHeard[k] or 0) + 1
+    self._claimBy = self._claimBy or {}
+    local by = GuildOS:SenderName(sender) or sender
+    if k ~= "" and Recruitment.StableName(by) ~= Recruitment.StableName(GuildOS.Compat.PlayerName()) then
+        self._claimBy[k] = by
+        -- WoW: Forever: every officer has the popup; a claim only says who has theirs open. Said once, nothing closes.
+        if GuildOS.Compat.NeedsClick() then
+            self:_SayStoodDown(member, by)
+            return
+        end
+    end
     local list = self._pendingWelcomes
     if not list then return end
     -- The same order as the election (StableName): the realm plays no part; Forever's surnames are the roster's.
@@ -1003,6 +1013,50 @@ end
 ----------------------------------------------------------------------
 Recruitment.MIGRATE_REV = 1
 local function serverNow() return (GetServerTime and GetServerTime()) or (time and time()) or os.time() end
+
+----------------------------------------------------------------------
+-- Why a welcome did not come from this client (Forever report: "only works sometimes", with nothing said). Every early
+-- way out of a join records its reason here, the last SKIP_KEEP of them, newest first, and in the debug log; they are
+-- read with /gos welcome why and in the welcome card's status line. Nothing is sent anywhere.
+--   reason: "secret" (chat in lockdown), "notReady" (the first seconds after login), "off" (the guild's switch),
+--   "rank" (detail "2 > 1"), "popupsOff" (this character's join popups), "recent" (welcomed within WELCOME_ONCE;
+--   detail: who claimed it), "claimed" (detail: the officer who has it), "welcomed" (already in /g; detail: by whom),
+--   "noMessage" (no welcome written).
+----------------------------------------------------------------------
+Recruitment.SKIP_KEEP = 10
+function Recruitment:_Skip(name, reason, detail)
+    self._skips = self._skips or {}
+    table.insert(self._skips, 1, { name = name or "?", reason = reason, detail = detail, at = serverNow() })
+    while #self._skips > Recruitment.SKIP_KEEP do table.remove(self._skips) end
+    if GuildOS.Logger and GuildOS.Logger.Debug then
+        pcall(GuildOS.Logger.Debug, "welcome skipped: " .. tostring(name) .. " (" .. tostring(reason)
+            .. (detail and (": " .. tostring(detail)) or "") .. ")")
+    end
+end
+
+-- One skip in words: "Ana — assumidas por Bruno". Pure but for L.
+function Recruitment.SkipText(e)
+    if type(e) ~= "table" then return "" end
+    local why
+    if e.reason == "secret" then why = L["chat was locked (combat or an instance)"]
+    elseif e.reason == "notReady" then why = L["right after login, before the roster loaded"]
+    elseif e.reason == "off" then why = L["the guild's welcome is off"]
+    elseif e.reason == "rank" then why = string.format(L["not an officer rank (%s)"], tostring(e.detail or "?"))
+    elseif e.reason == "popupsOff" then why = L["your join popups are off"]
+    elseif e.reason == "recent" then why = L["already welcomed in the last 10 minutes"]
+    elseif e.reason == "claimed" then why = string.format(L["claimed by %s"], tostring(e.detail or "?"))
+    elseif e.reason == "welcomed" then why = string.format(L["already welcomed by %s"], tostring(e.detail or "?"))
+    elseif e.reason == "noMessage" then why = L["no welcome message written"]
+    else why = tostring(e.reason) end
+    return string.format(L["%s — %s"], tostring(e.name or "?"), why)
+end
+
+-- The status line: the newest skip, or nil when none.
+function Recruitment:LastSkipLine()
+    local e = self._skips and self._skips[1]
+    if not e then return nil end
+    return string.format(L["Welcome skipped: %s"], Recruitment.SkipText(e))
+end
 Recruitment.WELCOME_STAMP_SLACK = 300
 local DISCORD_MAX = 100
 
@@ -1233,20 +1287,52 @@ end
 
 local function escapePattern(s) return (s:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")) end
 
--- Whether the chat line `text` names `name` ("First Surname" or "First"): the whole name, or its first word, as words
--- of their own, case and accents aside. Pure.
+-- What counts as a welcome in /g (Forever report, Scoob: "the auto welcome only works sometimes"): a line naming the
+-- member by the first name alone ("oi Ana", another addon's greeting) closed every officer's popup. Now a line counts
+-- when it names the whole name ("First Surname"), or the first name beside one of these welcome words, in any of the
+-- game's languages (guild chat mixes them). A one-word name is its whole name. Folded like the line (NameFold).
+Recruitment.WELCOME_WORDS = {
+    enUS = { "welcome", "wb", "welcome back" },
+    ptBR = { "bem-vindo", "bem-vinda", "bem-vindos", "bem-vindas", "bem vindo", "bem vinda", "bem vindos", "boas-vindas", "boas vindas" },
+    esES = { "bienvenido", "bienvenida", "bienvenidos", "bienvenidas" },
+    deDE = { "willkommen" },
+    frFR = { "bienvenue" },
+    itIT = { "benvenuto", "benvenuta", "benvenuti" },
+    ruRU = { "добро пожаловать" },
+    koKR = { "환영" },
+    zhCN = { "欢迎" },
+    zhTW = { "歡迎" },
+}
+
+local function hasWord(line, word)
+    if word:find("^[\128-\255]") and not word:find("[%w]") then
+        return line:find(word, 1, true) ~= nil   -- CJK and the like: no word edges to find
+    end
+    return line:find("%f[%w\128-\255]" .. escapePattern(word) .. "%f[^%w\128-\255]") ~= nil
+end
+
+-- Whether the folded line carries a welcome word. Pure.
+function Recruitment.HasWelcomeWord(line)
+    for _, words in pairs(Recruitment.WELCOME_WORDS) do
+        for _, w in ipairs(words) do
+            if hasWord(line, Recruitment.NameFold(w)) then return true end
+        end
+    end
+    return false
+end
+
+-- Whether the chat line `text` welcomes `name` ("First Surname" or "First"): the whole name as words of their own, or
+-- the first name with a welcome word, case and accents aside. Pure.
 function Recruitment.MentionsName(text, name)
     if type(text) ~= "string" or type(name) ~= "string" then return false end
     local line = Recruitment.NameFold(text)
     local whole = Recruitment.NameFold(GuildOS:ShortName(name) or name):gsub("%-", " ")
     whole = strtrim(whole)
     if whole == "" then return false end
-    local function has(word)
-        return line:find("%f[%w\128-\255]" .. escapePattern(word) .. "%f[^%w\128-\255]") ~= nil
-    end
-    if has(whole) then return true end
+    if hasWord(line, whole) then return true end
     local first = whole:match("^(%S+)")
-    return first ~= nil and #first >= 2 and has(first)
+    if not first or first == whole or #first < 2 then return false end
+    return hasWord(line, first) and Recruitment.HasWelcomeWord(line)
 end
 
 -- The game said `name` joined: its /g mentions are watched for WELCOME_WATCH seconds.
@@ -1286,6 +1372,10 @@ function Recruitment:WelcomeHandled(name, by)
     self._welcomedRecently[name .. "_sent"] = true
     self._welcomeDone = self._welcomeDone or {}
     self._welcomeDone[Recruitment.StableName(name)] = true   -- the welcome is in /g: no fallback popup
+    if by then
+        self._welcomedBy = self._welcomedBy or {}
+        self._welcomedBy[Recruitment.StableName(name)] = by
+    end
     if self._joinWatch then self._joinWatch[Recruitment.StableName(name)] = nil end
     if self:_DropPending(name) and by and GuildOS.Print then
         GuildOS:Print(string.format(L["%s was already welcomed by %s."], name, by))
@@ -2193,6 +2283,23 @@ function Recruitment:ShowWelcomePopup()
     f.note:SetText(Recruitment.FillWelcome(self:WelcomeMessage(back) or "", list, back))
     f:Fit()
     f:Show()
+    self:_ClaimShown(list)
+end
+
+-- The claim goes out once the popup is on screen, never while it waits in a queue (combat, another popup): an older
+-- officer's client stands down for it, so it must mean somebody really has the welcome in front of them. Once per
+-- member on this client.
+function Recruitment:_ClaimShown(list)
+    self._claimSent = self._claimSent or {}
+    for _, name in ipairs(list or {}) do
+        local k = Recruitment.StableName(name)
+        if k ~= "" and not self._claimSent[k] then
+            self._claimSent[k] = true
+            if GuildOS.CommSystem then
+                GuildOS.CommSystem:SendMessage(GuildOS.CommSystem.MSG_TYPES.WELCOME_CLAIM, name, nil, "ALERT")
+            end
+        end
+    end
 end
 
 ----------------------------------------------------------------------
@@ -2596,6 +2703,16 @@ function Recruitment:HandleCommand(args)
             GuildOS.db.recruitment.welcomeEnabled = false
             Recruitment:WelcomeChanged()
             GuildOS:Print(L["Welcome message |cffFF4444disabled|r."])
+        elseif sub == "why" then
+            local list = Recruitment._skips or {}
+            if #list == 0 then
+                GuildOS:Print(L["No welcome was skipped on this client since login."])
+            else
+                GuildOS:Print(L["Why the welcome did not come from this client (newest first):"])
+                for _, e in ipairs(list) do
+                    GuildOS:Print("  " .. GuildOS:DateText(e.at, " %H:%M") .. "  " .. Recruitment.SkipText(e))
+                end
+            end
         elseif sub == "msg" then
             table.remove(args, 1)
             table.remove(args, 1)
@@ -2615,7 +2732,7 @@ function Recruitment:HandleCommand(args)
                 GuildOS:Print(L["Current: |cffFFFFFF"] .. (Recruitment:EditableWelcomes()[1] or "") .. "|r")
             end
         else
-            GuildOS:Print(L["Usage: /guildos recruit welcome <on|off|msg> [text]"])
+            GuildOS:Print(L["Usage: /guildos recruit welcome <on|off|msg|why> [text]"])
         end
     elseif cmd == "discord" then
         local link = args[2]
@@ -2762,7 +2879,16 @@ function Recruitment:RegisterWelcomeEvent()
     GuildOS.Compat.RegisterEvent(frame, "CHAT_MSG_SYSTEM")
     GuildOS.Compat.RegisterEvent(frame, "CHAT_MSG_GUILD")
     frame:SetScript("OnEvent", function(_, event, msg, author)
-        if GuildOS.Compat.IsSecret(msg) then return end  -- chat in lockdown: nothing readable
+        if GuildOS.Compat.IsSecret(msg) then   -- chat in lockdown: nothing readable
+            if event == "CHAT_MSG_SYSTEM" then
+                local now = serverNow()
+                if now - (Recruitment._secretSkipAt or 0) >= 60 then
+                    Recruitment._secretSkipAt = now
+                    Recruitment:_Skip("?", "secret")
+                end
+            end
+            return
+        end
         -- Somebody's /g naming who just joined: their welcome, this client's popup closes.
         if event == "CHAT_MSG_GUILD" then
             if not GuildOS.Compat.IsSecret(author) then Recruitment:OnGuildLine(msg, author) end
@@ -2770,7 +2896,6 @@ function Recruitment:RegisterWelcomeEvent()
         end
         if event ~= "CHAT_MSG_SYSTEM" then return end
         if not IsInGuild() then return end
-        if not Recruitment._rosterReady then return end
 
         -- Detect "%s has joined the guild." ("%s" or a numbered "%1$s", #160)
         local args = GuildOS:MatchFormat(msg, ERR_GUILD_JOIN_S)
@@ -2787,6 +2912,8 @@ function Recruitment:RegisterWelcomeEvent()
         -- Don't act on our own join.
         local myName = GuildOS.Compat.PlayerName()
         if newMember == myName then return end
+        -- The first seconds after login: the roster is not read yet (said, not silent).
+        if not Recruitment._rosterReady then Recruitment:_Skip(newMember, "notReady") return end
 
         -- Credit a recruitment join to whoever invited this player. This runs
         -- regardless of the welcome feature (engagement tracking is independent);
@@ -2796,8 +2923,13 @@ function Recruitment:RegisterWelcomeEvent()
         -- The welcome message itself is opt-in and gated separately. The switch is the guild's, so it is on for
         -- members too: only an officer's client takes part in the election, the same officers WelcomePlace counts
         -- (Daniel: members and several officers sent it at once, a member sorting before the officers had place 0).
-        if not GuildOS.db.recruitment.welcomeEnabled then return end
-        if not GuildOS:IsOfficer() then return end
+        if not GuildOS.db.recruitment.welcomeEnabled then Recruitment:_Skip(newMember, "off") return end
+        if not GuildOS:IsOfficer() then
+            local _, _, rankIndex = GetGuildInfo("player")
+            local maxRank = (GuildOS.db.settings and GuildOS.db.settings.officerMaxRank) or 1
+            Recruitment:_Skip(newMember, "rank", string.format("%s > %d", tostring(rankIndex or "?"), maxRank))
+            return
+        end
 
         Recruitment._knownMembers[newMember] = true
         Recruitment:OnJoinWelcome(newMember)
@@ -2812,12 +2944,16 @@ function Recruitment:OnJoinWelcome(newMember)
     -- Where the welcome waits for a click (WoW: Forever) and this character turned the "join" popups off (#539): it
     -- stays out of the election, no intent and no claim, so the other officers' clients send it as if it were
     -- offline. Where it goes out on its own there is no popup, and nothing changes.
-    if GuildOS.Compat.NeedsClick() and not GuildOS:PopupOn("join") then return false end
+    if GuildOS.Compat.NeedsClick() and not GuildOS:PopupOn("join") then self:_Skip(newMember, "popupsOff") return false end
     local myName = GuildOS.Compat.PlayerName()
     self._welcomedRecently = self._welcomedRecently or {}
     self._welcomeIntents = self._welcomeIntents or {}
     -- Dedup: already handled on this client, or welcomed within WELCOME_ONCE (a claim heard, a /reload since).
-    if self._welcomedRecently[newMember] or self:RecentlyWelcomed(newMember) then return false end
+    if self._welcomedRecently[newMember] or self:RecentlyWelcomed(newMember) then
+        local key = Recruitment.StableName(newMember)
+        self:_Skip(newMember, "recent", self._claimBy and self._claimBy[key])
+        return false
+    end
     self._welcomedRecently[newMember] = true
     self:WatchJoin(newMember)
     C_Timer.After(90, function()
@@ -2843,15 +2979,36 @@ function Recruitment:OnJoinWelcome(newMember)
         delay = self.WELCOME_FIRST + self:WelcomePlace() * self.WELCOME_STEP
     end
     self._lastWelcomeDelay = delay   -- the tests read it
+    if GuildOS.Compat.NeedsClick() then
+        -- WoW: Forever: every officer in the election gets the popup (Scoob: "only works sometimes" — the first
+        -- officer's claim, sent before its popup even showed, stood the others down, and nobody saw one when that
+        -- officer was busy). What closes the others is the welcome itself: WELCOME_SENT, or a /g line that welcomes
+        -- the member. The claim still goes out, when this client's popup actually shows (ShowWelcomePopup), for the
+        -- officers on an older Guild OS, whose clients stand down for it as before.
+        C_Timer.After(delay, function()
+            local key = Recruitment.StableName(newMember)
+            if Recruitment._welcomeDone and Recruitment._welcomeDone[key] then
+                Recruitment:_Skip(newMember, "welcomed", Recruitment._welcomedBy and Recruitment._welcomedBy[key])
+                return
+            end
+            if not GuildOS:PopupOn("join") then Recruitment:_Skip(newMember, "popupsOff") return end
+            local back = Recruitment:BackInfo(newMember)
+            local welcomeMsg = Recruitment:WelcomeMessage(back)
+            if not welcomeMsg or welcomeMsg == "" then Recruitment:_Skip(newMember, "noMessage") return end
+            Recruitment:MarkWelcomed(newMember)
+            Recruitment:QueueWelcome(newMember)
+        end)
+        return true
+    end
     C_Timer.After(delay, function()
-        -- Another officer's claim came first (it marks the member welcomed here too): this client covers for it
-        -- if no welcome follows (WELCOME_FALLBACK).
+        -- Another officer's claim came first (it marks the member welcomed here too): it sends it; this one says so.
         if Recruitment._welcomedRecently[newMember .. "_sent"] or Recruitment:RecentlyWelcomed(newMember) then
-            Recruitment:_WelcomeFallback(newMember, place)
+            local key = Recruitment.StableName(newMember)
+            local by = Recruitment._claimBy and Recruitment._claimBy[key]
+            Recruitment:_Skip(newMember, "claimed", by)
+            Recruitment:_SayStoodDown(newMember, by)
             return
         end
-        -- Turned off while it waited (#539): still out of the election.
-        if GuildOS.Compat.NeedsClick() and not GuildOS:PopupOn("join") then return end
         Recruitment._welcomedRecently[newMember .. "_sent"] = true
         Recruitment:MarkWelcomed(newMember)
         if GuildOS.CommSystem then
@@ -2861,17 +3018,24 @@ function Recruitment:OnJoinWelcome(newMember)
         local back = Recruitment:BackInfo(newMember)
         local welcomeMsg = Recruitment:WelcomeMessage(back)
         if welcomeMsg and welcomeMsg ~= "" then
-            if GuildOS.Compat.NeedsClick() then
-                -- Forever drops a line sent from this timer: the officer's click sends it (#61).
-                -- The claim above already went out, so the other officers stand down: the
-                -- popup stays up until this officer sends or dismisses it.
-                Recruitment:QueueWelcome(newMember)
-            else
-                Recruitment:SendWelcomeText(welcomeMsg, newMember, back)
-            end
+            Recruitment:SendWelcomeText(welcomeMsg, newMember, back)
+        else
+            Recruitment:_Skip(newMember, "noMessage")
         end
     end)
     return true
+end
+
+-- One line, once per member: "<joiner> joined: <officer> has the welcome." (another officer's client has it).
+function Recruitment:_SayStoodDown(member, by)
+    local key = Recruitment.StableName(member)
+    if key == "" then return end
+    self._saidStoodDown = self._saidStoodDown or {}
+    if self._saidStoodDown[key] then return end
+    self._saidStoodDown[key] = true
+    if GuildOS.Print then
+        GuildOS:Print(string.format(L["%s joined: %s has the welcome."], member, by or "?"))
+    end
 end
 
 -- Another officer claimed `newMember`'s welcome (their popup opened), and this client stood down: when nothing of the

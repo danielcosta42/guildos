@@ -36,6 +36,10 @@ local ROLE_OF = { T = "TANK", H = "HEALER", D = "DPS" }
 Groups.REQUESTS_MAX = REQUESTS_MAX
 -- When a group starts, from the moment it is listed (#378): now, or in 15, 30 or 60 minutes.
 Groups.STARTS = { 0, 900, 1800, 3600 }
+-- A start at a clock time (#542): at most this far ahead, so the group is still listed when it starts (the longest
+-- listing is two hours, LFGBoard.DURATIONS); later than that is the Calendar's.
+Groups.AT_MAX = 6600
+Groups.AT_MARGIN = 1800   -- the listing stays up at least this long after the start
 Groups.EXTEND_BY = EXTEND_BY
 Groups.FIT_COOLDOWN = FIT_COOLDOWN
 
@@ -390,6 +394,38 @@ function Groups:StartsIn(g, now)
     if not g or not g.start then return nil end
     local left = g.start - (now or GetServerTime())
     return left > 0 and left or nil
+end
+
+-- Pure (#542). Seconds from `now` to the next `hh:mm` on the reader's own clock (today, else tomorrow); nil for a
+-- time that is not one ("25:00", "9h").
+function Groups.SecondsUntilClock(text, now)
+    local hh, mm = tostring(text or ""):match("^%s*(%d%d?)[:h%.](%d%d)%s*$")
+    hh, mm = tonumber(hh), tonumber(mm)
+    if not hh or not mm or hh > 23 or mm > 59 then return nil end
+    local t = date("*t", now)
+    t.hour, t.min, t.sec = hh, mm, 0
+    local at = time(t)
+    if at <= now then
+        t.day = t.day + 1
+        at = time(t)
+    end
+    return at - now
+end
+
+-- Pure (#542). The listing's length for a start `startIn` seconds away: long enough for the group to stay listed
+-- AT_MARGIN after it starts, one of the board's lengths, never past the longest. `ttl` is the one picked.
+function Groups.TtlCovering(startIn, ttl, durations)
+    local need = (startIn or 0) + Groups.AT_MARGIN
+    if (ttl or 0) >= need then return ttl end
+    local longest = ttl or 0
+    for _, d in ipairs(durations or {}) do
+        if d > longest then longest = d end
+    end
+    local best
+    for _, d in ipairs(durations or {}) do
+        if d >= need and (not best or d < best) then best = d end
+    end
+    return best or longest
 end
 
 -- Say what my group is now, or that it is gone. At most one every PUBLISH_EVERY seconds: a second

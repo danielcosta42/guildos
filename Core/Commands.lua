@@ -683,6 +683,11 @@ local function handleCommand(msg)
         if GuildOS.Probe then GuildOS.Probe:RunChannel() end
     elseif msg == "reset" then
         GuildOS:AskEraseGuildData()
+    elseif msg == "welcome" or msg:match("^welcome%s") then
+        -- /gos welcome why (and on, off, msg): the recruit command's welcome, one word shorter.
+        local args = { "welcome" }
+        for word in msg:gsub("^welcome%s*", ""):gmatch("%S+") do args[#args + 1] = word end
+        if GuildOS.Recruitment then GuildOS.Recruitment:HandleCommand(args) end
     elseif msg == "recruit" or msg:match("^recruit%s") then
         local rest = msg:gsub("^recruit%s*", "")
         local args = {}

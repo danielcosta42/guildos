@@ -644,6 +644,34 @@ check(colored:find("|Hplayer:Bob-Realm|h[|cff" .. GuildOS:GetClassColorHex("MAGE
 check(not Link.FormatPlain("Guilda B", "Bob-Realm", "oi", "NOPE"):find("|cff" .. GuildOS:GetClassColorHex("MAGE"), 1, true),
   "an unknown class leaves the name in the line's colour")
 
+-- The guild's name in front of an allied line, as the player chose it (#589): full, a short code or none.
+do
+  local AC = GuildOS.AllianceChat
+  local prefs = AC:Prefs()
+  local was = prefs.guildTag
+  check(AC.ShortTag("Filhos da Horda") == "FdH", "short code: the initials of the words (" .. AC.ShortTag("Filhos da Horda") .. ")")
+  check(AC.ShortTag("Netos") == "Neto", "short code of a one-word name: its first four letters")
+  check(AC.ShortTag("Братство Стали") == "БС", "short code keeps whole UTF-8 letters (Cyrillic)")
+  check(AC.ShortTag("公会名字很长") == "公会名字", "short code keeps whole UTF-8 letters (CJK)")
+  check(AC.ShortTag("") == "" and AC.ShortTag(nil) == "", "no name, no code")
+  check(AC.ShortTag("A B C D E F G") == "ABCDE", "at most five letters")
+  check(was == "full", "the default is the guild's full name, as before")
+  check(Link.FormatPlain("Guilda B", "Bob-Realm", "oi"):find("[Guilda B]", 1, true), "full: the whole name")
+  prefs.guildTag = "short"
+  local short = Link.FormatPlain("Guilda B", "Bob-Realm", "oi")
+  check(short:find("[GB]", 1, true) and not short:find("[Guilda B]", 1, true), "short: the code instead of the name")
+  check(Link.TagText("Guilda B"):find("|cff" .. GuildOS.Alliance.GuildColorHex("Guilda B"), 1, true), "short: still in the guild's colour")
+  prefs.guildTag = "off"
+  local off = Link.FormatPlain("Guilda B", "Bob-Realm", "oi")
+  check(not off:find("[Guilda B]", 1, true) and not off:find("[GB]", 1, true) and off:find("|Hplayer:Bob-Realm|h", 1, true),
+    "off: no guild tag, the line still reads as /g")
+  check(Link.TagText("Guilda B") == "", "off: the replayed line gets no tag either")
+  prefs.guildTag = "full"
+  check(AC:NextGuildTag() == "short" and AC:NextGuildTag() == "off" and AC:NextGuildTag() == "full", "the button cycles full, short, off")
+  check(AC:GuildTagLabel() ~= "" , "the button names the choice")
+  prefs.guildTag = was
+end
+
 -- ── 6. Who is on now, and the site's hooks ─────────────────────────────
 local online = A:OnlineNow()
 local who = {}

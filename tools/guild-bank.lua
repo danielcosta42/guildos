@@ -1391,6 +1391,55 @@ do
   check(Bank:TaxRate() == 5, "a rate with no start is refused")
   Bank:OnTaxSync({ rev = at + 10, data = { pct = 0 } })
   check(Bank:TaxRate() == 0 and not Bank:TaxOn() and next((Bank:TaxBalances())) == nil, "a newer 0 switches it off everywhere")
+
+  -- The price source (#555): auto by default; the GM picks; it travels with the rate; a line keeps its source.
+  fresh()
+  BANK.leader = true
+  check(Bank:TaxSource() == "auto", "the price source is auto by default, as it always was")
+  check(Bank:SetTax(10), "a tax to price under")
+  local hasAH = true
+  GuildOS.Compat.HasAuctionPrices = function() return hasAH end
+  prices = { [22854] = 30000 }
+  GuildOS.Compat.AuctionPrice = function(id) return prices[id] end
+  GuildOS.Compat.ItemValue = function(id) return ({ [22854] = 500, [23445] = 1000 })[id] or 0 end
+  check(select(2, Bank:UnitPrice(22854)) == "a" and select(2, Bank:UnitPrice(23445)) == "v",
+    "auto: the auction price when there is one, else the vendor's")
+  BANK.leader = false
+  check(not Bank:SetTaxSource("vendor") and Bank:TaxSource() == "auto", "only the Guild Master picks the source")
+  BANK.leader = true
+  check(not Bank:SetTaxSource("bogus") and Bank:TaxSource() == "auto", "an unknown source is refused")
+  wire = {}
+  local before = GuildOS.db.settings.bankTaxAt
+  check(Bank:SetTaxSource("vendor") and Bank:TaxSource() == "vendor", "the Guild Master picks vendor")
+  local sentSrc = last("guildcfg", "banktax")
+  check(sentSrc and sentSrc.data.src == "vendor" and sentSrc.data.pct == 10 and GuildOS.db.settings.bankTaxAt > before,
+    "the source goes out with the rate, under a newer stamp")
+  check(Bank:UnitPrice(22854) == 500, "vendor: the vendor price even when an auction price exists")
+  check(Bank:SetTaxSource("auction"), "the Guild Master picks auction")
+  local p1 = Bank:UnitPrice(22854)
+  local p2 = Bank:UnitPrice(23445)
+  check(p1 == 30000 and p2 == nil, "auction: an item with no auction price is not priced while a price addon is loaded")
+  hasAH = false
+  check(Bank:UnitPrice(23445) == 1000, "auction with no price addon loaded at all: the vendor price")
+  hasAH = true
+  NOW = NOW + 60
+  Bank:SetTaxSource("auto")
+  Bank:MergeStream(1, { W(NOW, "Ana", 22854, 1), W(NOW, "Ana", 23445, 1) })
+  local l1, l2 = Bank:Stream(1)[1], Bank:Stream(1)[2]
+  local t1, s1 = Bank:LineTax(l1)
+  local t2, s2 = Bank:LineTax(l2)
+  check(t1 == 3000 and s1 == "a" and t2 == 100 and s2 == "v", "each taxed line says which price counted it")
+  Bank:SetTaxSource("vendor")
+  check(Bank:LineTax(l1) == 3000 and select(2, Bank:LineTax(l1)) == "a",
+    "a source picked later does not reprice a line already priced")
+  -- From the guild settings: a known source is taken with a newer stamp; an older client's (no src) keeps it.
+  local at2 = GuildOS.db.settings.bankTaxAt
+  Bank:OnTaxSync({ rev = at2 + 1, data = { pct = 10, since = NOW, src = "auction" } })
+  check(Bank:TaxSource() == "auction", "another GM client's newer source is taken")
+  Bank:OnTaxSync({ rev = at2 + 2, data = { pct = 10, since = NOW } })
+  check(Bank:TaxSource() == "auction", "an older client's sync (no source) keeps the source held")
+  Bank:OnTaxSync({ rev = at2 + 3, data = { pct = 10, since = NOW, src = "free" } })
+  check(Bank:TaxSource() == "auction", "an unknown source from the wire is dropped")
   BANK.leader = nil
 end
 

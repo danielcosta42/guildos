@@ -386,6 +386,10 @@ local function lootTab(UI)
     "no TMB model, and the models are what plays without a rule from the site")
   check(shows(rule, "Who may ask.") and shows(rule, "Who takes it.") and shows(rule, "The higher roll"),
     "and the rule as players will read it, in the rule's order")
+  check(shows(rule, "How it is handed over."), "and how the item is handed over: the master looter's Award click (#554)")
+  check(not GuildOS.LootRule:Active().decide or GuildOS.LootRule:Active().decide.by ~= "auto"
+    or shows(rule, "The order names the winner in the raid; the master looter still clicks Award to hand the item over. The game moves loot only from that click."),
+    "where the order decides, the editor says the Award click still hands the item over (#554)")
 
   -- Retail's loot council by trade (issue #185) has its one button on the Rule tab since #367, on the
   -- terms Settings' quick button had: its module exists (retail only: Modules/TradeCouncil.lua returns
@@ -643,6 +647,11 @@ local function lootTab(UI)
   check(d.order[1] == "Who reserved the item" and d.order[2] == "The answer: Main > Off" and d.order[3] == "The higher roll",
     "who takes it, in the order")
   check(d.exceptions == "recipes: the guild bank.", "and what goes elsewhere: " .. tostring(d.exceptions))
+  -- #554: every rule says the item is handed over by the master looter's Award click, never by the rule.
+  check(d.handover and d.handover:find("Award to <name>", 1, true) and d.handover:find("never by the rule", 1, true),
+    "and how the item reaches the winner: the Award click (#554)")
+  check(LR:Describe({ v = 1, model = "custom", decide = { by = "ml" }, responses = { { key = "MS", label = "Main", ask = "roll" } },
+    order = { { k = "roll" } } }).handover ~= nil, "said for a master looter's rule too")
   check(select(2, LM:SetLootSetting("colour", 1, "")) == "key" and select(2, LM:SetLootSetting("lootThreshold", 9, "")) == "range",
     "a setting that is none, or a threshold that is no quality, is refused")
   check(LM:SetLootSetting("minAttendancePct", 140, "") == 100 and LM:SetLootSetting("bank", "  Vault ", "Alpha") == "Vault"
@@ -832,7 +841,7 @@ local function lootTable()
   check(LR:Set({ v = 1, model = "custom", order = { { k = "response" }, { k = "roll" } } }) == true, "a rule that reads only the roll")
   LM.activeLoot.rule = LR:Active()
   LM:RefreshRollFrame()
-  check(f.rows[1].cells.name.text == "Kawa" and f.decision.text == "Kawa wins: their roll 93 beats Chehul's 41.",
+  check(f.rows[1].cells.name.text == "Kawa" and f.decision.text == "Kawa wins: their roll 93 beats Chehul's 41. Click Award to hand it over.",
     "the sentence follows the order: " .. f.decision.text)
   -- The master looter picks someone else.
   f.rows[2].scripts.OnClick(f.rows[2])
@@ -954,6 +963,26 @@ local function popup()
   check(f.clock.text == "0:30" and f.ruleText.text:find("Rule of", 1, true), "the clock and the rule's line are this roll's")
   click(f, "Main spec")
   check(sent[#sent].key == "MS" and not f:IsShown(), "and its answer still goes and closes it")
+
+  -- The time left comes from the clock, not from counting ticks (#619): at 2 FPS a 0.1 s ticker fires twice a
+  -- second, and a 30 s roll still ends at 30 s of real time.
+  local now, onTick = 500, nil
+  local realGetTime, realNewTicker = GetTime, C_Timer.NewTicker
+  GetTime = function() return now end
+  C_Timer.NewTicker = function(_, fn) onTick = fn; return { Cancel = function() end } end
+  local sounds = 0
+  PlaySound = function() sounds = sounds + 1 end
+  LM:ShowRollPopup(LINK1, 30, 28770, ask)
+  f = LM.rollPopup
+  check(f:IsShown() and f.clock.text == "0:30" and onTick, "a roll opens at 0:30 with its ticker")
+  for _ = 1, 20 do now = now + 0.5; onTick() end   -- 10 s at 2 ticks a second
+  check(f.clock.text == "0:20", "after 10 s at 2 FPS the clock reads 0:20, not 0:28: " .. tostring(f.clock.text))
+  now = now + 15; onTick()                         -- a 15 s freeze (a loading screen)
+  check(f:IsShown() and f.clock.text == "0:05", "a long frame is counted whole: " .. tostring(f.clock.text))
+  check(sounds == 1, "and the last 5 s warn once")
+  now = now + 5; onTick()
+  check(not f:IsShown(), "and at 30 s of real time the popup closes")
+  GetTime, C_Timer.NewTicker, PlaySound = realGetTime, realNewTicker, nil
 end
 
 -- ── 5. Raids › Cores ───────────────────────────────────────────────────

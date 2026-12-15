@@ -113,6 +113,12 @@ check(M("[Apollin Martelada] chegou", "Apollin-Martelada"), "a name spelled with
 check(not M("Apollinário voltou", "Apollin Martelada"), "a longer word that starts with the name is not it")
 check(not M("boa noite guilda", "Apollin Martelada"), "a line that does not name them")
 check(not M(nil, "Apollin Martelada") and not M("x", nil), "nothing for nothing")
+check(not M("hi Apollin", "Apollin Martelada"), "the first name alone, without a welcome word, is not a welcome")
+check(not M("Apollin, vem pra raid?", "Apollin Martelada"), "nor a line that only calls them by the first name")
+check(M("welcome Apollin!", "Apollin Martelada") and M("wb apollin", "Apollin Martelada"), "a welcome word and the first name")
+check(M("Willkommen Apollin", "Apollin Martelada") and M("bienvenue apollin", "Apollin Martelada"), "in the other languages too")
+check(M("欢迎 Apollin", "Apollin Martelada"), "a CJK welcome word")
+check(M("hi Ana", "Ana") , "a one-word name is its whole name")
 
 -- ── Pure: the wait ───────────────────────────────────────────────────────
 check(R.ClickDelay(0, function() return 0 end) == 2, "the first in the election waits 2 s at least")
@@ -173,13 +179,66 @@ fireTimers(8)
 check(pending() == 0 and shown == 0, "welcomed in /g before the wait ended: no popup at all")
 check(#chat == 0, "and nothing sent")
 
--- ── 4. The claim during the wait: the popup never shows ──────────────────
+-- ── 4. Another officer's claim during the wait: this popup still comes (every officer has it) ──
 fresh()
 R:OnJoinWelcome("Apollin Martelada")
 CS:OnMessageReceived("S:WC:Apollin Martelada", "GUILD", "Arvere-Albus")
+local told = false
+for _, m in ipairs(printed) do if m:find("Apollin Martelada", 1, true) and m:find("Arvere", 1, true) then told = true end end
+check(told, "the claim is said in chat: who has the welcome")
 fireTimers(8)
-check(pending() == 0 and shown == 0, "a claim before the wait ended: no popup")
-check(#chat == 0, "and nothing sent")
+check(pending() == 1 and shown == 1, "a claim before the wait ended: the popup still comes, on Forever every officer has it")
+check(#chat == 0, "and nothing sent on its own")
+CS:OnMessageReceived("S:WS:Apollin Martelada", "GUILD", "Arvere-Albus")
+check(pending() == 0, "the welcome sent closes it")
+
+-- ── 4b. The claim goes out when the popup shows, never before ───────────
+fresh()
+R._claimSent = nil
+R:OnJoinWelcome("Nilo Claro")
+local function claimsFor(n)
+  local c = 0
+  for _, m in ipairs(addon) do if m.t == CS.MSG_TYPES.WELCOME_CLAIM and m.data == n then c = c + 1 end end
+  return c
+end
+check(claimsFor("Nilo Claro") == 0, "no claim while the popup waits")
+R._claimSent = nil
+R:_ClaimShown({ "Nilo Claro" })
+check(claimsFor("Nilo Claro") == 1, "one claim when it is on screen")
+
+-- ── 4c. Why a welcome did not come, kept and said ───────────────────────
+fresh()
+R._skips = nil
+R:_Skip("Ana Lima", "claimed", "Bruno")
+R:_Skip("Ceci", "rank", "2 > 1")
+check(R._skips[1].name == "Ceci" and R._skips[2].name == "Ana Lima", "newest first")
+check(R.SkipText(R._skips[2]):find("Ana Lima", 1, true) and R.SkipText(R._skips[2]):find("Bruno", 1, true),
+  "a claim names who has it")
+check(R.SkipText(R._skips[1]):find("2 > 1", 1, true), "a rank names the ranks")
+for i = 1, 15 do R:_Skip("N" .. i, "off") end
+check(#R._skips == R.SKIP_KEEP, "only the last ten are kept")
+check(R:LastSkipLine():find("N15", 1, true), "the status line reads the newest")
+fresh()
+R._skips = nil
+GuildOS:SetPopupOn("join", false)
+R:OnJoinWelcome("Popo Fora")
+GuildOS:SetPopupOn("join", true)
+check(R._skips and R._skips[1].reason == "popupsOff", "join popups off: said, not silent")
+fresh()
+R._skips = nil
+R:MarkWelcomed("Rei Volta")
+R:OnJoinWelcome("Rei Volta")
+check(R._skips and R._skips[1].reason == "recent", "a rejoin within ten minutes: said")
+fresh()
+R._skips = nil
+R:OnJoinWelcome("Ola Ja")
+R:OnGuildLine("Ola Ja, seja bem-vinda", "Arvere-Albus")
+fireTimers(8)
+check(R._skips and R._skips[1].reason == "welcomed" and R._skips[1].detail, "welcomed in /g before the popup: said, with who")
+printed = {}
+date = date or os.date
+GuildOS.Recruitment:HandleCommand({ "welcome", "why" })
+check(#printed >= 2 and printed[2]:find("Ola Ja", 1, true), "/gos welcome why lists them")
 
 -- ── 5. WELCOME_SENT closes an open popup, whoever sorts first ────────────
 fresh()

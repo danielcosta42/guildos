@@ -1452,7 +1452,7 @@ end
 local function drawIn(f, plain, guild, author, text, class, lang, target, flags, lineID, guid)
     if not f then return false end
     if not plain then
-        local tagged = "|cff" .. GuildOS.Alliance.GuildColorHex(guild) .. "[" .. guild .. "]|r " .. text
+        local tagged = Link.TagText(guild) .. text
         if GuildOS.Compat.ReplayChatEvent(f, "CHAT_MSG_GUILD", tagged, author, lang, "", target, flags,
                                           0, 0, "", 0, lineID, guid) then
             return true
@@ -1639,13 +1639,21 @@ function Link.GuildChatColor()
 end
 
 -- `class` (a class file name, from the line's GUID) colours the name as the game's /g does; without it, the line's own.
+-- The guild's tag in front of an allied line, in its colour, as the player chose (#589): "[Guild] ", "[GdH] " or "".
+function Link.TagText(guild)
+    local chat = GuildOS.AllianceChat
+    local tag = guild
+    if chat and chat.TagFor then tag = chat:TagFor(guild) end
+    if not tag or tag == "" then return "" end
+    return "|cff" .. GuildOS.Alliance.GuildColorHex(guild) .. "[" .. tag .. "]|r "
+end
+
 function Link.FormatPlain(guild, author, text, class)
-    local tag = "|cff" .. GuildOS.Alliance.GuildColorHex(guild) .. "[" .. guild .. "]|r"
     local name = Link.Speaker(author)
     if type(class) == "string" and GuildOS.ClassColors and GuildOS.ClassColors[class] then
         name = "|cff" .. GuildOS:GetClassColorHex(class) .. name .. "|r"
     end
-    local who = tag .. " |Hplayer:" .. author .. "|h[" .. name .. "]|h"
+    local who = Link.TagText(guild) .. "|Hplayer:" .. author .. "|h[" .. name .. "]|h"
     local head = (type(CHAT_GUILD_GET) == "string" and CHAT_GUILD_GET:find("%s", 1, true))
         and CHAT_GUILD_GET:format(who) or ("[" .. L["Guild"] .. "] " .. who .. ": ")
     return head .. text

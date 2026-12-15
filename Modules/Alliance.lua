@@ -28,8 +28,12 @@ Alliance.ONLINE_FOR     = 15 * 60
 -- What `/gos ally create|invite|leave` (and the pact's other verbs) answer now.
 Alliance.MOVED          = L["Alliances now live on guildos.me."]
 
+-- A name without its realm. On WoW: Forever a sender's hyphen is the surname's space: Ambiguate cut "Ana-Costa" to
+-- "Ana", so GuildOS:ShortName gives the whole "Ana Costa" there.
 local function shortName(name)
     local s = tostring(name or "")
+    local c = GuildOS.Client
+    if c and c.has and c.has.surnames and GuildOS.ShortName then return GuildOS:ShortName(s) or s end
     return (Ambiguate and Ambiguate(s, "short")) or s:match("^([^-]+)") or s
 end
 
@@ -501,6 +505,18 @@ end
 
 -- Everyone of an ALLIED guild who can craft `itemId`, from the directory: { name, guild, prof, class,
 -- whisper, online }, the ones on now first. `recipes` in a directory row is keyed by the item it makes.
+-- Who to whisper an allied crafter by: their key (a realm and all, for a cross-realm whisper). On WoW: Forever, which
+-- has no realms that set players apart, the whole "First Surname" of the name or the key; false when neither has a
+-- surname, which is never guessed: /w with a first name alone reads the message's first word as the surname.
+local function allyWhisper(m, name)
+    local c = GuildOS.Client
+    if not (c and c.has and c.has.surnames) then return m.key or name end
+    if name:find(" ", 1, true) then return name end
+    local fromKey = type(m.key) == "string" and shortName(m.key) or ""
+    if fromKey:find(" ", 1, true) then return fromKey end
+    return false
+end
+
 function Alliance:FindCrafters(itemId)
     local out = {}
     if not self:Get() or not itemId or not receives("crafters") then return out end
@@ -515,7 +531,7 @@ function Alliance:FindCrafters(itemId)
                     local name = shortName(m.name)
                     local prof = type(recipes[itemId]) == "string" and recipes[itemId] or m.prof
                     out[#out + 1] = { name = name, guild = g.guild, prof = prof, class = m.class,
-                                      whisper = m.key or name, online = onNow[name:lower()] == true }
+                                      whisper = allyWhisper(m, name), online = onNow[name:lower()] == true }
                 end
             end
         end
