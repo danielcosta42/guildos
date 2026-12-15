@@ -1143,9 +1143,11 @@ do
   for _, b in ipairs(f.sideBtns) do
     if b.shown then open[#open + 1] = b.entry.id; if (b.h or 0) < 24 then short = short + 1 end end
   end
-  for _, h in ipairs(f.sideHeads) do if h.shown then heads[#heads + 1] = h.group .. (h.folded and "+" or "") end end
+  for _, h in ipairs(f.sideHeads) do
+    if h.shown then heads[#heads + 1] = h.group .. (h.folded and "+" or ""); if (h.h or 0) < 24 then short = short + 1 end end
+  end
   check(f.sideNav.shown and not f.entryRow.shown, "the Officers' Room fits the default 620px window as a side bar")
-  check(short == 0, "no side bar row is under 24px")
+  check(short == 0, "no side bar row or heading is under 24px")
   check(table.concat(heads, ",") == "Recruitment,Members,Maintenance+,Moderation,Guild+",
     "every heading, Maintenance and Guild folded by default: " .. table.concat(heads, ","))
   check(not table.concat(open, ","):find("bulk", 1, true) and table.concat(open, ","):find("alerts", 1, true),
@@ -1170,7 +1172,7 @@ end
 resize(f, 700, 620)
 check(not f.sideNav.shown and f.entryRow.shown, "narrow, the side bar folds into the row: the content keeps its width")
 -- A window too short for every row folds the other groups first (#599): the open one stays, the side bar too.
-resize(f, 1000, 380)
+resize(f, 1000, 400)
 do
   local open = {}
   for _, b in ipairs(f.sideBtns) do if b.shown then open[#open + 1] = b.entry.id end end
