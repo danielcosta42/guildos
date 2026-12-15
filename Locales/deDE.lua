@@ -5575,3 +5575,10 @@ L["Lower Blackrock Spire"] = "Untere Schwarzfelsspitze"
 L["LBRS"] = "UBS"
 L["Upper Blackrock Spire"] = "Obere Schwarzfelsspitze"
 L["UBRS"] = "OBS"
+
+-- Alliance chat: the guild's name on allied /g lines (#589)
+L["Guild name on allied /g: full name"] = "Gildenname in verbündetem /g: voller Name"
+L["Guild name on allied /g: short code"] = "Gildenname in verbündetem /g: Kürzel"
+L["Guild name on allied /g: hidden"] = "Gildenname in verbündetem /g: ausgeblendet"
+L["Preview: %s"] = "Vorschau: %s"
+L["Name: hello!"] = "Name: Hallo!"

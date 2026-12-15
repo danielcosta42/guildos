@@ -5575,3 +5575,10 @@ L["Lower Blackrock Spire"] = "Pic Rochenoire inférieur"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Pic Rochenoire supérieur"
 L["UBRS"] = "UBRS"
+
+-- Alliance chat: the guild's name on allied /g lines (#589)
+L["Guild name on allied /g: full name"] = "Nom de guilde dans le /g allié : complet"
+L["Guild name on allied /g: short code"] = "Nom de guilde dans le /g allié : sigle"
+L["Guild name on allied /g: hidden"] = "Nom de guilde dans le /g allié : masqué"
+L["Preview: %s"] = "Aperçu : %s"
+L["Name: hello!"] = "Nom : salut !"

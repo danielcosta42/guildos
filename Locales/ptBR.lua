@@ -5640,3 +5640,10 @@ L["Lower Blackrock Spire"] = "Pico da Rocha Negra Inferior"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Pico da Rocha Negra Superior"
 L["UBRS"] = "UBRS"
+
+-- Alliance chat: the guild's name on allied /g lines (#589)
+L["Guild name on allied /g: full name"] = "Nome da guilda no /g aliado: completo"
+L["Guild name on allied /g: short code"] = "Nome da guilda no /g aliado: sigla"
+L["Guild name on allied /g: hidden"] = "Nome da guilda no /g aliado: oculto"
+L["Preview: %s"] = "Prévia: %s"
+L["Name: hello!"] = "Nome: olá!"

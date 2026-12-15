@@ -5455,3 +5455,10 @@ L["Lower Blackrock Spire"] = "검은바위 첨탑 하층"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "검은바위 첨탑 상층"
 L["UBRS"] = "UBRS"
+
+-- Alliance chat: the guild's name on allied /g lines (#589)
+L["Guild name on allied /g: full name"] = "동맹 /g의 길드 이름: 전체 이름"
+L["Guild name on allied /g: short code"] = "동맹 /g의 길드 이름: 약칭"
+L["Guild name on allied /g: hidden"] = "동맹 /g의 길드 이름: 숨김"
+L["Preview: %s"] = "미리 보기: %s"
+L["Name: hello!"] = "이름: 안녕하세요!"

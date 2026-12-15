@@ -5455,3 +5455,10 @@ L["Lower Blackrock Spire"] = "黑石塔下层"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "黑石塔上层"
 L["UBRS"] = "UBRS"
+
+-- Alliance chat: the guild's name on allied /g lines (#589)
+L["Guild name on allied /g: full name"] = "盟友 /g 中的公会名：全称"
+L["Guild name on allied /g: short code"] = "盟友 /g 中的公会名：缩写"
+L["Guild name on allied /g: hidden"] = "盟友 /g 中的公会名：隐藏"
+L["Preview: %s"] = "预览：%s"
+L["Name: hello!"] = "名字：你好！"

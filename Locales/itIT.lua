@@ -5599,3 +5599,10 @@ L["Lower Blackrock Spire"] = "Cima di Roccianera inferiore"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Cima di Roccianera superiore"
 L["UBRS"] = "UBRS"
+
+-- Alliance chat: the guild's name on allied /g lines (#589)
+L["Guild name on allied /g: full name"] = "Nome della gilda nel /g alleato: completo"
+L["Guild name on allied /g: short code"] = "Nome della gilda nel /g alleato: sigla"
+L["Guild name on allied /g: hidden"] = "Nome della gilda nel /g alleato: nascosto"
+L["Preview: %s"] = "Anteprima: %s"
+L["Name: hello!"] = "Nome: ciao!"
