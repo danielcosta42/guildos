@@ -2817,3 +2817,12 @@ secure action button the player clicks (ADR-0038, measured on WoW: Forever in AD
 - (+) A blocked client falls back by itself to the queue, for the session.
 - (−) A member the roster has not shown changed cannot be clicked again until it does (as in Bulk actions).
 - (−) Not measured in game on Anniversary and retail yet (same as Bulk actions' Next there).
+
+**Amended (#574 merged with #584, 15/12/2026): one secure button, not two.** The rows no longer make a secure twin of
+their own. Bulk actions' Next (`GuildOSBulkNext`, UI/BulkPanel.lua) is the only secure button that runs a rank line:
+a preset's queue borrows it on its row (`BulkNext.Borrow`), and a member row borrows it over its own button as the
+pointer comes on (`BulkNext.Lend`, with the row's own `arm`/`after`: `GuildManager:ArmRow` / `AfterRowClick`). One
+hardware click, one member, one change; never a batch. A queue that waits for its Next is never interrupted: the rows
+do not take the button and their faces say why. The loan ends as combat starts (BulkNext's own handler) and when the
+pointer leaves. A removal's first click lends it as "Confirm" at the face's right for 6 s. A member with a declared
+absence (Modules/Absences.lua, guildos-web#1400) is never demoted or removed from a row; promotion stays allowed.

@@ -3446,3 +3446,8 @@ L["Lower Blackrock Spire"] = "Lower Blackrock Spire"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Upper Blackrock Spire"
 L["UBRS"] = "UBRS"
+
+-- UI/RankButtons.lua: the one Next button lent to a row (ADR-0068)
+L["A bulk queue is waiting for its Next. Finish or stop it first."] = "A bulk queue is waiting for its Next. Finish or stop it first."
+L["Click again: the game runs the change on this click."] = "Click again: the game runs the change on this click."
+L["%s declared an absence: never demoted or removed while it runs."] = "%s declared an absence: never demoted or removed while it runs."

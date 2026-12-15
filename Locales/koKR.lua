@@ -5458,3 +5458,8 @@ L["Lower Blackrock Spire"] = "검은바위 첨탑 하층"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "검은바위 첨탑 상층"
 L["UBRS"] = "UBRS"
+
+-- UI/RankButtons.lua: the one Next button lent to a row (ADR-0068)
+L["A bulk queue is waiting for its Next. Finish or stop it first."] = "일괄 작업 대기열이 '다음'을 기다리고 있습니다. 먼저 끝내거나 중지하세요."
+L["Click again: the game runs the change on this click."] = "한 번 더 클릭하세요: 이 클릭으로 게임이 변경을 실행합니다."
+L["%s declared an absence: never demoted or removed while it runs."] = "%s님이 부재를 신고했습니다: 부재 중에는 강등하거나 추방하지 않습니다."

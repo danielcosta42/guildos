@@ -693,8 +693,9 @@ Removed: `Compat.NewTimer`.
 
 | Function | Description |
 |---|---|
-| `RankButtons:Attach(face, action, onConfirm)` | Makes a row's button a one-click promote/demote/remove: a secure twin (SecureActionButtonTemplate, styled as the face) lies over it out of combat; a removal's first click shows the secure Confirm for 6 s; without the secure path the face queues in Bulk actions |
-| `RankButtons:Set(face, m)` / `:Confirming(face)` | On each fill: the member's line set again (rows are reused), never in combat (the face disabled with the reason); whether a removal waits for its Confirm |
+| `RankButtons:Attach(face, action, onConfirm)` | Makes a row's button a one-click promote/demote/remove: the ONE secure Next (`BulkNext.Lend`) is lent over it as the pointer comes on, never while a queue holds it; a removal's first click lends it as Confirm at the face's right for 6 s; without the secure path the face queues in Bulk actions |
+| `RankButtons:Set(face, m)` / `:Confirming(face)` / `:Holder()` | On each fill: a reused row gives the button back; in combat or while a queue waits, the face is disabled with the reason; whether a removal waits for its Confirm; which face holds the button |
+| `BulkNext.Lend(f, owner)` / `.Owner()` | UI/BulkPanel.lua: lends the one secure Next to a row with its own click (`arm(down)`, `after(down)`), out of combat and only when no queue holds it; `Release(f)` gives it back with the queue's look |
 
 ## AltDeparture.lua — GuildOS.AltDeparture (somebody with alts removed or gone, #426; ADR-0041)
 

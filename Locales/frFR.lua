@@ -5578,3 +5578,8 @@ L["Lower Blackrock Spire"] = "Pic Rochenoire inférieur"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Pic Rochenoire supérieur"
 L["UBRS"] = "UBRS"
+
+-- UI/RankButtons.lua: the one Next button lent to a row (ADR-0068)
+L["A bulk queue is waiting for its Next. Finish or stop it first."] = "Une file en masse attend son « Suivant ». Terminez-la ou arrêtez-la d’abord."
+L["Click again: the game runs the change on this click."] = "Cliquez encore : le jeu applique le changement à ce clic."
+L["%s declared an absence: never demoted or removed while it runs."] = "%s a déclaré une absence : jamais rétrogradé ni retiré tant qu’elle dure."

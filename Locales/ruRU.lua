@@ -5458,3 +5458,8 @@ L["Lower Blackrock Spire"] = "Нижний Черноверх"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Верхний Черноверх"
 L["UBRS"] = "UBRS"
+
+-- UI/RankButtons.lua: the one Next button lent to a row (ADR-0068)
+L["A bulk queue is waiting for its Next. Finish or stop it first."] = "Массовая очередь ждёт «Далее». Сначала завершите или остановите её."
+L["Click again: the game runs the change on this click."] = "Нажмите ещё раз: игра выполнит изменение этим нажатием."
+L["%s declared an absence: never demoted or removed while it runs."] = "%s сообщил об отсутствии: пока оно действует, его не понижают и не исключают."

@@ -228,64 +228,132 @@ check(#queued == 1 and queued[1].action == "promote" and GM:RowStatus("Blocked")
 check(not GM:RowSecure("promote"), "and the rows queue from then on (the old path)")
 GuildOS.State.rankRows.typed = nil
 
--- ── The button: secure over the face, out of combat only ────────────────
+-- ── The button: the ONE secure Next, lent over the face (ADR-0038, #584) ─
+-- Bulk actions' Next (UI/BulkPanel.lua) is the only secure button that runs a rank line. A row borrows it over its
+-- own button as the pointer comes on; a queue (Bulk or a preset) is never interrupted.
 local UIstub = {}
-function UIstub:CreateButton(parent, text, _, _, _, template)
+function UIstub:CreateButton(parent, text, _, _, name, template)
   local b = newFrame(parent)
   b.label = newFrame(b)
   b.label.text = text
-  b.template = template
+  b.template, b.name, b.variant = template, name, "primary"
+  b.hooks = {}
+  function b:HookScript(k, fn) self.hooks[k] = fn end
+  function b:SetAllPoints(f) self.over = f end
+  function b:ClearAllPoints() self.over = nil end
+  function b:SetSize(w, h) self.w, self.h = w, h end
+  function b:RegisterForClicks() end
   return b
 end
 function UIstub:SetButtonVariant(b, v) b.variant = v return b end
 function UIstub:SetDisabledReason(b, r) b.reason = r end
 GuildOS.UI = UIstub
+GuildOS.Dialogs = GuildOS.Dialogs or {}
+dofile(ADDON .. "/UI/BulkPanel.lua")
+local BN = GuildOS.BulkNext
+local next1 = BN.Button()
+check(next1 and next1.name == "GuildOSBulkNext" and next1.template == "SecureActionButtonTemplate", "the one secure Next exists")
 dofile(ADDON .. "/UI/RankButtons.lua")
 local RB = GuildOS.RankButtons
+local made = 0
+for _, f in ipairs(frames) do if f.template == "SecureActionButtonTemplate" then made = made + 1 end end
 roster = { { "Tester", 1 }, { "Rowmate", 3 }, { "Reused", 4 } }
 local row = newFrame()
 local face = UIstub:CreateButton(row, "Promote")
-face.variant = "primary"
+face.template = nil
+function face:HookScript(k, fn) self.hooks[k] = fn end
 RB:Attach(face, "promote")
 RB:Set(face, { fullName = "Rowmate", key = "r", rankIndex = 3, name = "Rowmate" })
-local sec = face.__rank.secure
-check(sec and sec.template == "SecureActionButtonTemplate" and sec.variant == "primary", "a secure button styled as the face")
-check(sec.shown and sec.parent == row and face.alpha == 0, "laid over the face on its row")
-check(sec.attrs.type == "macro" and sec.attrs.macrotext == "/gpromote Rowmate", "its line set as the row is drawn")
+check(BN.Borrowed() == nil and face.alpha == 1, "nothing lent before the pointer comes")
+face.hooks.OnEnter(face)
+check(BN.Borrowed() == face and BN.Owner() and RB:Holder() == face, "the pointer on the face: the one Next is lent to it")
+check(next1.parent == row and next1.over == face and next1.shown and face.alpha == 0, "laid over the face on its row")
+check(next1.label.text == "Promote", "with the face's own word")
+local secure = 0
+for _, f in ipairs(frames) do if f.template == "SecureActionButtonTemplate" then secure = secure + 1 end end
+check(secure == made, "no second secure button: the row and the queue share one")
+next1.scripts.PreClick(next1, "LeftButton", false)
+check(next1.attrs.macrotext == "/gpromote Rowmate", "one click: the game's /gpromote for that member, checked now")
+next1.scripts.PostClick(next1, "LeftButton", false)
+check(next1.attrs.macrotext == "" and GM:RowStatus("Rowmate") == "sent", "then cleared, and the row reads sent")
+check(BN.Borrowed() == nil and face.alpha == 1 and next1.variant == "primary", "and the button goes back to the queue's look")
+check(GM:ArmRow("promote", "Rowmate", 3, false) == nil, "one press, one change: a second click before the roster answers runs nothing")
+-- A reused row: the loan follows the member, never a stale line.
+face.hooks.OnEnter(face)
 RB:Set(face, { fullName = "Reused", key = "u", rankIndex = 4, name = "Reused" })
-check(sec.attrs.macrotext == "/gpromote Reused", "a reused row gets its new member's line")
-sec.scripts.PreClick(sec, "LeftButton", false)
-check(sec.attrs.macrotext == "/gpromote Reused", "the click sets the checked line before the game runs it")
-sec.scripts.PostClick(sec, "LeftButton", false)
-check(sec.attrs.macrotext == "" and GM:RowStatus("Reused") == "sent", "then clears it, and the row reads sent")
--- Combat: off the row, the face disabled with why; nothing set while locked; back after the fight.
+check(BN.Borrowed() == nil, "a row reused for another member gives the button back")
+face.hooks.OnEnter(face)
+next1.scripts.PreClick(next1, "LeftButton", false)
+check(next1.attrs.macrotext == "/gpromote Reused", "and lends it again for the new member")
+next1.scripts.PostClick(next1, "LeftButton", false)
+-- The pointer leaves without a click: the loan ends.
+roster = { { "Tester", 1 }, { "Third", 3 } }
+RB:Set(face, { fullName = "Third", key = "t", rankIndex = 3, name = "Third" })
+face.hooks.OnEnter(face)
+check(BN.Borrowed() == face, "lent")
+next1.hooks.OnLeave(next1)
+check(BN.Borrowed() == nil and face.alpha == 1, "the pointer leaves: given back")
+-- A queue holds the button: the rows never take it, and say why.
+local keepBusy = BA.Busy
+BA.Busy = function() return true end
+RB:Set(face, { fullName = "Third", key = "t", rankIndex = 3, name = "Third" })
+face.hooks.OnEnter(face)
+check(BN.Borrowed() == nil and not face.enabled and face.reason and face.reason:find("bulk queue", 1, true),
+      "a queue waits for its Next: the row does not take it, and its tooltip says why")
+BA.Busy = keepBusy
+local pslot = newFrame()
+BN.Borrow(pslot)
+RB:Set(face, { fullName = "Third", key = "t", rankIndex = 3, name = "Third" })
+face.hooks.OnEnter(face)
+check(BN.Borrowed() == pslot and not BN.Owner(), "a preset's runner keeps the button: the same one, never two")
+BN.Release(pslot)
+RB:Set(face, { fullName = "Third", key = "t", rankIndex = 3, name = "Third" })
+check(face.enabled and rawget(face, "reason") == nil, "the queue done: the row's button is back")
+-- Combat: the loan ends before the lockdown, the face says why; nothing is set while locked; back after the fight.
+face.hooks.OnEnter(face)
+local bulkCombat
+for _, f in ipairs(frames) do if f.events.PLAYER_REGEN_DISABLED and f ~= RB._combat then bulkCombat = f end end
+bulkCombat.scripts.OnEvent(bulkCombat, "PLAYER_REGEN_DISABLED")
 RB._combat.scripts.OnEvent(RB._combat, "PLAYER_REGEN_DISABLED")
 combat = true
-check(not sec.shown and sec.parent == UIParent and not face.enabled and face.alpha == 1, "combat: the secure button leaves the row")
+check(BN.Borrowed() == nil and not next1.shown and not face.enabled and face.alpha == 1, "combat: the loan ends, the face is off")
 check(face.reason and face.reason:find("combat", 1, true), "the face says why in its tooltip")
-local before = sec.attrs.macrotext
-RB:Set(face, { fullName = "Rowmate", key = "r", rankIndex = 3, name = "Rowmate" })
-check(sec.attrs.macrotext == before and not sec.shown, "a refresh in combat touches no secure attribute")
+face.hooks.OnEnter(face)
+check(BN.Borrowed() == nil, "nothing lent while the fight lasts")
 combat = false
 RB._combat.scripts.OnEvent(RB._combat, "PLAYER_REGEN_ENABLED")
-check(sec.shown and face.enabled and sec.attrs.macrotext == "/gpromote Rowmate", "after the fight: back, with the row's line")
--- A removal asks first: the face's click shows the secure Confirm; the line runs only from that.
+check(face.enabled, "after the fight: the face is back")
+-- A removal asks first: the face's click lends the button as Confirm at its right; the line runs only from that.
+roster = { { "Tester", 1 }, { "Leaver", 3 } }
 local kface = UIstub:CreateButton(row, "Remove")
+kface.template = nil
 local asked
 RB:Attach(kface, "remove", function(on) asked = on end)
-RB:Set(kface, { fullName = "Rowmate", key = "r", rankIndex = 3, name = "Rowmate" })
-check(kface.__rank.secure == nil, "a removal shows no secure button before its confirmation")
+RB:Set(kface, { fullName = "Leaver", key = "l", rankIndex = 3, name = "Leaver" })
+check(kface.hooks.OnEnter == nil, "a removal never takes the button on hover")
 kface.scripts.OnClick(kface)
-local ksec = kface.__rank.secure
-check(asked == true and ksec and ksec.shown and ksec.label.text == "Confirm" and ksec.variant == "danger"
-      and ksec.attrs.macrotext == "/gremove Rowmate", "the first click asks: Confirm runs the game's /gremove")
+check(asked == true and BN.Borrowed() == kface and next1.label.text == "Confirm" and next1.variant == "danger"
+      and rawget(next1, "over") == nil and kface.alpha == 1, "the first click asks: Confirm, at the face's right")
+next1.scripts.PreClick(next1, "LeftButton", false)
+check(next1.attrs.macrotext == "/gremove Leaver", "Confirm runs the game's /gremove")
+next1.scripts.PostClick(next1, "LeftButton", false)
+check(BN.Borrowed() == nil, "and gives the button back")
+roster = { { "Tester", 1 }, { "Later", 3 } }
+RB:Set(kface, { fullName = "Later", key = "la", rankIndex = 3, name = "Later" })
+kface.scripts.OnClick(kface)
 runTimers()
-check(asked == false and not ksec.shown and ksec.attrs.macrotext == "", "unanswered, the confirmation lapses")
+check(asked == false and BN.Borrowed() == nil, "unanswered, the confirmation lapses")
+-- An absence (guildos-web#1400): never demoted or removed while it runs; promotion still allowed.
+GuildOS.Absences = { IsAway = function(_, k) return k == GuildOS:KeyOfRosterName("Later") end }
+check(GM:ArmRow("remove", "Later", 3, false) == nil and said("declared an absence"), "an absent member is never removed")
+check(GM:ArmRow("promote", "Later", 3, false) == "/gpromote Later", "but may still be promoted")
+GuildOS.Absences = nil
 -- Where the client cannot run the line, the face queues the member in Bulk actions as before.
 GuildOS.State.rankRows.typed = true
 queued = {}
-RB:Set(face, { fullName = "Rowmate", key = "r", rankIndex = 3, name = "Rowmate" })
-check(not sec.shown and face.alpha == 1, "no secure button where the row cannot run the line")
+RB:Set(face, { fullName = "Later", key = "la", rankIndex = 3, name = "Later" })
+face.hooks.OnEnter(face)
+check(BN.Borrowed() == nil, "no loan where the row cannot run the line")
 face.scripts.OnClick(face)
 check(#queued == 1 and queued[1].action == "promote", "the face's click queues the member (the old path)")
 GuildOS.State.rankRows.typed = nil

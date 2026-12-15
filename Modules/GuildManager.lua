@@ -257,6 +257,9 @@ function GuildManager.RowCheck(action, m, wantRank, ctx, allowed, pending)
     if not allowed then return nil, "permission" end
     if not m then return nil, "member" end
     if pending then return nil, "sent" end
+    -- A member who declared an absence (guildos-web#1400, Modules/Absences.lua once it ships) is never demoted or
+    -- removed while it runs; a promotion is still allowed.
+    if m.away and action ~= "promote" then return nil, "away" end
     if wantRank ~= nil and m.rankIndex ~= wantRank then return nil, "rank" end
     local BA = GuildOS.BulkActions
     if not (BA and BA.Eligible(m, action, ctx)) then
@@ -275,8 +278,10 @@ function GuildManager:_LiveMember(fullName)
         if name == fullName then
             local key = GuildOS:KeyOfRosterName(name)
             local MM = GuildOS.MemberMarks
+            local A = GuildOS.Absences
             return { fullName = name, name = name:match("^([^-]+)") or name, key = key, rankIndex = rankIndex,
-                     safe = (MM and MM:IsSafe(key, note, onote)) or nil }
+                     safe = (MM and MM:IsSafe(key, note, onote)) or nil,
+                     away = (A and A.IsAway and key and A:IsAway(key)) or nil }
         end
     end
     return nil
@@ -295,6 +300,7 @@ local function rowWhy(why, who)
     if why == "permission" then return L["Your guild rank may not do this."] end
     if why == "member" then return string.format(L["%s is not in the guild roster."], who) end
     if why == "safe" then return string.format(L["%s is on the safe list: never in a bulk removal or demotion."], who) end
+    if why == "away" then return string.format(L["%s declared an absence: never demoted or removed while it runs."], who) end
     if why == "one" then return string.format(L["Your guild rank may not do this to %s."], who) end
     if why == "rank" then return who .. ": " .. L["rank changed"] end
     if why == "sent" then return who .. ": " .. L["sent"] end

@@ -5458,3 +5458,8 @@ L["Lower Blackrock Spire"] = "黑石塔下層"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "黑石塔上層"
 L["UBRS"] = "UBRS"
+
+-- UI/RankButtons.lua: the one Next button lent to a row (ADR-0068)
+L["A bulk queue is waiting for its Next. Finish or stop it first."] = "批量佇列正在等待「下一個」。請先完成或停止它。"
+L["Click again: the game runs the change on this click."] = "再點一次：遊戲會在這次點擊時執行變更。"
+L["%s declared an absence: never demoted or removed while it runs."] = "%s 已申報缺席：缺席期間不會被降級或移除。"
