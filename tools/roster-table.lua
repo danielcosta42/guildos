@@ -281,13 +281,15 @@ end
 -- An officer's default also shows Guild OS, after the race (#449); a member's is the old eight.
 local DEFAULT = "name,level,class,avgIlvl,race,version,lastSeen,professions,zone"
 check(headers() == DEFAULT, "an officer's default header is the old eight and GuildOS: " .. headers())
-check(table.concat(GuildOS.RosterColumns:Visible(function() return true end), ",") == DEFAULT:gsub("^name,", ""),
+-- Absence (guildos-web#1400) sits after the last seen in the stored default; this harness does not load
+-- Modules/Absences.lua, so the header above does not offer it.
+check(table.concat(GuildOS.RosterColumns:Visible(function() return true end), ",") == DEFAULT:gsub("^name,", ""):gsub("lastSeen,", "lastSeen,away,"),
   "the officer's default is the stored choice's default")
 do
   local isOfficer = GuildOS.IsOfficer
   function GuildOS:IsOfficer() return false end
-  check(table.concat(GuildOS.RosterColumns:Visible(function() return true end), ",") == "level,class,avgIlvl,race,lastSeen,professions,zone",
-    "a member's default is the old eight, without GuildOS")
+  check(table.concat(GuildOS.RosterColumns:Visible(function() return true end), ",") == "level,class,avgIlvl,race,lastSeen,away,professions,zone",
+    "a member's default is the old eight and the absence, without GuildOS")
   GuildOS.IsOfficer = isOfficer
 end
 check(not rowOf("Ana").textCells.note:IsShown(), "and no note cell is drawn")

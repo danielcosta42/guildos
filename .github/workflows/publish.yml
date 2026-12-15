@@ -16,6 +16,22 @@ jobs:
           # cannot push with it. This is the job that also holds the store keys.
           persist-credentials: false
 
+      - name: Stamp the beta version
+        # A vX.Y.Z-beta.N goes to the stores' beta channel (issue #600; the packager marks a tag with
+        # "beta" in it as a beta file). Its TOC and GuildOS.VERSION carry the beta's version, as in
+        # beta.yml, and its notes are what changed since the last stable release, not that release's.
+        if: contains(github.ref_name, '-beta.')
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          grep -qE '^## Interface: [0-9]+, 16001(, [0-9]+)*$' GuildOS.toc
+          sed -i "s/^## Version: .*/## Version: ${VERSION}/" GuildOS.toc
+          sed -i -E "s/^(GuildOS\.VERSION[[:space:]]*=[[:space:]]*)\"[^\"]*\"/\1\"${VERSION}\"/" Core/Config.lua
+          LATEST=$(git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
+          python3 tools/changelog_entry.py "$VERSION" "$LATEST" > RELEASE_NOTES.md
+          grep -E '^## (Interface|Version):' GuildOS.toc
+          grep -E '^GuildOS\.VERSION' Core/Config.lua
+          cat RELEASE_NOTES.md
+
       - name: Package and publish to CurseForge & Wago
         # Pinned to a commit, like beta.yml: this is the job that holds the store keys,
         # and a moving tag would hand them to whatever that tag points at tomorrow.
