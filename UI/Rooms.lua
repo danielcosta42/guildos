@@ -91,7 +91,9 @@ UI.ROOMS = {
     } },
     -- Twenty entries: a side bar in groups instead of the row (`side`, UI/Window.lua). Members is the care of the
     -- members, Maintenance the rare clean-up (#599).
-    { id = "officers", label = L["Officers' Room"], officer = true, side = true, entries = {
+    -- `folded`: the groups that start folded in its side bar, the rare clean-up work (#599).
+    { id = "officers", label = L["Officers' Room"], officer = true, side = true,
+      folded = { [L["Maintenance"]] = true, [L["Guild"]] = true }, entries = {
         -- The site's and the game's join requests (Invite, Whisper, Decline), the minimap menu's (#599).
         { id = "requests",   label = L["Join requests"],    feature = "recruitment", group = L["Recruitment"], officer = true,
           count = "joinrequests",   -- Agora:OfficerCounts' by.joinrequests, read by UI/Window.lua's countOf (R3)
@@ -305,6 +307,16 @@ function UI:RoomOf(id, sub)
     hit = hit or found[1]
     if not hit then return nil end
     return hit[1], hit[2]
+end
+
+-- Whether a side room's group starts folded: as the player left it (the window's saved `sideFolded`), else as the
+-- room says (`folded`).
+function UI:SideFolded(roomId, group)
+    local g = GuildOS.GetSetting and GuildOS:GetSetting("window")
+    local mine = type(g) == "table" and type(g.sideFolded) == "table" and g.sideFolded[roomId]
+    if type(mine) == "table" and mine[group] ~= nil then return mine[group] and true or false end
+    local r = room(roomId)
+    return (r and r.folded and r.folded[group]) and true or false
 end
 
 -- The entry a room opens on: the one saved for it when it may still open, else its first screen. Never an

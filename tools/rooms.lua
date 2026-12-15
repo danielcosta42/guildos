@@ -194,6 +194,8 @@ check(heads("officers") == "Recruitment,Members,Maintenance,Moderation,Guild",
   "the Officers' Room: Recruitment, Members, Maintenance, Moderation, Guild: " .. heads("officers"))
 check(inGroup("officers", "Members") == "suggest,ranks,inactive,remind,marks", "Members: the care of the members")
 check(inGroup("officers", "Maintenance") == "bulk,presets,audit,former", "Maintenance: the rare clean-up")
+check(UI:SideFolded("officers", "Maintenance") and UI:SideFolded("officers", "Guild") and not UI:SideFolded("officers", "Members")
+  and not UI:SideFolded("workshop", "Bank"), "Maintenance and Guild start folded, the rest open")
 
 -- ── 8. An entry switched off stays, dimmed (ui-ux-pro-max empty-nav-state, #599) ─────────────────
 do

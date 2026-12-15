@@ -1133,10 +1133,52 @@ do
   f:RefreshTitle()
   check(not door.count.shown, "and none once there is nothing")
 end
+-- The side bar at the default size (#599): 24px rows, every group's heading, Maintenance and Guild folded by
+-- default, never the row of pills.
+do
+  local g = GuildOS:GetSetting("window")
+  g.sideFolded = nil
+  f:LayoutTabs()
+  local short, open, heads = 0, {}, {}
+  for _, b in ipairs(f.sideBtns) do
+    if b.shown then open[#open + 1] = b.entry.id; if (b.h or 0) < 24 then short = short + 1 end end
+  end
+  for _, h in ipairs(f.sideHeads) do if h.shown then heads[#heads + 1] = h.group .. (h.folded and "+" or "") end end
+  check(f.sideNav.shown and not f.entryRow.shown, "the Officers' Room fits the default 620px window as a side bar")
+  check(short == 0, "no side bar row is under 24px")
+  check(table.concat(heads, ",") == "Recruitment,Members,Maintenance+,Moderation,Guild+",
+    "every heading, Maintenance and Guild folded by default: " .. table.concat(heads, ","))
+  check(not table.concat(open, ","):find("bulk", 1, true) and table.concat(open, ","):find("alerts", 1, true),
+    "a folded group's entries are not drawn, an open one's are")
+  -- A click on a heading opens its group, remembered per room; the open entry's group never folds.
+  local maint
+  for _, h in ipairs(f.sideHeads) do if h.shown and h.group == "Maintenance" then maint = h end end
+  fire(maint, "OnClick")
+  local bulk
+  for _, b in ipairs(f.sideBtns) do if b.shown and b.entry.id == "bulk" then bulk = b end end
+  check(bulk ~= nil and g.sideFolded.officers.Maintenance == false, "a click opens Maintenance and the window remembers it")
+  fire(maint, "OnClick")
+  check(g.sideFolded.officers.Maintenance == true, "another folds it again")
+  slash("open management former")
+  local former
+  for _, b in ipairs(f.sideBtns) do if b.shown and b.entry.id == "former" then former = b end end
+  check(former and former.isActive, "opening a folded group's entry opens its group")
+  slash("open management inactive")
+  g.sideFolded = nil
+  f:LayoutTabs()
+end
 resize(f, 700, 620)
 check(not f.sideNav.shown and f.entryRow.shown, "narrow, the side bar folds into the row: the content keeps its width")
+-- A window too short for every row folds the other groups first (#599): the open one stays, the side bar too.
 resize(f, 1000, 380)
-check(not f.sideNav.shown and f.entryRow.shown, "and so it does in a window too short for every row")
+do
+  local open = {}
+  for _, b in ipairs(f.sideBtns) do if b.shown then open[#open + 1] = b.entry.id end end
+  check(f.sideNav.shown and table.concat(open, ",") == "suggest,ranks,inactive,remind,marks",
+    "a short window keeps the side bar, the open entry's group open and the others folded: " .. table.concat(open, ","))
+end
+resize(f, 1000, 290)
+check(not f.sideNav.shown and f.entryRow.shown, "and too short even for that, it folds into the row")
 resize(f, 1000, 620)
 check(f.sideNav.shown, "with room again, the side bar comes back")
 -- A sub-tab the screen opens itself (a button inside it) is the entry the room marks and remembers.

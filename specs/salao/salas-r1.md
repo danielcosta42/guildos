@@ -22,8 +22,14 @@ and the bank in one row; the Officers' Room's Members group held nine entries of
   Settings › Data and support).
 - **Groups in the long rooms** (C): the Workshop has a side bar, Crafts (crafts, realm) and Bank (inventory,
   tabs, ledger, needs, requests, cleanup). The Officers' Room: Members (suggest, ranks, inactive, remind, marks)
-  and Maintenance (bulk, presets, audit, former). The side bar's rows (20px) and headings (16px) fit the
-  default 620px window with the Officers' Room's twenty entries and five headings.
+  and Maintenance (bulk, presets, audit, former).
+- **Folding groups** (progressive disclosure): a side bar's heading is a button with a +/− that folds or opens
+  its group, remembered per room in the window's saved state (`sideFolded`). By default the Officers' Room's
+  Maintenance and Guild start folded (`folded` in `UI.ROOMS`). A folded heading shows the sum of its entries'
+  counts. The open entry's group is always open; a window too short for the rest folds the other groups from
+  the last, for that layout only, before giving up the side bar. Rows are 24px (WCAG 2.2 target size) and
+  headings 20px: the Officers' Room's default (14 open rows, 5 headings) needs 476px of the 516px the default
+  620px window leaves.
 - **Switched-off entries stay, dimmed** (ui-ux-pro-max `empty-nav-state`): an entry whose module is off in
   Settings › Modules is drawn at 45% with a tooltip "X is off. Turn it on in Settings › Modules."; a click says
   so and opens Settings › Modules. Entries hidden by rank, by the client or by an absent module (`cond`) stay
@@ -33,7 +39,3 @@ and the bank in one row; the Officers' Room's Members group held nine entries of
 `tools/rooms.lua` (every minimap menu function has a room entry, Groups room, headings, actions, dimmed
 entries), `tools/groups-panel.lua`, `tools/window-shell.lua`, `tools/roster-table.lua`, `tools/search-strip.lua`,
 `tools/onboarding.lua`, `tools/locales.lua`.
-
-## 4. Known exception
-ui-ux-pro-max `web-target-size` asks for 24px targets; the side bar's rows are 20px (19 before) so the
-Officers' Room fits the default window. A mouse UI in the game, like the default UI's own lists.
