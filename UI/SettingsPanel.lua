@@ -931,7 +931,7 @@ PAGES.chat = function(F, isOfficer)
             { L["Recent mentions"], function() GuildOS.Mentions:PrintLog() end },
             { L["Clear watch-words"], function()
                 GuildOS.Dialogs["GUILDOS_CLEAR_WORDS"] = GuildOS.Dialogs["GUILDOS_CLEAR_WORDS"] or {
-                    text = L["Clear every watch-word?"], button1 = L["Clear watch-words"], button2 = L["Cancel"],
+                    text = L["Clear every watch-word?"], button1 = L["Clear watch-words"], button2 = L["Cancel"], danger = true, irreversible = true,
                     OnAccept = function(self)
                         GuildOS.Mentions:HandleCommand({ "clearwords" })
                         if self and self.data and self.data.after then self.data.after() end

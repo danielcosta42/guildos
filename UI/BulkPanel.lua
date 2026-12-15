@@ -33,7 +33,15 @@ local NEXT_W = 220         -- the Next button
 
 GuildOS.Dialogs["GUILDOS_BULK_REMOVE"] = {
     text = "%s",
-    button1 = L["Start"],
+    -- The verb and how many (issue #596); a removal is the danger one.
+    button1 = function(data)
+        local n = data and data.shown and #data.shown or 0
+        local act = data and data.action or "remove"
+        return string.format((act == "promote" and L["Promote %d"]) or (act == "demote" and L["Demote %d"])
+            or L["Remove %d"], n)
+    end,
+    danger = function(data) return (data and data.action or "remove") == "remove" end,
+    irreversible = function(data) return (data and data.action or "remove") == "remove" end,
     button2 = L["Cancel"],
     -- Exactly the members the dialog listed, each still checked again before their click. Every action of the
     -- panel asks first, with who (ADR-0066): only that confirmed queue takes several a press on WoW: Forever.

@@ -5585,6 +5585,14 @@ L["Lower Blackrock Spire"] = "Untere Schwarzfelsspitze"
 L["LBRS"] = "UBS"
 L["Upper Blackrock Spire"] = "Obere Schwarzfelsspitze"
 L["UBRS"] = "OBS"
+-- Safe dialogs (issue #596)
+L["This cannot be undone."] = "Das lässt sich nicht rückgängig machen."
+L["Promote %d"] = "%d befördern"
+L["Demote %d"] = "%d degradieren"
+L["Remove %d"] = "%d entfernen"
+L["Merge %d"] = "%d zusammenführen"
+L["Merge %d duplicate raid session(s)? Each joins the session it repeats, and this cannot be undone."] = "%d doppelte Schlachtzugssitzung(en) zusammenführen? Jede geht in der Sitzung auf, die sie wiederholt. Das lässt sich nicht rückgängig machen."
+L["Zero this session's performance counters? What they measured so far is lost."] = "Die Leistungszähler dieser Sitzung nullen? Was sie bisher gemessen haben, geht verloren."
 
 -- Alliance chat: the guild's name on allied /g lines (#589)
 L["Guild name on allied /g: full name"] = "Gildenname in verbündetem /g: voller Name"

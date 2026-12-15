@@ -2208,7 +2208,7 @@ function GuildOS:AskDeleteGuildDB(key, after)
     if self:IsProtectedGuildDB(key) or not GuildOS.IsGuildDBKey(key, GuildOSDB and GuildOSDB[key]) then return false end
     GuildOS.Dialogs["GUILDOS_DELETE_GUILD_DB"] = GuildOS.Dialogs["GUILDOS_DELETE_GUILD_DB"] or {
         text = L["Delete every GuildOS record of %s on this account? This cannot be undone."],
-        button1 = L["Delete"], button2 = L["Cancel"],
+        button1 = L["Delete"], button2 = L["Cancel"], danger = true,
         OnAccept = function(dialog)
             local d = dialog and dialog.data
             if d and GuildOS:DeleteGuildDB(d.key) then

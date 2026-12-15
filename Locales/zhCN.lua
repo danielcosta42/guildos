@@ -5465,6 +5465,14 @@ L["Lower Blackrock Spire"] = "黑石塔下层"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "黑石塔上层"
 L["UBRS"] = "UBRS"
+-- Safe dialogs (issue #596)
+L["This cannot be undone."] = "此操作无法撤销。"
+L["Promote %d"] = "晋升 %d 人"
+L["Demote %d"] = "降级 %d 人"
+L["Remove %d"] = "移除 %d 人"
+L["Merge %d"] = "合并 %d 个"
+L["Merge %d duplicate raid session(s)? Each joins the session it repeats, and this cannot be undone."] = "合并 %d 个重复的团队副本记录？每个都会并入它重复的那个记录，且无法撤销。"
+L["Zero this session's performance counters? What they measured so far is lost."] = "清零本次会话的性能计数器？目前为止的测量结果将丢失。"
 
 -- Alliance chat: the guild's name on allied /g lines (#589)
 L["Guild name on allied /g: full name"] = "盟友 /g 中的公会名：全称"

@@ -3451,6 +3451,14 @@ L["Lower Blackrock Spire"] = "Lower Blackrock Spire"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Upper Blackrock Spire"
 L["UBRS"] = "UBRS"
+-- Safe dialogs (issue #596)
+L["This cannot be undone."] = "This cannot be undone."
+L["Promote %d"] = "Promote %d"
+L["Demote %d"] = "Demote %d"
+L["Remove %d"] = "Remove %d"
+L["Merge %d"] = "Merge %d"
+L["Merge %d duplicate raid session(s)? Each joins the session it repeats, and this cannot be undone."] = "Merge %d duplicate raid session(s)? Each joins the session it repeats, and this cannot be undone."
+L["Zero this session's performance counters? What they measured so far is lost."] = "Zero this session's performance counters? What they measured so far is lost."
 
 -- Alliance chat: the guild's name on allied /g lines (#589)
 L["Guild name on allied /g: full name"] = "Guild name on allied /g: full name"

@@ -5650,6 +5650,14 @@ L["Lower Blackrock Spire"] = "Pico da Rocha Negra Inferior"
 L["LBRS"] = "LBRS"
 L["Upper Blackrock Spire"] = "Pico da Rocha Negra Superior"
 L["UBRS"] = "UBRS"
+-- Safe dialogs (issue #596)
+L["This cannot be undone."] = "Não dá para desfazer."
+L["Promote %d"] = "Promover %d"
+L["Demote %d"] = "Rebaixar %d"
+L["Remove %d"] = "Remover %d"
+L["Merge %d"] = "Juntar %d"
+L["Merge %d duplicate raid session(s)? Each joins the session it repeats, and this cannot be undone."] = "Sessões de raide repetidas: %d. Juntar cada uma à sessão que ela repete? Não dá para desfazer."
+L["Zero this session's performance counters? What they measured so far is lost."] = "Zerar os contadores de desempenho desta sessão? O que mediram até agora se perde."
 
 -- Alliance chat: the guild's name on allied /g lines (#589)
 L["Guild name on allied /g: full name"] = "Nome da guilda no /g aliado: completo"
