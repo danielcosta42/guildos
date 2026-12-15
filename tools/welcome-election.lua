@@ -92,8 +92,9 @@ dofile(ADDON .. "/Modules/RecruitmentSystem.lua")
 local CS, SS, R = GuildOS.CommSystem, GuildOS.SyncService, GuildOS.Recruitment
 CS.pendingMessages = {}
 GuildOS.Print = function() end
-function GuildOS:ShowWhenClear() end
-R.ShowWelcomePopup = function() end
+function GuildOS:ShowWhenClear(_, fn) fn() end
+-- The popup on screen: the claim goes out then (and only then), as in game.
+R.ShowWelcomePopup = function(self) if self._pendingWelcomes and #self._pendingWelcomes > 0 then self:_ClaimShown(self._pendingWelcomes) end end
 
 -- ── The clients ─────────────────────────────────────────────────────────
 -- Each: the character (the roster's spelling: "First Surname" where the game has surnames), whether its welcome
@@ -101,7 +102,8 @@ R.ShowWelcomePopup = function() end
 local clients = {}
 local welcomes = {}   -- { from, text, at }
 local SESSION = { "_welcomedRecently", "_welcomeIntents", "_pendingWelcomes", "_drawnWelcome", "_drawnBack", "_usedBack",
-                  "_welcomePublishSoon", "_lastWelcomeDelay", "_joinWatch", "_welcomeDone", "_claimsHeard" }
+                  "_welcomePublishSoon", "_lastWelcomeDelay", "_joinWatch", "_welcomeDone", "_claimsHeard",
+                  "_claimSent", "_claimBy", "_welcomedBy", "_saidStoodDown", "_skips" }
 function UnitFullName()
   local first, surname = cur.name:match("^(%S+) (%S+)$")
   if first then return first, surname end
@@ -216,11 +218,14 @@ local function joins(who, readDelay)
   end
 end
 -- The officers who wait for a click press it (some time later).
+-- Each one half a second after the one before (people, not one instant): the first one's welcome reaches the others,
+-- whose popups close, before they would press.
 local function clicks()
   for _, c in ipairs(clients) do
     if c.click and c.online and not c.old then
       use(c)
       if R._pendingWelcomes and #R._pendingWelcomes > 0 then R:SendPendingWelcome() end
+      run(T + 0.5)
     end
   end
 end
@@ -320,7 +325,7 @@ check(#welcomesFor("Ugo Seis") == 1, "the lower name keeps it: one welcome (" ..
 
 -- ── 5b. A plain member sorts before every officer; two click officers (Daniel's report) ──
 -- The welcome switch is the guild's, on for members too: a member's client is never in the election. Two officers
--- on WoW: Forever who both queued the popup: the claim heard takes it off the other one's queue.
+-- on WoW: Forever both get the popup (Scoob's report); the first welcome sent closes the other's.
 local function pendingFor(who)
   local n = 0
   for _, c in ipairs(clients) do
@@ -351,12 +356,11 @@ ROSTER = { { name = "Ana Lima", rank = 1, online = false }, { name = "Bruno", ra
 use(bruno); R:OnJoinWelcome("Rui Oito")
 ROSTER = savedRoster
 run(440)
-check(pendingFor("Rui Oito") == 1, "two officers who both queued it: one popup left (" .. pendingFor("Rui Oito") .. ")")
-use(bruno)
-check(#(R._pendingWelcomes or {}) == 0, "and it is the one who sorts first who keeps it")
+check(pendingFor("Rui Oito") == 2, "two click officers: both have the popup now (" .. pendingFor("Rui Oito") .. ")")
 clicks()
 bruno.click = nil
-check(#welcomesFor("Rui Oito") == 1, "one welcome")
+check(#welcomesFor("Rui Oito") == 1, "one welcome: the first one sent closes the other's popup")
+check(pendingFor("Rui Oito") == 0, "and no popup is left")
 member.online = false
 
 -- ── 6. The welcome is the guild's: shared, newest wins, the first run ───
@@ -415,7 +419,8 @@ local function hasPending(c, who)
 end
 check(R.RosterAway(1) and R.RosterAway(2) and R.RosterAway("<AFK>") and not R.RosterAway(0) and not R.RosterAway(nil),
   "the roster's away statuses")
--- 9a. Ana is AFK (her client knows, the roster shows it): Bruno gets the popup, she does not.
+-- 9a. Ana is AFK (her client knows, the roster shows it): Bruno and Carla get the popup at once, Ana's comes last.
+-- (Scoob's report: every officer has it now; the welcome sent is what closes the others.)
 clients[1].afk = true
 local list = rosterOf()
 for _, e in ipairs(list) do if e.name == "Ana Lima" then e.status = 1 end end
@@ -423,29 +428,30 @@ setRoster(list)
 local t0 = T
 joins("Ivo Nove", { 0, 0, 0 })
 run(t0 + 15)
-check(hasPending(bruno, "Ivo Nove") and not hasPending(clients[1], "Ivo Nove") and not hasPending(carla, "Ivo Nove"),
-  "Ana away: Bruno's popup, only his")
+check(hasPending(bruno, "Ivo Nove") and hasPending(carla, "Ivo Nove") and not hasPending(clients[1], "Ivo Nove"),
+  "Ana away: Bruno's and Carla's popups at once, Ana's not yet")
 clickBy(bruno)
 run(t0 + 120)
 w = welcomesFor("Ivo Nove")
 check(#w == 1 and w[1].from == "Bruno", "one welcome, Bruno's (" .. #w .. ")")
 check(not hasPending(clients[1], "Ivo Nove") and not hasPending(carla, "Ivo Nove"), "and no popup left anywhere")
+use(clients[1])
+check(R._skips and R._skips[1] and R._skips[1].name == "Ivo Nove" and R._skips[1].reason == "welcomed",
+  "Ana's client says why hers never came: welcomed by Bruno")
 clients[1].afk = false
 setRoster(rosterOf())
--- 9b. Ana is there but leaves her popup alone: after WELCOME_FALLBACK the next officer gets one, only one.
+-- 9b. Ana is there but leaves her popup alone: the others have theirs from the start; Bruno's click is the one.
 t0 = T
 joins("Jao Dez", { 0, 0, 0 })
 run(t0 + 30)
-check(hasPending(clients[1], "Jao Dez") and not hasPending(bruno, "Jao Dez") and not hasPending(carla, "Jao Dez"),
-  "first Ana's popup alone")
-run(t0 + R.WELCOME_FALLBACK + 15)
-check(hasPending(bruno, "Jao Dez") and not hasPending(carla, "Jao Dez"), "no welcome in /g: Bruno's popup comes, Carla's not")
+check(hasPending(clients[1], "Jao Dez") and hasPending(bruno, "Jao Dez") and hasPending(carla, "Jao Dez"),
+  "every officer has the popup")
 clickBy(bruno)
 run(t0 + 200)
 w = welcomesFor("Jao Dez")
 check(#w == 1 and w[1].from == "Bruno", "one welcome (" .. #w .. ")")
-check(not hasPending(clients[1], "Jao Dez"), "Bruno's welcome in /g closes Ana's popup")
--- 9c. Ana clicks in time: nobody else is ever asked.
+check(not hasPending(clients[1], "Jao Dez") and not hasPending(carla, "Jao Dez"), "Bruno's welcome in /g closes the others")
+-- 9c. Ana clicks in time: one welcome, and the others' popups close.
 t0 = T
 joins("Kai Onze", { 0, 0, 0 })
 run(t0 + 10)
@@ -453,7 +459,7 @@ clickBy(clients[1])
 run(t0 + 200)
 w = welcomesFor("Kai Onze")
 check(#w == 1 and w[1].from == "Ana Lima", "Ana's welcome alone (" .. #w .. ")")
-check(not hasPending(bruno, "Kai Onze") and not hasPending(carla, "Kai Onze"), "and no fallback popup")
+check(not hasPending(bruno, "Kai Onze") and not hasPending(carla, "Kai Onze"), "and no popup left")
 
 needsClick = needsClick   -- kept for luacheck
 print(("welcome-election: %d checks passed"):format(checks))

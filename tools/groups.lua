@@ -45,6 +45,7 @@ local NOW, CLOCK = 1790000000, 1000
 function GetServerTime() return NOW end
 function GetTime() return CLOCK end
 time = function() return NOW end
+date = date or os.date   -- the client's date(): a start typed as a clock time (#542)
 function strtrim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 function tContains(t, v) for _, x in ipairs(t) do if x == v then return true end end return false end
 C_Timer = { After = function() end, NewTicker = function() end }
@@ -1157,6 +1158,26 @@ do
       check(forever.byId[d.id] and forever.byId[d.id].map == map, "Forever's " .. d.id .. " is the journal's, by the same id and map")
     end
   end
+end
+
+-- A start at a clock time (#542): the next time the reader's clock shows it, and a listing long enough to cover it.
+do
+  local G = GuildOS.Groups
+  local stubTime = time
+  time = function(t) if t then return os.time(t) end return NOW end   -- the client's time(t), with a table
+  local base = os.time({ year = 2026, month = 12, day = 20, hour = 20, min = 10, sec = 0 })
+  check(G.SecondsUntilClock("21:30", base) == 80 * 60, "21:30 at 20:10 is in 80 minutes")
+  check(G.SecondsUntilClock("21h30", base) == 80 * 60 and G.SecondsUntilClock("9.05", base) ~= nil,
+    "21h30 and 9.05 read as times too")
+  check(G.SecondsUntilClock("20:00", base) == 24 * 3600 - 10 * 60, "a time already past is tomorrow's")
+  check(G.SecondsUntilClock("25:00", base) == nil and G.SecondsUntilClock("noite", base) == nil
+    and G.SecondsUntilClock("", base) == nil, "what is not a time is nil")
+  check(G.TtlCovering(80 * 60, 3600, { 1800, 3600, 5400, 7200 }) == 7200,
+    "a start in 80 minutes takes the listing to two hours, so it is up when the group starts")
+  check(G.TtlCovering(20 * 60, 3600, { 1800, 3600, 5400, 7200 }) == 3600, "a start well inside the listing keeps it")
+  check(G.TtlCovering(40 * 60, 3600, { 1800, 3600, 5400, 7200 }) == 5400, "the shortest listing that covers it")
+  check(G.AT_MAX + 600 <= 7200, "the furthest start still leaves the longest listing ten minutes past it")
+  time = stubTime
 end
 
 print(checks .. " checks ok")

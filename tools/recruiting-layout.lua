@@ -435,6 +435,7 @@ check(GuildOS.db.recruitment.message == AD and said[#said] == "The game sends at
   "and the card's Save refuses it, saying why")
 check(t.msgSave.variant == "primary", "the message card's one Save is its primary action")
 typeInto(t.msg, "Raiding Tue/Thu, whisper ginv")
+flush()   -- an earlier Save's green result line (#597) is gone 4 s later: measured without it
 local chanTop = laid(t.cards.channels).y
 typeInto(t.msg, string.rep("word ", 50))
 flush()
@@ -512,6 +513,7 @@ local function shownRemoves()
   return findAll(welcome, function(f) return f.kind == "Button" and f.shown and f.label and f.label.text == "Remove" end)
 end
 check(boxes[2].shown and not boxes[3].shown and #shownRemoves() == 0, "one welcome: one row, which cannot be removed")
+flush()   -- the Save's green result line (#597) is gone 4 s later: measured without it
 local hOne = laid(welcome).h
 check(click(button(welcome, "Add message")) and boxes[3].shown and boxes[3].text == "", "Add opens an empty row")
 flush()

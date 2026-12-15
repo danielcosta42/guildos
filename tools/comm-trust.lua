@@ -253,4 +253,36 @@ local senders = 0
 for _ in pairs(CS:SyncCounters().senders) do senders = senders + 1 end
 check(senders <= CS.MAX_STAT_SENDERS, "the per-sender table stays bounded")
 
+-- A chunk header is checked before anything is kept (#619): the total at most MAX_CHUNKS, the index in 1..total,
+-- and one total per message id. Each refused chunk is counted as chunks lost, and opens nothing.
+local function chunksLost() return CS:SyncCounters().senders[MEMBER].reasons.chunks or 0 end
+local function pendingCount() local k = 0; for _ in pairs(CS.pendingMessages) do k = k + 1 end; return k end
+local lost, open0 = chunksLost(), pendingCount()
+CS:OnMessageReceived("M:2A:1:" .. (CS.MAX_CHUNKS + 1) .. ":x", "GUILD", MEMBER)
+CS:OnMessageReceived("M:2B:1:1000000:x", "GUILD", MEMBER)
+check(chunksLost() == lost + 2 and pendingCount() == open0, "a total over MAX_CHUNKS is dropped, counted, and opens nothing")
+CS:OnMessageReceived("M:2C:0:2:x", "GUILD", MEMBER)
+CS:OnMessageReceived("M:2C:3:2:x", "GUILD", MEMBER)
+CS:OnMessageReceived("M:2C:9999999:2:x", "GUILD", MEMBER)
+check(chunksLost() == lost + 5 and pendingCount() == open0, "an index outside 1..total is dropped and counted")
+CS:OnMessageReceived("M:2D:1:3:a", "GUILD", MEMBER)
+CS:OnMessageReceived("M:2D:2:2:b", "GUILD", MEMBER)
+local open2D = CS.pendingMessages[MEMBER .. ":2D"]
+check(chunksLost() == lost + 6 and open2D and open2D.total == 3 and open2D.received == 1 and not open2D.chunks[2],
+  "a chunk naming another total for the same id is dropped; the open message keeps its own")
+runTimers(30)
+check(CS.pendingMessages[MEMBER .. ":2D"] == nil and chunksLost() == lost + 7, "and still expires as one message lost")
+
+-- A message of exactly MAX_CHUNKS still reassembles and is handled.
+local body = string.rep("z", CS.MAX_CHUNKS - 3)   -- "BC:" + body: MAX_CHUNKS characters, one a chunk
+payloads[body] = { name = "Random", class = "PRIEST", level = 60, lastUpdate = 300 }
+local full = "BC:" .. body
+local stored0 = CS:SyncCounters().stored
+for i = CS.MAX_CHUNKS, 1, -1 do   -- out of order on purpose
+  CS:OnMessageReceived(("M:2E:%d:%d:%s"):format(i, CS.MAX_CHUNKS, full:sub(i, i)), "GUILD", MEMBER)
+end
+CS:DrainBroadcasts()
+check(CS.pendingMessages[MEMBER .. ":2E"] == nil and CS:SyncCounters().stored == stored0 + 1 and chunksLost() == lost + 7,
+  "a message of MAX_CHUNKS chunks, out of order, reassembles and is stored")
+
 print(("comm-trust: %d checks passed"):format(checks))

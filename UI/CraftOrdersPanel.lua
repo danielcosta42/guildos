@@ -42,8 +42,15 @@ local function itemInfo(id)
     return name, link, quality, tex
 end
 
+-- WoW: Forever's "First Surname" goes as "First-Surname" (WhisperTarget): "/w Ana Costa " opened a whisper to Ana.
 local function whisper(key)
-    if ChatFrame_OpenChat then ChatFrame_OpenChat("/w " .. nameOf(key) .. " ") end
+    local to = GuildOS:WhisperName(nil, key)
+    if GuildOS.Client.has.surnames then
+        if not to then return end
+    else
+        to = nameOf(key)
+    end
+    if ChatFrame_OpenChat then ChatFrame_OpenChat("/w " .. GuildOS:WhisperTarget(to) .. " ") end
 end
 
 local STATE_TEXT = {
@@ -200,10 +207,17 @@ function GuildOS:CreateOrderQueue(parent)
     local scroll = CreateFrame("ScrollFrame", "GuildOSOrderQueueScroll", area, "FauxScrollFrameTemplate")
     scroll:SetAllPoints()
     UI:SkinScrollBar(scroll, "GuildOSOrderQueueScroll")
-    local empty = UI:CreateText(area, "", 12, P.soft.r, P.soft.g, P.soft.b)
-    empty:SetPoint("TOPLEFT", 4, -8)
-    empty:SetPoint("RIGHT", -GUTTER, 0)
-    empty:SetJustifyH("LEFT")
+    -- A view with no order (#597): the standard empty state, as wide as the column allows.
+    local empty = UI:CreateEmptyState(area, "?", 300)
+    empty:SetPoint("TOP", area, "TOP", -GUTTER / 2, -8)
+    empty:Hide()
+    local emptyArgs = {}
+    -- Its width follows the column's (less the scroll bar's gutter), its height its wrapped line.
+    local function fitEmpty()
+        local w = math.floor((area:GetWidth() or 0) - GUTTER - 8)
+        empty:SetWidth(math.max(120, math.min(300, w > 0 and w or 300)))
+        empty:Set(emptyArgs[1], emptyArgs[2], emptyArgs[3])
+    end
 
     local cards, visible = {}, 0
     local function buildCard(i)
@@ -326,6 +340,7 @@ function GuildOS:CreateOrderQueue(parent)
         for i = #cards + 1, n do buildCard(i) end
         for i = n + 1, #cards do cards[i]:Hide() end
         visible = n
+        if #data == 0 then fitEmpty() end
         q:LayoutTabs()
         update()
     end
@@ -351,7 +366,17 @@ function GuildOS:CreateOrderQueue(parent)
             UI:SetSelected(b, b.key == self.view)
         end
         data = O:Rows(self.view)
-        empty:SetText(EMPTY[self.view] or "")
+        if #data == 0 then
+            -- Nothing for me: the open orders are where one is taken.
+            local openTab
+            for _, b in ipairs(self.tabs) do if b.key == "open" then openTab = b end end
+            if self.view == "forme" and openTab then
+                emptyArgs = { EMPTY.forme, openTab.base, function() q:Select("open") end }
+            else
+                emptyArgs = { EMPTY[self.view] or "" }
+            end
+            fitEmpty()
+        end
         update()
     end
     function q:Select(view)
@@ -664,7 +689,8 @@ function GuildOS:CreateRecipeCard(parent)
 
         -- Materials, for the quantity chosen
         local crafts = math.ceil(self.qty / math.max(1, yield))
-        local rg = r.item and O:Reagents(r.item, nil, r.recipeId, self.toKey) or {}
+        -- An enchant makes no item, but its recipe has reagents in the catalog (#601): read them by the recipe.
+        local rg = (r.item or r.recipeId) and O:Reagents(r.item, nil, r.recipeId, self.toKey) or {}
         matHead:SetText(self.qty > 1 and string.format(L["Materials × %d"], self.qty) or L["Materials"])
         local y = 0
         for _, m in ipairs(self.mats) do m:Hide() end
@@ -750,8 +776,15 @@ function GuildOS:CreateRecipeCard(parent)
             w.name:SetTextColor(cr, cg, cb)
             w.skill:SetText(c.skill and tostring(c.skill) or "")
             local mine = c.key ~= nil and c.key == me
+            -- An ally's whisper is the directory's; a guildmate's their whole name (WhisperName). Cutting the shown
+            -- name at its first space sent WoW: Forever's "Ana Costa" as "Ana", and /w took "Can" of "Can you
+            -- craft" for her surname. Without a name that is surely theirs, no whisper.
+            local to = c.whisper
+            if to == nil and not c.ally then to = GuildOS:WhisperName(c.name, c.key) end
             w.whisper:SetShown(not mine)
-            w.whisper:SetScript("OnClick", function() whisperTo(c.whisper or cname:match("^(%S+)") or cname, r) end)
+            w.whisper:SetEnabled(to and true or false)
+            UI:SetDisabledReason(w.whisper, (not to) and L["Their surname is not known here: a whisper could reach somebody else."] or nil)
+            w.whisper:SetScript("OnClick", function() if to then whisperTo(to, r) end end)
             -- A guild crafter takes an order sent to them alone.
             w.ask:SetShown(c.key ~= nil and not mine and c.key ~= self.toKey)
             w.ask:SetScript("OnClick", function() self.toKey = c.key; self:Paint() end)

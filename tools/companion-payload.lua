@@ -572,6 +572,17 @@ do
   end
   assert(line and json:find(line, 1, true), "the pack's line is the export's line")
 
+  -- guildos-web#1409: who the roster shows online, as positions in `members` counted from 0; never on the lines.
+  do
+    local p = Companion:BuildPayload()
+    local on = {}
+    for _, i in ipairs(p.online or {}) do on[p.members[i + 1].key] = true end
+    assert(on["Chehul-Firemaw"] and not on["Fulano-Firemaw"] and not on["Semdados-Firemaw"],
+      "the export lists who the roster shows online")
+    for _, m in ipairs(p.members) do assert(m.online == nil, "a member's line carries no online field") end
+    assert(pack.online == nil, "the pack of one says nothing of who is online")
+  end
+
   -- v14: whose alt somebody is stays the officers' to say. The export says it of me, my own pack never does.
   GuildOS.db.altLinks = { [PLAYER] = "Fulano-Firemaw" }
   local exported
