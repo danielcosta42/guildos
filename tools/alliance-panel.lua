@@ -423,8 +423,8 @@ button(manage, "Create").scripts.OnClick()
 check(ops() == "create,items", "Create queues the create, then the items chosen (bans on)")
 check(Desk:Store().list[1].tag == "PDN" and Desk:Store().list[2].items.bans == true, "with the tag cleaned and bans on")
 t = texts(manage)
-check(t:find("2 change(s) waiting for the companion.", 1, true) and t:find("Create the alliance Pacto do Norte", 1, true)
-  and t:find("They reach the other guilds on the next upload", 1, true), "the strip lists what waits for the companion")
+check(t:find("2 change(s) waiting for the companion: they go out when you log out or /reload.", 1, true)
+  and t:find("Create the alliance Pacto do Norte", 1, true), "the strip lists what waits, and when it goes out")
 check(t:find("Waiting for the companion: Create the alliance Pacto do Norte.", 1, true) and not button(manage, "Create alliance"),
   "the empty state says it waits, with no second Create")
 -- The site refuses it: the refusal stays, red, until dismissed (persistent-errors).
@@ -488,14 +488,17 @@ parts.guild:SetText("Ordem da Aurora")
 button(manage, "Invite").scripts.OnClick()
 check(ops() == "invite" and Desk:Store().list[1].guild == "Ordem da Aurora", "Invite queues a named invite")
 Desk:Store().list = {}
-inbox.allianceDesk = { sent = { { id = "s1", guild = "Corvos", expiresAt = NOW + 3600 } },
+inbox.allianceDesk = { sent = { { id = "s1", guild = "Corvos", expiresAt = NOW + 3600 },
+                                { id = "s2", open = true, createdAt = NOW - 2 * 86400, expiresAt = NOW + 3600 } },
   replies = { } }
 parent.SelectSub("manage")
-check(texts(manage):find("Invites sent, waiting for an answer: Corvos", 1, true), "the open invites are listed")
+t = texts(manage)
+check(t:find("Invite: Corvos", 1, true) and t:find("Open invite: any guild with the code", 1, true)
+  and button(manage, "Cancel open invite 2"), "the open invites are listed, named and open, each with Cancel")
 button(manage, "Cancel Corvos").scripts.OnClick()
 check(ops() == "revoke" and Desk:Store().list[1].invite == "s1", "Cancel queues the revoke of that invite")
 parent.SelectSub("manage")
-check(not texts(manage):find("Invites sent, waiting", 1, true), "and it leaves the list while it waits")
+check(not texts(manage):find("Invite: Corvos", 1, true), "and it leaves the list while it waits")
 Desk:Store().list = {}
 inbox.allianceDesk = nil
 -- Dissolve asks first, in a danger dialog.
@@ -534,8 +537,12 @@ check(t:find("Only the guild master changes the alliance from the game. What you
 check(not bansRow.send.enabled, "and the switches are locked")
 -- The chats' routes, each player's own.
 check(t:find("Where the chats show", 1, true) and button(manage, "Alliance chat: with /g"), "the alliance chat's route, with /g")
-button(manage, "Alliance chat: with /g").scripts.OnClick()
-check(Chat:Route("alliance") ~= "guild", "a click moves it on")
+button(manage, "Alliance chat: with /g").scripts.OnClick(nil, "RightButton")
+check(Chat:Route("alliance") == "off", "a right click goes back: hidden")
+parent.SelectSub("manage")
+check(texts(manage):find("You will not see this chat.", 1, true), "hidden, it says so under the button")
+button(manage, "Alliance chat: hidden").scripts.OnClick(nil, "LeftButton")
+check(Chat:Route("alliance") == "guild", "a click moves on, back to /g")
 Chat:SetRoute("alliance", "guild")
 GuildOS.db.allianceLinkSite = nil
 pact = nil

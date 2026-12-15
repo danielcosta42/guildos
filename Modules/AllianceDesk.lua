@@ -124,11 +124,17 @@ function Desk:Store()
     return s
 end
 
--- Whether this client may ask the site for a change: the guild master's (the site takes nothing else), on the
--- guild the character logged in with.
+-- Who decides for the guild from the game (Desk.Decides). Today the guild master only: the site takes requests from
+-- the guild master's own export and nobody else's. Letting officers with a permission in is this one rule plus the
+-- site's check (guildos-web alliance-ops fromGuildMaster).
+function Desk.Decides()
+    return GuildOS:IsGuildMaster() == true
+end
+
+-- Whether this client may ask the site for a change, on the guild the character logged in with.
 function Desk:CanDecide()
     if not GuildOS.db or not GuildOS:StillOnGuildDB() then return false end
-    return GuildOS:IsGuildMaster() == true
+    return Desk.Decides() and true or false
 end
 
 -- A request id the site takes ([A-Za-z0-9-]{1,32}), unique on this guild's queue.
@@ -206,8 +212,9 @@ function Desk.Read(v)
             local guild = e.guild ~= nil and line(e.guild, Desk.GUILD_MAX) or nil
             local open = guild == nil and e.open == true or nil
             local exp = GuildOS.Finite and GuildOS.Finite(e.expiresAt)
+            local made = e.createdAt ~= nil and GuildOS.Finite and GuildOS.Finite(e.createdAt) or nil
             if id and exp and (guild or open) then
-                out.sent[#out.sent + 1] = { id = id, guild = guild, open = open, expiresAt = exp }
+                out.sent[#out.sent + 1] = { id = id, guild = guild, open = open, expiresAt = exp, createdAt = made }
             end
         end
     end

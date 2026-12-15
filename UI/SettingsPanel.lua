@@ -851,6 +851,7 @@ PAGES.chat = function(F, isOfficer)
         local function allyShown() return GuildOS.AllianceLink ~= nil and GuildOS.AllianceLink:Active() end
         local routeOut = {}
         for _, chat in ipairs({ "family", "alliance" }) do
+            local shown = chat == "family" and famShown or allyShown
             routeOut[chat] = F:Buttons({
                 { Chat:RouteLabel(chat), function() Chat:NextRoute(chat); F:Refresh() end, w = 260 },
                 { L["New chat window"], function()
@@ -858,7 +859,10 @@ PAGES.chat = function(F, isOfficer)
                     if not id and err then GuildOS:Print(err) end
                     F:Refresh()
                 end },
-            }, { shown = chat == "family" and famShown or allyShown })
+            }, { shown = shown })
+            -- A right click goes back, the tooltip says the order (AllianceChat.WireRouteButton).
+            Chat.WireRouteButton(routeOut[chat][1], chat, function() F:Refresh() end)
+            F:Note(L["You will not see this chat."], { shown = function() return shown() and Chat:Route(chat) == "off" end })
         end
         F:Sync(function()
             for chat, out in pairs(routeOut) do out[1].label:SetText(Chat:RouteLabel(chat)) end

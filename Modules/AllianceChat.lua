@@ -245,17 +245,33 @@ function AllianceChat.Windows()
     return out
 end
 
--- The next route after the one in force: with /g, each open window in turn, hidden, with /g again.
-function AllianceChat:NextRoute(chat)
+-- The next route after the one in force: with /g, each open window in turn, hidden, with /g again. `back`: the one
+-- before (the button's right click).
+function AllianceChat:NextRoute(chat, back)
     local cur = self:Route(chat)
     local order = { "guild" }
     for _, i in ipairs(AllianceChat.Windows()) do order[#order + 1] = i end
     order[#order + 1] = "off"
-    local nextOne = "guild"
+    local nextOne = back and "off" or "guild"
     for i, v in ipairs(order) do
-        if v == cur then nextOne = order[i % #order + 1] end
+        if v == cur then nextOne = order[back and ((i - 2) % #order + 1) or (i % #order + 1)] end
     end
     return self:SetRoute(chat, nextOne)
+end
+
+-- A route button (Salão › Alliance › Manage, Settings › Chat): a click moves on, a right click goes back, its tooltip
+-- says the order. `after` runs once the route changed.
+function AllianceChat.WireRouteButton(btn, chat, after)
+    if btn.RegisterForClicks then btn:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+    btn:SetScript("OnClick", function(_, mouse)
+        AllianceChat:NextRoute(chat, mouse == "RightButton")
+        if after then after() end
+    end)
+    local UI = GuildOS.UI
+    if UI and UI.AddTooltip then
+        UI:AddTooltip(btn, chat == "family" and L["Family chat"] or L["Alliance chat"],
+            { L["Click: with /g, then each open chat window, then hidden. Right-click goes back."] })
+    end
 end
 
 -- A window's name as the player sees it ("General", "Guild", one they named), or nil.

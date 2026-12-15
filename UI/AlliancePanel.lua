@@ -788,6 +788,7 @@ end
 local DESK_INVITES = 3     -- invites to this guild drawn at once
 local DESK_SENT = 5        -- sent invites listed, each with its Cancel
 local DESK_ROW_H = 22      -- a row of the share table
+local COMPANION_URL = "https://guildos.me/download"
 
 local function deskDialogs()
     local D = GuildOS.Dialogs
@@ -855,6 +856,12 @@ local function BuildDesk(panel, host)
         shown = function() return #st.pending > 0 or (st.decide and st.companion ~= "on") end })
     local waitFS = textRow(waitCard, 12)
     local waitHint = textRow(waitCard, UI.SP.META, P.textSoft)
+    -- Where the companion is, in a box that selects itself (the game opens no link): Ctrl+C copies it.
+    local urlBox = makeInput(waitCard, 260)
+    urlBox:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    urlBox:SetScript("OnMouseUp", function(self) self:SetFocus(); self:HighlightText() end)
+    urlBox:SetScript("OnTextChanged", function(self, user) if user then self:SetText(COMPANION_URL); self:HighlightText() end end)
+    waitCard:Field(L["Get the companion (Ctrl+C copies)"], urlBox, { shown = function() return st.companion == "none" end })
 
     -- What the site refused, in the red ink until dismissed (persistent-errors).
     local refusedCard = board:Card(L["Refused by guildos.me"], { span = true, shown = function() return #st.refusals > 0 end })
@@ -1025,9 +1032,14 @@ local function BuildDesk(panel, host)
         routeBtns[i] = Forms:Button(chatCard, "")
         newBtns[i] = Forms:Button(chatCard, L["New chat window"])
         routeBtns[i].chat, newBtns[i].chat = chat, chat
-        chatCard:Flow({ routeBtns[i], newBtns[i] }, { gap = 6, shown = function()
+        local function listed()
             for _, c in ipairs(st.chats or {}) do if c == chat then return true end end
             return false
+        end
+        chatCard:Flow({ routeBtns[i], newBtns[i] }, { gap = 6, shown = listed })
+        -- Hidden, said under its button: nothing of that chat reaches this character.
+        chatCard:Note(L["You will not see this chat."], { gap = 2, ink = P.red, shown = function()
+            return listed() and CHAT() ~= nil and CHAT():Route(chat) == "off"
         end })
     end
     local chatLine = chatCard:Status()
@@ -1155,7 +1167,7 @@ local function BuildDesk(panel, host)
     end)
     famBtn:SetScript("OnClick", function() if host and host.SelectSub then host.SelectSub("family") end end)
     for i, b in ipairs(routeBtns) do
-        b:SetScript("OnClick", function() CHAT():NextRoute(b.chat); refresh() end)
+        if GuildOS.AllianceChat then GuildOS.AllianceChat.WireRouteButton(b, b.chat, function() refresh() end) end
         newBtns[i]:SetScript("OnClick", function()
             local id, err = CHAT():NewWindowFor(newBtns[i].chat)
             if id then chatLine:Ok(CHAT():RouteLabel(newBtns[i].chat)) else chatLine:Fail(err) end
@@ -1203,18 +1215,19 @@ local function BuildDesk(panel, host)
             lines[#lines + 1] = "\194\183 " .. p.label
         end
         if #st.pending > 0 then
-            waitFS:SetText(string.format(L["%d change(s) waiting for the companion."], #st.pending)
+            waitFS:SetText(string.format(L["%d change(s) waiting for the companion: they go out when you log out or /reload."], #st.pending)
                 .. "\n" .. table.concat(lines, "\n"))
         else
             waitFS:SetText("")
         end
         if st.companion == "on" then
-            waitHint:SetText(L["They reach the other guilds on the next upload, when you log out or /reload."])
+            waitHint:SetText("")
         elseif st.companion == "off" then
             waitHint:SetText(L["The companion is off in Settings: changes stay on this computer until it is on again."])
         else
             waitHint:SetText(string.format(L["Without the companion, changes stay on this computer. The chat works; creating, inviting and changing items need it, or do it on %s."], "guildos.me"))
         end
+        urlBox:SetText(COMPANION_URL)
 
         -- Refusals.
         local rl = {}
@@ -1300,12 +1313,14 @@ local function BuildDesk(panel, host)
             local inv = st.sent[i]
             b:SetShown(inv ~= nil)
             if inv then
-                local who = inv.guild or string.format(L["open code %d"], i)
-                sl[#sl + 1] = who
-                fit(b, string.format(L["Cancel %s"], who))
+                local age = inv.createdAt and GuildOS.TimeAgo and GuildOS:TimeAgo(inv.createdAt) or nil
+                local what = inv.guild and string.format(L["Invite: %s"], inv.guild)
+                    or L["Open invite: any guild with the code"]
+                sl[#sl + 1] = "\194\183 " .. what .. (age and (" \194\183 " .. string.format(L["created %s"], age)) or "")
+                fit(b, inv.guild and string.format(L["Cancel %s"], inv.guild) or string.format(L["Cancel open invite %d"], i))
             end
         end
-        sentFS:SetText(#sl > 0 and string.format(L["Invites sent, waiting for an answer: %s"], table.concat(sl, ", ")) or "")
+        sentFS:SetText(#sl > 0 and (L["Invites sent, waiting for an answer:"] .. "\n" .. table.concat(sl, "\n")) or "")
 
         -- Leave or hand over.
         setShown(leaveBtn, st.mode == "member")

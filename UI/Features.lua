@@ -119,10 +119,10 @@ UI:RegisterFeature({
 
 -- The guild family (ADR-0048): its guilds' health, the channel, the forwarded recruits and the test path. Every
 -- client of a family guild; what changes something is the officers' (and the family-wide routing the site's).
+-- Since #617 a sub-tab of the Alliance: /gos family and every link to it land on Salão › Alliance › Family.
 UI:RegisterFeature({
-    id = "family", label = L["Family"], order = 62,
+    id = "family", label = L["Family"], order = 62, tab = false, opens = { "alliance", "family" },
     condition = function() return GuildOS.FamilyHealth ~= nil and GuildOS.FamilyHealth:Shown() end,
-    build = function(c, win) GuildOS:CreateFamilyPanel(c, win) end,
 })
 
 -- An officer's view has sub-tabs; Trials only for officers, while its feature is on (issue #367).

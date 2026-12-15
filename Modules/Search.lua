@@ -81,6 +81,9 @@ Search.SCREEN_WORDS = {
     { room = "officers", entry = "ban", words = L["ban, blacklist, block"] },
     { room = "officers", entry = "former", words = L["left, kicked, departure, ex-member, rejoin"] },
     { room = "officers", entry = "motd", words = L["message of the day, guild info"] },
+    -- The family is a sub-tab of the Alliance since #617: found by its old name, opened there.
+    { room = "salao", entry = "alliance", name = L["Family"], sub = "family",
+      words = L["family, family mode, branch, main guild"] },
 }
 
 -- How many characters `s` holds (UTF-8).
@@ -289,7 +292,7 @@ local function screens(text)
                     listed[key] = true
                     local roomLabel
                     for _, r in ipairs(UI.ROOMS) do if r.id == w.room then roomLabel = r.label end end
-                    out[#out + 1] = { kind = "screen", name = name, roomId = w.room, entry = e,
+                    out[#out + 1] = { kind = "screen", name = name, roomId = w.room, entry = e, openSub = w.sub,
                         sub = w.name and ((roomLabel or w.room) .. DOT .. e.label) or roomLabel }
                 end
             end
@@ -376,7 +379,7 @@ function Search:Open(r)
         f = f or UI:GetMainWindow()
         if not f then return false end
         f:Show()
-        return f:SelectEntry(r.roomId, r.entry, true)
+        return f:SelectEntry(r.roomId, r.entry, true, r.openSub)
     end
     return false
 end
