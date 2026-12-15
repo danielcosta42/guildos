@@ -1,4 +1,4 @@
-## [2.16.13] - 2026-12-15
+## [2.16.14] - 2026-12-15
 
 ### Fixed
-- Officers' Room › Presets: Apply now runs the preset right on the Presets screen (Next, progress, Stop) instead of taking you to Bulk actions.
+- The Hall's Notice board shows each notice as a pinned note, like the Notices tab: who posted it and when, and no more text cut at the bottom.

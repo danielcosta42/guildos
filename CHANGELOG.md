@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.16.14] - 2026-12-15
+
+### Fixed
+- The Hall's Notice board shows each notice as a pinned note, like the Notices tab: who posted it and when, and no more text cut at the bottom.
+
+
 ## [2.16.13] - 2026-12-15
 
 ### Fixed
