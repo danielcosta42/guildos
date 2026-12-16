@@ -29,9 +29,10 @@ Mock aprovado pela UX: `/mnt/project-files/ux/addon-lite/` (pedido do jogador tu
 - ADR-0046: a faixa é nossa, filha de UIParent, ancorada na janela; só getters, nenhum SetScript em frame da Blizzard
   (só `hooksecurefunc("ToggleGuildFrame")` e um poll de 0,2 s no nosso frame enquanto a janela está aberta); some em
   combate. Com o GuildOS completo ligado, o Lite cede e nada disso aparece.
-- Diferenças do mock: a presença é o número da guilda (`GetAttendancePercent`), não uma janela fixa de 4 semanas;
-  sem slug conhecido, o link vai para guildos.me; Inscrever numa raide do site avisa para se inscrever no Discord ou
-  no site (o jogo não responde raide do site, #146).
+- Ajustes da UX (16/12): a presença diz a base ("Sua presença: 92% (10 raides)", noites gravadas do core menos as
+  justificadas, a base do `GetAttendancePercent`); sem slug conhecido não há link genérico, o menu tira "Copiar link
+  do site da guilda"; numa raide do site o botão já diz "Inscrever no site" e abre a caixa com `/r/<id>` selecionado
+  (o jogo não tem área de transferência) e o chat diz "Ctrl+C e cole no navegador".
 
 ## Fora deste PR
 - Roster da aliança na aba Roster da Blizzard: espera o Daniel escolher o escopo.

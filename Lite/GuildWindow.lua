@@ -114,18 +114,33 @@ function GW:NextRaid()
     return nil
 end
 
--- My attendance, as the guild counts it (RaidTracker), or nil before any night was recorded.
+-- My attendance as the guild counts it (RaidTracker), and the nights it counts over (the core's recorded nights,
+-- less the excused ones: GetAttendancePercent's own base), or nil before any night was recorded. The strip prints
+-- both, so the number says what it covers (UX).
 function GW:Attendance()
     local RT = GuildOS.RaidTracker
-    if not (RT and RT.GetAttendancePercent) then return nil end
+    if not (RT and RT.GetAttendancePercent and RT.GetTotalSessions) then return nil end
     local key = myKey()
     local ok, att = pcall(RT.GetAttendance, RT, key)
     if not ok or type(att) ~= "table" or (att.raids or 0) == 0 then return nil end
-    local ok2, pct = pcall(RT.GetAttendancePercent, RT, key)
-    return ok2 and tonumber(pct) or nil
+    local ok1, group = pcall(RT.GetPlayerGroup, RT, key)
+    group = ok1 and group or nil
+    local okT, total = pcall(RT.GetTotalSessions, RT, group)
+    local okE, excused = pcall(RT.ExcusedLockouts, RT, key, group, false)
+    total = (okT and tonumber(total) or 0) - (okE and tonumber(excused) or 0)
+    if total <= 0 then return nil end
+    local ok2, pct = pcall(RT.GetAttendancePercent, RT, key, group)
+    if not ok2 or not tonumber(pct) then return nil end
+    return tonumber(pct), total
 end
 
--- The guild's page on the site when its recruiting ad named its slug, else the site.
+function GW.AttendanceLine(pct, nights)
+    if not pct then return "" end
+    return string.format(L["Your attendance: %d%% (%d raids)"], pct, nights or 0)
+end
+
+-- The guild's page on the site when its recruiting ad named its slug, else nil: a bare guildos.me looks like a
+-- broken link (UX), so with no page the menu has no "copy" line.
 function GW:SiteLink()
     local GF = GuildOS.GuildFinder
     local mine = GetGuildInfo and GetGuildInfo("player")
@@ -137,7 +152,16 @@ function GW:SiteLink()
             end
         end
     end
-    return SITE .. "/?utm_source=addon"
+    return nil
+end
+
+-- A site raid's own page (/r/<id>, the site's open signup link), for "Sign up on the site".
+function GW.RaidLink(r)
+    if not (r and r.web and type(r.id) == "string") then return nil end
+    local id = r.id:match("^web:(.+)$")
+    if not id or id == "" then return nil end
+    return SITE .. "/r/" .. id:gsub("[^%w%-_%.~]", function(c) return string.format("%%%02X", c:byte()) end)
+        .. "?utm_source=addon"
 end
 
 -- The raid's line: "Hyjal Summit · Thu 21:00 · 18/25 · you: not signed up".
@@ -169,8 +193,13 @@ function GW:SignUp()
     local r = self:NextRaid()
     if not r then return end
     if r.web then
-        -- Planned on the site: the answer is given there (#146); the game never answers for it.
-        GuildOS:Print(L["This raid is planned on the site: sign up in Discord or on guildos.me."])
+        -- Planned on the site: the answer is given there (#146), so the button already says "on the site" and hands
+        -- over the raid's link (the game has no clipboard: the box selects it for Ctrl+C).
+        local link = GW.RaidLink(r)
+        if link then
+            GuildOS:ShowExportPopup(r.title or L["Raid"], link)
+            GuildOS:Print(L["Link selected: press Ctrl+C, then paste it in your browser."])
+        end
         return
     end
     local Cal = GuildOS.Calendar
@@ -183,9 +212,12 @@ end
 function GW:ShowMenu(anchor)
     Compat.ShowMenu("GuildOSLiteGuildMenu", anchor, function(add)
         add({ text = "GuildOS Lite", title = true })
-        add({ text = L["Copy the guild's site link"], func = function()
-            GuildOS:ShowExportPopup(L["The guild's site"], GW:SiteLink())
-        end })
+        local link = GW:SiteLink()
+        if link then
+            add({ text = L["Copy the guild's site link"], func = function()
+                GuildOS:ShowExportPopup(L["The guild's site"], link)
+            end })
+        end
         add({ text = L["Options (Esc > Options > AddOns)"], func = function() GuildOS:OpenLiteOptions() end })
         add({ text = L["Hide from the guild window"], func = function() GW:SetMode("hidden") end })
     end)
@@ -255,9 +287,11 @@ function GW:Draw(panel)
     strip:SetFrameStrata(panel.GetFrameStrata and panel:GetFrameStrata() or "MEDIUM")
     local r = self:NextRaid()
     strip.raid:SetText(GW.RaidLine(r))
-    strip.signup:SetShown(r ~= nil and r.mine ~= "yes")
-    local pct = self:Attendance()
-    strip.att:SetText(pct and string.format(L["Your attendance: %d%%"], pct) or "")
+    local webRaid = r ~= nil and r.web and GW.RaidLink(r) ~= nil
+    strip.signup:SetText(webRaid and L["Sign up on the site"] or L["Sign up"])
+    strip.signup:SetWidth((strip.signup:GetFontString() and strip.signup:GetFontString():GetStringWidth() or 60) + 24)
+    strip.signup:SetShown(r ~= nil and r.mine ~= "yes" and (not r.web or webRaid))
+    strip.att:SetText(GW.AttendanceLine(self:Attendance()))
     strip:Show()
 end
 
