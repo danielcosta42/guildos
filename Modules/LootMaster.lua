@@ -3424,10 +3424,18 @@ end
 -- so the raid knows when time is about to run out.
 -- Only the ML sends these (called from DoNormalAnnounce/StartRestrictedRoll).
 ----------------------------------------------------------------------
+-- Whether `/guildos probe chat` measured, on this build, that a chat line sent from a timer is dropped.
+function LootMaster:TimerChatBlocked()
+    local run = type(GuildOSDB) == "table" and GuildOSDB.probeChat
+    if type(run) ~= "table" or run.needsClick ~= true then return false end
+    return run.build == nil or tostring(run.build) == tostring(GuildOS.Client.build)
+end
+
 function LootMaster:ScheduleCountdownWarnings()
-    -- WoW: Forever drops these timer lines (issue #63); the raiders' popup has its own bar and
-    -- the loot master's frame shows the seconds left.
-    if GuildOS.Compat.NeedsClick() then return end
+    -- WoW: Forever too (#640): the maintainer sees the raid warnings go out in raids there, so the countdown goes
+    -- the same way on every client. Only a `/guildos probe chat` measured on this very build that dropped its timer
+    -- line keeps it off; the raiders' popup has its own bar either way.
+    if GuildOS.Compat.NeedsClick() and self:TimerChatBlocked() then return end
     local dur = self:RollTime()
     local sid = self.activeLoot and self.activeLoot.sid   -- the warnings are this roll's alone
     local warnings = { 5, 3, 2, 1 }   -- the numbers alone (issue #638)

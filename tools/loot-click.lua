@@ -83,7 +83,16 @@ end
 -- ── Forever ─────────────────────────────────────────────────────────────
 local LM, sent, timers, printed = load("forever")
 LM:ScheduleCountdownWarnings()
-check(#timers == 0, "Forever: no countdown is scheduled; the raiders' popup counts down")
+check(#timers == 4, "Forever: the countdown is scheduled as on every client (#640)")
+GuildOSDB = { probeChat = { needsClick = true, build = GuildOS.Client.build } }
+for i = #timers, 1, -1 do timers[i] = nil end
+LM:ScheduleCountdownWarnings()
+check(#timers == 0, "unless the chat probe measured on this build that a timer's line is dropped")
+GuildOSDB = { probeChat = { needsClick = true, build = "older" } }
+LM:ScheduleCountdownWarnings()
+check(#timers == 4, "a probe from another build says nothing")
+GuildOSDB = nil
+for i = #timers, 1, -1 do timers[i] = nil end
 LM:RegisterRoll("Bob", "MS", 77)
 check(#sent == 0, "Forever: a roll arriving sends no 'MS converted to OS' line, where the game would drop it")
 check(printed[#printed]:find("MS converted to OS"), "the loot master still reads it")

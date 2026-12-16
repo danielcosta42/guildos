@@ -179,7 +179,8 @@ Readable records only; eight maps and 57 encounters are still encrypted (see abo
   The invite uses the whisper's name exactly as the game gave it, which is what an Alt-click's link invites with. The
   loot master (issue #63) sends from clicks already: announce, award, cancel, disenchant. Since #638 a roll's chat is only
   the item and a 5-3-2-1 countdown on every client, and every other roll line (answers, prio, rolls, winner) prints
-  for the loot master alone; on Forever the countdown is not scheduled, since it would come from a timer.
+  for the loot master alone. The countdown goes out on Forever too (#640, the maintainer sees the raid warnings
+  there); only a chat probe on the same build that saw its timer line dropped turns it off.
   - **Measured, not assumed:** `/guildos probe chat` (issue #75) posts one line from the command and one from a timer,
     checks each by its echo in `CHAT_MSG_GUILD`, and saves the result with every block the game raised and the
     client's active addon restrictions (`C_RestrictedActions.IsAddOnRestrictionActive`: Combat, Encounter,
