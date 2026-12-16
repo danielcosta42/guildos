@@ -920,8 +920,45 @@ local function popup()
   check(f.ruleText.text == "Rule of the guild: MS > OS +1. Your click rolls /roll in chat, for the whole raid to see.",
     "and the line that names the rule: " .. tostring(f.ruleText.text))
   check(f.clock.text == "0:30", "the clock counts what is left")
+  check(f.howText and f.howText.text:find("^Decided by: The answer: Main spec > Off spec > Transmog"),
+    "one sentence says how the item is decided: " .. tostring(f.howText and f.howText.text))
   click(f, "Off spec")
-  check(sent[1] and sent[1].key == "OS" and not f:IsShown(), "an answer is sent and the popup closes")
+  check(sent[1] and sent[1].key == "OS" and f:IsShown() and f.answered, "an answer is sent and the popup stays (#633)")
+  check(#buttons(f, "Main spec") == 0 and #buttons(f, "Change answer") == 1, "the buttons give way to the list, and Change answer")
+  check(f.answeredSet.change.variant == "ghost" and f.answeredSet.change.h >= 24, "Change answer is a link, 24 high")
+
+  -- Everyone's answers, as the loot master's addon tells them (#633).
+  local realFromML = LM.IsFromMasterLooter
+  LM.IsFromMasterLooter = function(_, who) return who == "ML" end
+  LM.heard = { sender = "ML", sid = "A1", spec = ask, link = LINK1 }
+  LM:OnStanding("A1|1|1|1|o||Ana~MS~88~reserved^Lead~OS~74~^Bo~PASS~~", "ML")
+  check(shows(f, "Ana") and shows(f, "You") and shows(f, "Main spec \194\183 reserved") and shows(f, "88") and shows(f, "passed"),
+    "every row: the name, the answer and why, the number, a pass: " .. texts(f))
+  check(f.answeredSet.place.text == "You are #2 of 2.", "and the raider's place: " .. tostring(f.answeredSet.place.text))
+  LM:OnStanding("A1|1|1|1|o||Zed~MS~99~", "ML")
+  check(not shows(f, "Zed"), "a standing no newer than the one shown is not read")
+  LM:OnStanding("A1|2|1|1|o||Zed~MS~99~", "Other")
+  check(not shows(f, "Zed"), "nor one from anybody but the loot master")
+  -- In parts, out of order, and more than the list shows at once: the wheel scrolls.
+  local many = {}
+  for i = 1, 12 do many[i] = ("P%02d~MS~%d~"):format(i, 100 - i) end
+  LM:OnStanding("A1|3|2|2|o||" .. table.concat(many, "^", 7, 12), "ML")
+  check(not shows(f, "P01"), "half a standing waits for the rest")
+  LM:OnStanding("A1|3|1|2|o||" .. table.concat(many, "^", 1, 6), "ML")
+  check(shows(f, "P01") and shows(f, "P08") and not shows(f, "P09") and shows(f, "Scroll for 4 more."), "eight rows, and how many more")
+  f.answeredSet.scripts.OnMouseWheel(f.answeredSet, -4)
+  check(shows(f, "P12") and not shows(f, "P04") and not shows(f, "Scroll for"), "the wheel shows the rest")
+  -- The end: who won and why, and no more changing the answer.
+  LM:OnStanding("A1|4|1|1|e|Ana|Ana~MS~88~reserved^Lead~OS~74~", "ML")
+  check(f.ended and f.answeredSet.place.text == "Ana wins: Main spec 88, reserved.", "the winner, and why: " .. tostring(f.answeredSet.place.text))
+  check(#buttons(f, "Change answer") == 0 and f.clock.text == "done" and f:IsShown(), "no more Change answer; it stays a moment")
+  LM:ShowRollPopup(LINK1, 30, 28770, ask)
+  LM.heard = { sender = "ML", sid = "A2", spec = ask, link = LINK1 }
+  check(#buttons(f, "Main spec") == 1 and not f.answered and not f.answeredSet:IsShown(), "the next item asks again")
+  LM:OnStanding("A2|1|1|1|x||", "ML")
+  check(not f:IsShown(), "a roll cancelled closes it")
+  LM.IsFromMasterLooter = realFromML
+  LM.heard = nil
 
   -- On points: the balance and what entering costs.
   GuildOS:SetLootSystem("dkp")
@@ -962,7 +999,7 @@ local function popup()
     "only this rule's buttons show, the other rule's set hidden")
   check(f.clock.text == "0:30" and f.ruleText.text:find("Rule of", 1, true), "the clock and the rule's line are this roll's")
   click(f, "Main spec")
-  check(sent[#sent].key == "MS" and not f:IsShown(), "and its answer still goes and closes it")
+  check(sent[#sent].key == "MS" and f:IsShown() and f.answered, "and its answer still goes, the popup staying")
 
   -- The time left comes from the clock, not from counting ticks (#619): at 2 FPS a 0.1 s ticker fires twice a
   -- second, and a 30 s roll still ends at 30 s of real time.
