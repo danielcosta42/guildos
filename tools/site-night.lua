@@ -282,7 +282,7 @@ check(#printed == 1, "hidden: the master looter is told, locally, that it was no
 site().softres.hidden = nil
 said, printed = {}, {}
 LM:AnnounceSoftReserves(ITEM)
-check(#said == 1 and said[1]:find("Ana", 1, true) and #printed == 0, "not hidden: announced as ever")
+check(#said == 0 and #printed == 1 and printed[1]:find("Ana", 1, true), "not hidden: the loot master reads it; the raid's chat is the item alone (#638)")
 site().softres.hidden = true
 
 local function tooltipLines()
@@ -491,10 +491,11 @@ do
   LM:AnnounceItem(LINK, nil)
   LM:RegisterRoll("Ana", "MS", 90)
   LM:RegisterRoll("Bo", "MS", 10)
-  said = {}
+  said, printed = {}, {}
   LM:EndRolling(true)
   local line = table.concat(said, "\n")
-  check(line:find("[WINNER]", 1, true) and line:find("Ana", 1, true), "hidden: a winner is announced")
+  check(not line:find("[WINNER]", 1, true) and table.concat(printed, "\n"):find("[WINNER] Ana", 1, true),
+    "the winner is the loot master's to read, never the raid's chat (#638)")
   check(not line:find("Reserve", 1, true) and not line:find("reserve", 1, true), "hidden: without saying it was a reserve: " .. line)
   site().softres.hidden = nil
   said = {}
@@ -502,9 +503,9 @@ do
   LM:AnnounceItem(LINK, nil)
   LM:RegisterRoll("Ana", "MS", 90)
   LM:RegisterRoll("Bo", "MS", 10)
-  said = {}
+  said, printed = {}, {}
   LM:EndRolling(true)
-  check(table.concat(said, "\n"):find("Reserve", 1, true), "visible: the winner line says it as it always did")
+  check(table.concat(printed, "\n"):find("Reserve", 1, true), "visible: the winner line says it as it always did")
 
   -- The filters of a rule that need a reserve: they depend on the roller's own reserve only, so a hidden
   -- sheet says them to that roller, never to the raid.
@@ -543,11 +544,12 @@ do
   site().softres.hidden = nil
   fresh()
   LM:RegisterRoll("Cy", "MS", 10)
-  check(raidHears("Cy") and #whispers == 0, "visible: the raid hears it, as it always did")
+  check(not raidHears("Cy") and #whispers == 0 and printed[#printed]:find("Cy", 1, true),
+    "visible: the loot master reads it; the raid's chat is the item alone (#638)")
   rule.AnswerFor = function() return nil, { k = "reserved" } end
   fresh()
   LM:RegisterRoll("Cy", "MS", 10)
-  check(table.concat(said, "\n"):find("not reserved", 1, true) and #whispers == 0, "visible: and so the block line")
+  check(table.concat(printed, "\n"):find("not reserved", 1, true) and #whispers == 0, "visible: and so the block line, to the loot master")
   rule.AnswerFor = answerFor
   SendChatMessage = realSend
 end
@@ -570,8 +572,9 @@ do
   LM.StartRestrictedRoll, LM.AutoCouncilAward = oldR, oldA
   said, printed = {}, {}
   LM:StartRestrictedRoll(restricted, nil, LINK, nil, ITEM, "prio")
-  check(table.concat(said, "\n"):find("Tie [prio #1]", 1, true) and table.concat(printed, "\n"):find("Prio tie", 1, true),
-    "the restricted roll of a prio tie says prio")
+  check(table.concat(said, "\n"):find("only ", 1, true) and not table.concat(said, "\n"):find("prio", 1, true)
+    and table.concat(printed, "\n"):find("Prio tie", 1, true),
+    "the restricted roll of a prio tie names who rolls; the loot master reads that it is a prio tie (#638)")
   LM:CancelRolling()
   -- Forty tied names still fit a chat line.
   local forty = {}
@@ -596,7 +599,7 @@ do
   said, printed = {}, {}
   LM.activeLoot, LM.rolls = nil, {}
   LM:AnnounceItem(LINK, nil)
-  check(table.concat(said, "\n"):find("Ana, Bo are tied at official prio #1", 1, true), "an open roll names every one of the tied")
+  check(table.concat(printed, "\n"):find("Ana, Bo are tied at official prio #1", 1, true), "an open roll names every one of the tied, to the loot master")
   GuildOS.db.settings.lootSystem = "wishlist"
   LM.StartRestrictedRoll, LM.AutoCouncilAward = function(_, tied) restricted = tied end, function(_, top) direct = top end
   -- Without a tie the top one is still prompted.
@@ -688,28 +691,24 @@ do
     said, printed = {}, {}
     LM.activeLoot, LM.rolls = nil, {}
     LM:AnnounceItem(LINK, nil)
-    check((chat():find("official prio", 1, true) ~= nil) == not hidden, tag .. ": the raid hears prio #1 only when open: " .. chat())
-    check(not hidden or local_():find("Bo has official prio #1", 1, true), tag .. ": the loot master reads it")
-    -- A roll's acknowledgement names the roller's place, and the winner's line the reason.
+    -- The raid's chat hears the item alone (#638); the loot master reads every prio line, hidden or not.
+    check(chat() == "Roll: " .. LINK, tag .. ": the raid hears the item alone: " .. chat())
+    check(local_():find("Bo has official prio #1", 1, true), tag .. ": the loot master reads prio #1")
     said, printed = {}, {}
     LM:RegisterRoll("Bo", "MS", 90)
     LM:RegisterRoll("Ana", "MS", 10)
-    check((chat():find("Official Prio", 1, true) ~= nil) == not hidden, tag .. ": the roll lines name a prio place only when open")
+    check(chat() == "", tag .. ": a roll says nothing in the raid's chat")
     check(not hidden or local_():find("Bo: MS (Official Prio #1)", 1, true), tag .. ": the loot master reads Bo's place")
     said, printed = {}, {}
     LM:EndRolling(true)
-    check(chat():find("[WINNER]", 1, true) and chat():find("Bo", 1, true), tag .. ": the winner is named")
-    check((chat():find("Official Prio", 1, true) ~= nil) == not hidden and not (hidden and chat():find("officer priority", 1, true)),
-      tag .. ": the winner's line gives the prio reason only when open: " .. chat())
-    check(not hidden or local_():find("Official Prio #1", 1, true), tag .. ": the loot master reads why")
-    -- A tie at the top, an open roll.
+    check(chat() == "" and local_():find("[WINNER] Bo", 1, true), tag .. ": the winner is the loot master's to read")
+    check(local_():find("Official Prio #1", 1, true), tag .. ": with why")
     night(hidden, tie)
     said, printed = {}, {}
     LM.activeLoot, LM.rolls = nil, {}
     LM:AnnounceItem(LINK, nil)
-    check((chat():find("tied at official prio", 1, true) ~= nil) == not hidden, tag .. ": the tie line only when open")
-    check(not hidden or local_():find("Ana, Bo are tied at official prio #1", 1, true), tag .. ": the loot master reads the tie")
-    -- The wishlist system: a direct award, and a tie's restricted roll.
+    check(not chat():find("tied", 1, true) and local_():find("Ana, Bo are tied at official prio #1", 1, true),
+      tag .. ": the tie is the loot master's to read")
     GuildOS.db.settings.lootSystem = "wishlist"
     night(hidden)
     said, printed = {}, {}
@@ -718,19 +717,16 @@ do
     LM.ShowCouncilResultFrame = function() end
     LM:AnnounceItem(LINK, nil)
     LM.ShowCouncilResultFrame = showCouncil
-    check(chat():find("goes to Bo", 1, true), tag .. ": the award names the winner")
-    check((chat():find("Official Prio", 1, true) ~= nil) == not hidden, tag .. ": with the prio reason only when open: " .. chat())
-    check(not hidden or local_():find("goes to Bo (Official Prio #1)", 1, true), tag .. ": the loot master reads the reason")
+    check(chat() == "" and local_():find("goes to Bo (Official Prio #1)", 1, true),
+      tag .. ": a direct award waits for the Give click; the loot master reads why: " .. chat())
     night(hidden, tie)
     said, printed = {}, {}
     LM.activeLoot, LM.rolls = nil, {}
     LM:AnnounceItem(LINK, nil)
     check(LM.restrictedRollers and LM.restrictedRollers.ana and LM.restrictedRollers.bo and not LM.restrictedRollers.cy,
       tag .. ": the tied still roll among themselves")
-    check((chat():find("Tie [prio", 1, true) ~= nil) == not hidden and (chat():find("prio", 1, true) ~= nil) == not hidden,
-      tag .. ": the raid warning says prio only when open: " .. chat())
-    check(not hidden or (chat():find("only Ana, Bo may roll", 1, true) and local_():find("Prio tie", 1, true)),
-      tag .. ": hidden, it says who may roll and the loot master reads why")
+    check(chat():find("only Ana, Bo", 1, true) and not chat():find("prio", 1, true) and local_():find("Prio tie", 1, true),
+      tag .. ": the raid warning says who may roll, never prio; the loot master reads why: " .. chat())
     LM:CancelRolling()
   end
   -- The game's own priorities are said as they always were, whatever the site's marker.
@@ -739,7 +735,8 @@ do
   said, printed = {}, {}
   LM.activeLoot, LM.rolls = nil, {}
   LM:AnnounceItem(LINK, nil)
-  check(chat():find("Cy has official prio #1", 1, true), "the game's priorities: the raid hears them, as before")
+  check(local_():find("Cy has official prio #1", 1, true) and not chat():find("prio", 1, true),
+    "the game's priorities: the loot master reads them, the raid's chat does not")
   check(not LM:PriosHidden(), "and nothing is hidden")
   LM:CancelRolling()
 end

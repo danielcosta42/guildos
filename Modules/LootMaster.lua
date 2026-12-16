@@ -108,6 +108,12 @@ function LootMaster:SafeSendChatAuto(msg, channel)
     self:SafeSendChat(msg, channel)
 end
 
+-- A line about a roll for the loot master alone (issue #638): the raid's chat hears only the item and the
+-- countdown, and each raider's popup shows the answers and the winner.
+function LootMaster:MLNote(msg)
+    GuildOS:Print("|cff888888[" .. L["only you"] .. "]|r " .. msg)
+end
+
 -- `names` joined to fit `room` bytes of a chat line (the limit is 255), the rest as "+N".
 function LootMaster:FitNames(names, room)
     local shown = #names
@@ -1223,16 +1229,15 @@ end
 function LootMaster:DoNormalAnnounce(itemLink, _lootSlot, itemId, topEntry, prioEntry)
     local duration = self:RollTime()
     -- Main announce (DKP mode rolls register interest; the ML awards by standings)
-    local announceLine = self:AnnounceLine(itemLink, duration)
-    -- An item that follows an exception says which one (issue #335).
+    self:SafeSendChat(self:AnnounceLine(itemLink), "RAID_WARNING")
+    -- An item that follows an exception says which one (issue #335), to the loot master (#638).
     local exception = self.activeLoot and self.activeLoot.exception
     if exception then
-        announceLine = announceLine .. string.format(L["  -  exception: %s"], GuildOS.LootRule:ExceptionLabel(exception))
+        self:MLNote(itemLink .. string.format(L["  -  exception: %s"], GuildOS.LootRule:ExceptionLabel(exception)))
     end
     if self.activeLoot and self.activeLoot.unread then
-        announceLine = announceLine .. L["  -  item details not loaded yet: the general rule applies"]
+        self:MLNote(itemLink .. L["  -  item details not loaded yet: the general rule applies"])
     end
-    self:SafeSendChat(announceLine, "RAID_WARNING")
 
     -- Post priority info note
     if prioEntry then
@@ -1240,12 +1245,11 @@ function LootMaster:DoNormalAnnounce(itemLink, _lootSlot, itemId, topEntry, prio
             or L["[Priority] %s has official prio #1 - roll open to everyone"]
         local who = prioEntry.names and self:FitNames(prioEntry.names, 250 - #format(fmt, "")) or prioEntry.name
         local infoMsg = format(fmt, who)
-        -- Hidden priorities (R21): the loot master reads it, the raid does not.
-        self:SayPrio(infoMsg, "RAID")
+        self:MLNote(infoMsg)
     elseif topEntry then
         local infoMsg = format(L["[Priority] %s (#%d on wishlist) - roll open to everyone"],
             topEntry.name, topEntry.order)
-        self:SafeSendChat(infoMsg, "RAID")
+        self:MLNote(infoMsg)
     end
 
     self:AnnounceSoftReserves(itemId)
@@ -1272,35 +1276,11 @@ function LootMaster:DoNormalAnnounce(itemLink, _lootSlot, itemId, topEntry, prio
 end
 
 ----------------------------------------------------------------------
--- The raid warning that opens a roll. With the answers every guild had (MS and OS by a roll) it is the
--- line of before, by loot system. With answers of the guild's own (issue #334) it names the /roll of
--- the first two when they ask for one, and says that the rest, and any bid, go by the GuildOS window.
+-- The raid warning that opens a roll (issue #638): the item alone. How it is decided, and every answer, are in
+-- each raider's GuildOS popup; whoever has none rolls with /roll as ever.
 ----------------------------------------------------------------------
-function LootMaster:AnnounceLine(itemLink, duration)
-    local LR = GuildOS.LootRule
-    local rule = self:Rule()
-    local list = LR:Responses(rule)
-    local first, second = list[1], list[2]
-    local function rolls(r) return r and (r.ask or "roll") == "roll" end
-    if #list == 2 and first and second and first.key == "MS" and second.key == "OS" and rolls(first) and rolls(second) then
-        local lootSystem = self:System()
-        if lootSystem == "epgp" then
-            return format(L["[EPGP] %s  -  /roll to ask, highest priority wins  -  %ds"], itemLink, duration)
-        elseif lootSystem == "dkp" then
-            return format(L["[DKP] %s  -  /roll to bid, highest DKP wins  -  %ds"], itemLink, duration)
-        end
-        return format(L["[ROLL] %s  -  /roll 1-100 = MS  -  /roll 1-99 = OS  -  %ds"], itemLink, duration)
-    end
-    local parts = {}
-    if rolls(first) then parts[#parts + 1] = "/roll 1-100 = " .. LR:ResponseLabel(first) end
-    if rolls(second) then parts[#parts + 1] = "/roll 1-99 = " .. LR:ResponseLabel(second) end
-    if LR:HasBids(rule) then
-        local _, min = LR:BidRules(rule)
-        parts[#parts + 1] = format(L["bids from %d in the GuildOS window, or tell the loot master"], min)
-    elseif #parts < #list then
-        parts[#parts + 1] = L["other answers in the GuildOS window, or tell the loot master"]
-    end
-    return format(L["[ROLL] %s  -  %s  -  %ds"], itemLink, table.concat(parts, "  -  "), duration)
+function LootMaster:AnnounceLine(itemLink)
+    return format(L["Roll: %s"], itemLink)
 end
 
 -- Whoever of the raid a queue of `rule` does not hold joins it, where the account says newcomers go.
@@ -1357,12 +1337,7 @@ function LootMaster:AutoCouncilAward(winner, itemLink, lootSlot, allCandidates)
     -- Announce in raid. Hidden priorities (R21): the raid hears who, never the prio place that decided it, and
     -- the loot master reads the whole line.
     local line = string.format(L["[Wishlist] %s goes to %s (%s) - awaiting ML confirmation"], itemLink, winner.name, orderStr)
-    if winner.isPrio and self:PriosHidden() then
-        self:SafeSendChat(string.format(L["[Wishlist] %s goes to %s - awaiting ML confirmation"], itemLink, winner.name), "RAID_WARNING")
-        self:SayPrio(line, "RAID_WARNING")
-    else
-        self:SafeSendChat(line, "RAID_WARNING")
-    end
+    self:MLNote(line)
 
     -- Show council result popup for ML to confirm
     self:ShowCouncilResultFrame(winner, itemLink, lootSlot, allCandidates)
@@ -1388,7 +1363,7 @@ function LootMaster:AnnounceSoftReserves(itemId)
     end
     local names = {}
     for _, e in ipairs(srList) do names[#names+1] = e.name end
-    self:SafeSendChat(format(L["[SR] Soft reserved by: %s"], table.concat(names, ", ")), "RAID")
+    self:MLNote(format(L["[SR] Soft reserved by: %s"], table.concat(names, ", ")))
 end
 
 function LootMaster:StartRestrictedRoll(tied, _allCandidates, itemLink, _lootSlot, itemId, kind)
@@ -1399,23 +1374,16 @@ function LootMaster:StartRestrictedRoll(tied, _allCandidates, itemLink, _lootSlo
         self.restrictedRollers[strlower(c.name)] = true
         table.insert(names, c.name)
     end
-    local orderStr = string.format(kind == "prio" and L["prio #%d"] or L["wishlist #%d"], tied[1].order)
     local nameStr = table.concat(names, ", ")
 
     -- Announce in RAID_WARNING — only listed players should roll
     local duration = self:RollTime()
     -- Up to forty people can tie: the names are cut to what a chat line holds.
-    if kind == "prio" and self:PriosHidden() then
-        -- Hidden priorities (R21): the raid is told who rolls, never that a prio place made them tie. The loot
-        -- master's own line below says which.
-        local onlyFmt = L["[ROLL] %s  -  only %s may roll  -  /roll 1-100 MS  -  /roll 1-99 OS  -  %ds"]
-        local shown = self:FitNames(names, 250 - #string.format(onlyFmt, itemLink, "", 99))
-        self:SafeSendChat(string.format(onlyFmt, itemLink, shown, duration), "RAID_WARNING")
-    else
-        local tieFmt = L["[ROLL] %s  -  Tie [%s]: %s  -  /roll 1-100 MS  -  /roll 1-99 OS  -  %ds"]
-        local shown = self:FitNames(names, 250 - #string.format(tieFmt, itemLink, orderStr, "", 99))
-        self:SafeSendChat(string.format(tieFmt, itemLink, orderStr, shown, duration), "RAID_WARNING")
-    end
+    -- The item and who may roll it (issue #638), never the prio or wishlist place that made them tie: the loot
+    -- master's own line below says which.
+    local onlyFmt = L["Roll: %s - only %s"]
+    local shown = self:FitNames(names, 250 - #string.format(onlyFmt, itemLink, ""))
+    self:SafeSendChat(string.format(onlyFmt, itemLink, shown), "RAID_WARNING")
     self:AnnounceSoftReserves(itemId or (self.activeLoot and self.activeLoot.itemId))
 
     -- Addon comm: show popup to GuildOS users who have the item on their wishlist
@@ -1855,7 +1823,7 @@ function LootMaster:RegisterRollNow(name, rollType, roll, extra)
         local id = key .. "|" .. what
         if told[id] then return end
         told[id] = true
-        self:SafeSendChatAuto(line, "RAID")
+        self:MLNote(line)
     end
     -- What a hidden sheet's "reserved" filter says depends only on this roller's own reserve, so it goes
     -- to them alone, never to the raid: the raid's chat would name everybody without one (R12, R16).
@@ -2140,7 +2108,7 @@ function LootMaster:SendEcho(payload)
     end
 end
 
-function LootMaster:EchoAnswer(name, row, why, n, byClick)
+function LootMaster:EchoAnswer(name, row, why, n, _byClick)
     local loot = self.activeLoot
     if not (loot and loot.sid) then return end
     local LR = GuildOS.LootRule
@@ -2155,9 +2123,7 @@ function LootMaster:EchoAnswer(name, row, why, n, byClick)
             payload = string.format("ACK|%s|%s|%s", loot.sid, name, row.rollType)
         else
             payload = string.format("BID|%s|%s|%s|%d", loot.sid, name, row.rollType, row.bid)
-            local say = byClick and self.SafeSendChat or self.SafeSendChatAuto
-            say(self, string.format(L["[Loot] %s: %s, bid %d"], name,
-                self:AnswerLabel(row.rollType), row.bid), "RAID")
+            self:MLNote(string.format(L["[Loot] %s: %s, bid %d"], name, self:AnswerLabel(row.rollType), row.bid))
         end
     elseif row.drawn then
         -- The raid's chat hears the rolls drawn here in one line, when the roll ends (EndRolling).
@@ -2496,11 +2462,12 @@ end
 ----------------------------------------------------------------------
 -- End rolling and display results
 ----------------------------------------------------------------------
--- `byClick`: the End Rolling button. The roll timer ends it without one, and on WoW: Forever
--- its winner line then only reaches the loot master (issue #63); the Award click announces.
-function LootMaster:EndRolling(byClick)
+-- `_byClick`: the End Rolling button, or the roll timer. Either way the winner line is the loot master's alone
+-- (issue #638); the Give click says who received the item.
+function LootMaster:EndRolling(_byClick)
     if not self.activeLoot then return end
-    local say = byClick and self.SafeSendChat or self.SafeSendChatAuto
+    -- The rolls and the winner are the loot master's to read (issue #638); the raiders' popups show them.
+    local say = function(lm, msg) lm:MLNote(msg) end
 
     self:StopListeningForRolls()
     self.restrictedRollers = nil
@@ -2584,14 +2551,6 @@ function LootMaster:EndRolling(byClick)
         end
         -- The answer by its button's name, and what it asked for: the roll, the bid, or neither (#334).
         local label = self:AnswerLabel(winner.rollType)
-        -- A rule names the winner; the item moves only when the master looter clicks Award (#554). The winner line
-        -- says so when it still fits the chat's 255 bytes, so nobody waits for the item to arrive by itself.
-        local plainSay = say
-        say = function(lm, msg, channel)
-            local tail = L[" - the master looter clicks Give"]
-            if channel == "RAID_WARNING" and msg and #msg + #tail <= 255 then msg = msg .. tail end
-            return plainSay(lm, msg, channel)
-        end
         if winner.bid then
             say(self, string.format(L["[WINNER] %s - %s (bid %d)%s - %s"],
                 winner.name, label, winner.bid, wishStr, self.activeLoot.link), "RAID_WARNING")
@@ -2607,7 +2566,6 @@ function LootMaster:EndRolling(byClick)
                 winner.name, label, wishStr, self.activeLoot.link), "RAID_WARNING")
         end
         -- The Plus One (ADR-0057): each one's +1 beside the winner and the runner-up of the same answer.
-        say = plainSay
         local plusLine = self:PlusLine(winner, sorted, rule)
         if plusLine then say(self, plusLine, "RAID") end
     else
@@ -3472,15 +3430,13 @@ function LootMaster:ScheduleCountdownWarnings()
     if GuildOS.Compat.NeedsClick() then return end
     local dur = self:RollTime()
     local sid = self.activeLoot and self.activeLoot.sid   -- the warnings are this roll's alone
-    local warnings = { 10, 5, 3, 2, 1 }
+    local warnings = { 5, 3, 2, 1 }   -- the numbers alone (issue #638)
     for _, t in ipairs(warnings) do
         if dur > t then
             local secs = t  -- capture for closure
             C_Timer.After(dur - secs, function()
                 if LootMaster.activeLoot and LootMaster.activeLoot.sid == sid and not LootMaster.activeLoot.ended then
-                    LootMaster:SafeSendChat(
-                        L["[Roll] "] .. string.format(secs == 1 and L["%d second!"] or L["%d seconds!"], secs),
-                        "RAID_WARNING")
+                    LootMaster:SafeSendChat(tostring(secs), "RAID_WARNING")
                 end
             end)
         end

@@ -141,6 +141,7 @@ GuildOS.Compat.SendAddonMessageNow = function(_, text, channel, target)
 end
 LM.SafeSendChat = function(_, msg) said[#said + 1] = msg end
 LM.SafeSendChatAuto = function(_, msg) said[#said + 1] = msg end
+LM.MLNote = function(_, msg) said[#said + 1] = msg end   -- the loot master's own lines (#638)
 LM.IsMasterLooter = function() return isML end
 LM.GetPlayerContext = function() return { att25 = 100, recvThisLockout = 0 } end
 local realRollFrame = LM.ShowRollFrame

@@ -137,6 +137,7 @@ LM.SafeSendAddon = function(_, _, payload) sent[#sent + 1] = payload end
 LM.SendEcho = function() end
 LM.SafeSendChat = function(_, msg) said[#said + 1] = msg end
 LM.SafeSendChatAuto = function(_, msg) said[#said + 1] = msg end
+LM.MLNote = function(_, msg) said[#said + 1] = msg end   -- the loot master's own lines (#638)
 LM.IsMasterLooter = function() return true end
 local att, prios, wishes = {}, {}, {}
 LM.GetPlayerContext = function(_, name) return { att25 = att[name] or 100, recvThisLockout = 0 } end
@@ -547,7 +548,7 @@ check(LR:Validate(karma) and karma.model == "karma" and LR:RollBonus() == "karma
 check(GuildOS:LootSystemShowsDKP(), "and its account is looked at in the points window")
 P:AddCounter("karma", K("Ana"), 40, "never")
 announce()
-check(said[1]:find("[ROLL]", 1, true), "announced as a roll")
+check(said[1]:find("Roll: ", 1, true), "announced as a roll")
 LM:RegisterRoll("Ana", "MS", 20)
 LM:RegisterRoll("Bo", "MS", 55)
 check(order() == "Ana,Bo", "20 + 40 beats 55")
