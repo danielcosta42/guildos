@@ -6,6 +6,7 @@
 -- On retail too since issue #183: there it reads the personal loot.
 ----------------------------------------------------------------------
 
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local LootEquity = {}
 GuildOS.LootEquity = LootEquity
 local L = GuildOS.L

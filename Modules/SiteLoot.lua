@@ -27,6 +27,7 @@
 --     stamp is no source at all. And only (R20) for raids whose every place this client can stamp: a raid
 --     whose map id nobody has yet never uses the site's data, so it locks nothing either.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local SiteLoot = {}
 GuildOS.SiteLoot = SiteLoot
 

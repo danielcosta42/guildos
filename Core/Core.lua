@@ -7,6 +7,7 @@ local ADDON_NAME, ns = ...
 
 -- Safety net: Config.lua should have run first, but guard defensively.
 _G.GuildOS = _G.GuildOS or {}
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 
 -- Attach the file-local namespace table (only accessible from this file)
 GuildOS.ns = ns
@@ -236,7 +237,12 @@ end)
 -- Initialization
 ----------------------------------------------------------------------
 function GuildOS:Initialize()
-    -- WoW leaves a SavedVariable nil until it is first written.
+    -- WoW leaves a SavedVariable nil until it is first written. Lite saves under its own name (DB_GLOBAL,
+    -- GuildOSLiteDB) and GuildOSDB is pointed at it, so every reader of GuildOSDB reads Lite's.
+    if self.DB_GLOBAL == "GuildOSLiteDB" then
+        if type(GuildOSLiteDB) ~= "table" then GuildOSLiteDB = {} end
+        GuildOSDB = GuildOSLiteDB
+    end
     if not GuildOSDB then GuildOSDB = {} end
 
     -- From now on our channels join after the game's own (issue #494).
@@ -339,6 +345,8 @@ function GuildOS:_ResolveGuildDB()
 
     if not GuildOSDB[dbKey] then
         GuildOSDB[dbKey] = {}
+        -- GuildOS Lite (issue #480): a database made now has read no roster whole yet (CompanionExport).
+        if self.IS_LITE then self.liteFreshDB = true end
     end
 
     -- Apply defaults
@@ -1224,8 +1232,9 @@ function GuildOS:_InitModules()
         self.Perf:Boot("boot GuildRoster", t)
     end
 
-    -- Hook into default guild frame so Guild OS opens instead
-    self:RunStartup("GuildFrameHook", nil, self.HookGuildFrame, self)
+    -- Hook into default guild frame so Guild OS opens instead. Not in GuildOS Lite (issue #480): it has no window,
+    -- and the guild button stays the game's.
+    if not self.IS_LITE then self:RunStartup("GuildFrameHook", nil, self.HookGuildFrame, self) end
 end
 
 ----------------------------------------------------------------------
@@ -2126,7 +2135,7 @@ function Perf:EachLine(emit)
     end
     line(function() return string.format(L["GuildOS performance, last %d min:"], mins) end)
     line(function()
-        local cpu = GuildOS.Compat.AddOnCPU("GuildOS")
+        local cpu = GuildOS.Compat.AddOnCPU(GuildOS.ADDON_NAME or "GuildOS")
         if cpu then
             return string.format(L["Game profiler: GuildOS %.2f ms a frame now, %.2f this session, peak %.1f ms; every addon %.2f ms a frame."],
                 cpu.recent or 0, cpu.session or 0, cpu.peak or 0, cpu.all or 0)

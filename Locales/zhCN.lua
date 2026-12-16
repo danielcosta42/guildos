@@ -2,6 +2,7 @@
 -- Guild OS - 简体中文 (zhCN)
 -- One of the game's ten languages (#104). Machine-translated; corrections from players welcome.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 if (GetLocale and GetLocale()) ~= "zhCN" then return end
 local L = GuildOS.L
 
@@ -5744,3 +5745,45 @@ L["%d change(s) waiting for the companion: they go out when you log out or /relo
 L["Get the companion (Ctrl+C copies)"] = "获取 companion（Ctrl+C 复制）"
 L["Click: with /g, then each open chat window, then hidden. Right-click goes back."] = "点击：与 /g 一起，然后依次为每个打开的聊天窗口，然后隐藏。右键返回上一个。"
 L["Type one player's name. For the whole raid, use Award Raid."] = "请输入一名玩家的名字。要给整个团队,请使用「全团奖励」。"
+
+-- GuildOS Lite yields to the full addon (issue #480; Lite/Done.lua)
+L["GuildOS Lite is resting: the full GuildOS is enabled and does everything Lite does. Disable one of the two in the AddOns list."] = "GuildOS Lite 已暂停：完整版 GuildOS 已启用，Lite 的所有功能它都能完成。请在插件列表中禁用其中一个。"
+
+-- GuildOS Lite: its Options page, its minimap button, the full addon's screens (issue #480; Lite/)
+L["GuildOS Lite keeps your guild's data and guildos.me working, without the in-game screens. Type /gos to open this page."] = "GuildOS Lite 让公会数据和 guildos.me 正常运作，但不带游戏内界面。输入 /gos 打开此页面。"
+L["Officer ranks (the guild's, set by an officer):"] = "官员会阶（公会统一，由官员设定）："
+L["The guild's minimum item level (0 clears it):"] = "公会最低物品等级（0 为清除）："
+L["Copy export"] = "复制导出"
+L["Trim to plan"] = "按计划精简"
+L["Paste a roster or cores code"] = "粘贴名单或核心代码"
+L["GuildOS Lite's settings: Esc > Options > AddOns > GuildOS Lite."] = "GuildOS Lite 设置：Esc > 选项 > 插件 > GuildOS Lite。"
+L["Sync: %d of %d members run GuildOS, %d on an older version."] = "同步：%d/%d 名成员使用 GuildOS，%d 名为旧版本。"
+L["The companion's inbox: %s"] = "伴侣程序收件箱：%s"
+L["Export written: %s"] = "导出已写入：%s"
+L["Publish to guildos.me"] = "发布到 guildos.me"
+L["Click: settings. Drag: move."] = "点击：设置。拖动：移动。"
+L["That screen is in the full GuildOS. GuildOS Lite keeps the data and guildos.me working; type /gos for its settings."] = "该界面属于完整版 GuildOS。GuildOS Lite 保持数据和 guildos.me 正常运作；输入 /gos 查看其设置。"
+
+-- GuildOS Lite: the family on its Options page (issue #480; Lite/Options.lua)
+L["Family: none heard yet. guildos.me sends it through the companion, or an officer's GuildOS relays it."] = "家族：尚未收到。guildos.me 通过伴侣程序发送，或由官员的 GuildOS 转发。"
+L["Family: %s, %d guilds; its channel: %s."] = "家族：%s，%d 个公会；频道：%s。"
+L["joined"] = "已加入"
+L["not joined (/gos family join)"] = "未加入（/gos family join）"
+
+-- GuildOS Lite: officers' editors and /gos lite (issue #480; Lite/Options.lua, Lite/Done.lua, Core/Commands.lua)
+L["Warn a member"] = "警告成员"
+L["GuildOS Lite %s: running."] = "GuildOS Lite %s：运行中。"
+L["GuildOS Lite %s: resting, the full GuildOS is loaded and does everything."] = "GuildOS Lite %s：已暂停，完整版 GuildOS 已加载并负责一切。"
+L["Copied from the full GuildOS: %s, %d guild database(s)."] = "已从完整版 GuildOS 复制：%s，%d 个公会数据库。"
+L["The companion's inbox (Interface/AddOns/GuildOSLite/Inbox.lua): %s, written %s."] = "伴侣程序收件箱（Interface/AddOns/GuildOSLite/Inbox.lua）：%s，写入于 %s。"
+L["has data"] = "有数据"
+L["GuildOS Lite is not enabled."] = "GuildOS Lite 未启用。"
+L["empty"] = "空"
+L["Publishing to guildos.me: %s. Export written: %s."] = "发布到 guildos.me：%s。导出写入：%s。"
+L["Lite has run on its own: its database is its own now."] = "Lite 已单独运行过：其数据库现在独立。"
+L["Nothing copied from the full GuildOS."] = "未从完整版 GuildOS 复制任何内容。"
+L["%s has %s points in this pool."] = "%s 在此积分池中有 %s 分。"
+L["Points (+/-)"] = "积分（+/-）"
+L["Attendance penalties saved."] = "出勤惩罚已保存。"
+L["No consumables"] = "无消耗品"
+L["Attendance penalties (%)"] = "出勤惩罚（%）"

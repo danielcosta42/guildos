@@ -38,6 +38,7 @@
 -- Master Loot there, an item is charged when an award by trade is recorded (TradeCouncil).
 ----------------------------------------------------------------------
 
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local Points = {}
 GuildOS.Points = Points
 local L = GuildOS.L

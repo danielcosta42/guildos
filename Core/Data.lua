@@ -10,6 +10,7 @@
 -- game's yellow and a softer gold for what is chosen, a crimson primary
 -- button. Violet only ever means epic item quality. Class and item-quality
 -- colours never live here; they come from the game.
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local function rgb(r, g, b, a) return { r = r, g = g, b = b, a = a or 1 } end
 local function hex(h, a)
     return rgb(tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255, tonumber(h:sub(5, 6), 16) / 255, a)
@@ -384,7 +385,8 @@ end
 -- files here are static instances cut with fontTools (Cinzel at 700, Alegreya at 400).
 -- The Salão's phase 1 drew everything in the game's font (#445); phase 3 reverses that on purpose: the
 -- game's font with the game's art read as generic Forever, and IBM Plex as a dashboard.
-local FONT_DIR   = "Interface\\AddOns\\GuildOS\\Media\\Fonts\\"
+local MEDIA = GuildOS.MEDIA or "Interface\\AddOns\\GuildOS\\Media\\"   -- Core/Config.lua (a harness may load this without it)
+local FONT_DIR   = MEDIA .. "Fonts\\"
 local TITLE      = FONT_DIR .. "Cinzel-Bold.ttf"
 local UI_REGULAR = FONT_DIR .. "AlegreyaSans-Regular.ttf"
 local UI_MEDIUM  = FONT_DIR .. "AlegreyaSans-Medium.ttf"
@@ -430,7 +432,8 @@ local UI_BUMP   = 1
 -- Korean and Chinese clients (issue #103): none of the three has Hangul or Han, so every character, guild,
 -- item and zone name the client gave in those languages would draw as boxes. There the client's own fonts
 -- are the only ones used. Cinzel has no Cyrillic either: on a Russian client a title takes the game's.
-GuildOS.GameFontOnly = ({ koKR = true, zhCN = true, zhTW = true })[GuildOS.Locale or ""] == true
+-- GuildOS Lite (issue #480) has no skin: the game's fonts only, everywhere.
+GuildOS.GameFontOnly = GuildOS.IS_LITE == true or ({ koKR = true, zhCN = true, zhTW = true })[GuildOS.Locale or ""] == true
 -- Chakra Petch has no Cyrillic either.
 local LATIN_ONLY = { [TITLE] = true, [GIZMO_TITLE] = true }
 -- The title faces: never under TITLE_MIN, the game's title face where the client lacks the language.

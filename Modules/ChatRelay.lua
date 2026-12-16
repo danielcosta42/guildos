@@ -22,6 +22,7 @@
 -- combat, the press's limit) goes with the next /g the player sends, when that press has a line to spare
 -- (AllianceLink:Say).
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local Relay = {}
 GuildOS.ChatRelay = Relay

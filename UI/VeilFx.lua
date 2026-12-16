@@ -12,7 +12,7 @@ local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) retur
 local Fx = {}
 GuildOS.VeilFx = Fx
 
-local MEDIA = "Interface\\AddOns\\GuildOS\\Media\\"
+local MEDIA = GuildOS.MEDIA or "Interface\\AddOns\\GuildOS\\Media\\"   -- Core/Config.lua (a harness may load this without it)
 Fx.PATH = {
     atlas = MEDIA .. "Veil\\veil-fx",          -- 512x512, layout below
     cold = MEDIA .. "Veil\\chimney-cold",      -- 256x512, the Chimney with snow

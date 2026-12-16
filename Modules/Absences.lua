@@ -23,6 +23,7 @@
 --
 -- The store: db.absences[id] = { id, key, from, to, by, changedAt, endedAt?, endedBy?, officer?, reason? }.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local Absences = {}
 GuildOS.Absences = Absences
 local L = GuildOS.L

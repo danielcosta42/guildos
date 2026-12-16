@@ -5,6 +5,7 @@
 -- surface in the login digest. Detection is fed by DataCollector when it
 -- stores received member data.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local Milestones = {}
 GuildOS.Milestones = Milestones
 local L = GuildOS.L

@@ -35,6 +35,7 @@
 -- (a client before #425 reads only "add" there and ignores it). Applying a record twice, or two
 -- officers' records of the same change, changes nothing: the rules below merge them.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local MemberHistory = {}
 GuildOS.MemberHistory = MemberHistory
 local L = GuildOS.L
