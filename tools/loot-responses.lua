@@ -588,14 +588,14 @@ quiet()
 LM.rolls = { a = { name = "Ana", rollType = "TMOG" } }
 LM.activeLoot = { link = LINK, itemId = 28770 }
 LM:EndRolling(true)
-check(said[1] == "[WINNER] Ana - Transmog - " .. LINK .. " - the master looter clicks Award",
+check(said[1] == "[WINNER] Ana - Transmog - " .. LINK .. " - the master looter clicks Give",
   "a winner with no roll is named without one, and the line says the master looter hands it over (#554): " .. tostring(said[1]))
 -- A winner line that would pass the chat's 255 bytes goes out without the hand-over tail (#554).
 quiet()
 LM.rolls = { a = { name = string.rep("A", 12), rollType = "TMOG" } }
 LM.activeLoot = { link = LINK .. string.rep("x", 255 - #LINK), itemId = 28770 }
 LM:EndRolling(true)
-check(said[1] and not said[1]:find("the master looter clicks Award", 1, true), "a line with no room keeps its old form")
+check(said[1] and not said[1]:find("the master looter clicks Give", 1, true), "a line with no room keeps its old form")
 LM:CancelRolling()
 
 -- The price each answer pays (the cost multiplier).
@@ -1431,5 +1431,13 @@ do
   check(LM.heard.echo and LM.heard.echo.Ana, "only its own client's")
   LM.heard = nil
   LM:CancelRolling()
+  -- Issue #635: another loot addon on Alt+click is named once.
+  local realLoaded = GuildOS.Compat.IsAddOnLoaded
+  GuildOS.Compat.IsAddOnLoaded = function(name) return name == "Gargul" end
+  quiet()
+  check(LM:WarnAltClickOwner() == "Gargul" and all(printed):find("Gargul also starts a roll on Alt+click", 1, true),
+    "Gargul on Alt+click too: said")
+  check(LM:WarnAltClickOwner() == nil, "once")
+  GuildOS.Compat.IsAddOnLoaded = realLoaded
 end
 print(("loot-responses: %d checks passed"):format(checks))

@@ -377,7 +377,23 @@ function LootMaster:RollFromBagClick(bagId, slotId)
     if not LootMaster:IsModuleEnabled() then return end
     if not IsAltKeyDown() then return end
     if not LootMaster:IsMasterLooter() then return end
+    LootMaster:WarnAltClickOwner()
     LootMaster:RollFromBag(bagId, slotId)
+end
+
+-- Another loot addon that also rolls an item on Alt+click (issue #635): both would start a roll. Said once.
+LootMaster.ALT_CLICK_ADDONS = { "Gargul", "RCLootCouncil", "LootReserve" }
+function LootMaster:WarnAltClickOwner()
+    local db = GuildOS.db and GuildOS.db.lootMaster
+    if type(db) ~= "table" or db.altClickWarned then return end
+    for _, name in ipairs(self.ALT_CLICK_ADDONS) do
+        if GuildOS.Compat.IsAddOnLoaded(name) then
+            db.altClickWarned = true
+            GuildOS:Print("|cffFF9900[LootMaster]|r " .. string.format(
+                L["%s also starts a roll on Alt+click: turn one of them off so an item is not rolled twice."], name))
+            return name
+        end
+    end
 end
 
 -- Anniversary's bags call ContainerFrameItemButton_OnModifiedClick(button). WoW: Forever's
@@ -2572,7 +2588,7 @@ function LootMaster:EndRolling(byClick)
         -- says so when it still fits the chat's 255 bytes, so nobody waits for the item to arrive by itself.
         local plainSay = say
         say = function(lm, msg, channel)
-            local tail = L[" - the master looter clicks Award"]
+            local tail = L[" - the master looter clicks Give"]
             if channel == "RAID_WARNING" and msg and #msg + #tail <= 255 then msg = msg .. tail end
             return plainSay(lm, msg, channel)
         end
@@ -4272,6 +4288,7 @@ local TABLE_ROW_H            = 22
 local TABLE_ITEM_H           = 34
 local TABLE_PAD              = 10
 local TABLE_FOOT             = 40    -- the buttons' row
+local UNDO_TOAST             = 10    -- seconds Undo stays beside the line that says an item was given
 local MINE_MIN_W, MINE_MAX_W = 44, 96  -- a button of "Your roll", before the row is fitted to the line
 local MINE_ITEM_W            = 140   -- what the item's name keeps of its line beside them
 
@@ -4281,8 +4298,6 @@ local TABLE_COLS = {
     { key = "name",   min = 90,  weight = 2, priority = 9, required = true },
     { key = "answer", min = 56,  weight = 1, priority = 8, required = true },
     { key = "why",    min = 110, weight = 4, priority = 6 },
-    { key = "plus",   min = 30,  weight = 0, priority = 3 },
-    { key = "att",    min = 40,  weight = 0, priority = 4 },
     { key = "roll",   min = 56,  weight = 1, priority = 7, required = true },
 }
 
@@ -4469,11 +4484,14 @@ function LootMaster:BuildLootTable()
     f.nightLines = {}
     local undoBtn = UI:CreateButton(left, L["Undo last award"], TABLE_LIST_W, 22)
     undoBtn:SetPoint("BOTTOMLEFT", 0, 0)
-    undoBtn:SetScript("OnClick", function()
+    f.act = {}
+    f.act.undo = function()
+        if f.undoNow then f.undoNow:Hide() end
         local award, why = LootMaster:UndoLastAward()
         f.status:SetText(award and string.format(L["Undone: %s"], award.link) or ("|cffFF4444" .. why .. "|r"))
         LootMaster:RefreshRollFrame()
-    end)
+    end
+    undoBtn:SetScript("OnClick", f.act.undo)
     f.undoBtn = undoBtn
     local vDiv = f:CreateTexture(nil, "ARTWORK")
     vDiv:SetTexture("Interface\\Buttons\\WHITE8x8")
@@ -4543,8 +4561,18 @@ function LootMaster:BuildLootTable()
     f.mine, f.mineLabel = mine, mineLabel
     -- The loot master's own answer sits on the item's line, at its right: on the strip it ran over
     -- "Enter answer" whenever the column was narrower than both (#413).
-    self:LayoutMine(f, firstAnswers, TABLE_W - TABLE_LIST_W - TABLE_PAD * 2 - 14)
     f.strip, f.forBox, f.forAnswer, f.forBid, f.forEnter = strip, forBox, forAnswer, forBid, forEnter
+
+    -- Where the item is, as three steps on the item's line (issue #635): pick, rolling, give. The one
+    -- now in the soft gold and named "now" for whoever does not read colour; the done ones ticked.
+    f.steps = {}
+    for i = 3, 1, -1 do
+        local st = tableText(right, 11, C.labelDim)
+        if i == 3 then st:SetPoint("TOPRIGHT", right, "TOPRIGHT", 0, 0)
+        else st:SetPoint("RIGHT", f.steps[i + 1], "LEFT", -12, 0) end
+        f.steps[i] = st
+    end
+    f.itemText:SetPoint("RIGHT", f.steps[1], "LEFT", -10, 0)
 
     -- The window is never narrower than the strip (the bid's box included, and the translation's
     -- longer label and button): below that, its controls ran into each other.
@@ -4583,24 +4611,53 @@ function LootMaster:BuildLootTable()
     f.status:SetPoint("RIGHT", right, "RIGHT", 0, 0)
     f.status:SetJustifyH("LEFT")
 
-    -- Award · End now (or Open roll) · Disenchant · Cancel.
-    local awardBtn = UI:CreateButton(right, L["Award"], 150, 26)
+    -- One button a step (issue #635): Start roll, End roll now or Give to <name>, in one place; More
+    -- holds the rest (Roll anyway, Disenchant, Cancel roll, Undo last award, Answer for someone).
+    local awardBtn = UI:CreateButton(right, L["Give"], 170, 26)
     UI:SetButtonVariant(awardBtn, "primary")
     awardBtn:SetPoint("BOTTOMLEFT", 0, 0)
-    local endBtn = UI:CreateButton(right, L["End now"], 100, 26)
-    endBtn:SetPoint("LEFT", awardBtn, "RIGHT", 6, 0)
+    local endBtn = UI:CreateButton(right, L["End roll now"], 170, 26)
+    UI:SetButtonVariant(endBtn, "primary")
+    endBtn:SetPoint("BOTTOMLEFT", 0, 0)
     endBtn:SetScript("OnClick", function()
         LootMaster:EndRolling(true)    -- a click: the winner line goes out on Forever too (#63)
         LootMaster:RefreshRollFrame()
     end)
-    local openBtn = UI:CreateButton(right, L["Open Roll"], 100, 26)
-    openBtn:SetPoint("LEFT", awardBtn, "RIGHT", 6, 0)
+    local openBtn = UI:CreateButton(right, L["Start roll"], 170, 26)
+    UI:SetButtonVariant(openBtn, "primary")
+    openBtn:SetPoint("BOTTOMLEFT", 0, 0)
+    local moreBtn = UI:CreateButton(right, L["More"], 90, 26)
+    moreBtn:SetPoint("BOTTOMLEFT", 176, 0)
+    -- Kept for what they do, out of sight: More calls them.
     local deBtn = UI:CreateButton(right, L["Disenchant"], 100, 26)
-    deBtn:SetPoint("LEFT", endBtn, "RIGHT", 6, 0)
-    local cancelBtn = UI:CreateButton(right, L["Cancel"], 80, 26)
+    deBtn:Hide()
+    local cancelBtn = UI:CreateButton(right, L["Cancel roll"], 100, 26)
     UI:SetButtonVariant(cancelBtn, "danger")
-    cancelBtn:SetPoint("LEFT", deBtn, "RIGHT", 6, 0)
+    cancelBtn:Hide()
+    undoBtn:Hide()
+    -- After a give: Undo, for UNDO_TOAST seconds, beside the line that says it was given.
+    local undoNow = UI:CreateButton(right, L["Undo"], 70, 24)
+    UI:SetButtonVariant(undoNow, "ghost")
+    undoNow:SetPoint("BOTTOMRIGHT", 0, TABLE_FOOT - 18)
+    undoNow:SetScript("OnClick", function() f.act.undo() end)
+    undoNow:Hide()
     f.awardBtn, f.endBtn, f.openBtn, f.deBtn, f.cancelBtn = awardBtn, endBtn, openBtn, deBtn, cancelBtn
+    f.moreBtn, f.undoNow = moreBtn, undoNow
+    moreBtn:SetScript("OnClick", function(self)
+        UI:ShowContextMenu(self, function(add)
+            local item, isML = f.selected, LootMaster:IsMasterLooter()
+            local loot = LootMaster.activeLoot
+            local ours = loot and item and loot.link == item.link and not loot.delivered
+            if item and isML and not ours and awardBtn:IsShown() then
+                add({ text = L["Roll anyway"], func = function() f.act.open() end })
+            end
+            if item and isML then add({ text = L["Disenchant"], func = function() f.act.de() end }) end
+            if ours then add({ text = L["Cancel roll"], func = function() f.act.cancel() end }) end
+            if LootMaster:LastAward() then add({ text = L["Undo last award"], func = function() f.act.undo() end }) end
+            add({ text = L["Answer for someone"], checked = function() return f.forOpen and true or false end,
+                func = function() f.forOpen = not f.forOpen; LootMaster:RefreshRollFrame() end })
+        end)
+    end)
 
     -- Another item than the one rolling: the open roll is ended, awarded or cancelled first, never
     -- dropped by a click on a second item (audit L4).
@@ -4627,10 +4684,16 @@ function LootMaster:BuildLootTable()
         else
             f.status:SetText(string.format(L["|cff4CFF4CAwarded to %s.|r"], who))
         end
+        -- Undo within reach for a moment (issue #635); More keeps it after.
+        if LootMaster:LastAward() then
+            undoNow:Show()
+            if f.undoTimer then f.undoTimer:Cancel() end
+            f.undoTimer = newTimer(UNDO_TOAST, function() undoNow:Hide(); f.undoTimer = nil end)
+        end
         f.picked = nil
         LootMaster:RefreshRollFrame()
     end)
-    openBtn:SetScript("OnClick", function()
+    f.act.open = function()
         local item = f.selected
         if not item then return end
         -- One roll at a time: the one that is open is ended, awarded or cancelled first.
@@ -4641,8 +4704,9 @@ function LootMaster:BuildLootTable()
         end
         LootMaster:AnnounceItem(item.link, item.slot)
         LootMaster:ShowRollFrame()
-    end)
-    deBtn:SetScript("OnClick", function()
+    end
+    openBtn:SetScript("OnClick", f.act.open)
+    f.act.de = function()
         local item = f.selected
         if not item then return end
         if not takeItem(item) then return end
@@ -4650,7 +4714,8 @@ function LootMaster:BuildLootTable()
         LootMaster:SendToDisenchanter(loot.link, loot.slot, loot.itemId)
         f.status:SetText(L["|cff9966FFSent to Disenchant!|r"])
         LootMaster:RefreshRollFrame()
-    end)
+    end
+    deBtn:SetScript("OnClick", f.act.de)
     -- Who disenchants is set in the Loot window's Rule tab, its one place (issue #346).
     deBtn:SetScript("OnEnter", function(self)
         local de = LootMaster:GetDisenchanter()
@@ -4664,10 +4729,11 @@ function LootMaster:BuildLootTable()
         GameTooltip:Show()
     end)
     deBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    cancelBtn:SetScript("OnClick", function()
+    f.act.cancel = function()
         LootMaster:CancelRolling()
         LootMaster:RefreshRollFrame()
-    end)
+    end
+    cancelBtn:SetScript("OnClick", f.act.cancel)
 
     f:SetScript("OnHide", function()
         if f.ticker then f.ticker:Cancel(); f.ticker = nil end
@@ -4842,7 +4908,15 @@ function LootMaster:RefreshRollFrame()
     for _, o in ipairs(opts) do keep = keep or o.value == f.forAnswer:GetValue() end
     if not keep then f.forAnswer:SetValue(opts[1] and opts[1].value) end
     if LR:HasBids(rule) then f.forBid:Show() else f.forBid:Hide() end
-    self:LayoutMine(f, answers, W - TABLE_LIST_W - TABLE_PAD * 2 - 14)
+    -- The loot master's own answer is the raiders' popup's now (issue #633): no "Your roll" here.
+    for _, b in ipairs(f.mine) do b:Hide() end
+    f.mineLabel:Hide()
+    -- Answer for someone with no GuildOS: behind More (issue #635), the table one step at a time.
+    f.strip:SetShown(f.forOpen and true or false)
+    local headY = f.forOpen and -50 or -26
+    f.head:ClearAllPoints()
+    f.head:SetPoint("TOPLEFT", 0, headY)
+    f.head:SetPoint("TOPRIGHT", -(tonumber(UI.SCROLL_GUTTER) or 12), headY)
 
     local rows, mode, first, tied = self:TableCandidates(item)
     local loot = self.activeLoot
@@ -4959,8 +5033,6 @@ function LootMaster:RefreshRollFrame()
         -- The second answer and a middling attendance in warn: gold is the selection's alone (#371).
         local ansInk = (pass and C.labelDim) or (row.answerPlace == 1 and C.ok) or (row.answerPlace == 2 and C.warn) or C.text
         row.cells.answer:SetTextColor(ansInk.r, ansInk.g, ansInk.b)
-        local attInk = (att >= 60 and C.ok) or (att >= 40 and C.warn) or C.danger
-        row.cells.att:SetTextColor(attInk.r, attInk.g, attInk.b)
         row.cells.why:SetTextColor(C.textSoft.r, C.textSoft.g, C.textSoft.b)
         row.tip = mode == "rolls" and self:RowTip(r, rule) or nil
         row:Show()
@@ -4985,15 +5057,34 @@ function LootMaster:RefreshRollFrame()
     f.decision:SetText(item and decision or "")
     local isML = self:IsMasterLooter()
     local awardTo = f.chosen
-    f.awardBtn.label:SetText(awardTo and string.format(L["Award to %s"], awardTo) or L["Award"])
-    if item and awardTo and isML and (mode == "lists" or ended) then f.awardBtn:Enable() else f.awardBtn:Disable() end
     local rolling = ours and not ended
-    if ours then f.openBtn:Hide(); f.endBtn:Show() else f.endBtn:Hide(); f.openBtn:Show() end
+    f.awardBtn.label:SetText(awardTo and string.format(L["Give to %s"], awardTo) or L["Give"])
+    -- One button a step (issue #635): rolling, End roll now; ended, Give to the winner; before a roll,
+    -- Give to the one the lists name alone, else Start roll.
+    local step
+    if rolling then step = 2
+    elseif ended or (mode == "lists" and awardTo) then step = 3
+    else step = 1 end
+    f.endBtn:SetShown(step == 2)
+    f.awardBtn:SetShown(step == 3)
+    f.openBtn:SetShown(step == 1)
+    if item and awardTo and isML and (mode == "lists" or ended) then f.awardBtn:Enable() else f.awardBtn:Disable() end
     if rolling then f.endBtn:Enable() else f.endBtn:Disable() end
     if item and not ours and isML then f.openBtn:Enable() else f.openBtn:Disable() end
     if item and isML then f.deBtn:Enable() else f.deBtn:Disable() end
     if ours then f.cancelBtn:Enable() else f.cancelBtn:Disable() end
     if self:LastAward() then f.undoBtn:Enable() else f.undoBtn:Disable() end
+    -- Not the master looter: say why nothing can be clicked (the disabled-button rule).
+    if item and not isML and (f.status:GetText() or "") == "" then f.status:SetText(L["Only the master looter gives loot."]) end
+    local names = { L["Pick item"], L["Rolling"], L["Give"] }
+    local started = ours or (mode == "lists" and awardTo)
+    for i, st in ipairs(f.steps) do
+        local done = (i < step) and (i > 1 or started or ended)
+        local now = i == step and item ~= nil
+        st:SetText((done and "\226\156\147 " or "") .. string.format("%d %s", i, names[i]))
+        local ink = (now and C.gold) or (done and C.ok) or C.labelDim
+        st:SetTextColor(ink.r, ink.g, ink.b)
+    end
     self:UpdateRollTimer()
 end
 
@@ -5043,6 +5134,17 @@ function LootMaster:RowTip(r, rule)
                 string.format("%.4g", part.value), string.format("%.4g", part.w), string.format("%.1f", part.points))
         end
     end
+    -- The accounts and the attendance, which had columns of their own before the table took one step at a
+    -- time (issue #635).
+    for _, a in ipairs(LR:OwnAccounts(rule)) do
+        local has = r.accts and r.accts[a.key]
+        if a.type == "queue" then
+            lines[#lines + 1] = string.format("%s #%s", a.name or a.key, has and tostring(has) or "-")
+        else
+            lines[#lines + 1] = string.format("%s: %d", a.name or (a.type == "bonus" and a.key) or "+1", has or 0)
+        end
+    end
+    if r.att25 then lines[#lines + 1] = string.format(L["Attendance: %d%%"], r.att25) end
     return lines
 end
 
@@ -5106,7 +5208,7 @@ function LootMaster:DecisionText(sorted, rule, ended)
     local lead = string.format(ended and L["%s wins"] or L["%s leads"], first.name)
     if not second then
         local only = string.format(L["%s: the only one who asked."], lead)
-        return ended and (only .. " " .. L["Click Award to hand it over."]) or only
+        return ended and (only .. " " .. L["Click Give to hand it over."]) or only
     end
     local entry = GuildOS.LootRule:DecidingEntry(first, second, rule)
     local clauses = {}
@@ -5120,7 +5222,7 @@ function LootMaster:DecisionText(sorted, rule, ended)
     local text = lead .. ": " .. table.concat(clauses, L[", and "]) .. "."
     if GuildOS.LootRule:Council(rule) then text = text .. " " .. L["The council's vote decides."] end
     -- The rule names the winner; the game hands the item over only from the Award click (#554).
-    if ended then text = text .. " " .. L["Click Award to hand it over."] end
+    if ended then text = text .. " " .. L["Click Give to hand it over."] end
     return text
 end
 

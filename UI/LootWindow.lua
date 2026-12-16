@@ -489,7 +489,7 @@ function GuildOS:BuildLootRuleEditor(content, yOff, coreName, redraw, col)
     yOff = yOff + FIELD_H
     -- "The order" decides who wins, not who receives (#554): said right under the choice, where it is made.
     if decideBy == "auto" then
-        yOff = paragraph(content, L["The order names the winner in the raid; the master looter still clicks Award to hand the item over. The game moves loot only from that click."], yOff, col, 11, C.label)
+        yOff = paragraph(content, L["The order names the winner in the raid; the master looter still clicks Give to hand the item over. The game moves loot only from that click."], yOff, col, 11, C.label)
         yOff = yOff + 4
     end
     local council = GuildOS.LootCouncil and LR:Council(rule)
