@@ -808,8 +808,13 @@ local function lootTable()
   check(f.rows[1].tip and table.concat(f.rows[1].tip, "|"):find("Attendance", 1, true) == nil, "a row's tooltip")
   click(f, "End roll now")
   check(LM.activeLoot.ended and f.decision.text:find("^Chehul wins: both reserved the item"), "End roll now closes it: " .. f.decision.text)
-  check(f.awardBtn:IsShown() and f.awardBtn:IsEnabled() and f.awardBtn.label.text == "Give to Chehul" and not f.endBtn:IsShown(),
+  check(f.awardBtn:IsShown() and f.awardBtn:IsEnabled() and f.awardBtn.label.text == "Give to Chehul \194\183 trade" and not f.endBtn:IsShown(),
     "and Give says who, the one button: " .. tostring(f.awardBtn.label.text))
+  LM.lootWindowOpen = true
+  LM:RefreshRollFrame()
+  check(f.awardBtn.label.text == "Give to Chehul", "from the open loot window: no trade said")
+  LM.lootWindowOpen = false
+  LM:RefreshRollFrame()
   check(f.steps[3].text == "3 Give" and f.steps[2].text == "\226\156\147 2 Rolling", "step 3 now")
   -- Closed by mistake with the item still to give (Discord 1575506871723364392): a line says how to get it back,
   -- /gos lm and the line's link reopen it as it was; nothing left to give, it stays closed.
@@ -859,12 +864,16 @@ local function lootTable()
     "the sentence follows the order: " .. f.decision.text)
   -- The master looter picks someone else.
   f.rows[2].scripts.OnClick(f.rows[2])
-  check(f.awardBtn.label.text == "Give to Chehul" and f.decision.text:find("You picked Chehul instead.", 1, true), "a click on a row picks them")
+  check(f.awardBtn.label.text == "Give to Chehul \194\183 trade" and f.decision.text:find("You picked Chehul instead.", 1, true), "a click on a row picks them")
   f.rows[4].scripts.OnClick(f.rows[4])
-  check(f.awardBtn.label.text == "Give to Chehul", "a pass cannot be picked")
-  click(f, "Give to Chehul")
+  check(f.awardBtn.label.text == "Give to Chehul \194\183 trade", "a pass cannot be picked")
+  click(f, "Give to Chehul \194\183 trade")
   check(LM.activeLoot == nil and said[#said]:find("delivered to Chehul", 1, true), "Give gives it: " .. tostring(said[#said]))
   check(f.itemRows[1].stateKey == "awarded" and f.itemRows[1].state.text == "to Chehul", "the item says who got it")
+  check(f.nightHdr.text == "Delivered tonight (1) \226\150\184" and not shows(f, "\226\134\146 Chehul"),
+    "the night's awards folded on one line: " .. tostring(f.nightHdr.text))
+  f.nightToggle.scripts.OnClick(f.nightToggle)
+  check(GuildOS.db.lootMaster.nightOpen == true and f.nightHdr.text:find("\226\150\190", 1, true), "a click opens it, kept")
   check(shows(f, "Crown of the Abyssal Wind \226\134\146 Chehul"), "and the night's awards list it")
   check(f.undoNow:IsShown() and inMenu("Undo last award"), "Undo right there, and in More")
   click(f, "Undo")

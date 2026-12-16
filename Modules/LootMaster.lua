@@ -4481,6 +4481,15 @@ function LootMaster:BuildLootTable()
     f.itemRows = {}
     local nightHdr = UI:CreateHeaderText(left, L["Delivered tonight"], 10)
     f.nightHdr = nightHdr
+    -- The header opens and folds the list; the choice is kept.
+    local nightToggle = CreateFrame("Button", nil, left)
+    nightToggle:SetSize(TABLE_LIST_W, 24)
+    nightToggle:SetScript("OnClick", function()
+        local db = GuildOS.db and GuildOS.db.lootMaster
+        if type(db) == "table" then db.nightOpen = not db.nightOpen end
+        LootMaster:RefreshRollFrame()
+    end)
+    f.nightToggle = nightToggle
     f.nightLines = {}
     local undoBtn = UI:CreateButton(left, L["Undo last award"], TABLE_LIST_W, 22)
     undoBtn:SetPoint("BOTTOMLEFT", 0, 0)
@@ -4865,12 +4874,18 @@ function LootMaster:RefreshRollFrame()
     for i = #items + 1, #f.itemRows do f.itemRows[i]:Hide() end
 
     -- What was given tonight, newest first, as many as the column has room for.
+    -- Folded by default, on one line that opens it (UX review of #635): the three steps stay the focus.
     y = y + 10
+    local night = self:NightAwards(core)
+    local cfgDb = GuildOS.db and GuildOS.db.lootMaster
+    local nightOpen = type(cfgDb) == "table" and cfgDb.nightOpen == true
     f.nightHdr:ClearAllPoints()
     f.nightHdr:SetPoint("TOPLEFT", 0, -y)
+    f.nightHdr:SetText(string.format(L["Delivered tonight (%d)"], #night) .. (nightOpen and " \226\150\190" or " \226\150\184"))
+    f.nightToggle:ClearAllPoints()
+    f.nightToggle:SetPoint("TOPLEFT", 0, -(y - 4))
     y = y + 18
-    local room = math.max(0, math.floor((H - 40 - TABLE_PAD - y - 30) / 14))
-    local night = self:NightAwards(core)
+    local room = nightOpen and math.max(0, math.floor((H - 40 - TABLE_PAD - y - 30) / 14)) or 0
     for i = 1, math.max(#f.nightLines, math.min(room, #night)) do
         local line = f.nightLines[i]
         if not line then
@@ -4888,7 +4903,7 @@ function LootMaster:RefreshRollFrame()
             line:Hide()
         end
     end
-    if #night == 0 then
+    if #night == 0 and nightOpen then
         local line = f.nightLines[1] or tableText(f.left, 10, C.labelDim)
         f.nightLines[1] = line
         line:ClearAllPoints()
@@ -5058,7 +5073,10 @@ function LootMaster:RefreshRollFrame()
     local isML = self:IsMasterLooter()
     local awardTo = f.chosen
     local rolling = ours and not ended
-    f.awardBtn.label:SetText(awardTo and string.format(L["Give to %s"], awardTo) or L["Give"])
+    -- By trade when the boss's loot window is not open on its slot: the button says so (UX review of #635).
+    local byTrade = item and not (self.lootWindowOpen and item.slot)
+    f.awardBtn.label:SetText(awardTo and string.format(byTrade and L["Give to %s \194\183 trade"] or L["Give to %s"], awardTo)
+        or L["Give"])
     -- One button a step (issue #635): rolling, End roll now; ended, Give to the winner; before a roll,
     -- Give to the one the lists name alone, else Start roll.
     local step
