@@ -691,6 +691,8 @@ function LootMaster:ProcessSystemRoll(message)
     -- whatever order they come, ADR-0058).
     local note = held and held.rollType == response.key and held.note or nil
     self:RegisterRoll(cleanName, response.key, kept.roll, { drawn = kept.drawn or nil, note = note })
+    -- The number read from chat reaches the raiders' popups too (issue #633), a /roll by hand among them.
+    self:QueueStanding()
 end
 
 ----------------------------------------------------------------------

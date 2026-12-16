@@ -1,0 +1,62 @@
+# The loot popup shows the whole roll (issue #633; master loot redesign, slice 1)
+
+## Why
+A raider answered in the GuildOS loot popup and it closed. They only ever saw their own roll, never the
+others', and on WoW: Forever the end-of-roll line reached only the loot master (`SafeSendChatAuto`). Players
+could not tell who was winning or why, and loot masters explained the rule by hand. Daniel asked for a
+simpler master loot, Gargul-style (proposal https://claude.ai/artifact/TxjT6xvsK7Ttq1X99XuAX9, approved by
+the UX thread with adjustments).
+
+## What
+- **It stays open.** After an answer (a button, a bid or Pass) the popup keeps the item and swaps the
+  buttons for the list of answers. *Change answer* (a link, 24 high) brings the buttons back while the
+  roll is open. One `/roll` an item: a changed answer rolls no second time (the loot master keeps the
+  first number anyway, `KeepRoll`).
+- **How it is decided.** One sentence under the item from the rule's order (`LootRule:Describe`, first
+  three entries), the answers by the loot master's button labels: "Decided by: The answer: Main spec >
+  Off spec; Who holds less +1; The higher roll."
+- **The list.** Rank, class icon and class colour, the name ("You" for the raider, highlighted), the
+  answer and a few words of why ("reserved", "wishlist #2", "already won 1"), the number. Passes last.
+  Eight rows at once; the wheel scrolls the rest, with "Scroll for N more." The line under the status
+  says "You are #2 of 5."
+- **The end.** "Ana wins: Main spec 88, reserved." (or "The council votes on it."), the winner's row
+  marked, *Change answer* gone, the clock "done"; it closes itself after 8 s. Answered but no result
+  15 s after the time ran out: it closes. A cancelled roll closes it at once. Not answered when the
+  time runs out: it closes, as before.
+- **Out of the way.** Movable, its position kept (`db.lootMaster.popupPos`), clamped to the screen;
+  Escape closes it (`UISpecialFrames`); it never takes the keyboard.
+- **The loot master wants the item too.** On an announce the loot master gets the same popup
+  (`ShowMyPopup`); its answer is entered as its own (`EnterAnswer`, its own `/roll`), and its list is
+  read from what its client sends (`SendEcho`), never off the wire. Not in Settings' loot test.
+
+## The message
+The loot master's client sends the standing after answers settle (0.5 s), after each `/roll` read from
+chat, when the roll ends and when it is cancelled:
+
+    STAND|sid|version|part|parts|state|winner|name~KEY~value~why^...
+
+`state` o open, e ended (`winner` won), c a council votes, x cancelled. Each message stays under 250
+bytes; up to 8 parts. A raider reads only the raid's loot master whose roll it answers, only newer
+versions, and only a whole standing. Older clients ignore the command; from a loot master on an older
+version the list falls back to the echoes (`ROLL`/`BID`/`ACK`), by answer then number.
+
+What the raid's chat may not hear is never in it: a sealed bid has no value until the end, and then only
+the winner's; while tonight's priorities or reserves are hidden (R12, R21) the rows come by answer and
+roll with no reasons, so the rule's order does not leak them.
+
+## Not changed
+The loot master's table (slice 2), the chat lines (slice 3: only the item and a 5-3-2-1 countdown in /rw,
+Daniel 2026-12-16), the rules, awards and the council's own window.
+
+## Tests
+`tools/loot-window.lua` (the popup stays, the sentence, the list, parts, scrolling, the end, the next
+item, cancel), `tools/loot-responses.lua` (the payloads: order, passes, hidden prios, sealed bids, 40
+answers in parts under 255 bytes, the loot master's own popup), `tools/loot-council.lua`,
+`tools/locales.lua`.
+
+## ui-ux-pro-max conformance
+- `submit-feedback` / `success-feedback`: an answer shows what was sent and where the raider stands,
+  instead of the window vanishing.
+- `color-not-only`: every row says its answer and why in words; class colour comes with the class icon.
+- `progressive-disclosure`: the list replaces the buttons; *Change answer* brings them back on demand.
+- Addon minimums kept (UX review): font 11+, hit area 24+.
