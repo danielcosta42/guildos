@@ -327,8 +327,8 @@ function Council:Close(reason)
         else
             line = string.format(L["[Council] %s: nobody voted: the master looter decides"], loot and loot.link or "")
         end
-        -- The time running out is no click: on WoW: Forever the line then reaches the loot master only (#63).
-        if reason == "timeout" then LM():SafeSendChatAuto(line, "RAID") else LM():SafeSendChat(line, "RAID") end
+        -- The loot master's to read (#638): the raid's chat hears only the item and its countdown.
+        LM():MLNote(line)
     end
     refresh()
     if LM().RefreshRollFrame then LM():RefreshRollFrame() end

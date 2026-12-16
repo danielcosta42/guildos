@@ -134,6 +134,7 @@ GuildOS.Compat.SendAddonMessageNow = function(_, text, channel, target)
 end
 LM.SafeSendChat = function(_, msg) said[#said + 1] = msg end
 LM.SafeSendChatAuto = function(_, msg) said[#said + 1] = msg end
+LM.MLNote = function(_, msg) said[#said + 1] = msg end   -- the loot master's own lines (#638)
 LM.IsMasterLooter = function() return isML end
 LM.GetPlayerContext = function() return { att25 = 100, recvThisLockout = 0 } end
 local realRollFrame = LM.ShowRollFrame
@@ -276,7 +277,7 @@ check(LR:Decode(nil) == nil and LR:Decode({}) == nil, "nor anything that is not 
 local sid = announce()
 check(#sent == 2 and sent[1] == "ASK|" .. sid .. "|30,-,0,1;MS=r;OS=r", "the buttons go first: " .. tostring(sent[1]))
 check(sent[2] == "ANNOUNCE|" .. LINK .. "|30|28770|0", "then the announce, as it always was: " .. tostring(sent[2]))
-check(said[1] == "[ROLL] " .. LINK .. "  -  /roll 1-100 = MS  -  /roll 1-99 = OS  -  30s", "and the raid warning of before")
+check(said[1] == "Roll: " .. LINK, "and the raid warning, the item alone (#638)")
 -- A client from before reads its messages this way (LootMaster:OnAddonMessage before #334).
 local function oldClient(msg)
   local cmd, rest = msg:match("^(%w+)|(.+)$")
@@ -568,8 +569,7 @@ check(LR:Set(with({ { key = "BIS", label = "Best in slot" }, { key = "UPG", labe
 sid = announce()
 check(sent[1] == "ASK|" .. sid .. "|20,-,0,1;BIS=rBest in slot;UPG=rUpgrade;TMOG=NTransmog", "the buttons are the rule's: " .. sent[1])
 check(sent[2] == "ANNOUNCE|" .. LINK .. "|20|28770|0" and LM.activeLoot.endTime == NOW + 20, "and the time too")
-check(said[1] == "[ROLL] " .. LINK .. "  -  /roll 1-100 = Best in slot  -  /roll 1-99 = Upgrade  -  other answers in the GuildOS window, or tell the loot master  -  20s",
-  "the raid warning names them: " .. said[1])
+check(said[1] == "Roll: " .. LINK, "the raid warning is the item alone; the popup names the answers (#638): " .. said[1])
 LM:ProcessSystemRoll("Dee rolls 40 (1-100)")
 LM:ProcessSystemRoll("Bo rolls 90 (1-99)")
 check(row("Dee").rollType == "BIS" and row("Bo").rollType == "UPG", "/roll 1-100 and 1-99 are the rule's first and second answers")
@@ -588,14 +588,8 @@ quiet()
 LM.rolls = { a = { name = "Ana", rollType = "TMOG" } }
 LM.activeLoot = { link = LINK, itemId = 28770 }
 LM:EndRolling(true)
-check(said[1] == "[WINNER] Ana - Transmog - " .. LINK .. " - the master looter clicks Award",
-  "a winner with no roll is named without one, and the line says the master looter hands it over (#554): " .. tostring(said[1]))
--- A winner line that would pass the chat's 255 bytes goes out without the hand-over tail (#554).
-quiet()
-LM.rolls = { a = { name = string.rep("A", 12), rollType = "TMOG" } }
-LM.activeLoot = { link = LINK .. string.rep("x", 255 - #LINK), itemId = 28770 }
-LM:EndRolling(true)
-check(said[1] and not said[1]:find("the master looter clicks Award", 1, true), "a line with no room keeps its old form")
+check(said[1] == "[WINNER] Ana - Transmog - " .. LINK,
+  "a winner with no roll is named without one, to the loot master (#638): " .. tostring(said[1]))
 LM:CancelRolling()
 
 -- The price each answer pays (the cost multiplier).
@@ -928,11 +922,11 @@ P:Adjust(K("Dee"), -70, "set", "adjust")
 check(P:Get(K("Ana")) == 100 and P:Get(K("Dee")) == 30, "a hundred points each, thirty for Dee")
 sid = announce()
 check(sent[1] == "ASK|" .. sid .. "|45,o,10,1;MS=b;OS=b", "the popup is told the bids are open, from 10: " .. sent[1])
-check(said[1]:find("bids from 10 in the GuildOS window", 1, true), "and the raid warning says how to bid: " .. said[1])
+check(said[1] == "Roll: " .. LINK, "and the raid warning is the item alone; the popup asks for the bid: " .. said[1])
 quiet()
 answer("Ana", sid, "MS", 40)
 check(row("Ana").bid == 40 and row("Ana").roll == nil, "a bid is kept, with no roll")
-check(sent[1] == "BID|" .. sid .. "|Ana|MS|40" and said[1] == "[Loot] Ana: MS, bid 40", "an open bid is told to the raid")
+check(sent[1] == "BID|" .. sid .. "|Ana|MS|40" and said[1] == "[Loot] Ana: MS, bid 40", "an open bid is told to the loot master")
 answer("Bo", sid, "MS", 40)
 check(row("Bo") == nil and sent[#sent] == "NO|" .. sid .. "|Bo|low|41", "the next bid has to go over it: " .. sent[#sent])
 answer("Bo", sid, "MS", 55)
@@ -1191,7 +1185,7 @@ click("Transmog")
 check(#sent == 0 and not popup.hidden, "an answer that needs a note is not sent without one")
 boxes()[2].text = "for my alt"
 click("Transmog")
-check(sent[1] == "ANS|D1|TMOG|0|for my alt" and popup.hidden, "with one it goes, and the popup closes")
+check(sent[1] == "ANS|D1|TMOG|0|for my alt" and not popup.hidden and popup.answered, "with one it goes, and the popup stays with the answers (#633)")
 -- The default rule: the three buttons where they always were.
 hear("ASK|D2|30,-,0,1;MS=r;OS=r")
 widgets, buttons = {}, {}
@@ -1225,7 +1219,8 @@ hear("ASK|D3|30,-,0,1;MS=r;OS=r")
 hear("ANNOUNCE|" .. LINK .. "|30|28770|0")
 quiet()
 click("Pass")
-check(sent[1] == "ANS|D3|PASS|0" and LM.rollPopup.hidden, "Pass says so to the loot master")
+check(sent[1] == "ANS|D3|PASS|0" and not LM.rollPopup.hidden and LM.rollPopup.answered,
+  "Pass says so to the loot master, and the popup stays with the answers (#633)")
 -- A loot master from before: the popup of before, by /roll.
 widgets, buttons = {}, {}
 hear("ANNOUNCE|" .. LINK .. "|30|28770|0")
@@ -1234,8 +1229,11 @@ click("MS")
 check(rolled == 1 and #sent == 0, "with a loot master on a version from before, MS is /roll 1-100 as always")
 isML = true
 
--- The Master Loot roll frame: the "answer for" strip and the rows.
+-- The Master Loot roll frame: the "answer for" strip and the rows. The loot master's own popup (#633) is
+-- tools/loot-popup-list.lua's: here its boxes would be taken for the strip's.
 LM.ShowRollFrame = realRollFrame
+local realMyPopup = LM.ShowMyPopup   -- back for the loot master's popup, at the end
+LM.ShowMyPopup = function() end
 GuildOS:SetLootSystem("dkpbid")
 widgets, buttons = {}, {}
 ok, err = pcall(function() sid = announce() end)
@@ -1356,5 +1354,84 @@ do
   local sp = assert(io.open(ADDON .. "/UI/SettingsPanel.lua", "rb")):read("*a")
   local _, guards = sp:gsub("if rollOpen%(%) then return end\n%s*LM%.testMode = true", "")
   check(guards == 4, "each of Settings' four loot tests refuses while a roll is open")
+end
+-- Issue #633: the standing every raider's popup shows, and the loot master's own popup.
+do
+  LM.ShowMyPopup = realMyPopup
+  isML = true
+  GuildOS:SetLootSystem("rolls")
+  local sid = announce()
+  LM.rolls = {
+    [K("Ana")] = { name = "Ana", rollType = "MS", roll = 40 },
+    [K("Bo")] = { name = "Bo", rollType = "MS", roll = 90 },
+    [K("Cy")] = { name = "Cy", rollType = "OS", roll = 99 },
+    [K("Dee")] = { name = "Dee", rollType = "PASS", roll = 0 },
+  }
+  local parts = LM:StandingPayloads("o")
+  check(#parts == 1 and parts[1]:find("^STAND|" .. sid .. "|%d+|1|1|o||Bo~MS~90~[^^]*%^Ana~MS~40~[^^]*%^Cy~OS~99~[^^]*%^Dee~PASS~~$"),
+    "the rule's order, passes last: " .. tostring(parts[1]))
+  local ended = LM:StandingPayloads("e", "Bo")
+  check(ended[1]:find("|e|Bo|", 1, true), "the end names the winner")
+  local v1 = tonumber(parts[1]:match("^STAND|%x+|(%d+)|"))
+  check(tonumber(ended[1]:match("^STAND|%x+|(%d+)|")) == v1 + 1, "each standing a newer version")
+  -- Hidden priorities: nothing of the rule's order or reasons, only answers and rolls.
+  local realHidden = LM.PriosHidden
+  LM.PriosHidden = function() return true end
+  LM.rolls[K("Ana")].prioOrder = 1
+  local hidden = LM:StandingPayloads("o")[1]
+  check(hidden:find("|Bo~MS~90~%^Ana~MS~40~%^Cy~OS~99~%^Dee~PASS~~$"), "hidden prios: by answer and roll, no reasons: " .. hidden)
+  LM.PriosHidden = realHidden
+  LM.rolls[K("Ana")].prioOrder = nil
+  -- Sealed bids: no value until the end, and then the winner's alone.
+  GuildOS:SetLootSystem("dkpsealed")
+  announce()
+  LM.rolls = {
+    [K("Ana")] = { name = "Ana", rollType = "MS", bid = 40 },
+    [K("Bo")] = { name = "Bo", rollType = "MS", bid = 90 },
+  }
+  local sealed = LM:StandingPayloads("o")[1]
+  check(sealed:find("|Ana~MS~~%^Bo~MS~~$"), "sealed bids: no value, by name: " .. sealed)
+  local sealedEnd = LM:StandingPayloads("e", "Bo")[1]
+  check(sealedEnd:find("Bo~MS~90~", 1, true) and sealedEnd:find("Ana~MS~~", 1, true), "at the end, the winner's bid only: " .. sealedEnd)
+  -- Many answers: parts that each fit a message.
+  GuildOS:SetLootSystem("rolls")
+  announce()
+  LM.rolls = {}
+  for i = 1, 40 do
+    local n = ("Raider%02dlongname"):format(i)
+    LM.rolls[K(n)] = { name = n, rollType = "MS", roll = i }
+  end
+  local many = LM:StandingPayloads("o")
+  local rows, fits = 0, true
+  for i, p in ipairs(many) do
+    fits = fits and #p <= 255 and p:find(("|%d|%d|o||"):format(i, #many), 1, true) ~= nil
+    local body = p:match("|o||(.*)$")
+    for _ in body:gmatch("[^%^]+") do rows = rows + 1 end
+  end
+  check(#many > 1 and fits and rows == 40, ("40 answers in %d parts, each under 255 bytes"):format(#many))
+  check(LM._StandText("|cffff0000Red~^|r name") == "Red name", "a row's text loses colours and separators")
+  -- The loot master wants the item too: its popup's answer is entered as its own (EnterAnswer).
+  announce()
+  LM.rolls = {}
+  local spec = LR:Decode(LR:Encode(LM:Rule(), 30))
+  LM.heard = { sender = "", sid = LM.activeLoot.sid, spec = spec, link = LINK, mine = true }
+  rolled = 0
+  check(LM:SendAnswer("MS", 0, "") and row("Lead") and row("Lead").rollType == "MS", "the loot master's popup answer is entered")
+  check(rolled == 1, "with its own /roll, once")
+  check(not all(sent):find("ANS|", 1, true), "and nothing goes out as a raider's answer")
+  LM:OnAnswerEcho("ACK", LM.activeLoot.sid .. "|Ana|MS", "Ana-Realm")
+  check(not (LM.heard.echo and LM.heard.echo.Ana), "the loot master's popup reads no echo off the wire")
+  LM:OnAnswerEcho("ACK", LM.activeLoot.sid .. "|Ana|MS", nil, true)
+  check(LM.heard.echo and LM.heard.echo.Ana, "only its own client's")
+  LM.heard = nil
+  LM:CancelRolling()
+  -- Issue #635: another loot addon on Alt+click is named once.
+  local realLoaded = GuildOS.Compat.IsAddOnLoaded
+  GuildOS.Compat.IsAddOnLoaded = function(name) return name == "Gargul" end
+  quiet()
+  check(LM:WarnAltClickOwner() == "Gargul" and all(printed):find("Gargul also starts a roll on Alt+click", 1, true),
+    "Gargul on Alt+click too: said")
+  check(LM:WarnAltClickOwner() == nil, "once")
+  GuildOS.Compat.IsAddOnLoaded = realLoaded
 end
 print(("loot-responses: %d checks passed"):format(checks))

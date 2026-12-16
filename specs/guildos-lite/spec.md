@@ -21,7 +21,7 @@ O Lite que estava pronto na branch `claude/lite` (parada na 2.9.8), trazido para
 
 ## Fora deste PR
 - A faixa do GuildOS na janela de guilda da Blizzard (mock da UX, `/mnt/project-files/ux/addon-lite/`): PR seguinte.
-- Wago: o Lite ainda não tem projeto no Wago.
+- Wago: o Lite não vai ter projeto no Wago (Daniel, 16/12); só CurseForge e o GitHub Release.
 - Companion (guildos-web): o caminho `AddOns/GuildOS` e o nome do zip ainda são fixos. Sem essa mudança, um oficial só
   com o Lite publica colando o export à mão.
 

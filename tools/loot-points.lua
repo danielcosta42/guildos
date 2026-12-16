@@ -81,6 +81,7 @@ local said = {}
 LM.SafeSendAddon = function() end
 LM.SafeSendChat = function(_, msg) said[#said + 1] = msg end
 LM.SafeSendChatAuto = function(_, msg) said[#said + 1] = msg end
+LM.MLNote = function(_, msg) said[#said + 1] = msg end   -- the loot master's own lines (#638)
 LM.StopListeningForRolls = function() end
 LM.IsMasterLooter = function() return true end
 

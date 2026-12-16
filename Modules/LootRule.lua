@@ -1992,7 +1992,7 @@ function LootRule:Describe(rule, seconds)
     end
     -- How the item reaches the winner (#554): a rule only names them; the game moves an item only when the
     -- master looter clicks Award. Said in every rule, plainly, because "auto" reads as if it handed it out.
-    out.handover = L["The master looter then clicks “Award to <name>”: the item is handed over by that click, never by the rule itself."]
+    out.handover = L["The master looter then clicks “Give to <name>”: the item is handed over by that click, never by the rule itself."]
     local xs = {}
     for _, x in ipairs(rule.exceptions or {}) do
         local what

@@ -614,7 +614,9 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   GuildOS.IsOfficer = function() return true end
   CM:Create("So Aqui")
   CM:BackfillDiscord()
-  check(#sent == 0, G("an officer with no site import has nothing to send, its own cores included"))
+  -- No site list; its own cores go to the members as its game list (guildos #642, tools/core-members.lua).
+  check(#sent == 1 and sent[1].act == "gameList" and sent[1].data.cores[1].name == "So Aqui",
+    G("an officer with no site import sends no site list, only its game cores for the members"))
 end
 
 -- An inbox with blocks and no ack is a working companion with no guild link for this folder, not an

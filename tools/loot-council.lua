@@ -140,6 +140,8 @@ LM.SafeSendAddon = function(_, _, payload) sent[#sent + 1] = payload end
 LM.SendEcho = function(_, payload) echo[#echo + 1] = payload end
 LM.SafeSendChat = function(_, msg) said[#said + 1] = msg end
 LM.SafeSendChatAuto = function(_, msg) said[#said + 1] = msg end
+local noted = {}
+LM.MLNote = function(_, msg) noted[#noted + 1] = msg end   -- the loot master's own lines (#638)
 LM.IsMasterLooter = function() return isML end
 GuildOS.Compat.SendAddonMessageNow = function(_, text, channel, target)
   whispered[#whispered + 1] = { text = text, channel = channel, target = target }
@@ -264,8 +266,9 @@ check(order() == "Dee,Cy,Fay", "the answers close in the rule's order: " .. orde
 local session = LM.activeLoot.council
 local sid = LM.activeLoot.sid
 check(session and session.open and session.sid == sid and #session.candidates == 3 and LC:Session() == session, "and a vote opens on that item")
-check(all(said):find("3 candidates, the council votes (45s)", 1, true) and not all(said):find("[WINNER]", 1, true),
-  "the raid is told a council votes, in place of a winner: " .. all(said))
+check(all(noted):find("3 candidates, the council votes (45s)", 1, true) and not all(noted):find("[WINNER]", 1, true)
+  and not all(said):find("council", 1, true),
+  "the loot master is told a council votes, in place of a winner; the raid's popups show it (#638): " .. all(noted))
 check(echo[1] == ("COPEN|%s|45|-|2|01|%s"):format(sid, LINK), "the vote is opened to the raid: " .. tostring(echo[1]))
 check(echo[2] == ("CCAND|%s|1|Dee|MS|0|0|100|0|0|1|0|0||"):format(sid) and echo[4] == ("CCAND|%s|3|Fay|OS|0|0|100|0|0|0|0|0||for my off spec"):format(sid),
   "with each candidate, in the rule's order, and what the rule knows of them: " .. tostring(echo[2]) .. " / " .. tostring(echo[4]))
@@ -311,8 +314,8 @@ vote("Ana", "CVOTE|" .. sid .. "|2")
 quiet()
 vote("Bo", "CVOTE|" .. sid .. "|2")
 check(not session.open and session.reason == "quorum" and session.proposed == "Cy", "the second vote is the quorum: the vote closes and proposes")
-check(heard("CCLOSE") == ("CCLOSE|%s|q|2"):format(sid) and all(said):find("the council proposes Cy (2 of 2 votes)", 1, true),
-  "the raid is told who the council proposes: " .. all(said))
+check(heard("CCLOSE") == ("CCLOSE|%s|q|2"):format(sid) and all(noted):find("the council proposes Cy (2 of 2 votes)", 1, true),
+  "the loot master is told who the council proposes: " .. all(noted))
 quiet()
 vote("Lead", "CVOTE|" .. sid .. "|1")
 check(session.votes.Lead == nil and echo[1] == ("CNO|%s|Lead|closed"):format(sid), "a vote after the close is not counted")
@@ -383,7 +386,7 @@ LM:TakeAnswer("Ana", "MS")
 LM:TakeAnswer("Cy", "MS")
 LM:EndRolling(true)
 session, sid = LM.activeLoot.council, LM.activeLoot.sid
-check(echo[#echo - 2] == ("COPEN|%s|45|s|2|01|%s"):format(sid, LINK), "a council whose candidates vote says so: " .. tostring(echo[#echo - 2]))
+check(heard("COPEN") == ("COPEN|%s|45|s|2|01|%s"):format(sid, LINK), "a council whose candidates vote says so: " .. tostring(heard("COPEN")))
 vote("Ana", "CVOTE|" .. sid .. "|1")
 check(session.votes.Ana == 1, "and with self on, they do")
 
@@ -410,8 +413,8 @@ check(LC:StatusText(LC:View()) == "Council vote: 1 of 3 votes needed, 30s left",
 quiet()
 timers[#timers]()
 check(not session.open and session.reason == "timeout" and session.noQuorum and session.proposed == nil, "time is up with no quorum: nobody is proposed")
-check(all(said):find("no quorum (1 of 3 votes): the master looter decides", 1, true) and heard("CCLOSE") == ("CCLOSE|%s|t|0"):format(sid),
-  "and the raid is told the master looter decides: " .. all(said))
+check(all(noted):find("no quorum (1 of 3 votes): the master looter decides", 1, true) and heard("CCLOSE") == ("CCLOSE|%s|t|0"):format(sid),
+  "and the loot master is told it decides: " .. all(noted))
 check(LC:StatusText(LC:View()) == "No proposal from the council: the master looter decides.", "so is the master looter")
 timers[#timers]()
 check(session.reason == "timeout", "a timer that fires twice changes nothing")
@@ -449,10 +452,10 @@ LM:TakeAnswer("Cy", "MS")
 LM:TakeAnswer("Dee", "MS")
 LM:EndRolling(true)
 session = LM.activeLoot.council
-check(echo[#echo - 2]:find("|45|-|0|01|", 1, true), "a council with no quorum says none: " .. echo[#echo - 2])
+check(heard("COPEN"):find("|45|-|0|01|", 1, true), "a council with no quorum says none: " .. heard("COPEN"))
 quiet()
 timers[#timers]()
-check(session.proposed == nil and all(said):find("nobody voted: the master looter decides", 1, true), "nobody voted: " .. all(said))
+check(session.proposed == nil and all(noted):find("nobody voted: the master looter decides", 1, true), "nobody voted: " .. all(noted))
 LM:AwardLoot("Cy")
 why = GuildOS.db.lootHistory[1].why
 check(why.decidedBy == "ml" and why.votes.quorum == 0 and why.votes.tally == nil and #why.votes.cast == 0
@@ -791,11 +794,11 @@ GuildOS.db.settings.officerMaxRank = nil
 check(LR:PlaysWhole() and not LR:PlaysWhole({ v = 1, order = { { k = "roll" } } }), "a council's rule is played whole")
 wishes = { { name = "Cy", order = 1 }, { name = "Dee", order = 1 } }
 announce()
-check(LM.restrictedRollers == nil and said[1]:find("[ROLL]", 1, true), "two raiders tied on the wishlist do not close the roll to the rest: " .. tostring(said[1]))
+check(LM.restrictedRollers == nil and said[1]:find("Roll: ", 1, true), "two raiders tied on the wishlist do not close the roll to the rest: " .. tostring(said[1]))
 LM:TakeAnswer("Cy", "MS")
 quiet()
 LM:EndRolling(true)
-check(LM.activeLoot.council == nil and all(said):find("[WINNER] Cy", 1, true), "one candidate needs no vote: " .. all(said))
+check(LM.activeLoot.council == nil and all(noted):find("[WINNER] Cy", 1, true), "one candidate needs no vote: " .. all(noted))
 LM:AwardLoot("Cy")
 check(GuildOS.db.lootHistory[1].why.decidedBy == "only" and GuildOS.db.lootHistory[1].why.votes == nil, "and its record says so")
 
