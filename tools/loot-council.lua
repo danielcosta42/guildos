@@ -383,7 +383,7 @@ LM:TakeAnswer("Ana", "MS")
 LM:TakeAnswer("Cy", "MS")
 LM:EndRolling(true)
 session, sid = LM.activeLoot.council, LM.activeLoot.sid
-check(echo[#echo - 2] == ("COPEN|%s|45|s|2|01|%s"):format(sid, LINK), "a council whose candidates vote says so: " .. tostring(echo[#echo - 2]))
+check(heard("COPEN") == ("COPEN|%s|45|s|2|01|%s"):format(sid, LINK), "a council whose candidates vote says so: " .. tostring(heard("COPEN")))
 vote("Ana", "CVOTE|" .. sid .. "|1")
 check(session.votes.Ana == 1, "and with self on, they do")
 
@@ -449,7 +449,7 @@ LM:TakeAnswer("Cy", "MS")
 LM:TakeAnswer("Dee", "MS")
 LM:EndRolling(true)
 session = LM.activeLoot.council
-check(echo[#echo - 2]:find("|45|-|0|01|", 1, true), "a council with no quorum says none: " .. echo[#echo - 2])
+check(heard("COPEN"):find("|45|-|0|01|", 1, true), "a council with no quorum says none: " .. heard("COPEN"))
 quiet()
 timers[#timers]()
 check(session.proposed == nil and all(said):find("nobody voted: the master looter decides", 1, true), "nobody voted: " .. all(said))
