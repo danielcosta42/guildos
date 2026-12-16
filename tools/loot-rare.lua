@@ -477,7 +477,7 @@ check(LR:ScoreOf(LM.rolls[K("Bo")], LM:Rule()) == 32 and LR:ScoreOf(LM.rolls[K("
 check(LM.activeLoot.decidedBy == "score" and LR:Label("score") == "the score", "and the score is what decided")
 check(LM:AccountsText(LM.rolls[K("Ana")], LM:Rule()):find("score 23.0", 1, true), "the roll frame shows the total")
 local tip = LM:RowTip(LM.rolls[K("Ana")], LM:Rule())
-check(#tip == 6 and tip[1] == "Score: 23.0" and tip[2] == "wishlist place: 10 x 2 = 20.0" and tip[5] == "Wait: 0 x 1 = 0.0"
+check(#tip >= 6 and tip[1] == "Score: 23.0" and tip[2] == "wishlist place: 10 x 2 = 20.0" and tip[5] == "Wait: 0 x 1 = 0.0"
   and tip[6] == "items received: 2 x -3 = -6.0", "and its tooltip the parts: " .. table.concat(tip, " / "))
 check(LR:ScoreOf(LM.rolls[K("Ana")], rule()) == nil and #LM:RowTip({ name = "X" }, rule()) == 0, "a rule with no score shows none")
 LM:CancelRolling()

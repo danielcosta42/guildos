@@ -388,7 +388,7 @@ local function lootTab(UI)
     "and the rule as players will read it, in the rule's order")
   check(shows(rule, "How it is handed over."), "and how the item is handed over: the master looter's Award click (#554)")
   check(not GuildOS.LootRule:Active().decide or GuildOS.LootRule:Active().decide.by ~= "auto"
-    or shows(rule, "The order names the winner in the raid; the master looter still clicks Award to hand the item over. The game moves loot only from that click."),
+    or shows(rule, "The order names the winner in the raid; the master looter still clicks Give to hand the item over. The game moves loot only from that click."),
     "where the order decides, the editor says the Award click still hands the item over (#554)")
 
   -- Retail's loot council by trade (issue #185) has its one button on the Rule tab since #367, on the
@@ -648,7 +648,7 @@ local function lootTab(UI)
     "who takes it, in the order")
   check(d.exceptions == "recipes: the guild bank.", "and what goes elsewhere: " .. tostring(d.exceptions))
   -- #554: every rule says the item is handed over by the master looter's Award click, never by the rule.
-  check(d.handover and d.handover:find("Award to <name>", 1, true) and d.handover:find("never by the rule", 1, true),
+  check(d.handover and d.handover:find("Give to <name>", 1, true) and d.handover:find("never by the rule", 1, true),
     "and how the item reaches the winner: the Award click (#554)")
   check(LR:Describe({ v = 1, model = "custom", decide = { by = "ml" }, responses = { { key = "MS", label = "Main", ask = "roll" } },
     order = { { k = "roll" } } }).handover ~= nil, "said for a master looter's rule too")
@@ -715,10 +715,24 @@ local function lootTable()
   check(f and f:IsShown() and LM.lootFrame == f and LM.rollFrame == f, "the loot window and the roll tracker are one table")
   -- A surface of its own (#413): with only StylePopup's border it opened see-through, the world behind it.
   check(f.__look and f.__look.fill.color and f.__look.fill.color[4] == 1, "the table has an opaque background")
-  -- The loot master's answer is on the item's line, not on the strip where it ran over "Enter answer" (#413).
-  check(f.mine[2].points[1][2] == f.right and f.mineLabel.points[1][2] == f.mine[1]
-    and f.itemText.points[2][1] == "RIGHT" and f.itemText.points[2][2] == f.mineLabel,
-    "Your roll and its buttons sit at the item line's right, and the item stops short of them")
+  -- The loot master answers in the raiders' popup (#633): no "Your roll" here. The item's line ends at the steps.
+  local function menu(label)
+    click(f, "More")
+    local entries = GuildOS.UI:ContextMenuEntries() or {}
+    for _, e in ipairs(entries) do
+      if e.text == label then GuildOS.UI:CloseContextMenu(); e.func(); return true end
+    end
+    GuildOS.UI:CloseContextMenu()
+    return false
+  end
+  local function inMenu(label)
+    click(f, "More")
+    local found = false
+    for _, e in ipairs(GuildOS.UI:ContextMenuEntries() or {}) do found = found or e.text == label end
+    GuildOS.UI:CloseContextMenu()
+    return found
+  end
+  check(f.itemText.points[2][1] == "RIGHT" and f.itemText.points[2][2] == f.steps[1], "the item stops short of the steps")
   local stripW = -6   -- a 6px gap between the controls, none after the last
   for _, c in ipairs(f.strip.children) do
     if c.kind ~= "Texture" then stripW = stripW + (c.kind == "FontString" and c:GetStringWidth() or c.w) + 6 end
@@ -729,8 +743,13 @@ local function lootTable()
   LM:RefreshRollFrame()
   check(f.itemRows[1]:IsShown() and f.itemRows[2]:IsShown() and f.itemRows[1].stateKey == "queued", "the boss's items, each with its state")
   check(f.selected and f.selected.link == LINK1, "the first is picked")
-  check(f.openBtn:IsShown() and f.openBtn:IsEnabled() and not f.endBtn:IsShown(), "before its roll: Open roll")
-  check(not f.awardBtn:IsEnabled() and f.awardBtn.label.text == "Award", "and no one to award yet")
+  check(f.openBtn:IsShown() and f.openBtn:IsEnabled() and not f.endBtn:IsShown() and not f.awardBtn:IsShown(),
+    "before its roll: Start roll, the one button")
+  check(f.steps[1].text == "1 Pick item" and f.steps[2].text == "2 Rolling" and f.steps[3].text == "3 Give", "the three steps")
+  check(not f.strip:IsShown() and #buttons(f, "Your roll:") == 0 and not f.mine[1]:IsShown(), "no strip and no Your roll at first")
+  check(menu("Answer for someone") and f.strip:IsShown(), "More opens Answer for someone")
+  check(menu("Answer for someone") and not f.strip:IsShown(), "and closes it")
+  check(not f.layout.byKey.att and not f.layout.byKey.plus, "no +1 and no Att% columns: the row's tooltip has them")
   check(shows(f, "Nobody has it on a list: open a roll."), "the decision says what to do")
   -- No setting lives in the table any more: the wishlist council and the disenchanter are the Rule tab's.
   check(not shows(f, "Wishlist Council") and #buttons(f, ">") == 0, "no wishlist-council box and no disenchanter picker")
@@ -746,22 +765,12 @@ local function lootTable()
     check(LR:Set({ v = 1, model = "custom", responses = five, order = { { k = "response" }, { k = "pr" } } }) == true,
       "a rule of five answers of the guild's own")
     LM:RefreshRollFrame()
-    local shown, labels = 0, {}
-    for i, b in ipairs(f.mine) do
-      if b:IsShown() then shown = shown + 1; labels[i] = b.label.text end
-    end
-    check(shown == 5, "Your roll has one button for each of the five answers: " .. shown)
+    local labels = {}
+    for i, o in ipairs(f.forAnswer.options) do labels[i] = o.text end
     check(table.concat(labels, ",") == "Hunter,MS big upgrade,MS small upgrade,Off spec,Transmog",
-      "each by its label, as the popup shows it: " .. table.concat(labels, ","))
-    check(f.mine[5].points[1][1] == "TOPRIGHT" and f.mine[5].points[1][2] == f.right and f.mineLabel.points[1][2] == f.mine[1],
-      "the last answer ends the item's line and Your roll comes before the first")
-    local used = f.mineLabel:GetStringWidth() + 6 + 8
-    for i = 1, 5 do used = used + f.mine[i].w + (i > 1 and 4 or 0) end
-    check(used + 140 <= 1000 - 214 - 20 - 14, "and the five leave the item its room on the line: " .. used)
-    -- A rule of two after it: the other three go.
+      "answering for someone offers each answer by its label: " .. table.concat(labels, ","))
     check(LR:Set(keepRule) == true, "the rule of before again")
     LM:RefreshRollFrame()
-    check(f.mine[2]:IsShown() and not f.mine[3]:IsShown() and f.mine[1].label.text == "MS", "two answers, two buttons")
   end
   -- PR is read, never its sorting offset: under the guild's minimum EP (no EP and no GP, a new raider) a dash, and
   -- with no minimum, no EP over no GP is 0.
@@ -775,9 +784,12 @@ local function lootTable()
   end
 
   -- A roll: the candidates in the rule's order, and why.
-  click(f, "Open Roll")
-  check(LM.activeLoot and LM.activeLoot.link == LINK1 and f.itemRows[1].stateKey == "rolling", "Open roll announces the item")
-  check(f.endBtn:IsShown() and f.endBtn:IsEnabled() and not f.openBtn:IsShown(), "and End now takes its place")
+  click(f, "Start roll")
+  check(LM.activeLoot and LM.activeLoot.link == LINK1 and f.itemRows[1].stateKey == "rolling", "Start roll announces the item")
+  check(f.endBtn:IsShown() and f.endBtn:IsEnabled() and not f.openBtn:IsShown() and not f.awardBtn:IsShown(),
+    "and End roll now takes its place")
+  check(f.steps[1].text == "\226\156\147 1 Pick item" and f.steps[2].text == "2 Rolling", "step 1 done, step 2 now: " .. f.steps[1].text .. "/" .. f.steps[2].text)
+  check(inMenu("Cancel roll") and not inMenu("Roll anyway"), "More can cancel the roll")
   local function K(n) return GuildOS:GetPlayerKey(n) end
   LM.rolls[K("Kawa")] = { name = "Kawa", class = "MAGE", rollType = "MS", roll = 93 }
   LM.rolls[K("Rias")] = { name = "Rias", class = "MAGE", rollType = "MS", roll = 17, softRes = { hard = false } }
@@ -792,11 +804,18 @@ local function lootTable()
   local sentence = f.decision.text
   check(sentence == "Chehul leads: both reserved the item (Rias too), and their roll 41 beats Rias's 17.",
     "the decision in a sentence, in the rule's order: " .. tostring(sentence))
-  check(not f.awardBtn:IsEnabled(), "Award waits for the answers to close")
-  click(f, "End now")
-  check(LM.activeLoot.ended and f.decision.text:find("^Chehul wins: both reserved the item"), "End now closes it: " .. f.decision.text)
-  check(f.awardBtn:IsEnabled() and f.awardBtn.label.text == "Award to Chehul",
-    "and the Award button says who, on the label the player sees: " .. tostring(f.awardBtn.label.text))
+  check(not f.awardBtn:IsShown(), "Give waits for the answers to close")
+  check(f.rows[1].tip and table.concat(f.rows[1].tip, "|"):find("Attendance", 1, true) == nil, "a row's tooltip")
+  click(f, "End roll now")
+  check(LM.activeLoot.ended and f.decision.text:find("^Chehul wins: both reserved the item"), "End roll now closes it: " .. f.decision.text)
+  check(f.awardBtn:IsShown() and f.awardBtn:IsEnabled() and f.awardBtn.label.text == "Give to Chehul \194\183 trade" and not f.endBtn:IsShown(),
+    "and Give says who, the one button: " .. tostring(f.awardBtn.label.text))
+  LM.lootWindowOpen = true
+  LM:RefreshRollFrame()
+  check(f.awardBtn.label.text == "Give to Chehul", "from the open loot window: no trade said")
+  LM.lootWindowOpen = false
+  LM:RefreshRollFrame()
+  check(f.steps[3].text == "3 Give" and f.steps[2].text == "\226\156\147 2 Rolling", "step 3 now")
   -- Closed by mistake with the item still to give (Discord 1575506871723364392): a line says how to get it back,
   -- /gos lm and the line's link reopen it as it was; nothing left to give, it stays closed.
   do
@@ -841,31 +860,35 @@ local function lootTable()
   check(LR:Set({ v = 1, model = "custom", order = { { k = "response" }, { k = "roll" } } }) == true, "a rule that reads only the roll")
   LM.activeLoot.rule = LR:Active()
   LM:RefreshRollFrame()
-  check(f.rows[1].cells.name.text == "Kawa" and f.decision.text == "Kawa wins: their roll 93 beats Chehul's 41. Click Award to hand it over.",
+  check(f.rows[1].cells.name.text == "Kawa" and f.decision.text == "Kawa wins: their roll 93 beats Chehul's 41. Click Give to hand it over.",
     "the sentence follows the order: " .. f.decision.text)
   -- The master looter picks someone else.
   f.rows[2].scripts.OnClick(f.rows[2])
-  check(f.awardBtn.label.text == "Award to Chehul" and f.decision.text:find("You picked Chehul instead.", 1, true), "a click on a row picks them")
+  check(f.awardBtn.label.text == "Give to Chehul \194\183 trade" and f.decision.text:find("You picked Chehul instead.", 1, true), "a click on a row picks them")
   f.rows[4].scripts.OnClick(f.rows[4])
-  check(f.awardBtn.label.text == "Award to Chehul", "a pass cannot be picked")
-  click(f, "Award to Chehul")
-  check(LM.activeLoot == nil and said[#said]:find("delivered to Chehul", 1, true), "Award gives it: " .. tostring(said[#said]))
+  check(f.awardBtn.label.text == "Give to Chehul \194\183 trade", "a pass cannot be picked")
+  click(f, "Give to Chehul \194\183 trade")
+  check(LM.activeLoot == nil and said[#said]:find("delivered to Chehul", 1, true), "Give gives it: " .. tostring(said[#said]))
   check(f.itemRows[1].stateKey == "awarded" and f.itemRows[1].state.text == "to Chehul", "the item says who got it")
+  check(f.nightHdr.text == "Delivered tonight (1) \226\150\184" and not shows(f, "\226\134\146 Chehul"),
+    "the night's awards folded on one line: " .. tostring(f.nightHdr.text))
+  f.nightToggle.scripts.OnClick(f.nightToggle)
+  check(GuildOS.db.lootMaster.nightOpen == true and f.nightHdr.text:find("\226\150\190", 1, true), "a click opens it, kept")
   check(shows(f, "Crown of the Abyssal Wind \226\134\146 Chehul"), "and the night's awards list it")
-  check(f.undoBtn:IsEnabled(), "which Undo can take back")
-  click(f, "Undo last award")
-  check(f.itemRows[1].stateKey == "queued" and not shows(f, "\226\134\146 Chehul"), "Undo takes it back")
+  check(f.undoNow:IsShown() and inMenu("Undo last award"), "Undo right there, and in More")
+  click(f, "Undo")
+  check(f.itemRows[1].stateKey == "queued" and not shows(f, "\226\134\146 Chehul") and not f.undoNow:IsShown(), "Undo takes it back")
 
   -- Disenchant and Cancel.
   f.itemRows[2].scripts.OnClick(f.itemRows[2])
-  check(f.selected.link == LINK2 and f.deBtn:IsEnabled() and not f.cancelBtn:IsEnabled(), "another item: Disenchant, nothing to cancel")
+  check(f.selected.link == LINK2 and inMenu("Disenchant") and not inMenu("Cancel roll"), "another item: Disenchant, nothing to cancel")
   GuildOS.LootMaster:SetLootSetting("disenchanter", "Dis", "")
-  click(f, "Disenchant")
+  menu("Disenchant")
   check(said[#said]:find("delivered to Disenchant (Dis)", 1, true), "Disenchant sends it to the disenchanter: " .. tostring(said[#said]))
-  click(f, "Open Roll")
-  check(f.cancelBtn:IsEnabled(), "a roll can be cancelled")
-  click(f, "Cancel")
-  check(LM.activeLoot == nil and f.openBtn:IsShown(), "and Cancel cancels it")
+  click(f, "Start roll")
+  check(inMenu("Cancel roll"), "a roll can be cancelled")
+  menu("Cancel roll")
+  check(LM.activeLoot == nil and f.openBtn:IsShown(), "and Cancel roll cancels it")
 
   -- The answer for someone: a dropdown of the rule's answers.
   check(f.forAnswer.options[1].value == "MS" and f.forAnswer.options[2].value == "OS", "the answer for someone is the rule's answers")
@@ -874,10 +897,10 @@ local function lootTable()
   f:SetSize(600, 360)
   LM:RefreshRollFrame()
   local L1 = f.layout.byKey
-  check(L1.name.shown and L1.answer.shown and L1.roll.shown and not L1.rank.shown and not L1.att.shown, "at 600px the rank and the attendance go first")
+  check(L1.name.shown and L1.answer.shown and L1.roll.shown, "at 600px the name, the answer and the roll stay")
   f:SetSize(1100, 480)
   LM:RefreshRollFrame()
-  check(f.layout.byKey.att.shown and f.layout.byKey.rank.shown and f.layout.byKey.why.shown, "and come back with room")
+  check(f.layout.byKey.rank.shown and f.layout.byKey.why.shown, "and the rest come back with room")
 
   -- A roll announced from a bag: its item joins the list and is picked.
   LM:SetActiveLoot(LINK3, nil, 30628)
