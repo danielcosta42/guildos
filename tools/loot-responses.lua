@@ -134,6 +134,7 @@ GuildOS.Compat.SendAddonMessageNow = function(_, text, channel, target)
 end
 LM.SafeSendChat = function(_, msg) said[#said + 1] = msg end
 LM.SafeSendChatAuto = function(_, msg) said[#said + 1] = msg end
+LM.MLNote = function(_, msg) said[#said + 1] = msg end   -- the loot master's own lines (#638)
 LM.IsMasterLooter = function() return isML end
 LM.GetPlayerContext = function() return { att25 = 100, recvThisLockout = 0 } end
 local realRollFrame = LM.ShowRollFrame
@@ -276,7 +277,7 @@ check(LR:Decode(nil) == nil and LR:Decode({}) == nil, "nor anything that is not 
 local sid = announce()
 check(#sent == 2 and sent[1] == "ASK|" .. sid .. "|30,-,0,1;MS=r;OS=r", "the buttons go first: " .. tostring(sent[1]))
 check(sent[2] == "ANNOUNCE|" .. LINK .. "|30|28770|0", "then the announce, as it always was: " .. tostring(sent[2]))
-check(said[1] == "[ROLL] " .. LINK .. "  -  /roll 1-100 = MS  -  /roll 1-99 = OS  -  30s", "and the raid warning of before")
+check(said[1] == "Roll: " .. LINK, "and the raid warning, the item alone (#638)")
 -- A client from before reads its messages this way (LootMaster:OnAddonMessage before #334).
 local function oldClient(msg)
   local cmd, rest = msg:match("^(%w+)|(.+)$")
@@ -568,8 +569,7 @@ check(LR:Set(with({ { key = "BIS", label = "Best in slot" }, { key = "UPG", labe
 sid = announce()
 check(sent[1] == "ASK|" .. sid .. "|20,-,0,1;BIS=rBest in slot;UPG=rUpgrade;TMOG=NTransmog", "the buttons are the rule's: " .. sent[1])
 check(sent[2] == "ANNOUNCE|" .. LINK .. "|20|28770|0" and LM.activeLoot.endTime == NOW + 20, "and the time too")
-check(said[1] == "[ROLL] " .. LINK .. "  -  /roll 1-100 = Best in slot  -  /roll 1-99 = Upgrade  -  other answers in the GuildOS window, or tell the loot master  -  20s",
-  "the raid warning names them: " .. said[1])
+check(said[1] == "Roll: " .. LINK, "the raid warning is the item alone; the popup names the answers (#638): " .. said[1])
 LM:ProcessSystemRoll("Dee rolls 40 (1-100)")
 LM:ProcessSystemRoll("Bo rolls 90 (1-99)")
 check(row("Dee").rollType == "BIS" and row("Bo").rollType == "UPG", "/roll 1-100 and 1-99 are the rule's first and second answers")
@@ -588,14 +588,8 @@ quiet()
 LM.rolls = { a = { name = "Ana", rollType = "TMOG" } }
 LM.activeLoot = { link = LINK, itemId = 28770 }
 LM:EndRolling(true)
-check(said[1] == "[WINNER] Ana - Transmog - " .. LINK .. " - the master looter clicks Give",
-  "a winner with no roll is named without one, and the line says the master looter hands it over (#554): " .. tostring(said[1]))
--- A winner line that would pass the chat's 255 bytes goes out without the hand-over tail (#554).
-quiet()
-LM.rolls = { a = { name = string.rep("A", 12), rollType = "TMOG" } }
-LM.activeLoot = { link = LINK .. string.rep("x", 255 - #LINK), itemId = 28770 }
-LM:EndRolling(true)
-check(said[1] and not said[1]:find("the master looter clicks Give", 1, true), "a line with no room keeps its old form")
+check(said[1] == "[WINNER] Ana - Transmog - " .. LINK,
+  "a winner with no roll is named without one, to the loot master (#638): " .. tostring(said[1]))
 LM:CancelRolling()
 
 -- The price each answer pays (the cost multiplier).
@@ -928,11 +922,11 @@ P:Adjust(K("Dee"), -70, "set", "adjust")
 check(P:Get(K("Ana")) == 100 and P:Get(K("Dee")) == 30, "a hundred points each, thirty for Dee")
 sid = announce()
 check(sent[1] == "ASK|" .. sid .. "|45,o,10,1;MS=b;OS=b", "the popup is told the bids are open, from 10: " .. sent[1])
-check(said[1]:find("bids from 10 in the GuildOS window", 1, true), "and the raid warning says how to bid: " .. said[1])
+check(said[1] == "Roll: " .. LINK, "and the raid warning is the item alone; the popup asks for the bid: " .. said[1])
 quiet()
 answer("Ana", sid, "MS", 40)
 check(row("Ana").bid == 40 and row("Ana").roll == nil, "a bid is kept, with no roll")
-check(sent[1] == "BID|" .. sid .. "|Ana|MS|40" and said[1] == "[Loot] Ana: MS, bid 40", "an open bid is told to the raid")
+check(sent[1] == "BID|" .. sid .. "|Ana|MS|40" and said[1] == "[Loot] Ana: MS, bid 40", "an open bid is told to the loot master")
 answer("Bo", sid, "MS", 40)
 check(row("Bo") == nil and sent[#sent] == "NO|" .. sid .. "|Bo|low|41", "the next bid has to go over it: " .. sent[#sent])
 answer("Bo", sid, "MS", 55)

@@ -140,6 +140,7 @@ LM.SafeSendAddon = function(_, _, payload) sent[#sent + 1] = payload end
 LM.SendEcho = function() end
 LM.SafeSendChat = function(_, msg) said[#said + 1] = msg end
 LM.SafeSendChatAuto = function(_, msg) said[#said + 1] = msg end
+LM.MLNote = function(_, msg) said[#said + 1] = msg end   -- the loot master's own lines (#638)
 LM.IsMasterLooter = function() return true end
 -- What the raid tracker and the lists say of each raider, set by each scene.
 local att, recv, reserves, prios, wishes = {}, {}, {}, {}, {}
@@ -265,7 +266,7 @@ end
 plays("rolls")
 recv = { Bo = 1 }
 announce()
-check(said[1]:find("[ROLL]", 1, true) and said[1]:find("30s", 1, true), "rolls: announced as a roll, for the rule's 30 seconds")
+check(said[1] == "Roll: " .. LINK and LM.activeLoot.rule.time == 30, "rolls: announced as the item alone, for the rule's 30 seconds")
 LM:RegisterRoll("Ana", "MS", 10)
 LM:RegisterRoll("Bo", "MS", 90)
 LM:RegisterRoll("Cy", "OS", 100)
@@ -316,7 +317,7 @@ plays("wishlist")
 prios[1] = { name = "Bo" }
 wishes = { { name = "Ana", order = 1 }, { name = "Cy", order = 1 } }
 announce()
-check(LM.activeLoot.night and LM.restrictedRollers == nil and said[1]:find("[ROLL]", 1, true),
+check(LM.activeLoot.night and LM.restrictedRollers == nil and said[1] == "Roll: " .. LINK,
   "wishlist: two raiders tied on the wishlist do not close the roll to the rest")
 LM:RegisterRoll("Ana", "MS", 99)
 LM:RegisterRoll("Bo", "MS", 2)
@@ -334,7 +335,7 @@ P:Award(K("Ana"), 50, "seed")
 P:Award(K("Bo"), 80, "seed")
 P:Award(K("Cy"), 30, "seed")
 announce()
-check(said[1]:find("[DKP]", 1, true), "dkp: announced as a DKP roll: " .. tostring(said[1]))
+check(said[1] == "Roll: " .. LINK, "dkp: announced as the item alone: " .. tostring(said[1]))
 LM:RegisterRoll("Ana", "MS", 99)
 LM:RegisterRoll("Bo", "MS", 1)
 LM:RegisterRoll("Cy", "OS", 100)
@@ -367,7 +368,7 @@ P:Award(K("Ana"), 300, "seed")
 P:Award(K("Bo"), 500, "seed")
 P:Charge(K("Bo"), 400, "an item")
 announce()
-check(said[1]:find("[EPGP]", 1, true), "epgp: announced as an EPGP roll: " .. tostring(said[1]))
+check(said[1] == "Roll: " .. LINK, "epgp: announced as the item alone: " .. tostring(said[1]))
 LM:RegisterRoll("Ana", "MS", 1)
 LM:RegisterRoll("Bo", "MS", 99)
 check(LM.rolls[K("Ana")].ep == 300 and LM.rolls[K("Bo")].gp == 400, "epgp: a candidate carries what was earned and what was spent")

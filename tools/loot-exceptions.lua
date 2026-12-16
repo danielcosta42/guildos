@@ -128,6 +128,7 @@ LM.SafeSendAddon = function(_, _, payload) sent[#sent + 1] = payload end
 LM.SendEcho = function() end
 LM.SafeSendChat = function(_, msg) said[#said + 1] = msg end
 LM.SafeSendChatAuto = function(_, msg) said[#said + 1] = msg end
+LM.MLNote = function(_, msg) said[#said + 1] = msg end   -- the loot master's own lines (#638)
 LM.IsMasterLooter = function() return true end
 LM.GetPlayerContext = function() return { att25 = 100, recvThisLockout = 0 } end
 LM.ShowRollFrame = function() end
@@ -296,7 +297,7 @@ announce(30001)
 check(said[1] == "[Loot] " .. link(30001) .. " goes to Disenchant (Dis) - exception: mounts" and lastAward().player == "Dis",
   "a mount goes to the disenchanter: " .. tostring(said[1]))
 announce()
-check(LM.activeLoot and LM.activeLoot.exception == nil and said[1]:find("[ROLL]", 1, true) and not said[1]:find("exception", 1, true),
+check(LM.activeLoot and LM.activeLoot.exception == nil and said[1]:find("Roll: ", 1, true) and not all(said):find("exception", 1, true),
   "an item no exception names is rolled for as always")
 LM:CancelRolling()
 -- Each core its own bank character, as its disenchanter.
@@ -310,7 +311,7 @@ check(LM:GetBank() == "Banker" and CM:GetLootConfig("Alpha").bank == "Alphabank"
 -- ── 5. Nobody asked ─────────────────────────────────────────────────
 LR:Set(base({ { on = { cat = "unclaimed" }, to = "de" } }))
 announce()
-check(LM.activeLoot and said[1]:find("[ROLL]", 1, true), "the item is rolled for first")
+check(LM.activeLoot and said[1]:find("Roll: ", 1, true), "the item is rolled for first")
 LM:EndRolling(true)
 check(all(said):find("No roll received", 1, true) and said[#said] == "[Loot] " .. LINK .. " - nobody rolled. Sending to Disenchant: Dis",
   "nobody asked: it goes to the disenchanter, in the words of always: " .. tostring(said[#said]))
@@ -384,8 +385,8 @@ LM.lootWindowOpen = false
 LM:AnnounceItem(unread, nil)
 check(LM.activeLoot and LM.activeLoot.exception == nil and #GuildOS.db.lootMaster.awardHistory == banked,
   "the same item not read yet is not sent anywhere on a guess")
-check(said[1]:find("[ROLL]", 1, true) and said[1]:find("item details not loaded yet: the general rule applies", 1, true),
-  "it is rolled for by the general rule, and the raid is told why: " .. tostring(said[1]))
+check(said[1]:find("Roll: ", 1, true) and all(said):find("item details not loaded yet: the general rule applies", 1, true),
+  "it is rolled for by the general rule, and the loot master is told why: " .. tostring(said[1]))
 check(all(printed):find("item details not loaded yet", 1, true), "and so is the loot master")
 LM:CancelRolling()
 quiet()
@@ -394,7 +395,7 @@ check(lastAward().player == "Dis" and not all(said):find("not loaded", 1, true),
 LR:Set(base({ { on = { items = { 30001 } }, to = "de" } }))
 quiet()
 LM:AnnounceItem(unread, nil)
-check(not said[1]:find("not loaded", 1, true), "and a rule with no category exception says nothing of it")
+check(not all(said):find("not loaded", 1, true), "and a rule with no category exception says nothing of it")
 LM:CancelRolling()
 GetItemInfo = realItemInfo
 
@@ -406,7 +407,7 @@ wishes = { { name = "Bo", order = 1 } }
 announce()
 check(LM.activeLoot.exception == thunder and LM.activeLoot.rule ~= withOwn and LM.activeLoot.baseRule == withOwn,
   "the item is announced by its exception's rule")
-check(said[1]:find("exception: Mindblade", 1, true) and said[1]:find("[ROLL]", 1, true), "and the announce says which exception applied: " .. tostring(said[1]))
+check(all(said):find("exception: Mindblade", 1, true) and said[1]:find("Roll: ", 1, true), "and the loot master is told which exception applied: " .. tostring(said[1]))
 check(LM.activeLoot.rule.order[1].k == "wishlist" and LM.activeLoot.rule.decide.by == "ml" and LM.activeLoot.rule.time == 20
   and LM.activeLoot.rule.responses == withOwn.responses, "the blocks it names are swapped, and every other is the rule's")
 check(LM.restrictedRollers == nil, "its roll is open to everyone: the exception's order is the whole order")
@@ -418,7 +419,7 @@ check(LM.activeLoot.sortedResults[1].name == "Bo" and LM.activeLoot.decidedBy ==
 LM:CancelRolling()
 wishes = {}
 announce(30003)
-check(LM.activeLoot.exception == withOwn.exceptions[2] and said[1]:find("exception: raid 532", 1, true),
+check(LM.activeLoot.exception == withOwn.exceptions[2] and all(said):find("exception: raid 532", 1, true),
   "another item of the raid follows the raid's exception, named by what it is on: " .. tostring(said[1]))
 LM:RegisterRoll("Ana", "OS", 99)
 LM:RegisterRoll("Bo", "MS", 1)
@@ -432,7 +433,7 @@ LM:CancelRolling()
 -- ── 7. No exception: as it always was ───────────────────────────────
 check(LR:Active().model == "rolls" and LR:Active().exceptions == nil, "the loot system's rule has no exception")
 announce()
-check(said[1] == "[ROLL] " .. LINK .. "  -  /roll 1-100 = MS  -  /roll 1-99 = OS  -  30s", "the announce of always: " .. tostring(said[1]))
+check(said[1] == "Roll: " .. LINK, "the announce, the item alone (#638): " .. tostring(said[1]))
 local before = #GuildOS.db.lootMaster.awardHistory
 LM:EndRolling(true)
 check(#GuildOS.db.lootMaster.awardHistory == before and LM.activeLoot ~= nil and said[#said]:find("No roll received", 1, true),
@@ -442,7 +443,7 @@ LM:SendToDisenchanter(LM.activeLoot.link, LM.activeLoot.slot, LM.activeLoot.item
 check(said[1] == "[Loot] " .. LINK .. " delivered to Disenchant (Dis)" and lastAward().player == "Dis" and LM.activeLoot == nil,
   "whose Send to Disenchant button does what it did: " .. tostring(said[1]))
 announce(30004)
-check(LM.activeLoot and LM.activeLoot.exception == nil and said[1]:find("[ROLL]", 1, true), "and an item below the threshold is rolled for when the loot master announces it")
+check(LM.activeLoot and LM.activeLoot.exception == nil and said[1]:find("Roll: ", 1, true), "and an item below the threshold is rolled for when the loot master announces it")
 LM:CancelRolling()
 
 -- ── 8. An officer's exceptions ──────────────────────────────────────

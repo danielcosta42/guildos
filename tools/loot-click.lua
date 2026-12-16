@@ -102,10 +102,10 @@ check(#sent == 0 and printed[#printed]:find("No roll received"), "and so does th
 LM.activeLoot = { link = "[Tsunami Talisman]", itemId = 30627, startTime = 0, endTime = 30 }
 LM.rolls = { ["Ana-Realm"] = { name = "Ana", rollType = "MS", roll = 90 } }
 LM:EndRolling(true)
-check(#sent == 1 and sent[1].chan == "RAID_WARNING" and sent[1].msg:find("WINNER"),
-      "the End Rolling button announces the winner, from its click")
+check(#sent == 0 and printed[#printed]:find("WINNER"),
+      "the End Rolling button tells the loot master the winner; the raid reads it in the popup (#638)")
 LM:SafeSendChat("[Loot] Ana delivered", "RAID")
-check(#sent == 2, "a line sent from a click goes out as before")
+check(#sent == 1, "a line sent from a click goes out as before")
 -- The End Rolling button is the one place that ends a roll by a click: it must say so.
 local f = assert(io.open(ADDON .. "/Modules/LootMaster.lua", "rb"))
 local src = f:read("*a")
@@ -114,12 +114,18 @@ local onClick = src:match('endBtn:SetScript%("OnClick", function%(%)(.-)end%)')
 check(onClick and onClick:find("EndRolling%(true%)"), "the End Rolling button ends the roll as a click")
 
 -- ── Anniversary: as it was ──────────────────────────────────────────────
-LM, sent, timers = load("anniversary")
+LM, sent, timers, printed = load("anniversary")
 LM:ScheduleCountdownWarnings()
-check(#timers == 5, "Anniversary: the countdown is scheduled, five lines")
+check(#timers == 4, "Anniversary: the countdown is scheduled, 5 3 2 1 (#638)")
+LM.activeLoot.sid = nil
+for _, t in ipairs(timers) do t.fn() end
+check(#sent == 4 and sent[1].msg == "5" and sent[4].msg == "1" and sent[1].chan == "RAID_WARNING",
+      "each a raid warning of the number alone")
+sent = {}
+function SendChatMessage(msg, chan) sent[#sent + 1] = { msg = msg, chan = chan } end
 LM:RegisterRoll("Bob", "MS", 77)
-check(#sent == 1 and sent[1].msg:find("MS converted to OS"), "Anniversary: the roll's line goes out")
+check(#sent == 0 and printed[#printed]:find("MS converted to OS"), "Anniversary: the roll's line is the loot master's too")
 LM:EndRolling()
-check(sent[#sent].chan == "RAID_WARNING", "and time running out announces the winner")
+check(#sent == 0 and printed[#printed]:find("WINNER"), "and so is the winner when time runs out")
 
 print(("loot-click: %d checks passed"):format(checks))
