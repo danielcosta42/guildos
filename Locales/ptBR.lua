@@ -2448,7 +2448,7 @@ L["The core %s is called %s on Discord now, but another core here has that name:
 L["This core is managed on guildos.me and its Discord: close it there."] = "Este core é gerido no guildos.me e no Discord dele: feche lá."
 L["Managed on guildos.me and Discord: name, members and closing are changed there."] = "Gerido no guildos.me e no Discord: nome, membros e fechamento mudam lá."
 L["Only on this client."] = "Só neste cliente."
-L["Core \"%s\" created, only on this client. Call it on Discord with /core so guildos.me and every officer have it."] = "Core \"%s\" criado, só neste cliente. Chame-o no Discord com /core para o guildos.me e todos os oficiais o terem."
+L["Core \"%s\" created. Members see it in their addon; the other officers and guildos.me get it once you call it on Discord with /core."] = "Core \"%s\" criado. Os membros veem no addon deles; os outros oficiais e o guildos.me só quando você chamá-lo no Discord com /core."
 
 -- The night's plan in the game (issue #296)
 L["Interrupt"] = "Interromper"

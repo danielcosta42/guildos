@@ -2263,7 +2263,7 @@ L["The core %s is called %s on Discord now, but another core here has that name:
 L["This core is managed on guildos.me and its Discord: close it there."] = "이 코어는 guildos.me와 해당 Discord에서 관리됩니다. 닫기는 그곳에서 하세요."
 L["Managed on guildos.me and Discord: name, members and closing are changed there."] = "guildos.me와 Discord에서 관리: 이름, 멤버, 닫기는 그곳에서 변경합니다."
 L["Only on this client."] = "이 클라이언트에만 있음."
-L["Core \"%s\" created, only on this client. Call it on Discord with /core so guildos.me and every officer have it."] = "코어 \"%s\" 생성됨 (이 클라이언트에만). guildos.me와 모든 관리자가 볼 수 있도록 Discord에서 /core로 모집하세요."
+L["Core \"%s\" created. Members see it in their addon; the other officers and guildos.me get it once you call it on Discord with /core."] = "코어 \"%s\" 생성됨. 길드원은 애드온에서 볼 수 있습니다. 다른 관리자와 guildos.me는 Discord에서 /core로 모집해야 받습니다."
 
 -- The night's plan in the game (issue #296)
 L["Interrupt"] = "차단"

@@ -2263,7 +2263,7 @@ L["The core %s is called %s on Discord now, but another core here has that name:
 L["This core is managed on guildos.me and its Discord: close it there."] = "此核心团在 guildos.me 及其 Discord 上管理：请在那里关闭。"
 L["Managed on guildos.me and Discord: name, members and closing are changed there."] = "在 guildos.me 和 Discord 上管理：名称、成员和关闭都在那里更改。"
 L["Only on this client."] = "仅在此客户端。"
-L["Core \"%s\" created, only on this client. Call it on Discord with /core so guildos.me and every officer have it."] = "核心团 \"%s\" 已创建，仅在此客户端。请在 Discord 用 /core 召集，让 guildos.me 和所有官员都能看到。"
+L["Core \"%s\" created. Members see it in their addon; the other officers and guildos.me get it once you call it on Discord with /core."] = "核心团 \"%s\" 已创建。成员可在插件中看到；其他官员和 guildos.me 需要你在 Discord 用 /core 召集后才会有。"
 
 -- The night's plan in the game (issue #296)
 L["Interrupt"] = "打断"
