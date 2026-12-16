@@ -423,6 +423,7 @@ function CoreManager:Create(name)
         return false, L["This guild's cores are created on Discord, with /core criar: the game gets them from guildos.me."]
     end
     newCore(name)
+    self:PublishGameCores()
     return true
 end
 
@@ -545,6 +546,7 @@ function CoreManager:Rename(oldName, newName)
         return false, L["A core with that name already exists."]
     end
     moveCore(oldName, newName)
+    self:PublishGameCores()   -- the members' copy follows (guildos #642)
     return true
 end
 
@@ -587,6 +589,7 @@ function CoreManager:Delete(name)
     if RT and RT.coreAnnounced == name then RT.coreAnnounced = nil end
     if RT and RT.gracePick == name then RT.gracePick = nil end
     if rtDB and type(rtDB.corePick) == "table" and rtDB.corePick.tag == name then rtDB.corePick = nil end
+    self:PublishGameCores()   -- gone from the members' copy too (guildos #642)
     return true
 end
 
@@ -2651,6 +2654,7 @@ function CoreManager:BackfillDiscord()
             })
         end
     end
+    self:SendGameCores(true)   -- and the cores made in game, for the members (guildos #642)
 end
 
 -- An officer linking a game core of another name to a Discord core (#138). The Discord's people move
@@ -2737,6 +2741,98 @@ function CoreManager:BroadcastRoster(coreName)
         coreName = coreName,
         members  = self:GetMembers(coreName),
     })
+    if not self:IsFromDiscord(coreName) then self:PublishGameCores() end
+end
+
+-- The cores an officer made in the game, for the members (guildos #642). Such a core stays this officer's
+-- (#293: the other officers and the site never take it, #170), but a member only reads the guild's cores, and
+-- before this one got them only from an `update` sent while online. Now the officer's whole list of them goes out
+-- (`gameList`) at the login backfill and after each create, rename, delete or roster edit, a moment later so a
+-- burst of edits sends one. A copy this client holds of another officer's (`mirrorOf`) is never sent again.
+-- A client from before ignores the action: it carries no `coreName`.
+CoreManager.GAME_LIST_DELAY = 2
+local GAME_FIELDS = { "name", "class", "role", "note", "status" }
+local function gameMembers(members)
+    local out = {}
+    for key, m in pairs(type(members) == "table" and members or {}) do
+        if type(key) == "string" and type(m) == "table" then
+            local r = {}
+            for _, f in ipairs(GAME_FIELDS) do
+                if type(m[f]) == "string" then r[f] = m[f] end
+            end
+            out[key] = r
+        end
+    end
+    return out
+end
+function CoreManager:GameCoresList()
+    local list = {}
+    for _, name in ipairs(self:GetSortedNames()) do
+        local core = GuildOS.db.cores[name]
+        if type(core) == "table" and not core.discordTag and not core.mirrorOf then
+            list[#list + 1] = { name = name, size = core.raidSize, members = gameMembers(core.members) }
+        end
+    end
+    return list
+end
+-- `backfill`: at a login's answer an officer who never had a game core sends nothing; one who had some sends
+-- even an empty list, so a member who missed the deletes drops its copies.
+function CoreManager:SendGameCores(backfill)
+    if not (GuildOS.SyncService and GuildOS:IsOfficer()) then return end
+    local list = self:GameCoresList()
+    if #list > 0 then GuildOS.db.gameCoresSent = true end
+    if backfill and not GuildOS.db.gameCoresSent then return end
+    GuildOS.SyncService:Publish("core.roster", "gameList", { cores = list })
+end
+function CoreManager:PublishGameCores()
+    if not (GuildOS.SyncService and GuildOS:IsOfficer()) or GuildOS.State.gameCoresDue then return end
+    GuildOS.State.gameCoresDue = true
+    GuildOS.Compat.After(self.GAME_LIST_DELAY, function()
+        GuildOS.State.gameCoresDue = nil
+        self:SendGameCores()
+    end)
+end
+
+-- A member takes an officer's list (guildos #642) as a read-only copy, marked with whom it came from: a core
+-- that officer no longer sends (deleted or renamed there) goes, when this client made it from a list. Never a
+-- Discord core, never one of this client's own (it is only marked), never another officer's copy. An officer
+-- ignores the list: officers keep their own cores (#293). Returns whether anything changed.
+function CoreManager:OnGameList(d, sender)
+    if GuildOS:IsOfficer() or type(d) ~= "table" or type(d.cores) ~= "table" then return false end
+    -- Not before the rank is known: an officer's client at login is no member yet.
+    if not select(3, GetGuildInfo("player")) then return false end
+    if type(sender) ~= "string" or sender == "" then return false end
+    local from = GuildOS:SenderKey(sender)
+    if not from then return false end
+    local cores, seen, changed = GuildOS.db.cores, {}, false
+    for _, c in ipairs(d.cores) do
+        local name = type(c) == "table" and c.name
+        if type(name) == "string" and name ~= "" and #name <= ON_DEMAND_MAX and not name:find("%c")
+            and not seen[name] and type(c.members) == "table" then
+            local core = cores[name]
+            if core == nil then
+                core = newCore(name)
+                core.mirrorMade = true
+            end
+            if not core.discordTag then
+                seen[name] = true
+                core.mirrorOf = from
+                core.members = GuildOS:LocalizeMemberTable(gameMembers(c.members))
+                core.raidSize = isSizeOfThisGame(c.size) and c.size or nil
+                changed = true
+            end
+        end
+    end
+    local gone = {}
+    for name, core in pairs(cores) do
+        if type(core) == "table" and core.mirrorOf == from and not seen[name] and not core.discordTag then
+            if core.mirrorMade then gone[#gone + 1] = name else core.mirrorOf = nil end
+            changed = true
+        end
+    end
+    -- Deleted as an officer deletes, so no active core or raid tag here still names it.
+    for _, name in ipairs(gone) do self:Delete(name) end
+    return changed
 end
 
 function CoreManager:InitSync()
@@ -2774,6 +2870,13 @@ function CoreManager:InitSync()
         -- A scope's attendance weights (#487), the guild's own under coreName "".
         if env.act == "penalties" then
             if GuildOS:IsOfficerByName(sender) and self:OnPenaltiesSync(env) and GuildOS.coresPanelRefresh then
+                GuildOS.coresPanelRefresh()
+            end
+            return
+        end
+        -- An officer's cores made in the game, for the members (guildos #642).
+        if env.act == "gameList" then
+            if GuildOS:IsOfficerByName(sender) and self:OnGameList(d, sender) and GuildOS.coresPanelRefresh then
                 GuildOS.coresPanelRefresh()
             end
             return

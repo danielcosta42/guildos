@@ -1184,6 +1184,7 @@ function GuildOS:CreateCoresPanel(panel)
             local sizes = CM:RaidSizes()
             local function pick(size)
                 CM:SetRaidSize(coreName, size)
+                CM:PublishGameCores()   -- the members' copy shows it (guildos #642)
                 BuildSettings(coreName)
             end
             if #sizes > 2 then
@@ -1451,8 +1452,8 @@ function GuildOS:CreateCoresPanel(panel)
         else
             newInput:SetText("")
             selectedCore = name
-            -- Only here until it is called on Discord: the site and the other officers never see it (#293).
-            SetStatus(string.format(L["Core \"%s\" created, only on this client. Call it on Discord with /core so guildos.me and every officer have it."], name), C.online)
+            -- The members get it (guildos #642); the site and the other officers only once it is called on Discord (#293).
+            SetStatus(string.format(L["Core \"%s\" created. Members see it in their addon; the other officers and guildos.me get it once you call it on Discord with /core."], name), C.online)
             RebuildList()
             BuildSettings(name)
         end
