@@ -160,7 +160,8 @@ local function familyRoundTrip(h, joinedAtLogin)
   local back = false
   for _, e in ipairs(shown) do
     if e[1] == "CHAT_MSG_GUILD" and tostring(e[2]):find("hello from the branch", 1, true)
-      and tostring(e[2]):find("Branch Guild", 1, true) then back = true end
+      -- the guild by its name, or by its short code (Lite's chat tag, Lite/GuildWindow.lua, shows "BG" by default)
+      and (tostring(e[2]):find("Branch Guild", 1, true) or tostring(e[2]):find("[Family \194\183 BG]", 1, true)) then back = true end
   end
   return out, back, string.format("%d sent, %d shown", #sent, #shown)
 end
@@ -369,6 +370,35 @@ ALLOC_HARNESS = function(h)
     check(#GuildOS.Discipline:Record("Member2-Forever") == before + 1, "Warn files the warning through Discipline")
   end)
   show("/gos lite", function() SlashCmdList.GUILDOS("lite") end)
+  -- On the game's guild window (Lite/GuildWindow.lua): the strip docked under it, /gos lite hide|show, and the allied
+  -- guilds' chat tag.
+  show("the strip under the game's guild window", function()
+    local GW, L = GuildOS.LiteGuildWindow, GuildOS.L
+    check(GW ~= nil, "Lite has the guild window's strip")
+    local win = CreateFrame("Frame", "CommunitiesFrame", UIParent)
+    CommunitiesFrame = win   -- the stub's CreateFrame names no global
+    GW:SetMode("min")   -- the options walk above clicked every box, this one included
+    win:Show()
+    GW:Update()
+    local strip = GW:Strip()
+    check(strip ~= nil and strip:IsShown(), "the strip shows under the open guild window")
+    check(GW.RaidLine(nil) == L["No raid planned"], "no raid: the strip says so")
+    local line = GW.RaidLine({ title = "Hyjal Summit", when = 0, going = 18, size = 25 })
+    check(line:find("18/25", 1, true) and line:find(L["you: not signed up"], 1, true), "the raid line: " .. line)
+    SlashCmdList.GUILDOS("lite hide")
+    check(GW:Mode() == "hidden" and not strip:IsShown(), "/gos lite hide takes the strip off")
+    SlashCmdList.GUILDOS("lite show")
+    check(GW:Mode() == "min" and strip:IsShown(), "/gos lite show brings it back")
+    win:Hide()
+    for _ = 1, 30 do h.stepFrame() end
+    check(not strip:IsShown(), "the strip goes with the window")
+    check(GuildOS.LiteChatTag:TagFor("Filhos da Horda") == "FdH", "an allied guild's tag is its short code")
+    GW:SetTagStyle("off")
+    check(GuildOS.LiteChatTag:TagFor("Filhos da Horda") == nil, "no tag when the player chose none")
+    GW:SetTagStyle("dot")
+    check(GuildOS.LiteChatTag:IsDot(), "a dot when the player chose it")
+    GW:SetTagStyle("short")
+  end)
     show("a window on a client without the inset template", function()
     LITE_MISSING.BasicFrameTemplateWithInset = true
     local w1 = GuildOS.Compat.StockWindow("GuildOSLiteBootW1", "t", 200, 100)

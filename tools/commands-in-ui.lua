@@ -27,6 +27,10 @@ end
 -- label, a builder) }, every pair required; never a word a comment could hold. Aliases are listed
 -- with their verb. A subcommand (`ally request`, `mentions add`) is reached from its verb's place.
 local IN_UI = {
+  -- GuildOS Lite on the game's guild window: the box in Lite's options, and the strip's own menu.
+  ["lite show"] = { { "Lite/Options.lua", "Show on the guild window (next raid, attendance)" } },
+  ["lite hide"] = { { "Lite/Options.lua", "Show on the guild window (next raid, attendance)" },
+                    { "Lite/GuildWindow.lua", 'GW:SetMode("hidden")' } },
   open        = { { "UI/Window.lua", "SetActiveTab" } },
   -- The diagnostics are under /gos debug (audit B22); their old verbs are unlisted aliases.
   ["debug scan"] = { { "UI/SettingsPanel.lua", "GuildOS:CollectMyDataNow()" } },

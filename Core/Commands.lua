@@ -479,6 +479,9 @@ local function handleCommand(msg)
     elseif msg == "myalts reset" then
         -- The account's answers to the login prompt forgotten (#449): it may ask about each character again.
         if GuildOS.AltAutoDetect then GuildOS.AltAutoDetect:ResetAnswers() end
+    elseif (msg == "lite show" or msg == "lite hide") and GuildOS.LiteGuildWindow then
+        -- GuildOS Lite on the game's guild window (Lite/GuildWindow.lua): back, or hidden.
+        GuildOS.LiteGuildWindow:SetMode(msg == "lite hide" and "hidden" or "min")
     elseif msg == "lite" then
         -- GuildOS Lite's status (issue #480): Lite's own report, or Lite's word that it rests beside the full addon.
         if GuildOS.LiteStatus then

@@ -99,6 +99,30 @@ function Alliance.GuildColor(guildName)
     return hsvToRgb(hue, 0.42, 0.86)
 end
 
+-- Pure. A guild's short code: the initials of its words ("Filhos da Horda" → "FdH"), or the first four letters of
+-- a one-word name ("Netos" → "Neto"). Letters are whole UTF-8 characters, so a Cyrillic or CJK name is never cut
+-- in the middle of one. At most five; an empty name gives "".
+local CHAR = "[%z\1-\127\194-\244][\128-\191]*"
+function Alliance.ShortTag(name)
+    name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" then return "" end
+    local words = {}
+    for w in name:gmatch("[^%s%-_]+") do words[#words + 1] = w end
+    local out = {}
+    if #words >= 2 then
+        for _, w in ipairs(words) do
+            out[#out + 1] = w:match(CHAR)
+            if #out == 5 then break end
+        end
+    else
+        for c in name:gmatch(CHAR) do
+            out[#out + 1] = c
+            if #out == 4 then break end
+        end
+    end
+    return table.concat(out)
+end
+
 function Alliance.GuildColorHex(guildName)
     local r, g, b = Alliance.GuildColor(guildName)
     return string.format("%02x%02x%02x", r * 255, g * 255, b * 255)

@@ -93,29 +93,8 @@ end
 -- The guild's name in front of an allied or family /g line (#589): the whole name, a short code or nothing.
 AllianceChat.GUILD_TAGS = { "full", "short", "off" }
 
--- Pure. A guild's short code: the initials of its words ("Filhos da Horda" → "FdH"), or the first four letters of
--- a one-word name ("Netos" → "Neto"). Letters are whole UTF-8 characters, so a Cyrillic or CJK name is never cut
--- in the middle of one. At most five; an empty name gives "".
-local CHAR = "[%z\1-\127\194-\244][\128-\191]*"
-function AllianceChat.ShortTag(name)
-    name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
-    if name == "" then return "" end
-    local words = {}
-    for w in name:gmatch("[^%s%-_]+") do words[#words + 1] = w end
-    local out = {}
-    if #words >= 2 then
-        for _, w in ipairs(words) do
-            out[#out + 1] = w:match(CHAR)
-            if #out == 5 then break end
-        end
-    else
-        for c in name:gmatch(CHAR) do
-            out[#out + 1] = c
-            if #out == 4 then break end
-        end
-    end
-    return table.concat(out)
-end
+-- Pure. A guild's short code (Alliance.ShortTag, shared with GuildOS Lite's chat tag).
+function AllianceChat.ShortTag(name) return GuildOS.Alliance.ShortTag(name) end
 
 -- The guild's tag as the player chose to see it; nil when they chose none.
 function AllianceChat:TagFor(guild)

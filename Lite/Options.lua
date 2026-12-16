@@ -139,6 +139,25 @@ local function build()
     check(L["Day first"] .. " (" .. L["DD/MM"] .. ")", function() return GuildOS:DayFirst() end,
         function(on) GuildOS:SetDayFirst(on) end)
 
+    -- The game's guild window (Lite/GuildWindow.lua): the strip under it, and the allied guilds' tag in chat.
+    local GW = GuildOS.LiteGuildWindow
+    if GW then
+        check(L["Show on the guild window (next raid, attendance)"], function() return GW:Mode() ~= "hidden" end,
+            function(on) GW:SetMode(on and "min" or "hidden") end)
+        local tagLabel = line("GameFontHighlight")
+        tagLabel:SetText(L["Allied guild tag in chat:"])
+        local tagDD = UI:CreateDropdown(c, 160, 22)
+        tagDD:SetPoint("TOPLEFT", PAD + 4, y)
+        y = y - ROW
+        tagDD.onSelect = function(_, v) GW:SetTagStyle(v) end
+        onRefresh(function()
+            local opts = {}
+            for _, t in ipairs(GW.TAGS) do opts[#opts + 1] = { value = t, text = GW.TagLabel(t) } end
+            tagDD:SetOptions(opts)
+            tagDD:SetValue(GW:TagStyle())
+        end)
+    end
+
     local R = GuildOS.Readiness
     if R and R.SetMinIlvl then
         local minLabel = line("GameFontHighlight")

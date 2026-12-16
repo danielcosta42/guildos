@@ -126,4 +126,5 @@ Lite\Popups.lua
 Lite\Prompts.lua
 Lite\Options.lua
 Lite\Minimap.lua
+Lite\GuildWindow.lua
 Lite\Done.lua
