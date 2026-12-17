@@ -40,7 +40,8 @@ UI:RegisterFeature({
 -- The DKP and the guild's wishlists are the Loot window's Accounts and Lists (issue #346): their
 -- switches stay in Settings, and /gos open dkp or wishlist opens the sub-tab.
 UI:RegisterFeature({
-    id = "dkp", label = L["DKP"], order = 35, tab = false, opens = { "loot", "accounts" },   -- retail too since #185
+    -- "Points (DKP / EPGP)": a guild on EPGP read "DKP" as not theirs and switched its accounts off (#650).
+    id = "dkp", label = L["Points (DKP / EPGP)"], order = 35, tab = false, opens = { "loot", "accounts" },   -- retail too since #185
     condition = function() return GuildOS:LootSystemShowsDKP() end,
     restart = true,   -- the points module follows this switch, at login (audit B25)
 })

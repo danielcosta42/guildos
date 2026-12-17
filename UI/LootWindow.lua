@@ -1585,9 +1585,12 @@ function GuildOS:CreateLootWindow(container, _mainFrame)
     subBar:SetHeight(SUB_H)
     UI:StyleSubTabBar(subBar)
 
+    -- The points switched off at login while the rule in force needs them (#650): Accounts stays, and says how
+    -- to turn them back on, instead of going with no word.
+    local pointsOff = not GuildOS.Points and GuildOS:PointsSwitchedOff() and GuildOS:LootSystemNeedsPoints()
     local SUBS = {
         { key = "rule",     label = L["Rule"] },
-        { key = "accounts", label = L["Accounts"], absent = not GuildOS.Points },
+        { key = "accounts", label = L["Accounts"], absent = not (GuildOS.Points or pointsOff) },
         { key = "lists",    label = L["Lists"],    absent = not (GuildOS.Wishlist or GuildOS.SoftRes) },
         -- Settings' Loot Tracker switch hides the history (audit B17); the awards are still recorded.
         { key = "history",  label = L["History"],  absent = not GuildOS:IsFeatureEnabled("lootTracker") },
@@ -1624,7 +1627,15 @@ function GuildOS:CreateLootWindow(container, _mainFrame)
             end)
         end,
         accounts = function(p)
-            GuildOS:BuildLootAccounts(p)
+            if GuildOS.Points then return GuildOS:BuildLootAccounts(p) end
+            local empty = UI:CreateEmptyState(p, "0", 380)
+            empty:SetPoint("TOP", p, "TOP", 0, -(GAP + (SP.SECTION or 16)))
+            empty:Set(L["Points are switched off on this character, and your guild's loot rule uses them. Turn them on to see the accounts."],
+                L["Turn on and reload"], function()
+                    GuildOS:SetFeatureEnabled("dkp", true)
+                    ReloadUI()
+                end)
+            p.pointsOff = empty
         end,
         lists = buildLists,
         history = buildHistory,
