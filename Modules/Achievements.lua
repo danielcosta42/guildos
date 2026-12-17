@@ -13,6 +13,7 @@ GuildOS.Achievements = Achievements
 local L = GuildOS.L
 
 local DIGEST_NEW = 3   -- new ones named in one digest
+local MEDIA = GuildOS.MEDIA or "Interface\\AddOns\\GuildOS\\Media\\"   -- Core/Config.lua (a harness may load this without it)
 local DRAWN = 6        -- the insignias this addon carries (Media/renown-<series>-<n>.tga)
 local SERIES = { Horde = "renown-horde-", Alliance = "renown-alliance-" }
 
@@ -39,7 +40,7 @@ function Achievements:Insignia()
     local n = a and tonumber(a.insignia)
     local faction = UnitFactionGroup and UnitFactionGroup("player")
     local series = not GuildOS.Compat.IsSecret(faction) and SERIES[faction]
-    local tex = series and n and n >= 1 and ("Interface\\AddOns\\GuildOS\\Media\\" .. series .. math.min(DRAWN, math.floor(n))) or nil
+    local tex = series and n and n >= 1 and (MEDIA .. series .. math.min(DRAWN, math.floor(n))) or nil
     return tex, a and type(a.title) == "string" and plain(a.title) or nil
 end
 

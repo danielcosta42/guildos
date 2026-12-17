@@ -21,6 +21,7 @@
 --
 -- Business logic only: UI/AlliancePanel.lua reads and calls this.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local Desk = {}
 GuildOS.AllianceDesk = Desk
 local L = GuildOS.L

@@ -15,6 +15,7 @@
 --
 -- Business logic only — UI calls Build() and shows the result.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local Companion = {}
 GuildOS.Companion = Companion
@@ -935,12 +936,37 @@ local function officerRanks()
 end
 
 -- The loot book, each set behind its module's switch; nil when this client has none of them on.
+-- GuildOS Lite (issue #480) never sends a guild-wide set empty: an empty set marked `complete` wipes or prunes the
+-- record the site holds, and a fresh Lite (no migration, nothing heard yet) has nothing to say about it. Lite sends
+-- only the pools that hold something, and leaves the set out while none does; the full addon is unchanged.
+-- [field] = (list field, the field of each element that must not be empty), or the list alone.
+local LITE_NEVER_EMPTY = {
+    prios = { "items" }, reserves = { "items" },
+    points = { "pools", "standings" }, tmb = { "pools", "entries" },
+}
+
+local function liteKeeps(field, v)
+    local rule = LITE_NEVER_EMPTY[field]
+    if not (GuildOS.IS_LITE and rule) then return v end
+    local list = type(v) == "table" and v[rule[1]]
+    if type(list) ~= "table" then return nil end
+    if rule[2] then
+        local kept = {}
+        for _, e in ipairs(list) do
+            if type(e) == "table" and type(e[rule[2]]) == "table" and #e[rule[2]] > 0 then kept[#kept + 1] = e end
+        end
+        v[rule[1]], list = kept, kept
+    end
+    return #list > 0 and v or nil
+end
+
 local function lootBook()
     local book, any = {}, false
     local function enabled(id) return GuildOS.IsFeatureEnabled ~= nil and GuildOS:IsFeatureEnabled(id) end
     local function put(field, on, fn)
         if not on then return end
         local v = optional("lootBook." .. field, fn, Companion)
+        if v then v = liteKeeps(field, v) end
         if v then book[field] = v; any = true end
     end
     put("points", GuildOS.Points and enabled("dkp"), Companion.BookPoints)
@@ -1244,13 +1270,19 @@ function Companion:BuildPayload()
     local sessions, deletedSessions = raidSessions()
 
     local payload = envelope(guildName, count, members)
-    payload.rosterComplete = GuildOS:WholeRoster() and true or nil
+    -- GuildOS Lite (issue #480): not from a guild database made this session, whose roster nobody has read whole
+    -- before: the site marks as departed everyone a "complete" roster lacks.
+    local liteFresh = GuildOS.IS_LITE and GuildOS.liteFreshDB
+    payload.rosterComplete = not liteFresh and GuildOS:WholeRoster() and true or nil
     -- Absent when the roster showed nobody online (a roster not loaded yet): the site then keeps what it had.
     payload.online = #onlineAt > 0 and onlineAt or nil
     payload.loot = loot
     payload.sessions = sessions
     payload.deletedSessions = deletedSessions
     payload.attendanceRules, payload.attendanceRulesAt = attendanceRules(sessions)
+    -- GuildOS Lite (issue #480): the penalties only with an officer's stamp. Unstamped they are the defaults (or a
+    -- choice nobody stamped), and the site writes them over the guild's custom ones.
+    if GuildOS.IS_LITE and not payload.attendanceRulesAt then payload.attendanceRules = nil end
     -- v12, WoW: Forever only: absent where the module does not exist (issue #205).
     partAt("journal")
     payload.journal = GuildOS.Journal and GuildOS:IsFeatureEnabled("journal")

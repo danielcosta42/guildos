@@ -18,6 +18,7 @@
 -- A member without the companion still sees the event: an officer's client shares its public part (the dates, the
 -- minimum rank, whether it is drawn) on the guild channel, and the screen falls back to it when the inbox has none.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local WV = {}
 GuildOS.WinterVeil = WV

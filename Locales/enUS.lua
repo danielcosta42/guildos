@@ -4,6 +4,7 @@
 -- This file is the authoritative list of every translatable string; loads
 -- unconditionally. Translators copy keys from here into their locale file.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local L = GuildOS.L
 
 -- Populated during i18n conversion.
@@ -3605,3 +3606,23 @@ L["You haven't signed up on the site yet"] = "You haven't signed up on the site 
 L["You haven't answered yet"] = "You haven't answered yet"
 L["No raid planned yet. The calendar shows what is coming."] = "No raid planned yet. The calendar shows what is coming."
 L["+%d in the raid plan"] = "+%d in the raid plan"
+
+-- GuildOS Lite on the game's guild window (issue #480; Lite/GuildWindow.lua)
+L["Sign up"] = "Sign up"
+L["you: signed up"] = "you: signed up"
+L["you: not signed up"] = "you: not signed up"
+L["Your attendance: %d%% (%d raids)"] = "Your attendance: %d%% (%d raids)"
+L["No raid planned"] = "No raid planned"
+L["Copy the guild's site link"] = "Copy the guild's site link"
+L["Options (Esc > Options > AddOns)"] = "Options (Esc > Options > AddOns)"
+L["Hide from the guild window"] = "Hide from the guild window"
+L["GuildOS Lite is hidden from the guild window. To bring it back: /gos lite show, or Esc > Options > AddOns > GuildOS Lite."] = "GuildOS Lite is hidden from the guild window. To bring it back: /gos lite show, or Esc > Options > AddOns > GuildOS Lite."
+L["GuildOS Lite is back on the guild window."] = "GuildOS Lite is back on the guild window."
+L["Show on the guild window (next raid, attendance)"] = "Show on the guild window (next raid, attendance)"
+L["Allied guild tag in chat:"] = "Allied guild tag in chat:"
+L["Short code"] = "Short code"
+L["Dot"] = "Dot"
+L["None"] = "None"
+L["Sign up on the site"] = "Sign up on the site"
+L["Link selected: press Ctrl+C, then paste it in your browser."] = "Link selected: press Ctrl+C, then paste it in your browser."
+L["The guild's site"] = "The guild's site"

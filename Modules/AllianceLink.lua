@@ -101,6 +101,7 @@
 -- see the other guilds; the key is readable by every member of every guild in
 -- it; a line sent by a macro does not cross, since no key was pressed.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local ADDON_FOLDER = type((...)) == "string" and (...) or nil   -- the addon's folder, as the game loads it
 local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local Link = {}
@@ -1950,10 +1951,16 @@ end
 -- The guild's tag in front of an allied line, in its colour, as the player chose (#589): "[Guild] ", "[GdH] " or "".
 -- In front of it, the chat it came from (#618): [Family] for the family's, the alliance's tag for the alliance's, so
 -- the two read apart even mixed with /g: "[PDN · Corvos] ", "[Family · Netos] ", or "[PDN] " with the guild hidden.
+-- GuildOS Lite has no AllianceChat: its chat tag (Lite/GuildWindow.lua, GuildOS.LiteChatTag) answers TagFor the same way,
+-- and may ask for a dot in the guild's colour instead of a tag (IsDot).
 function Link.TagText(guild, which)
-    local chat = GuildOS.AllianceChat
+    local chat = GuildOS.AllianceChat or GuildOS.LiteChatTag
     local tag = guild
-    if chat and chat.TagFor then tag = chat:TagFor(guild) end
+    if chat and chat.IsDot and chat:IsDot() then
+        tag = "\226\151\143"   -- a dot in the guild's colour: the guild told apart, the line kept short
+    elseif chat and chat.TagFor then
+        tag = chat:TagFor(guild)
+    end
     local source
     if which == "family" then
         source = L["Family"]

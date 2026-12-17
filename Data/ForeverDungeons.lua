@@ -35,6 +35,7 @@
 --
 -- Manor Mistmantle is not one of the nine, only a map in the client with no boss: it records no clear. Matched by
 -- instance and encounter ids, never by a name: a name can arrive secret or translated.
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 if GuildOS.Client.isAnniversary or GuildOS.Client.isRetail then return end
 
 GuildOS.ForeverDungeons = {

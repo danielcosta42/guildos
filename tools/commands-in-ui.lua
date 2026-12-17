@@ -27,6 +27,10 @@ end
 -- label, a builder) }, every pair required; never a word a comment could hold. Aliases are listed
 -- with their verb. A subcommand (`ally request`, `mentions add`) is reached from its verb's place.
 local IN_UI = {
+  -- GuildOS Lite on the game's guild window: the box in Lite's options, and the strip's own menu.
+  ["lite show"] = { { "Lite/Options.lua", "Show on the guild window (next raid, attendance)" } },
+  ["lite hide"] = { { "Lite/Options.lua", "Show on the guild window (next raid, attendance)" },
+                    { "Lite/GuildWindow.lua", 'GW:SetMode("hidden")' } },
   open        = { { "UI/Window.lua", "SetActiveTab" } },
   -- The diagnostics are under /gos debug (audit B22); their old verbs are unlisted aliases.
   ["debug scan"] = { { "UI/SettingsPanel.lua", "GuildOS:CollectMyDataNow()" } },
@@ -151,6 +155,7 @@ local CHAT_ONLY = {
   altlimit = "an audit printed in chat, as GRM's /grm altlimit (issue #424)",
   ["myalts reset"] = "forgets the login prompt's answers; Detect my alts on one's sheet asks whatever was answered (#449)",
   ["debug attune"] = "debug: the attunement quests, one by one", ["debug dumpquests"] = "debug: a quest-id dump",
+  lite = "GuildOS Lite's status, printed: Lite has no window, and in the full addon it says whether Lite rests beside it (#480)",
 }
 
 -- The verbs the router matches: `msg == "x"` and `msg:match("^x")`. Any other way of telling one

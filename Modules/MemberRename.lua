@@ -22,6 +22,7 @@
 --
 --   db.memberRenames = { declined = { ["old|new"] = at } }
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local MemberRename = {}
 GuildOS.MemberRename = MemberRename
 local L = GuildOS.L

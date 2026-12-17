@@ -12,6 +12,7 @@
 --
 -- WoW: Forever only.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 if GuildOS.Client.isAnniversary or GuildOS.Client.isRetail then return end
 
 local Founding = {}

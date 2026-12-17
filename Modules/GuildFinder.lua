@@ -9,6 +9,7 @@
 -- its own records and a normalizer turns them into that shape, so a new source never changes a filter or
 -- the screen. With no list in the game, the screen sends the player to the site's (GF.GUILDS_URL).
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local GF = {}
 GuildOS.GuildFinder = GF
 

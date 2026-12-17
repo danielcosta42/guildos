@@ -4,6 +4,7 @@
 ----------------------------------------------------------------------
 
 -- Primary slash command: /guildos and /gos
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 SLASH_GUILDOS1 = "/guildos"
 SLASH_GUILDOS2 = "/gos"
 
@@ -35,9 +36,9 @@ function GuildOS:PrintMemoryReport()
     -- Said before the collection (2.9.5): with a big saved file it can hold the game a moment, and a command that
     -- froze and printed nothing read as a hang.
     GuildOS:Print(L["Measuring GuildOS's memory: a full garbage collection, the game may stall for a moment..."])
-    local before = GuildOS.Compat.AddonMemoryKB("GuildOS")
+    local before = GuildOS.Compat.AddonMemoryKB(GuildOS.ADDON_NAME or "GuildOS")
     collectgarbage("collect")
-    local after = GuildOS.Compat.AddonMemoryKB("GuildOS")
+    local after = GuildOS.Compat.AddonMemoryKB(GuildOS.ADDON_NAME or "GuildOS")
     if before and after then
         GuildOS:Print(string.format(L["GuildOS memory: %.1f MB, %.1f MB after a full garbage collection."], before / 1024, after / 1024))
     else
@@ -120,7 +121,7 @@ local RATE_SHOWN = 8
 function GuildOS:PrintMemoryRate(seconds, full)
     seconds = seconds or RATE_SECONDS
     local Compat = GuildOS.Compat
-    local first = Compat.AddonMemoryKB("GuildOS")
+    local first = Compat.AddonMemoryKB(GuildOS.ADDON_NAME or "GuildOS")
     if not first then
         GuildOS:Print(L["The game does not report addon memory on this client."])
     end
@@ -134,7 +135,7 @@ function GuildOS:PrintMemoryRate(seconds, full)
     if W then W:Start() end
     GuildOS:Print(string.format(L["Measuring GuildOS's allocation for %d seconds, without a garbage collection..."], seconds))
     local ticker = Compat.NewTicker(1, function()
-        local kb = first and Compat.AddonMemoryKB("GuildOS")
+        local kb = first and Compat.AddonMemoryKB(GuildOS.ADDON_NAME or "GuildOS")
         if kb then
             if kb > st.last then st.grown = st.grown + (kb - st.last) end
             st.last = kb
@@ -478,6 +479,18 @@ local function handleCommand(msg)
     elseif msg == "myalts reset" then
         -- The account's answers to the login prompt forgotten (#449): it may ask about each character again.
         if GuildOS.AltAutoDetect then GuildOS.AltAutoDetect:ResetAnswers() end
+    elseif (msg == "lite show" or msg == "lite hide") and GuildOS.LiteGuildWindow then
+        -- GuildOS Lite on the game's guild window (Lite/GuildWindow.lua): back, or hidden.
+        GuildOS.LiteGuildWindow:SetMode(msg == "lite hide" and "hidden" or "min")
+    elseif msg == "lite" then
+        -- GuildOS Lite's status (issue #480): Lite's own report, or Lite's word that it rests beside the full addon.
+        if GuildOS.LiteStatus then
+            GuildOS:LiteStatus()
+        elseif type(GuildOSLite_Status) == "function" then
+            for _, line in ipairs(GuildOSLite_Status()) do GuildOS:Print(line) end
+        else
+            GuildOS:Print(L["GuildOS Lite is not enabled."])
+        end
     elseif msg == "sync" then
         if GuildOS.CommSystem then
             GuildOS.CommSystem:FullSync()
@@ -662,7 +675,10 @@ local function handleCommand(msg)
     elseif msg == "style" or msg:match("^style%s") then
         -- The interface style (#122): list, switch, or show the Forever pieces side by side.
         local arg = strtrim((msg:gsub("^style%s*", ""))):lower()
-        if arg == "" then
+        if not GuildOS.Style then
+            -- GuildOS Lite (issue #480): the game's own look, no style to choose.
+            GuildOS:Print(L["Not available on this client."])
+        elseif arg == "" then
             GuildOS.Style:PrintList()
         elseif arg == "preview" then
             GuildOS.Style:ShowPreview()

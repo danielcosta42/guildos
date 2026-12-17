@@ -2,6 +2,7 @@
 -- Guild OS - Русский (ruRU)
 -- One of the game's ten languages (#104). Machine-translated; corrections from players welcome.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 if (GetLocale and GetLocale()) ~= "ruRU" then return end
 local L = GuildOS.L
 
@@ -5744,6 +5745,49 @@ L["%d change(s) waiting for the companion: they go out when you log out or /relo
 L["Get the companion (Ctrl+C copies)"] = "Скачайте companion (Ctrl+C копирует)"
 L["Click: with /g, then each open chat window, then hidden. Right-click goes back."] = "Щелчок: вместе с /g, затем каждое открытое окно чата, затем скрыто. Правый щелчок — назад."
 L["Type one player's name. For the whole raid, use Award Raid."] = "Введите имя одного игрока. Чтобы начислить всему рейду, нажмите «Начислить рейду»."
+
+-- GuildOS Lite yields to the full addon (issue #480; Lite/Done.lua)
+L["GuildOS Lite is resting: the full GuildOS is enabled and does everything Lite does. Disable one of the two in the AddOns list."] = "GuildOS Lite отдыхает: включён полный GuildOS, и он делает всё, что делает Lite. Отключите один из двух в списке модификаций."
+
+-- GuildOS Lite: its Options page, its minimap button, the full addon's screens (issue #480; Lite/)
+L["GuildOS Lite keeps your guild's data and guildos.me working, without the in-game screens. Type /gos to open this page."] = "GuildOS Lite поддерживает данные гильдии и guildos.me в рабочем состоянии, без игровых окон. Введите /gos, чтобы открыть эту страницу."
+L["Officer ranks (the guild's, set by an officer):"] = "Офицерские звания (гильдии, задаёт офицер):"
+L["The guild's minimum item level (0 clears it):"] = "Минимальный уровень предметов гильдии (0 сбрасывает):"
+L["Copy export"] = "Копировать экспорт"
+L["Trim to plan"] = "Подогнать под план"
+L["Paste a roster or cores code"] = "Вставить код состава или ядер"
+L["GuildOS Lite's settings: Esc > Options > AddOns > GuildOS Lite."] = "Настройки GuildOS Lite: Esc > Настройки > Модификации > GuildOS Lite."
+L["Sync: %d of %d members run GuildOS, %d on an older version."] = "Синхронизация: GuildOS у %d из %d участников, у %d старая версия."
+L["The companion's inbox: %s"] = "Входящие компаньона: %s"
+L["Export written: %s"] = "Экспорт записан: %s"
+L["Publish to guildos.me"] = "Публиковать на guildos.me"
+L["Click: settings. Drag: move."] = "Щелчок: настройки. Перетаскивание: переместить."
+L["That screen is in the full GuildOS. GuildOS Lite keeps the data and guildos.me working; type /gos for its settings."] = "Это окно есть в полном GuildOS. GuildOS Lite поддерживает данные и guildos.me; введите /gos для его настроек."
+
+-- GuildOS Lite: the family on its Options page (issue #480; Lite/Options.lua)
+L["Family: none heard yet. guildos.me sends it through the companion, or an officer's GuildOS relays it."] = "Семья: пока не получена. guildos.me присылает её через компаньон, или её передаёт GuildOS офицера."
+L["Family: %s, %d guilds; its channel: %s."] = "Семья: %s, гильдий: %d; её канал: %s."
+L["joined"] = "подключён"
+L["not joined (/gos family join)"] = "не подключён (/gos family join)"
+
+-- GuildOS Lite: officers' editors and /gos lite (issue #480; Lite/Options.lua, Lite/Done.lua, Core/Commands.lua)
+L["Warn a member"] = "Предупредить участника"
+L["GuildOS Lite %s: running."] = "GuildOS Lite %s: работает."
+L["GuildOS Lite %s: resting, the full GuildOS is loaded and does everything."] = "GuildOS Lite %s: отдыхает, загружен полный GuildOS и делает всё."
+L["Copied from the full GuildOS: %s, %d guild database(s)."] = "Скопировано из полного GuildOS: %s, баз данных гильдий: %d."
+L["The companion's inbox (Interface/AddOns/GuildOSLite/Inbox.lua): %s, written %s."] = "Входящие компаньона (Interface/AddOns/GuildOSLite/Inbox.lua): %s, записаны %s."
+L["has data"] = "есть данные"
+L["GuildOS Lite is not enabled."] = "GuildOS Lite не включён."
+L["empty"] = "пусто"
+L["Publishing to guildos.me: %s. Export written: %s."] = "Публикация на guildos.me: %s. Экспорт записан: %s."
+L["Lite has run on its own: its database is its own now."] = "Lite уже работал сам: его база данных теперь своя."
+L["Nothing copied from the full GuildOS."] = "Из полного GuildOS ничего не скопировано."
+L["%s has %s points in this pool."] = "У %s %s очков в этом пуле."
+L["Points (+/-)"] = "Очки (+/-)"
+L["Attendance penalties saved."] = "Штрафы посещаемости сохранены."
+L["No consumables"] = "Без расходников"
+L["Attendance penalties (%)"] = "Штрафы посещаемости (%)"
+
 -- The loot popup's list of answers (issue #633)
 L["%s wins: %s."] = "%s побеждает: %s."
 L[", ..."] = ", ..."
@@ -5784,3 +5828,22 @@ L["Delivered tonight (%d)"] = "Выдано сегодня (%d)"
 L["Give to %s \194\183 trade"] = "Выдать %s · обмен"
 L["Roll: %s"] = "Бросок: %s"
 L["Roll: %s - only %s"] = "Бросок: %s - только %s"
+
+-- GuildOS Lite on the game's guild window (issue #480; Lite/GuildWindow.lua)
+L["Sign up"] = "Записаться"
+L["you: signed up"] = "вы: записаны"
+L["you: not signed up"] = "вы: не записаны"
+L["Your attendance: %d%% (%d raids)"] = "Ваша посещаемость: %d%% (рейдов: %d)"
+L["No raid planned"] = "Рейдов не запланировано"
+L["Copy the guild's site link"] = "Скопировать ссылку на сайт гильдии"
+L["Options (Esc > Options > AddOns)"] = "Настройки (Esc > Настройки > Модификации)"
+L["Hide from the guild window"] = "Скрыть из окна гильдии"
+L["GuildOS Lite is hidden from the guild window. To bring it back: /gos lite show, or Esc > Options > AddOns > GuildOS Lite."] = "GuildOS Lite скрыт из окна гильдии. Вернуть: /gos lite show или Esc > Настройки > Модификации > GuildOS Lite."
+L["GuildOS Lite is back on the guild window."] = "GuildOS Lite снова в окне гильдии."
+L["Show on the guild window (next raid, attendance)"] = "Показывать в окне гильдии (следующий рейд, посещаемость)"
+L["Allied guild tag in chat:"] = "Метка союзной гильдии в чате:"
+L["Short code"] = "Сокращение"
+L["Dot"] = "Цветная точка"
+L["Sign up on the site"] = "Записаться на сайте"
+L["Link selected: press Ctrl+C, then paste it in your browser."] = "Ссылка выделена: нажмите Ctrl+C и вставьте её в браузер."
+L["The guild's site"] = "Сайт гильдии"

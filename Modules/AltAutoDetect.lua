@@ -8,6 +8,7 @@
 -- kept per pair of characters for the whole account, a day between two
 -- asks and three at most (#449, specs/salao/alts.md).
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local AltAutoDetect = {}
 GuildOS.AltAutoDetect = AltAutoDetect
 

@@ -8,7 +8,7 @@ local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) retur
 local C = GuildOS.Colors
 local L = GuildOS.L
 
-local MEDIA = "Interface\\AddOns\\GuildOS\\Media\\"
+local MEDIA = GuildOS.MEDIA or "Interface\\AddOns\\GuildOS\\Media\\"   -- Core/Config.lua (a harness may load this without it)
 
 local RADIUS_PAD = 5       -- how far outside the minimap edge the button sits
 local DEFAULT_ANGLE = 215  -- degrees; lower-left by default

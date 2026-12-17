@@ -2,6 +2,7 @@
 -- Guild OS - 한국어 (koKR)
 -- One of the game's ten languages (#104). Machine-translated; corrections from players welcome.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 if (GetLocale and GetLocale()) ~= "koKR" then return end
 local L = GuildOS.L
 
@@ -5744,6 +5745,49 @@ L["%d change(s) waiting for the companion: they go out when you log out or /relo
 L["Get the companion (Ctrl+C copies)"] = "companion 받기 (Ctrl+C로 복사)"
 L["Click: with /g, then each open chat window, then hidden. Right-click goes back."] = "클릭: /g와 함께, 그다음 열린 채팅창 순서, 그다음 숨김. 오른쪽 클릭은 뒤로."
 L["Type one player's name. For the whole raid, use Award Raid."] = "플레이어 한 명의 이름을 입력하세요. 공격대 전체에는 '공격대 지급'을 사용하세요."
+
+-- GuildOS Lite yields to the full addon (issue #480; Lite/Done.lua)
+L["GuildOS Lite is resting: the full GuildOS is enabled and does everything Lite does. Disable one of the two in the AddOns list."] = "GuildOS Lite는 쉬는 중입니다: 전체 GuildOS가 켜져 있어 Lite가 하는 일을 모두 합니다. 애드온 목록에서 둘 중 하나를 끄세요."
+
+-- GuildOS Lite: its Options page, its minimap button, the full addon's screens (issue #480; Lite/)
+L["GuildOS Lite keeps your guild's data and guildos.me working, without the in-game screens. Type /gos to open this page."] = "GuildOS Lite는 게임 내 화면 없이 길드 데이터와 guildos.me가 계속 작동하게 합니다. 이 페이지를 열려면 /gos를 입력하세요."
+L["Officer ranks (the guild's, set by an officer):"] = "길드관리자 등급 (길드 공통, 관리자가 설정):"
+L["The guild's minimum item level (0 clears it):"] = "길드 최소 아이템 레벨 (0이면 해제):"
+L["Copy export"] = "내보내기 복사"
+L["Trim to plan"] = "계획에 맞게 정리"
+L["Paste a roster or cores code"] = "명단 또는 코어 코드 붙여넣기"
+L["GuildOS Lite's settings: Esc > Options > AddOns > GuildOS Lite."] = "GuildOS Lite 설정: Esc > 설정 > 애드온 > GuildOS Lite."
+L["Sync: %d of %d members run GuildOS, %d on an older version."] = "동기화: 회원 %d/%d명이 GuildOS 사용 중, %d명은 이전 버전."
+L["The companion's inbox: %s"] = "컴패니언 받은 편지함: %s"
+L["Export written: %s"] = "내보내기 기록: %s"
+L["Publish to guildos.me"] = "guildos.me에 게시"
+L["Click: settings. Drag: move."] = "클릭: 설정. 드래그: 이동."
+L["That screen is in the full GuildOS. GuildOS Lite keeps the data and guildos.me working; type /gos for its settings."] = "그 화면은 전체 GuildOS에 있습니다. GuildOS Lite는 데이터와 guildos.me를 유지합니다. 설정은 /gos를 입력하세요."
+
+-- GuildOS Lite: the family on its Options page (issue #480; Lite/Options.lua)
+L["Family: none heard yet. guildos.me sends it through the companion, or an officer's GuildOS relays it."] = "가문: 아직 받지 못했습니다. guildos.me가 컴패니언으로 보내거나, 관리자의 GuildOS가 전달합니다."
+L["Family: %s, %d guilds; its channel: %s."] = "가문: %s, 길드 %d개; 채널: %s."
+L["joined"] = "참여함"
+L["not joined (/gos family join)"] = "참여 안 함 (/gos family join)"
+
+-- GuildOS Lite: officers' editors and /gos lite (issue #480; Lite/Options.lua, Lite/Done.lua, Core/Commands.lua)
+L["Warn a member"] = "회원 경고"
+L["GuildOS Lite %s: running."] = "GuildOS Lite %s: 실행 중."
+L["GuildOS Lite %s: resting, the full GuildOS is loaded and does everything."] = "GuildOS Lite %s: 쉬는 중, 전체 GuildOS가 로드되어 모든 일을 합니다."
+L["Copied from the full GuildOS: %s, %d guild database(s)."] = "전체 GuildOS에서 복사함: %s, 길드 데이터베이스 %d개."
+L["The companion's inbox (Interface/AddOns/GuildOSLite/Inbox.lua): %s, written %s."] = "컴패니언 받은 편지함 (Interface/AddOns/GuildOSLite/Inbox.lua): %s, 기록 %s."
+L["has data"] = "데이터 있음"
+L["GuildOS Lite is not enabled."] = "GuildOS Lite가 켜져 있지 않습니다."
+L["empty"] = "비어 있음"
+L["Publishing to guildos.me: %s. Export written: %s."] = "guildos.me 게시: %s. 내보내기 기록: %s."
+L["Lite has run on its own: its database is its own now."] = "Lite가 단독으로 실행되었습니다: 이제 데이터베이스는 Lite 전용입니다."
+L["Nothing copied from the full GuildOS."] = "전체 GuildOS에서 복사한 것이 없습니다."
+L["%s has %s points in this pool."] = "%s의 이 풀 포인트: %s."
+L["Points (+/-)"] = "포인트 (+/-)"
+L["Attendance penalties saved."] = "출석 감점 저장됨."
+L["No consumables"] = "소모품 없음"
+L["Attendance penalties (%)"] = "출석 감점 (%)"
+
 -- The loot popup's list of answers (issue #633)
 L["%s wins: %s."] = "%s 승리: %s."
 L[", ..."] = ", ..."
@@ -5784,3 +5828,22 @@ L["Delivered tonight (%d)"] = "오늘 지급됨 (%d)"
 L["Give to %s \194\183 trade"] = "%s에게 지급 · 거래"
 L["Roll: %s"] = "주사위: %s"
 L["Roll: %s - only %s"] = "주사위: %s - %s만"
+
+-- GuildOS Lite on the game's guild window (issue #480; Lite/GuildWindow.lua)
+L["Sign up"] = "신청"
+L["you: signed up"] = "나: 신청함"
+L["you: not signed up"] = "나: 신청 안 함"
+L["Your attendance: %d%% (%d raids)"] = "내 출석률: %d%% (공격대 %d회)"
+L["No raid planned"] = "예정된 공격대 없음"
+L["Copy the guild's site link"] = "길드 사이트 링크 복사"
+L["Options (Esc > Options > AddOns)"] = "설정 (Esc > 설정 > 애드온)"
+L["Hide from the guild window"] = "길드 창에서 숨기기"
+L["GuildOS Lite is hidden from the guild window. To bring it back: /gos lite show, or Esc > Options > AddOns > GuildOS Lite."] = "GuildOS Lite가 길드 창에서 숨겨졌습니다. 다시 보려면: /gos lite show 또는 Esc > 설정 > 애드온 > GuildOS Lite."
+L["GuildOS Lite is back on the guild window."] = "GuildOS Lite가 길드 창에 다시 표시됩니다."
+L["Show on the guild window (next raid, attendance)"] = "길드 창에 표시 (다음 공격대, 출석률)"
+L["Allied guild tag in chat:"] = "채팅의 동맹 길드 표시:"
+L["Short code"] = "약칭"
+L["Dot"] = "색 점"
+L["Sign up on the site"] = "사이트에서 신청"
+L["Link selected: press Ctrl+C, then paste it in your browser."] = "링크가 선택되었습니다: Ctrl+C를 누른 뒤 브라우저에 붙여 넣으세요."
+L["The guild's site"] = "길드 사이트"

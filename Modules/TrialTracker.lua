@@ -9,6 +9,7 @@
 -- every time, so a change of length moves every running trial, up or down, and an officer still on a
 -- version before it, who keeps sending whole trials with the end they had, cannot undo that.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local TrialTracker = {}
 GuildOS.TrialTracker = TrialTracker
 local L = GuildOS.L

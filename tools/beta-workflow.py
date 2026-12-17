@@ -116,6 +116,7 @@ for forbidden in ("git push", "git commit", "CF_API_KEY", "WAGO_API_TOKEN", "cre
 stamp = step(job, "Stamp the beta version")
 check(stamp is not None and "run" in stamp, "the beta job stamps the version")
 toc_before = read("GuildOS.toc")
+lite_toc_before = read("GuildOSLite.toc")   # GuildOS Lite (issue #480): stamped with the same version
 config_before = read("Core", "Config.lua")
 INTERFACES = toc_before.split("\n", 1)[0]  # "## Interface: 20506, 16001, 120105" today
 # Anniversary first so it shows no out-of-date warning there, then Forever's 16001 (#20), then
@@ -135,7 +136,8 @@ def run_stamp(tag, toc=None):
     work = tempfile.mkdtemp(prefix="guildos-beta-")
     try:
         os.makedirs(os.path.join(work, "Core"))
-        for rel, text in (("GuildOS.toc", toc or toc_before), (os.path.join("Core", "Config.lua"), config_before)):
+        for rel, text in (("GuildOS.toc", toc or toc_before), ("GuildOSLite.toc", lite_toc_before),
+                          (os.path.join("Core", "Config.lua"), config_before)):
             with open(os.path.join(work, rel), "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(text)
         # Both files committed, as in the CI checkout, so a step that reverts them through git
@@ -151,6 +153,8 @@ def run_stamp(tag, toc=None):
             toc_after = fh.read()
         with open(os.path.join(work, "Core", "Config.lua"), encoding="utf-8", newline="") as fh:
             config_after = fh.read()
+        with open(os.path.join(work, "GuildOSLite.toc"), encoding="utf-8", newline="") as fh:
+            run_stamp.lite_after = fh.read()
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return done, toc_after, config_after
@@ -189,6 +193,9 @@ for tag in ("v0.54.0-beta.1", "v1.2.3-beta.10"):
     check([a for _, a in changed] == ["## Version: " + version],
           "%s: the version is the only line the zip's TOC changes: %r" % (tag, changed))
     check(after[0] == INTERFACES, "%s: and the interfaces are the committed ones, untouched" % tag)
+    lb, la = lite_toc_before.split("\n"), run_stamp.lite_after.split("\n")
+    check(len(lb) == len(la) and [a for b, a in zip(lb, la) if b != a] == ["## Version: " + version],
+          "%s: GuildOS Lite's TOC takes the same version, and nothing else changes" % tag)
     cb, ca = config_before.split("\n"), config_after.split("\n")
     cchanged = [(b, a) for b, a in zip(cb, ca) if b != a]
     check(len(cb) == len(ca) and len(cchanged) == 1 and cchanged[0][0].startswith("GuildOS.VERSION")
@@ -281,7 +288,8 @@ check(pub_steps[0].get("with", {}).get("persist-credentials") is False,
 # It must not be able to break the stores. So it is a job of its own that starts after them, and the
 # store job, which is what actually ships the addon, is checked to be exactly what it was.
 store = pub["jobs"]["publish"]
-check(list(pub["jobs"]) == ["publish", "github-release"], "publish.yml is the store job and the GitHub Release job")
+check(list(pub["jobs"]) == ["publish", "publish-lite", "github-release"],
+      "publish.yml is the store job, GuildOS Lite's store job (issue #480) and the GitHub Release job")
 check([s.get("name") for s in store["steps"]] == ["Checkout", "Stamp the beta version",
                                                  "Package and publish to CurseForge & Wago"],
       "the store job is the two steps it always was, with the beta stamp between them")
@@ -334,13 +342,39 @@ check("the crash on login" in out["RELEASE_NOTES.md"] and "last stable" not in o
       and "before" not in out["RELEASE_NOTES.md"],
       "and its notes are what changed since the last stable release: %r" % out["RELEASE_NOTES.md"])
 
+
+# GuildOS Lite's store job (issue #480): the same pinned packager on .pkgmeta-lite, its zip checked before the upload,
+# CurseForge only (no Wago token), and nothing in it that the GuildOS store job depends on.
+lite = pub["jobs"]["publish-lite"]
+check([s.get("name") for s in lite["steps"]] == ["Checkout", "Stamp the beta version", "Package GuildOS Lite without uploading anywhere",
+      "Check the GuildOS Lite zip", "Package and publish GuildOS Lite to CurseForge"], "the Lite job checks its zip, then uploads")
+check(set(lite) == {"name", "runs-on", "steps"}, "the Lite job has no permissions, condition or dependency")
+check(lite["steps"][0].get("with", {}).get("persist-credentials") is False, "the Lite checkout stores no token")
+lite_dry, lite_up = lite["steps"][2], lite["steps"][4]
+check(lite_dry.get("uses") == "BigWigsMods/packager@" + PIN and lite_dry.get("with") == {"args": "-d -m .pkgmeta-lite -r .release-check"}
+      and "env" not in lite_dry, "the Lite dry run packages .pkgmeta-lite with no credentials")
+check(lite_up.get("uses") == "BigWigsMods/packager@" + PIN and lite_up.get("with") == {"args": "-m .pkgmeta-lite"}
+      and lite_up.get("env") == {"CF_API_KEY": "${{ secrets.CF_API_KEY }}"},
+      "the Lite upload is the pinned packager on .pkgmeta-lite with the CurseForge key alone: no Wago")
+check("WAGO" not in yaml.safe_dump(lite), "nothing of Wago in the Lite job")
+check(lite_up.get("with", {}).get("args", "").find("-g ") < 0, "and it names no flavour")
+lite_toc = read("GuildOSLite.toc")
+check(re.search(r"^## X-Curse-Project-ID: 1842195$", lite_toc, re.M) is not None, "GuildOSLite.toc names Lite's CurseForge project")
+check("X-Wago-ID" not in lite_toc, "and no Wago project yet")
+lite_meta = yaml.safe_load(read(".pkgmeta-lite"))
+check(lite_meta.get("package-as") == "GuildOSLite" and lite_meta.get("enable-nolib-creation") is False,
+      ".pkgmeta-lite names the zip GuildOSLite-<tag>.zip and makes one zip only")
+
 ghjob = pub["jobs"]["github-release"]
-check(ghjob.get("needs") == "publish", "the GitHub Release starts after the stores, never beside them")
+check(ghjob.get("needs") == ["publish", "publish-lite"], "the GitHub Release starts after both stores, never beside them")
 check(ghjob.get("permissions") == {"contents": "write"}, "and its token can write releases and nothing more")
 check(ghjob.get("if") == "startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')",
       "and it is skipped for anything but a tag with no pre-release suffix: a beta never becomes the latest release")
-check([s.get("name") for s in ghjob["steps"]] == ["Checkout", "Package without uploading anywhere", "Create the GitHub release"],
-      "it checks out, packages and releases")
+check([s.get("name") for s in ghjob["steps"]] == ["Checkout", "Package without uploading anywhere",
+      "Package GuildOS Lite without uploading anywhere", "Create the GitHub release"], "it checks out, packages both and releases")
+ghlite = step(ghjob, "Package GuildOS Lite without uploading anywhere")
+check(ghlite.get("uses") == "BigWigsMods/packager@" + PIN and ghlite.get("with") == {"args": "-d -m .pkgmeta-lite -r .release-lite"}
+      and "env" not in ghlite, "GuildOS Lite packaged for the release the same way, into .release-lite, with no store credentials")
 ghtext = yaml.safe_dump(ghjob)
 for key in ("CF_API_KEY", "WAGO_API_TOKEN"):
     check(key not in ghtext, "the job with the write token never sees %s" % key)
@@ -354,16 +388,20 @@ check(ghstep.get("env") == {"GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}"}, "the rel
 STABLE_NOTES = ("Stable build, the same version as on CurseForge and Wago. "
                 "The GuildOS companion installs and updates the addon from this release.")
 GOOD_ZIP = {"GuildOS/GuildOS.toc": "## Version: 1.4.0\n", "GuildOS/Core/Core.lua": "-- core\n"}
+LITE_ZIP = {"GuildOSLite/GuildOSLite.toc": "## Version: 1.4.0\n", "GuildOSLite/Core/Core.lua": "-- core\n"}
 
 
-def run_stable(tag, zips, gh_exit=0):
+def run_stable(tag, zips, gh_exit=0, lite=None):
     """The release step under bash, as on the runner, over `zips`: {file name: entries, or raw bytes}."""
     work = tempfile.mkdtemp(prefix="guildos-stable-")
     try:
         os.makedirs(os.path.join(work, ".release"))
+        os.makedirs(os.path.join(work, ".release-lite"))
         os.makedirs(os.path.join(work, "bin"))
-        for name, content in zips.items():
-            path = os.path.join(work, ".release", name)
+        if lite is None:
+            lite = {"GuildOSLite-%s.zip" % tag: LITE_ZIP}
+        for folder, name, content in [(".release", n, c) for n, c in zips.items()] + [(".release-lite", n, c) for n, c in lite.items()]:
+            path = os.path.join(work, folder, name)
             if isinstance(content, bytes):
                 with open(path, "wb") as fh:
                     fh.write(content)
@@ -384,7 +422,7 @@ def run_stable(tag, zips, gh_exit=0):
                 calls = [c.strip("\n").split("\n") for c in fh.read().split("@@\n") if c.strip("\n")]
         made = {}
         for name in os.listdir(work):
-            if name.startswith("GuildOS-"):
+            if name.startswith("GuildOS"):
                 with open(os.path.join(work, name), "rb") as fh:
                     made[name] = fh.read()
         source = None
@@ -399,11 +437,13 @@ def run_stable(tag, zips, gh_exit=0):
 for tag in ("v1.4.0", "v12.30.7"):
     ran, calls, made, source = run_stable(tag, {"GuildOS-%s.zip" % tag: GOOD_ZIP})
     zip_name, sha_name = "GuildOS-%s.zip" % tag, "GuildOS-%s.zip.sha256" % tag
+    lite_zip, lite_sha = "GuildOSLite-%s.zip" % tag, "GuildOSLite-%s.zip.sha256" % tag
     check(ran.returncode == 0, "%s: the release step runs cleanly: %s" % (tag, ran.stderr.strip()))
-    check(calls == [["release", "create", tag, zip_name, sha_name, "--verify-tag",
+    check(calls == [["release", "create", tag, zip_name, sha_name, lite_zip, lite_sha, "--verify-tag",
                      "--title", "GuildOS %s" % tag, "--notes", STABLE_NOTES]],
-          "%s: gh creates one normal release for the tag that exists, with the two assets, named exactly: %r" % (tag, calls))
-    check(set(made) == {zip_name, sha_name}, "%s: the two files are the assets, named by the tag: %r" % (tag, sorted(made)))
+          "%s: gh creates one normal release for the tag that exists, with the four assets, named exactly: %r" % (tag, calls))
+    check(set(made) == {zip_name, sha_name, lite_zip, lite_sha}, "%s: the four files are the assets, named by the tag: %r" % (tag, sorted(made)))
+    check(made[lite_sha] == hashlib.sha256(made[lite_zip]).hexdigest().encode("ascii"), "%s: Lite's .sha256 is its zip's" % tag)
     check(made[zip_name] == source, "%s: the zip is the packager's, byte for byte" % tag)
     check(made[sha_name] == hashlib.sha256(source).hexdigest().encode("ascii"),
           "%s: the .sha256 is the zip's hash in hex and nothing else, no name and no newline: %r" % (tag, made[sha_name]))
@@ -413,7 +453,7 @@ for tag in ("v1.4.0", "v12.30.7"):
 # Named by the tag, whatever the packager called its file: a flavour suffix in the file name must not
 # reach the asset the companion looks for.
 ran, calls, made, _ = run_stable("v1.4.0", {"GuildOS-v1.4.0-forever.zip": GOOD_ZIP})
-check(ran.returncode == 0 and "GuildOS-v1.4.0.zip" in calls[0] and set(made) == {"GuildOS-v1.4.0.zip", "GuildOS-v1.4.0.zip.sha256"},
+check(ran.returncode == 0 and "GuildOS-v1.4.0.zip" in calls[0] and {"GuildOS-v1.4.0.zip", "GuildOS-v1.4.0.zip.sha256"} <= set(made),
       "the asset is named by the tag, not by the packager")
 
 # Nothing goes out wrong. Each of these reaches gh not at all: the companion would refuse the zip, or a
@@ -434,6 +474,15 @@ for tag, zips, what in (
     ("v1.4.0", {"GuildOS-v1.4.0.zip": {"GuildOS/Core/Core.lua": "x"}}, "a GuildOS folder with no TOC"),
 ):
     ran, calls, _, _ = run_stable(tag, zips)
+    check(ran.returncode != 0 and calls == [], "%s fails the step before gh: rc=%s, calls=%r" % (what, ran.returncode, calls))
+# GuildOS Lite's zip is held to the same: one, GuildOSLite/ at the root, its TOC inside (issue #480).
+for lite, what in (
+    ({}, "no Lite zip"),
+    ({"GuildOSLite-a.zip": LITE_ZIP, "GuildOSLite-b.zip": LITE_ZIP}, "two Lite zips"),
+    ({"GuildOSLite-v1.4.0.zip": dict(LITE_ZIP, **{"GuildOS/x.lua": "x"})}, "a Lite entry outside GuildOSLite/"),
+    ({"GuildOSLite-v1.4.0.zip": {"GuildOSLite/Core/Core.lua": "x"}}, "a GuildOSLite folder with no TOC"),
+):
+    ran, calls, _, _ = run_stable("v1.4.0", {"GuildOS-v1.4.0.zip": GOOD_ZIP}, lite=lite)
     check(ran.returncode != 0 and calls == [], "%s fails the step before gh: rc=%s, calls=%r" % (what, ran.returncode, calls))
 
 # ── The zip and the README ──────────────────────────────────────────────

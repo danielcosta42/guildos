@@ -1,6 +1,7 @@
 ----------------------------------------------------------------------
 -- Guild OS - Português (Brasil)
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 if (GetLocale and GetLocale()) ~= "ptBR" then return end
 local L = GuildOS.L
 
@@ -5929,6 +5930,49 @@ L["%d change(s) waiting for the companion: they go out when you log out or /relo
 L["Get the companion (Ctrl+C copies)"] = "Baixe o companion (Ctrl+C copia)"
 L["Click: with /g, then each open chat window, then hidden. Right-click goes back."] = "Clique: junto do /g, depois cada janela de chat aberta, depois oculto. Botão direito volta."
 L["Type one player's name. For the whole raid, use Award Raid."] = "Digite o nome de um jogador. Para a raide toda, use “Conceder à Raid”."
+
+-- GuildOS Lite yields to the full addon (issue #480; Lite/Done.lua)
+L["GuildOS Lite is resting: the full GuildOS is enabled and does everything Lite does. Disable one of the two in the AddOns list."] = "O GuildOS Lite está em repouso: o GuildOS completo está ativado e faz tudo o que o Lite faz. Desative um dos dois na lista de AddOns."
+
+-- GuildOS Lite: its Options page, its minimap button, the full addon's screens (issue #480; Lite/)
+L["GuildOS Lite keeps your guild's data and guildos.me working, without the in-game screens. Type /gos to open this page."] = "O GuildOS Lite mantém os dados da sua guilda e o guildos.me funcionando, sem as telas do jogo. Digite /gos para abrir esta página."
+L["Officer ranks (the guild's, set by an officer):"] = "Patentes de oficial (da guilda, definidas por um oficial):"
+L["The guild's minimum item level (0 clears it):"] = "Nível de item mínimo da guilda (0 remove):"
+L["Copy export"] = "Copiar exportação"
+L["Trim to plan"] = "Ajustar ao plano"
+L["Paste a roster or cores code"] = "Colar código de roster ou de cores"
+L["GuildOS Lite's settings: Esc > Options > AddOns > GuildOS Lite."] = "Configurações do GuildOS Lite: Esc > Opções > AddOns > GuildOS Lite."
+L["Sync: %d of %d members run GuildOS, %d on an older version."] = "Sincronia: %d de %d membros usam o GuildOS, %d numa versão antiga."
+L["The companion's inbox: %s"] = "Caixa de entrada do companion: %s"
+L["Export written: %s"] = "Exportação gravada: %s"
+L["Publish to guildos.me"] = "Publicar no guildos.me"
+L["Click: settings. Drag: move."] = "Clique: configurações. Arraste: mover."
+L["That screen is in the full GuildOS. GuildOS Lite keeps the data and guildos.me working; type /gos for its settings."] = "Essa tela está no GuildOS completo. O GuildOS Lite mantém os dados e o guildos.me funcionando; digite /gos para as configurações dele."
+
+-- GuildOS Lite: the family on its Options page (issue #480; Lite/Options.lua)
+L["Family: none heard yet. guildos.me sends it through the companion, or an officer's GuildOS relays it."] = "Família: nenhuma recebida ainda. O guildos.me a envia pelo companion, ou o GuildOS de um oficial a repassa."
+L["Family: %s, %d guilds; its channel: %s."] = "Família: %s, %d guildas; seu canal: %s."
+L["joined"] = "conectado"
+L["not joined (/gos family join)"] = "não conectado (/gos family join)"
+
+-- GuildOS Lite: officers' editors and /gos lite (issue #480; Lite/Options.lua, Lite/Done.lua, Core/Commands.lua)
+L["Warn a member"] = "Advertir um membro"
+L["GuildOS Lite %s: running."] = "GuildOS Lite %s: em execução."
+L["GuildOS Lite %s: resting, the full GuildOS is loaded and does everything."] = "GuildOS Lite %s: em repouso, o GuildOS completo está carregado e faz tudo."
+L["Copied from the full GuildOS: %s, %d guild database(s)."] = "Copiado do GuildOS completo: %s, %d banco(s) de dados de guilda."
+L["The companion's inbox (Interface/AddOns/GuildOSLite/Inbox.lua): %s, written %s."] = "Caixa de entrada do companion (Interface/AddOns/GuildOSLite/Inbox.lua): %s, gravada %s."
+L["has data"] = "com dados"
+L["GuildOS Lite is not enabled."] = "O GuildOS Lite não está ativado."
+L["empty"] = "vazia"
+L["Publishing to guildos.me: %s. Export written: %s."] = "Publicação no guildos.me: %s. Exportação gravada: %s."
+L["Lite has run on its own: its database is its own now."] = "O Lite já rodou sozinho: o banco de dados agora é dele."
+L["Nothing copied from the full GuildOS."] = "Nada copiado do GuildOS completo."
+L["%s has %s points in this pool."] = "%s tem %s pontos neste grupo."
+L["Points (+/-)"] = "Pontos (+/-)"
+L["Attendance penalties saved."] = "Penalidades de presença salvas."
+L["No consumables"] = "Sem consumíveis"
+L["Attendance penalties (%)"] = "Penalidades de presença (%)"
+
 -- The loot popup's list of answers (issue #633)
 L["%s wins: %s."] = "%s vence: %s."
 L[", ..."] = ", ..."
@@ -5969,3 +6013,22 @@ L["Delivered tonight (%d)"] = "Entregues hoje (%d)"
 L["Give to %s \194\183 trade"] = "Entregar a %s · troca"
 L["Roll: %s"] = "Rolagem: %s"
 L["Roll: %s - only %s"] = "Rolagem: %s - só %s"
+
+-- GuildOS Lite on the game's guild window (issue #480; Lite/GuildWindow.lua)
+L["Sign up"] = "Inscrever"
+L["you: signed up"] = "você: inscrito"
+L["you: not signed up"] = "você: não inscrito"
+L["Your attendance: %d%% (%d raids)"] = "Sua presença: %d%% (%d raides)"
+L["No raid planned"] = "Nenhuma raide marcada"
+L["Copy the guild's site link"] = "Copiar link do site da guilda"
+L["Options (Esc > Options > AddOns)"] = "Opções (Esc > Opções > AddOns)"
+L["Hide from the guild window"] = "Esconder da janela de guilda"
+L["GuildOS Lite is hidden from the guild window. To bring it back: /gos lite show, or Esc > Options > AddOns > GuildOS Lite."] = "O GuildOS Lite foi escondido da janela de guilda. Para voltar: /gos lite show, ou Esc > Opções > AddOns > GuildOS Lite."
+L["GuildOS Lite is back on the guild window."] = "O GuildOS Lite voltou para a janela de guilda."
+L["Show on the guild window (next raid, attendance)"] = "Mostrar na janela de guilda (próxima raide, presença)"
+L["Allied guild tag in chat:"] = "Etiqueta da guilda aliada no chat:"
+L["Short code"] = "Sigla"
+L["Dot"] = "Ponto colorido"
+L["Sign up on the site"] = "Inscrever no site"
+L["Link selected: press Ctrl+C, then paste it in your browser."] = "Link selecionado: aperte Ctrl+C e cole no navegador."
+L["The guild's site"] = "O site da guilda"

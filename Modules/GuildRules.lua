@@ -15,6 +15,7 @@
 -- Security: every title and text is cleaned of the game's codes (no "|"), one line, cut to its limit, on
 -- the way in from a box and again from the network. The list is capped by count and by bytes.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local GuildRules = {}
 GuildOS.GuildRules = GuildRules
 local L = GuildOS.L
