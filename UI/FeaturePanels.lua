@@ -1584,7 +1584,10 @@ end
 -- y -10/-28 they sat under the header strip: the title hidden, the hint cut in half. Returns the hint.
 ----------------------------------------------------------------------
 local function PopupHead(f, title, hintText, width)
-    UI:CreateTitle(f, title)
+    local titleFS = UI:CreateTitle(f, title)
+    -- A long title (de/fr/ru) stops short of the close button, one line with an ellipsis.
+    titleFS:SetWidth(width - 60)
+    titleFS:SetWordWrap(false)
     local headerH = (rawget(GuildOS, "Kit") and GuildOS.Kit.HEADER_H) or 32
     local hint = f:CreateFontString(nil, "OVERLAY")
     GuildOS:ApplyFont(hint, UI.SP.META)
