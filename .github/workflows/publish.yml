@@ -74,7 +74,7 @@ jobs:
       - name: Package GuildOS Lite without uploading anywhere
         uses: BigWigsMods/packager@e50a250f8705041e40f2fa1ddcb280a686d65aa0 # v2
         with:
-          args: -d -m .pkgmeta-lite -r .release-check
+          args: -d -m .pkgmeta-lite -r ${{ github.workspace }}/.release-check
 
       - name: Check the GuildOS Lite zip
         # GuildOSLite/ at the root and nothing beside it, its TOC inside: what goes to the store is this layout.
@@ -133,7 +133,7 @@ jobs:
       - name: Package GuildOS Lite without uploading anywhere
         uses: BigWigsMods/packager@e50a250f8705041e40f2fa1ddcb280a686d65aa0 # v2
         with:
-          args: -d -m .pkgmeta-lite -r .release-lite
+          args: -d -m .pkgmeta-lite -r ${{ github.workspace }}/.release-lite
 
       - name: Create the GitHub release
         env:
