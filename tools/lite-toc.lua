@@ -144,7 +144,7 @@ local liteIgnore = ignores(".pkgmeta-lite")
 check(#liteIgnore > 20, ".pkgmeta-lite has its ignore list")
 check((read(".pkgmeta-lite") or ""):find("\npackage%-as: GuildOSLite") or (read(".pkgmeta-lite") or ""):find("^package%-as: GuildOSLite"),
   ".pkgmeta-lite packages as GuildOSLite")
--- The Lite art: the logo (the AddOns list's icon) and the minimap button's round shield, each on disk.
+-- The Lite art: the logo (the AddOns list's icon) and the minimap button's silver runic G on a disc, each on disk.
 local LITE_MEDIA = { "Media/lite-logo.tga", "Media/lite-minimap.tga" }
 local want = { ["GuildOSLite.toc"] = true }
 for _, m in ipairs(LITE_MEDIA) do

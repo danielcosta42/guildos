@@ -7,8 +7,8 @@ Texturas do botão do minimapa. TGA 32-bit sem compressão, origem topo-esquerda
 |---|---|
 | `minimap-logo.tga` | O logo oficial (#646): o G rúnico dourado em 0,8 de um disco escuro, recortado em círculo. Já vem colorido, não tingir. Também é o brasão de Opções › Créditos. |
 | `addon-icon.tga` | Ícone da lista de addons (`## IconTexture` do `GuildOS.toc`): o G rúnico sobre um tile escuro quadrado. |
-| `lite-logo.tga` | Logo do GuildOS Lite (issue #480), o logo prata inteiro com a faixa "LITE", 64x64: ícone da lista de addons do Lite. |
-| `lite-minimap.tga` | Ícone do botão do minimapa do Lite: só o escudo central do logo prata (recorte `392,228`–`632,468` do PNG de 1024), sobre um disco azul-escuro, recortado em círculo, 64x64. Com `lite-logo`, a única arte que o Lite carrega. |
+| `lite-logo.tga` | Ícone da lista de addons do GuildOS Lite (`IconTexture` do `GuildOSLite.toc`): o G rúnico em **prata** (`#E3E7ED`/`#9CA6B3`, #648) sobre um tile escuro. Mesma forma do logo oficial; o prata é o que marca o Lite, como no logo antigo. |
+| `lite-minimap.tga` | Ícone do botão do minimapa do Lite: o mesmo G prata em 0,8 de um disco escuro, recortado em círculo. Com `lite-logo`, a única arte que o Lite carrega. |
 | `minimap-ring.tga` | Anel fino branco. Tingido em Lua com `GuildOS.Colors.gold`, para acompanhar o tema e acender no hover. |
 
 ## Como regerar
@@ -17,6 +17,10 @@ Texturas do botão do minimapa. TGA 32-bit sem compressão, origem topo-esquerda
 e `addon-icon.svg`): o SVG rasterizado a 64x64 e gravado como TGA topo-esquerda (Pillow `orientation=1`). O G usa o
 corte pequeno do logo (traço mais grosso), que segura a 24px. Cores: ouro `#E8B95C` e sombra `#B9862F` sobre tinta
 `#17181B`. Sem azul: é a cor da Aliança, e o logo fica neutro entre facções.
+
+Os do Lite saem do mesmo jeito, dos arquivos do projeto (fora do repo): `brand/lite/a-prata-icon.svg` e
+`a-prata-minimap.svg` (512 px reduzido a 64 com
+Lanczos).
 
 `GuildOSM.png` é o brasão ilustrado de antes (#646 o trocou); fica no git só como histórico, o jogo não carrega.
 
