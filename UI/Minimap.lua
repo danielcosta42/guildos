@@ -268,7 +268,7 @@ function GuildOS:CreateMinimapButton()
     btn:RegisterForDrag("LeftButton")
     btn:SetMovable(true)
 
-    -- O escudo do logo do addon, recortado em círculo, dentro de um anel
+    -- O logo (o G rúnico, #646), recortado em círculo, dentro de um anel
     -- dourado. O logo já vem colorido; só o anel é branco e tingido daqui,
     -- para acender no hover e acompanhar o tema.
     local icon = btn:CreateTexture(nil, "ARTWORK")

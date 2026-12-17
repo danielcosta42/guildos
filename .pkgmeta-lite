@@ -44,6 +44,7 @@ ignore:
   - Media/README.md
   - Media/Salao
   - Media/Veil
+  - Media/addon-icon.tga
   - Media/corner-2.tga
   - Media/minimap-logo.tga
   - Media/minimap-ring.tga
