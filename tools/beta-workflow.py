@@ -351,7 +351,7 @@ check([s.get("name") for s in lite["steps"]] == ["Checkout", "Stamp the beta ver
 check(set(lite) == {"name", "runs-on", "steps"}, "the Lite job has no permissions, condition or dependency")
 check(lite["steps"][0].get("with", {}).get("persist-credentials") is False, "the Lite checkout stores no token")
 lite_dry, lite_up = lite["steps"][2], lite["steps"][4]
-check(lite_dry.get("uses") == "BigWigsMods/packager@" + PIN and lite_dry.get("with") == {"args": "-d -m .pkgmeta-lite -r .release-check"}
+check(lite_dry.get("uses") == "BigWigsMods/packager@" + PIN and lite_dry.get("with") == {"args": "-d -m .pkgmeta-lite -r ${{ github.workspace }}/.release-check"}
       and "env" not in lite_dry, "the Lite dry run packages .pkgmeta-lite with no credentials")
 check(lite_up.get("uses") == "BigWigsMods/packager@" + PIN and lite_up.get("with") == {"args": "-m .pkgmeta-lite"}
       and lite_up.get("env") == {"CF_API_KEY": "${{ secrets.CF_API_KEY }}"},
@@ -373,7 +373,7 @@ check(ghjob.get("if") == "startsWith(github.ref, 'refs/tags/v') && !contains(git
 check([s.get("name") for s in ghjob["steps"]] == ["Checkout", "Package without uploading anywhere",
       "Package GuildOS Lite without uploading anywhere", "Create the GitHub release"], "it checks out, packages both and releases")
 ghlite = step(ghjob, "Package GuildOS Lite without uploading anywhere")
-check(ghlite.get("uses") == "BigWigsMods/packager@" + PIN and ghlite.get("with") == {"args": "-d -m .pkgmeta-lite -r .release-lite"}
+check(ghlite.get("uses") == "BigWigsMods/packager@" + PIN and ghlite.get("with") == {"args": "-d -m .pkgmeta-lite -r ${{ github.workspace }}/.release-lite"}
       and "env" not in ghlite, "GuildOS Lite packaged for the release the same way, into .release-lite, with no store credentials")
 ghtext = yaml.safe_dump(ghjob)
 for key in ("CF_API_KEY", "WAGO_API_TOKEN"):
@@ -519,4 +519,14 @@ for needle, what in (
     check(needle in section, "the section says %s" % what)
 check(section.index("_anniversary_") < section.index("Install"), "the companion step comes before installing")
 
+# The packager takes a release directory only as an absolute path (`/...` or its top dir spelled out): a bare
+# ".release-check" stopped the first Lite beta (issue #644). Every -r in the workflows starts at the workspace.
+for wf in ("publish.yml", "beta.yml"):
+    for line in open(os.path.join(".github", "workflows", wf)).read().splitlines():
+        if " -r " in line:
+            path = line.split(" -r ", 1)[1].strip()
+            check(path.startswith("${{ github.workspace }}/") or path.startswith("/"),
+                  wf + ": the packager's -r is absolute (" + path + ")")
+
 print("beta-workflow: %d checks passed" % checks)
+
