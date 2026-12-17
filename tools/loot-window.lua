@@ -1265,4 +1265,43 @@ do
   check(bar.shown and p and p[2] == bar and p[3] == "BOTTOMLEFT", "shown again, the panel is back under it")
 end
 
+-- The points switched off at login (#650, dean8888 on 2.16.14): the module goes for the session, and neither the
+-- Accounts tab nor the switch that turns them back on may go with it while the rule in force uses points.
+do
+  local P = GuildOS.Points
+  local startup = GuildOS.State.startup
+  GuildOS.Points = nil
+  startup.dropped.dkp = true
+  GuildOS.db.settings.modules.dkp = false
+  GuildOS.db.settings.lootSystem = "epgp"
+  check(GuildOS:PointsSwitchedOff() and GuildOS:LootSystemShowsDKP(),
+    "switched off at login, the points' switch still shows while the rule uses EPGP")
+  local box = lootWindow()
+  local tab
+  walk(box, function(f) if f.key == "accounts" then tab = f end end)
+  check(tab ~= nil, "and the Loot window keeps its Accounts tab")
+  box.SelectSub("accounts")
+  local acc = box.panels.accounts
+  check(acc and acc:IsVisible() and shows(acc, "Points are switched off on this character"),
+    "which says the points are off on this character")
+  local reloaded = false
+  local was = ReloadUI
+  ReloadUI = function() reloaded = true end
+  click(acc, "Turn on and reload")
+  ReloadUI = was
+  check(GuildOS:IsFeatureEnabled("dkp") and reloaded, "and its button turns them on and reloads")
+
+  GuildOS.db.settings.modules.dkp = false
+  GuildOS.db.settings.lootSystem = "rolls"
+  check(not GuildOS:LootSystemShowsDKP(), "on a rule with no points, the switch stays out of the way")
+  box = lootWindow()
+  tab = nil
+  walk(box, function(f) if f.key == "accounts" then tab = f end end)
+  check(tab == nil, "and so does the Accounts tab")
+
+  GuildOS.Points = P
+  startup.dropped.dkp = nil
+  GuildOS.db.settings.modules.dkp = nil
+end
+
 print(("loot-window: %d checks passed"):format(checks))

@@ -2923,11 +2923,23 @@ end
 
 -- And where the rule in force keeps a queue or a bonus account (Suicide Kings, karma, issue #337): the
 -- points window is where each one is looked at.
-function GuildOS:LootSystemShowsDKP()
-    if not self.Points then return false end
+function GuildOS:LootSystemNeedsPoints()
     if self:LootSystemUsesPoints() then return true end
     local LR = self.LootRule
     return (LR and LR.ShowsAccounts and self.db and self:LootSystemActive() and LR:ShowsAccounts()) and true or false
+end
+
+-- Whether the points module was left out of this session by its switch (Settings › Modules, "dkp"), off at login.
+function GuildOS:PointsSwitchedOff()
+    local startup = self.State and self.State.startup
+    return (self.Points == nil and startup and startup.dropped and startup.dropped.dkp) and true or false
+end
+
+-- The points' switch shows where the rule in force needs them. Switched off at login the module is gone for the
+-- session, and the switch still shows (#650): reading the module here hid the only way to turn it back on.
+function GuildOS:LootSystemShowsDKP()
+    if not self.Points and not self:PointsSwitchedOff() then return false end
+    return self:LootSystemNeedsPoints()
 end
 
 ----------------------------------------------------------------------

@@ -64,7 +64,11 @@ UI.ROOMS = {
     { id = "loot", label = L["Loot"], entries = {
         { id = "rule",     label = L["Rule"],     feature = "loot", sub = "rule" },
         { id = "accounts", label = L["Accounts"], feature = "loot", sub = "accounts",
-          cond = function() return GuildOS.Points ~= nil end },
+          -- Also with the points switched off while the rule needs them (#650): the tab says how to turn them on.
+          cond = function()
+              if GuildOS.Points ~= nil then return true end
+              return GuildOS.PointsSwitchedOff ~= nil and GuildOS:PointsSwitchedOff() and GuildOS:LootSystemNeedsPoints()
+          end },
         { id = "lists",    label = L["Lists"],    feature = "loot", sub = "lists",
           cond = function() return GuildOS.Wishlist ~= nil or GuildOS.SoftRes ~= nil end },
         { id = "history",  label = L["History"],  feature = "loot", sub = "history" },
