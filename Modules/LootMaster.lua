@@ -3639,6 +3639,88 @@ end
 local POPUP_W   = 380
 local POPUP_PAD = 14
 local POPUP_FOOT = 30   -- the rule's line and the timer under the buttons
+local POPUP_ITEM_ICON = 40   -- the item's icon at the top of the popup
+
+-- The popup's item target: a button that shows the item's tooltip on hover and hands a modified click to
+-- the game (Shift links it in chat, Ctrl tries it on). With a size it is the icon, framed in the quality's
+-- colour; without one it is an invisible hit area laid over a name.
+function LootMaster:PopupItemButton(parent, size)
+    local lite = GuildOS.IS_LITE
+    local b = CreateFrame("Button", nil, parent, (size and not lite) and "BackdropTemplate" or nil)
+    if size then
+        b:SetSize(size, size)
+        if lite then
+            -- Lite wears only the game's own art: the action button's glow, tinted in the quality's colour.
+            local glow = b:CreateTexture(nil, "OVERLAY")
+            glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+            if glow.SetBlendMode then glow:SetBlendMode("ADD") end
+            glow:SetPoint("CENTER", b, "CENTER", 0, 0)
+            glow:SetSize(size * 1.8, size * 1.8)
+            b.qualityGlow = glow
+        elseif b.SetBackdrop then
+            b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 2 })
+            b:SetBackdropColor(0, 0, 0, 0.6)
+        end
+        local tex = b:CreateTexture(nil, "ARTWORK")
+        local inset = lite and 0 or 2
+        tex:SetPoint("TOPLEFT", inset, -inset)
+        tex:SetPoint("BOTTOMRIGHT", -inset, inset)
+        if tex.SetTexCoord then tex:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
+        b.icon = tex
+        local hl = b:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints(tex)
+        if hl.SetColorTexture then hl:SetColorTexture(1, 1, 1, 0.15) end
+    end
+    b:SetScript("OnEnter", function(self)
+        if not (self.link and GameTooltip) then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if not pcall(GameTooltip.SetHyperlink, GameTooltip, self.link) then GameTooltip:Hide(); return end
+        GameTooltip:Show()
+        if IsShiftKeyDown and IsShiftKeyDown() and GameTooltip_ShowCompareItem then pcall(GameTooltip_ShowCompareItem) end
+    end)
+    b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    b:SetScript("OnClick", function(self)
+        if self.link and HandleModifiedItemClick then pcall(HandleModifiedItemClick, self.link) end
+    end)
+    return b
+end
+
+-- The item's colour: the link's own colour code (what the game paints the link in), else the game's colour
+-- for its quality.
+function LootMaster:PopupItemColor(itemLink)
+    if not itemLink then return 1, 1, 1 end
+    local hex = tostring(itemLink):match("|c%x%x(%x%x%x%x%x%x)")
+    if hex then
+        return tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255
+    end
+    local _, _, quality = GuildOS.Compat.GetItemInfo(itemLink)
+    if quality then
+        local ok, r, g, b = pcall(GuildOS.Compat.GetItemQualityColor, quality)
+        if ok and tonumber(r) and tonumber(g) and tonumber(b) then return r, g, b end
+    end
+    return 1, 1, 1
+end
+
+-- The item's name for the popup's title line: the link without its brackets, in its quality's colour.
+function LootMaster:PopupItemName(itemLink)
+    if not itemLink then return nil end
+    local name = tostring(itemLink):match("|h%[(.-)%]|h") or tostring(itemLink):match("%[(.-)%]")
+    if not name or name == "" then return itemLink end
+    local r, g, b = self:PopupItemColor(itemLink)
+    return string.format("|cff%02x%02x%02x%s|r", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5), name)
+end
+
+function LootMaster:FillPopupItemButton(b, itemLink, itemId)
+    b.link = itemLink
+    local id = itemId or (itemLink and tonumber(tostring(itemLink):match("item:(%d+)")))
+    local tex = (id and GuildOS.Compat.ItemIcon(id)) or (itemLink and GuildOS.Compat.ItemIcon(itemLink))
+    if b.icon then b.icon:SetTexture(tex or "Interface\\Icons\\INV_Misc_QuestionMark") end
+    if b.qualityGlow then
+        if b.qualityGlow.SetVertexColor then b.qualityGlow:SetVertexColor(self:PopupItemColor(itemLink)) end
+    elseif b.SetBackdropBorderColor then
+        b:SetBackdropBorderColor(self:PopupItemColor(itemLink))
+    end
+end
 
 -- The popup's frame, made once (#449): its surface and header painted once, then every roll fills it again.
 -- What a show draws on it lives in f.parts (by name) and f.badges, the answers in one set per rule's shape.
@@ -3747,18 +3829,33 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
     local y = f.top
 
     -- The item, and what it is.
-    local itemText = text("item", itemLink or L["Unknown Item"], 13)
-    itemText:SetPoint("TOPLEFT", POPUP_PAD, -y)
-    itemText:SetWidth(POPUP_W - POPUP_PAD * 2)
+    -- The item, big enough to know at a glance: its icon framed in its quality's colour, the name at 15
+    -- in that colour, what it is under it. A hover shows the game's tooltip (with the comparison), a
+    -- Shift-click links it in chat and a Ctrl-click tries it on, as the game's own loot window.
+    local ICON = POPUP_ITEM_ICON
+    local icon = part("itemIcon", function() return LootMaster:PopupItemButton(f, ICON) end)
+    icon:SetPoint("TOPLEFT", POPUP_PAD, -y)
+    LootMaster:FillPopupItemButton(icon, itemLink, itemId)
+    f.itemIcon = icon
+    local nameX = POPUP_PAD + ICON + 10
+    local itemText = text("item", self:PopupItemName(itemLink) or L["Unknown Item"], 15)
+    itemText:SetPoint("TOPLEFT", nameX, -(y + 2))
+    itemText:SetWidth(POPUP_W - nameX - POPUP_PAD)
     itemText:SetJustifyH("LEFT")
     f.itemText = itemText
-    y = y + 18
+    -- The name is part of the same target: hovering or clicking it does what the icon does.
+    local nameHit = part("itemNameHit", function() return LootMaster:PopupItemButton(f, nil) end)
+    nameHit:SetPoint("TOPLEFT", itemText, "TOPLEFT", 0, 2)
+    nameHit:SetPoint("BOTTOMRIGHT", itemText, "BOTTOMRIGHT", 0, -2)
+    nameHit.link = itemLink
     local what = self:ItemLine(itemLink)
     if what ~= "" then
-        local whatText = text("what", what, 10, C.labelDim)
-        whatText:SetPoint("TOPLEFT", POPUP_PAD, -y)
-        y = y + 16
+        local whatText = text("what", what, 11, C.labelDim)
+        whatText:SetPoint("TOPLEFT", nameX, -(y + 22))
+        whatText:SetWidth(POPUP_W - nameX - POPUP_PAD)
+        whatText:SetJustifyH("LEFT")
     end
+    y = y + ICON + 8
     -- How this item is decided, in one sentence from the rule (issue #633).
     local how = ask and self:HowDecided(rule, ask)
     if how and how ~= "" then
@@ -3784,6 +3881,10 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
         wornText:SetPoint("TOPLEFT", POPUP_PAD, -y)
         wornText:SetWidth(POPUP_W - POPUP_PAD * 2 - 110)
         wornText:SetJustifyH("LEFT")
+        local wornHit = part("wornHit", function() return LootMaster:PopupItemButton(f, nil) end)
+        wornHit:SetPoint("TOPLEFT", wornText, "TOPLEFT", 0, 2)
+        wornHit:SetPoint("BOTTOMRIGHT", wornText, "BOTTOMRIGHT", 0, -2)
+        wornHit.link = worn
         if diff then
             local col = (diff > 0 and C.ok) or (diff < 0 and C.danger) or C.labelDim
             local diffText = text("diff", diff == 0 and L["same item level"]

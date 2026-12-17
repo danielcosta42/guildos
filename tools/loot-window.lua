@@ -936,6 +936,22 @@ local function popup()
   check(f.__look and f.__look.fill.color and f.__look.fill.color[4] == 1, "on a background of its own (#413)")
   check(shows(f, "Crown of the Abyssal Wind") and shows(f, "Head \194\183 Cloth \194\183 item level 76"), "with the item and what it is")
   check(shows(f, "You wear") and shows(f, "Arcanist Cowl") and f.diffText.text == "+10 item level", "what the player wears there, and the gain")
+  -- The item stands out: its icon framed in its quality's colour, its name at 15 in that colour, no brackets.
+  check(f.itemIcon and f.itemIcon.shown and f.itemIcon.w == 40 and f.itemIcon.icon.texture ~= nil, "the item's icon, 40 wide")
+  check(f.itemIcon.border and math.abs(f.itemIcon.border[1] - 0xa3 / 255) < 0.01 and math.abs(f.itemIcon.border[3] - 0xee / 255) < 0.01,
+    "framed in the item's quality colour")
+  check(f.itemText.text == "|cffa335eeCrown of the Abyssal Wind|r", "the name in that colour, without brackets: " .. tostring(f.itemText.text))
+  local tipLink, modified
+  GameTooltip.SetOwner = function() end
+  GameTooltip.SetHyperlink = function(_, link) tipLink = link end
+  HandleModifiedItemClick = function(link) modified = link end
+  f.itemIcon.scripts.OnEnter(f.itemIcon)
+  check(tipLink == LINK1, "hovering the icon shows the item's tooltip")
+  f.parts.itemNameHit.scripts.OnClick(f.parts.itemNameHit)
+  check(modified == LINK1, "a click on the name hands the link to the game (Shift links, Ctrl tries on)")
+  f.parts.wornHit.scripts.OnEnter(f.parts.wornHit)
+  check(tipLink == WORN, "hovering what is worn shows its tooltip")
+  HandleModifiedItemClick = nil
   check(f.standing[1] == "Reserved the item" and f.standing[2] == "Wishlist #2" and f.standing[3] == "+1 tonight: 0",
     "where they stand: the reserve, the wishlist place, the counter: " .. table.concat(f.standing, ", "))
   check(#buttons(f, "Main spec") == 1 and #buttons(f, "Off spec") == 1 and #buttons(f, "Transmog") == 1 and #buttons(f, "Pass") == 1,
