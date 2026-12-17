@@ -696,7 +696,7 @@ local function memberLine(key, short, classFile, level, rankName, rankIndex)
         rankIndex = rankIndex or 0,
         avgIlvl = math.floor(tonumber(data.avgIlvl) or 0),
         lastUpdate = math.floor(tonumber(data.lastUpdate) or 0),
-        spec = data.spec,
+        spec = not (GuildOS.SpecChecker and GuildOS.SpecChecker.IsEmptyReading(data.spec)) and data.spec or nil,   -- #651
         prefRoles = data.prefRoles or {},
         professions = professions,
         attunements = attunementsFor(key),
