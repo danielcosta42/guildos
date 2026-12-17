@@ -3843,19 +3843,23 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
     itemText:SetWidth(POPUP_W - nameX - POPUP_PAD)
     itemText:SetJustifyH("LEFT")
     f.itemText = itemText
-    -- The name is part of the same target: hovering or clicking it does what the icon does.
-    local nameHit = part("itemNameHit", function() return LootMaster:PopupItemButton(f, nil) end)
-    nameHit:SetPoint("TOPLEFT", itemText, "TOPLEFT", 0, 2)
-    nameHit:SetPoint("BOTTOMRIGHT", itemText, "BOTTOMRIGHT", 0, -2)
-    nameHit.link = itemLink
+    -- A long name wraps (it is what tells the item apart, so it is never cut): the line under it follows it.
+    local nameH = itemText.GetStringHeight and itemText:GetStringHeight() or 15
+    local blockH = nameH
     local what = self:ItemLine(itemLink)
     if what ~= "" then
         local whatText = text("what", what, 11, C.labelDim)
-        whatText:SetPoint("TOPLEFT", nameX, -(y + 22))
+        whatText:SetPoint("TOPLEFT", itemText, "BOTTOMLEFT", 0, -3)
         whatText:SetWidth(POPUP_W - nameX - POPUP_PAD)
         whatText:SetJustifyH("LEFT")
+        blockH = blockH + 3 + (whatText.GetStringHeight and whatText:GetStringHeight() or 11)
     end
-    y = y + ICON + 8
+    -- The whole block beside the icon is one target with it, at least as tall as the icon.
+    local nameHit = part("itemNameHit", function() return LootMaster:PopupItemButton(f, nil) end)
+    nameHit:SetPoint("TOPLEFT", f, "TOPLEFT", nameX, -y)
+    nameHit:SetSize(POPUP_W - nameX - POPUP_PAD, math.max(ICON, blockH + 2))
+    nameHit.link = itemLink
+    y = y + math.max(ICON, blockH + 2) + 8
     -- How this item is decided, in one sentence from the rule (issue #633).
     local how = ask and self:HowDecided(rule, ask)
     if how and how ~= "" then
@@ -3882,8 +3886,10 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
         wornText:SetWidth(POPUP_W - POPUP_PAD * 2 - 110)
         wornText:SetJustifyH("LEFT")
         local wornHit = part("wornHit", function() return LootMaster:PopupItemButton(f, nil) end)
-        wornHit:SetPoint("TOPLEFT", wornText, "TOPLEFT", 0, 2)
-        wornHit:SetPoint("BOTTOMRIGHT", wornText, "BOTTOMRIGHT", 0, -2)
+        -- At least 24 tall, centred on the line.
+        local wornH = wornText.GetStringHeight and wornText:GetStringHeight() or 11
+        wornHit:SetPoint("LEFT", wornText, "LEFT", 0, 0)
+        wornHit:SetSize(POPUP_W - POPUP_PAD * 2 - 110, math.max(24, wornH + 4))
         wornHit.link = worn
         if diff then
             local col = (diff > 0 and C.ok) or (diff < 0 and C.danger) or C.labelDim

@@ -952,6 +952,20 @@ local function popup()
   f.parts.wornHit.scripts.OnEnter(f.parts.wornHit)
   check(tipLink == WORN, "hovering what is worn shows its tooltip")
   HandleModifiedItemClick = nil
+  check(f.parts.itemNameHit.h >= 40 and f.parts.wornHit.h >= 24, "the name's and the worn item's targets are 40 and 24+ tall")
+  -- A long name wraps to two lines: the line under it follows, and the block grows (UX review of #657).
+  local realH = Frame.GetStringHeight
+  Frame.GetStringHeight = function(self)
+    local w = self.w or 0
+    return (w > 0 and math.max(1, math.ceil(#(self.text or "") * 9 / w)) or 1) * 12
+  end
+  local LONG = "|cffff8000|Hitem:17182::::::::70:::::|h[Sulfuras, Hand of Ragnaros of the Eternal Flame]|h|r"
+  LM:ShowRollPopup(LONG, 30, 17182, ask)
+  local what = f.parts.what
+  check(what.points[1][2] == f.itemText and what.points[1][3] == "BOTTOMLEFT", "the item line hangs under the name")
+  check(f.parts.itemNameHit.h >= 12 * 2 + 3 + 12, "the target covers both name lines and the item line: " .. tostring(f.parts.itemNameHit.h))
+  Frame.GetStringHeight = realH
+  LM:ShowRollPopup(LINK1, 30, 28770, ask)
   check(f.standing[1] == "Reserved the item" and f.standing[2] == "Wishlist #2" and f.standing[3] == "+1 tonight: 0",
     "where they stand: the reserve, the wishlist place, the counter: " .. table.concat(f.standing, ", "))
   check(#buttons(f, "Main spec") == 1 and #buttons(f, "Off spec") == 1 and #buttons(f, "Transmog") == 1 and #buttons(f, "Pass") == 1,

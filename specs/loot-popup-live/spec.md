@@ -53,6 +53,8 @@ Daniel 2026-12-17: in the popup "you can't see which item it is" (a small purple
 - hovering the icon or the name shows the game's tooltip (Shift: comparison); Shift-click links it in
   chat, Ctrl-click tries it on (`HandleModifiedItemClick`), as the game's loot window;
 - hovering the worn item under *You wear* shows its tooltip.
+- UX review (#657): a long name wraps (never cut) and the item line hangs under it; the whole block
+  beside the icon is one target, at least 40 tall; the worn item's target is at least 24 tall.
 Tests: `tools/loot-window.lua` (icon, border colour, name, tooltips, click), `tools/lite-boot.lua`.
 
 ## Not changed
