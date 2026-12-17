@@ -812,6 +812,7 @@ L["SoftRes: could not base64-decode import string."] = "軟預約：無法對匯
 L["SoftRes: decompression failed. Make sure you copied the full Gargul export."] = "軟預約：解壓縮失敗。請確認你複製了完整的 Gargul 匯出內容。"
 L["SoftRes: failed to parse JSON. The import string may be corrupted."] = "軟預約：JSON 解析失敗。匯入字串可能已損毀。"
 L["SoftRes: no data to import."] = "軟預約：沒有可匯入的資料。"
+L["SoftRes: no reserves found in the CSV. Export it from softres.it with the Item ID and Raider Name columns."] = "軟預約：CSV中找不到預約。請在softres.it匯出時包含Item ID與Raider Name欄位。"
 L["Solarian"] = "索拉瑞恩"
 L["Someone joins"] = "有人加入"
 L["Someone leaves or is removed"] = "有人離開或被移出"

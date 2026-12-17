@@ -1579,6 +1579,25 @@ function GuildOS:ShowExportChooser()
 end
 
 ----------------------------------------------------------------------
+-- A paste/copy popup's head (#652): the window wears the .fw chrome (#449), so its title goes in the
+-- header (UI:CreateTitle) and the hint starts under it, wrapped to the window's width. Placed by hand at
+-- y -10/-28 they sat under the header strip: the title hidden, the hint cut in half. Returns the hint.
+----------------------------------------------------------------------
+local function PopupHead(f, title, hintText, width)
+    UI:CreateTitle(f, title)
+    local headerH = (rawget(GuildOS, "Kit") and GuildOS.Kit.HEADER_H) or 32
+    local hint = f:CreateFontString(nil, "OVERLAY")
+    GuildOS:ApplyFont(hint, UI.SP.META)
+    hint:SetPoint("TOPLEFT", 12, -(headerH + 8))
+    hint:SetWidth(width - 24)
+    hint:SetJustifyH("LEFT")
+    hint:SetWordWrap(true)
+    hint:SetTextColor(C.silver.r, C.silver.g, C.silver.b)
+    hint:SetText(hintText)
+    return hint
+end
+
+----------------------------------------------------------------------
 -- EXPORT POPUP (copyable text box)
 ----------------------------------------------------------------------
 function GuildOS:ShowExportPopup(titleStr, text)
@@ -1602,21 +1621,11 @@ function GuildOS:ShowExportPopup(titleStr, text)
     f:SetScript("OnDragStart", function(self) self:StartMoving() end)
     f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
 
-    local titleText = f:CreateFontString(nil, "OVERLAY")
-    GuildOS:ApplyFont(titleText, nil, "sectionTitle")
-    titleText:SetPoint("TOP", 0, -10)
-    titleText:SetTextColor(C.text.r, C.text.g, C.text.b)
-    titleText:SetText(titleStr or L["Export"])
-
-    local hint = f:CreateFontString(nil, "OVERLAY")
-    GuildOS:ApplyFont(hint, UI.SP.META)
-    hint:SetPoint("TOP", 0, -28)
-    hint:SetTextColor(C.silver.r, C.silver.g, C.silver.b)
-    hint:SetText(L["Press Ctrl+A to select all, then Ctrl+C to copy"])
+    local hint = PopupHead(f, titleStr or L["Export"], L["Press Ctrl+A to select all, then Ctrl+C to copy"], 500)
 
     -- Scroll frame for the edit box
     local scrollFrame = CreateFrame("ScrollFrame", "GuildOSExportScroll", f, "UIPanelScrollFrameTemplate")
-    scrollFrame:SetPoint("TOPLEFT", 12, -48)
+    scrollFrame:SetPoint("TOPLEFT", hint, "BOTTOMLEFT", 0, -8)
     scrollFrame:SetPoint("BOTTOMRIGHT", -12, 40)
     UI:SkinScrollBar(scrollFrame, "GuildOSExportScroll")
 
@@ -1666,20 +1675,11 @@ function GuildOS:ShowSoftResImportPopup()
     f:SetScript("OnDragStart", function(self) self:StartMoving() end)
     f:SetScript("OnDragStop",  function(self) self:StopMovingOrSizing() end)
 
-    local titleText = f:CreateFontString(nil, "OVERLAY")
-    GuildOS:ApplyFont(titleText, nil, "sectionTitle")
-    titleText:SetPoint("TOP", 0, -10)
-    titleText:SetTextColor(C.text.r, C.text.g, C.text.b)
-    titleText:SetText(L["Import SoftRes from softres.it"])
-
-    local hint = f:CreateFontString(nil, "OVERLAY")
-    GuildOS:ApplyFont(hint, UI.SP.META)
-    hint:SetPoint("TOP", 0, -28)
-    hint:SetTextColor(C.silver.r, C.silver.g, C.silver.b)
-    hint:SetText(L["Paste the Gargul export string (or CSV) from softres.it, then click Import."])
+    local hint = PopupHead(f, L["Import SoftRes from softres.it"],
+        L["Paste the Gargul export string (or CSV) from softres.it, then click Import."], 520)
 
     local scrollFrame = CreateFrame("ScrollFrame", "GuildOSSRImportScroll", f, "UIPanelScrollFrameTemplate")
-    scrollFrame:SetPoint("TOPLEFT", 12, -50)
+    scrollFrame:SetPoint("TOPLEFT", hint, "BOTTOMLEFT", 0, -8)
     scrollFrame:SetPoint("BOTTOMRIGHT", -12, 44)
     UI:SkinScrollBar(scrollFrame, "GuildOSSRImportScroll")
 
@@ -1739,19 +1739,9 @@ function GuildOS:ShowImportPopup()
     f:SetScript("OnDragStart", function(self) self:StartMoving() end)
     f:SetScript("OnDragStop",  function(self) self:StopMovingOrSizing() end)
 
-    local titleText = f:CreateFontString(nil, "OVERLAY")
-    GuildOS:ApplyFont(titleText, nil, "sectionTitle")
-    titleText:SetPoint("TOP", 0, -10)
-    titleText:SetTextColor(C.text.r, C.text.g, C.text.b)
-    titleText:SetText(L["Raid roster from the website"])
-
-    local hint = f:CreateFontString(nil, "OVERLAY")
-    GuildOS:ApplyFont(hint, UI.SP.META)
-    hint:SetPoint("TOP", 0, -26)
-    hint:SetWidth(496)
-    hint:SetTextColor(C.silver.r, C.silver.g, C.silver.b)
-    hint:SetText(L["Paste the roster string, then Load. Invite and Groups work after that."] .. " "
-        .. L["A cores code from guildos.me goes here too."])
+    local hint = PopupHead(f, L["Raid roster from the website"],
+        L["Paste the roster string, then Load. Invite and Groups work after that."] .. " "
+        .. L["A cores code from guildos.me goes here too."], 520)
 
     local status = f:CreateFontString(nil, "OVERLAY")
     GuildOS:ApplyFont(status, 11)
@@ -1765,7 +1755,7 @@ function GuildOS:ShowImportPopup()
     end
 
     local scrollFrame = CreateFrame("ScrollFrame", "GuildOSCompanionImportScroll", f, "UIPanelScrollFrameTemplate")
-    scrollFrame:SetPoint("TOPLEFT", 12, -56)   -- below a hint of two lines
+    scrollFrame:SetPoint("TOPLEFT", hint, "BOTTOMLEFT", 0, -8)
     scrollFrame:SetPoint("BOTTOMRIGHT", -12, 76)
     UI:SkinScrollBar(scrollFrame, "GuildOSCompanionImportScroll")
 

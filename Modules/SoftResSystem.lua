@@ -2,7 +2,7 @@
 -- Guild OS — SoftRes System
 -- Imports soft reservation data from softres.it.
 -- Supports the Gargul export format (base64 → zlib → JSON) and
--- the legacy CSV format (ItemId,Name,Class,Note,Plus).
+-- softres.it's CSV, its columns found by their header (#652).
 ----------------------------------------------------------------------
 -- Not on retail, which is personal loot only (ADR-0026): absent there, as TBC content is elsewhere.
 if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
@@ -63,8 +63,8 @@ function SoftRes:Import(raw)
     end
     raw = raw:gsub("^%s+", ""):gsub("%s+$", "")
 
-    -- CSV detection: header row or first field is a plain number followed by comma
-    if raw:match("^ItemId,") or raw:match("^%d+,[^|]") then
+    -- A Gargul string is base64 and never holds a comma; anything with one is a CSV (Gargul's own rule).
+    if raw:find(",", 1, true) then
         return self:ImportCSV(raw)
     end
 
@@ -103,32 +103,85 @@ function SoftRes:ImportGargul(raw)
 end
 
 ----------------------------------------------------------------------
--- Legacy CSV: ItemId,Name,Class,Note,Plus
--- Also accepts a simpler two-column format: ItemId,Name
+-- CSV (#652). softres.it's export starts with a header row and its columns move: the API's
+-- `Item,ItemId,From,Name,Class,Spec,Note,Plus,Date`, the export dialog's own names
+-- (`Item Name,Item ID,From,Raider Name,Raider Class,Raider Spec,Raider Note,Extra Reserves,Date`, any of
+-- them left out) and the old `ItemId,Name,Class,Note,Plus`. Columns are found by their name, as Gargul
+-- does; a file with no header row is read as the old order. Values may be quoted ("a, b", "" for ").
 ----------------------------------------------------------------------
+local CSV_COLUMNS = {
+    itemid = "id", ["item id"] = "id",
+    name = "name", ["raider name"] = "name",
+    class = "class", ["raider class"] = "class",
+    note = "note", ["raider note"] = "note",
+    plus = "plus", ["extra reserves"] = "plus",
+}
+local LEGACY = { id = 1, name = 2, class = 3, note = 4, plus = 5 }
+
+-- One CSV line as its fields: commas inside quotes kept, "" inside quotes read as one ".
+local function SplitCSVLine(line)
+    local out, field, quoted, i = {}, {}, false, 1
+    while i <= #line do
+        local ch = line:sub(i, i)
+        if quoted then
+            if ch == '"' and line:sub(i + 1, i + 1) == '"' then
+                field[#field + 1] = '"'; i = i + 1
+            elseif ch == '"' then
+                quoted = false
+            else
+                field[#field + 1] = ch
+            end
+        elseif ch == '"' then
+            quoted = true
+        elseif ch == "," then
+            out[#out + 1] = table.concat(field); field = {}
+        else
+            field[#field + 1] = ch
+        end
+        i = i + 1
+    end
+    out[#out + 1] = table.concat(field)
+    return out
+end
+
+local function Trim(s) return ((s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+
+-- The header row's columns by what they hold, or nil when the row is not a header (no item id column).
+local function HeaderOf(fields)
+    local cols = {}
+    for i, f in ipairs(fields) do
+        local key = CSV_COLUMNS[strlower(Trim(f))]
+        if key and not cols[key] then cols[key] = i end
+    end
+    return cols.id and cols or nil
+end
+
 function SoftRes:ImportCSV(raw)
     local items = {}
-    local first = true
+    local cols
     for line in (raw .. "\n"):gmatch("([^\r\n]*)\r?\n") do
-        line = line:gsub("^%s+", ""):gsub("%s+$", "")
-        if first and (line:match("^ItemId") or line:match("^itemid")) then
-            first = false
-        elseif line ~= "" then
-            first = false
-            local id, name, class, note, plus = line:match("^(%d+),([^,]*),?([^,]*),?([^,]*),?(%d*)")
-            if id and name and name ~= "" then
-                local itemId = tonumber(id)
-                if itemId then
-                    items[itemId] = items[itemId] or {}
-                    table.insert(items[itemId], {
-                        name     = name,
-                        class    = class or "",
-                        note     = note or "",
-                        plusOnes = tonumber(plus) or 0,
-                    })
-                end
+        if Trim(line) ~= "" then
+            local fields = SplitCSVLine(line)
+            if not cols then
+                cols = HeaderOf(fields)
+                if not cols then cols = LEGACY end   -- no header: the old order, and this line is a reserve
+            end
+            local itemId = tonumber(Trim(fields[cols.id]))
+            local name = cols.name and Trim(fields[cols.name]) or ""
+            if itemId and itemId > 0 and name ~= "" then
+                items[itemId] = items[itemId] or {}
+                table.insert(items[itemId], {
+                    name     = name,
+                    class    = cols.class and Trim(fields[cols.class]) or "",
+                    note     = cols.note and Trim(fields[cols.note]) or "",
+                    plusOnes = math.max(0, math.floor(tonumber(cols.plus and Trim(fields[cols.plus]) or "") or 0)),
+                })
             end
         end
+    end
+    if not next(items) then
+        GuildOS:Print(L["SoftRes: no reserves found in the CSV. Export it from softres.it with the Item ID and Raider Name columns."])
+        return false
     end
     return self:LoadItems(items, "csv", nil)
 end
@@ -145,11 +198,12 @@ function SoftRes:LoadFromParsed(data, source)
             local name  = sr.name  or sr.Name  or ""
             local class = sr.class or sr.Class or ""
             local note  = sr.note  or ""
-            local plus  = sr.plusOnes or 0
+            local plus  = math.max(0, tonumber(sr.plusOnes) or 0)
             local list  = sr.Items or sr.items or {}
             if name ~= "" and type(list) == "table" then
                 for _, rawId in ipairs(list) do
-                    local itemId = tonumber(rawId)
+                    -- softres.it's Gargul export gives each reserve as { id = 12345, ... } (#652); a bare id still reads
+                    local itemId = tonumber(type(rawId) == "table" and (rawId.id or rawId.Id) or rawId)
                     if itemId then
                         items[itemId] = items[itemId] or {}
                         table.insert(items[itemId], {

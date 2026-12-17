@@ -812,6 +812,7 @@ L["SoftRes: could not base64-decode import string."] = "SoftRes: Import-String k
 L["SoftRes: decompression failed. Make sure you copied the full Gargul export."] = "SoftRes: Entpacken fehlgeschlagen. Stelle sicher, dass du den ganzen Gargul-Export kopiert hast."
 L["SoftRes: failed to parse JSON. The import string may be corrupted."] = "SoftRes: JSON konnte nicht gelesen werden. Der Import-String ist eventuell beschädigt."
 L["SoftRes: no data to import."] = "SoftRes: keine Daten zum Importieren."
+L["SoftRes: no reserves found in the CSV. Export it from softres.it with the Item ID and Raider Name columns."] = "SoftRes: keine Reservierungen in der CSV gefunden. Exportiere sie auf softres.it mit den Spalten Item ID und Raider Name."
 L["Solarian"] = "Solarian"
 L["Someone joins"] = "Jemand tritt bei"
 L["Someone leaves or is removed"] = "Jemand geht oder wird entfernt"
