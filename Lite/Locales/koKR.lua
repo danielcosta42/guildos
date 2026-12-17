@@ -812,6 +812,7 @@ L["SoftRes: could not base64-decode import string."] = "소프트 예약: 가져
 L["SoftRes: decompression failed. Make sure you copied the full Gargul export."] = "소프트 예약: 압축 해제 실패. Gargul 내보내기 전체를 복사했는지 확인하세요."
 L["SoftRes: failed to parse JSON. The import string may be corrupted."] = "소프트 예약: JSON 해석 실패. 가져오기 문자열이 손상되었을 수 있습니다."
 L["SoftRes: no data to import."] = "소프트 예약: 가져올 데이터가 없습니다."
+L["SoftRes: no reserves found in the CSV. Export it from softres.it with the Item ID and Raider Name columns."] = "소프트 예약: CSV에서 예약을 찾지 못했습니다. softres.it에서 Item ID와 Raider Name 열을 포함해 내보내세요."
 L["Solarian"] = "솔라리안"
 L["Someone joins"] = "누군가 가입함"
 L["Someone leaves or is removed"] = "누군가 탈퇴하거나 추방됨"
