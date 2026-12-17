@@ -936,6 +936,36 @@ local function popup()
   check(f.__look and f.__look.fill.color and f.__look.fill.color[4] == 1, "on a background of its own (#413)")
   check(shows(f, "Crown of the Abyssal Wind") and shows(f, "Head \194\183 Cloth \194\183 item level 76"), "with the item and what it is")
   check(shows(f, "You wear") and shows(f, "Arcanist Cowl") and f.diffText.text == "+10 item level", "what the player wears there, and the gain")
+  -- The item stands out: its icon framed in its quality's colour, its name at 15 in that colour, no brackets.
+  check(f.itemIcon and f.itemIcon.shown and f.itemIcon.w == 40 and f.itemIcon.icon.texture ~= nil, "the item's icon, 40 wide")
+  check(f.itemIcon.border and math.abs(f.itemIcon.border[1] - 0xa3 / 255) < 0.01 and math.abs(f.itemIcon.border[3] - 0xee / 255) < 0.01,
+    "framed in the item's quality colour")
+  check(f.itemText.text == "|cffa335eeCrown of the Abyssal Wind|r", "the name in that colour, without brackets: " .. tostring(f.itemText.text))
+  local tipLink, modified
+  GameTooltip.SetOwner = function() end
+  GameTooltip.SetHyperlink = function(_, link) tipLink = link end
+  HandleModifiedItemClick = function(link) modified = link end
+  f.itemIcon.scripts.OnEnter(f.itemIcon)
+  check(tipLink == LINK1, "hovering the icon shows the item's tooltip")
+  f.parts.itemNameHit.scripts.OnClick(f.parts.itemNameHit)
+  check(modified == LINK1, "a click on the name hands the link to the game (Shift links, Ctrl tries on)")
+  f.parts.wornHit.scripts.OnEnter(f.parts.wornHit)
+  check(tipLink == WORN, "hovering what is worn shows its tooltip")
+  HandleModifiedItemClick = nil
+  check(f.parts.itemNameHit.h >= 40 and f.parts.wornHit.h >= 24, "the name's and the worn item's targets are 40 and 24+ tall")
+  -- A long name wraps to two lines: the line under it follows, and the block grows (UX review of #657).
+  local realH = Frame.GetStringHeight
+  Frame.GetStringHeight = function(self)
+    local w = self.w or 0
+    return (w > 0 and math.max(1, math.ceil(#(self.text or "") * 9 / w)) or 1) * 12
+  end
+  local LONG = "|cffff8000|Hitem:17182::::::::70:::::|h[Sulfuras, Hand of Ragnaros of the Eternal Flame]|h|r"
+  LM:ShowRollPopup(LONG, 30, 17182, ask)
+  local what = f.parts.what
+  check(what.points[1][2] == f.itemText and what.points[1][3] == "BOTTOMLEFT", "the item line hangs under the name")
+  check(f.parts.itemNameHit.h >= 12 * 2 + 3 + 12, "the target covers both name lines and the item line: " .. tostring(f.parts.itemNameHit.h))
+  Frame.GetStringHeight = realH
+  LM:ShowRollPopup(LINK1, 30, 28770, ask)
   check(f.standing[1] == "Reserved the item" and f.standing[2] == "Wishlist #2" and f.standing[3] == "+1 tonight: 0",
     "where they stand: the reserve, the wishlist place, the counter: " .. table.concat(f.standing, ", "))
   check(#buttons(f, "Main spec") == 1 and #buttons(f, "Off spec") == 1 and #buttons(f, "Transmog") == 1 and #buttons(f, "Pass") == 1,

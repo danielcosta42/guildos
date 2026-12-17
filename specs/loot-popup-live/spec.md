@@ -44,6 +44,19 @@ What the raid's chat may not hear is never in it: a sealed bid has no value unti
 the winner's; while tonight's priorities or reserves are hidden (R12, R21) the rows come by answer and
 roll with no reasons, so the rule's order does not leak them.
 
+## The item at the top (issue #656)
+Daniel 2026-12-17: in the popup "you can't see which item it is" (a small purple link, font 13). Now:
+- the item's icon, 40 px, framed in its quality's colour (Lite: the game's action-button glow tinted in
+  that colour, no painted texture);
+- the name at 15 in the quality's colour, without brackets, and "slot · type · item level" at 11 beside
+  the icon;
+- hovering the icon or the name shows the game's tooltip (Shift: comparison); Shift-click links it in
+  chat, Ctrl-click tries it on (`HandleModifiedItemClick`), as the game's loot window;
+- hovering the worn item under *You wear* shows its tooltip.
+- UX review (#657): a long name wraps (never cut) and the item line hangs under it; the whole block
+  beside the icon is one target, at least 40 tall; the worn item's target is at least 24 tall.
+Tests: `tools/loot-window.lua` (icon, border colour, name, tooltips, click), `tools/lite-boot.lua`.
+
 ## Not changed
 The loot master's table (slice 2), the chat lines (slice 3: only the item and a 5-3-2-1 countdown in /rw,
 Daniel 2026-12-16), the rules, awards and the council's own window.
