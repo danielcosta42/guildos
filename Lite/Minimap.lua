@@ -1,7 +1,7 @@
 ----------------------------------------------------------------------
 -- GuildOS Lite - the minimap button (issue #480)
--- The game's own minimap button: 31x31, the round background, the icon at 20x20 (Media/lite-minimap, the Lite
--- shield alone, cut round: the whole logo was a blob at that size), the tracking border over it and the zoom
+-- The game's own minimap button: 31x31, the round background, the icon at 20x20 (Media/lite-minimap, the
+-- silver runic G on a dark disc, #648), the tracking border over it and the zoom
 -- button's highlight. The icon is masked round where the client can; elsewhere its edge is trimmed. A click opens Lite's page of the game's Options; drag it around the minimap. Where it sits and
 -- whether it shows are the account's, in GuildOSDB.minimap, as the full addon's button keeps them.
 ----------------------------------------------------------------------

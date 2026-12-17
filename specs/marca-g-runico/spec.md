@@ -25,3 +25,10 @@ não viram BLP, porque têm mais de 256 cores (regra do `Media/README.md`). A or
 
 ## Lançamento
 O merge em main gera só o beta. A versão estável sai na segunda.
+
+## O Lite (#648)
+O Daniel decidiu em 17/12 que o GuildOS Lite usa o mesmo G rúnico, mas com as faces em **prata**: `#E3E7ED` e `#9CA6B3`, sobre tinta `#17181B`. O prata mantém a ideia do logo antigo do Lite, que era prata.
+Foram descartados o G dourado com "LITE" escrito, porque no minimapa ficaria igual ao principal, e o G vazado, cujo traço some a 24 px.
+- `Media/lite-logo.tga` (o `IconTexture` do `GuildOSLite.toc`): o G prata sobre um tile escuro.
+- `Media/lite-minimap.tga`: o G prata em 0,8 de um disco escuro, recortado em círculo.
+- Os nomes dos arquivos são os mesmos de antes, então Lua, `.toc` e `.pkgmeta*` não mudam.
