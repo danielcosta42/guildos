@@ -157,9 +157,14 @@ function DataCollector:CollectMyData()
         elseif why == "no-api" then
             data.spec = nil   -- no talent API on this client: absent, and nothing to wait for
             absent.spec = true
+        elseif why == "no-points" then
+            data.spec = nil      -- read, and no point spent: no tree to keep from before (issue #651)
         elseif why == nil then
             specMissing = true   -- the tabs have not loaded yet: the talent events re-collect
         end
+        -- A record kept from before that counted no point (an older reading) names the first tree,
+        -- Elemental for a shaman, and is never right (issue #651).
+        if GuildOS.SpecChecker.IsEmptyReading(data.spec) then data.spec = nil end
         -- WoW: Forever's reasons (no-config, no-points, no-trees) are waited on by nobody:
         -- the periodic collect reads the tree once there is one, and holding the snapshot
         -- open for them blocked the gear's corrective broadcast below level 10 (issue #41).
@@ -704,6 +709,9 @@ function DataCollector:StoreReceivedData(playerKey, data)
         end
     end
     -- A field the sender's client cannot collect at all is dropped, not kept stale (issue #10).
+    -- A spec that counted no point, sent now or kept from before, names no tree (issue #651): dropped,
+    -- so an older client's empty reading never seats an Enhancement shaman as Elemental.
+    if GuildOS.SpecChecker and GuildOS.SpecChecker.IsEmptyReading(existing.spec) then existing.spec = nil end
     if type(data.absent) == "table" then
         if data.absent.spec then existing.spec = nil end
         if data.absent.professions then existing.professions = nil end

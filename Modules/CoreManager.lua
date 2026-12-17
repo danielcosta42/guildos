@@ -127,6 +127,8 @@ function CoreManager:TreeRole(cls, spec, prefRoles)
             local p = tonumber(spec.points[i]) or 0
             if p > best then best, idx = p, i end
         end
+        -- Points read and none spent (issue #651): no role, never the tree at treeIndex (the first one).
+        if not idx then return nil end
     end
     idx = idx or tonumber(spec.treeIndex)
     local role = idx and roles[idx]

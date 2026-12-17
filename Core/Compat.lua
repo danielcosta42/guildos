@@ -2837,7 +2837,10 @@ function Compat.TraitTreeNodes()
     for _, nodeID in ipairs(C_Traits.GetTreeNodes(treeID) or {}) do
         local info = C_Traits.GetNodeInfo(configID, nodeID)
         if info and info.posX then
-            nodes[#nodes + 1] = { x = info.posX, points = tonumber(info.ranksPurchased) or 0 }
+            -- The rank the node has, as the talent export reads it (issue #651): currentRank where the
+            -- client fills it, else ranksPurchased. A tree read from ranksPurchased alone came out empty.
+            local points = math.max(tonumber(info.currentRank) or 0, tonumber(info.ranksPurchased) or 0)
+            nodes[#nodes + 1] = { x = info.posX, points = points }
         end
     end
     return nodes
