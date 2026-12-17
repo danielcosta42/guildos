@@ -79,6 +79,17 @@ local function CollectTabTalents(tabIndex, isInspect)
     return talents
 end
 
+-- A classic reading with no point spent (issue #651): a points table that sums to 0. It names no
+-- tree — BuildSpecRecord would call it the first one, Elemental for a shaman — so it is never kept,
+-- sent or seated by. False for a retail record (it has a specID) and for one with no points table.
+function SpecChecker.IsEmptyReading(spec)
+    if type(spec) ~= "table" or spec.specID or type(spec.points) ~= "table" then return false end
+    for _, pts in pairs(spec.points) do
+        if (tonumber(pts) or 0) > 0 then return false end
+    end
+    return true
+end
+
 -- Keep the local player's spec on their own member row.
 local function KeepOwnSpec(spec)
     local key = GuildOS:GetPlayerKey(GuildOS.Compat.PlayerName(), GetRealmName())
@@ -218,6 +229,13 @@ function SpecChecker:CollectOwnSpec()
     end
 
     local spec = self:BuildSpecRecord(points, names)
+    if SpecChecker.IsEmptyReading(spec) then
+        -- Empty tabs (issue #651): where the client also has a trait tree, the talents are there;
+        -- elsewhere no point is spent yet, which is no spec rather than the first tree.
+        local traitSpec, why2 = self:CollectOwnTraitSpec()
+        if traitSpec or why2 ~= "no-api" then return traitSpec, why2 end
+        return nil, "no-points"
+    end
     local talentsPerTab = {}
     for i = 1, numTabs do
         talentsPerTab[i] = CollectTabTalents(i, false)
@@ -253,7 +271,7 @@ end
 -- A spec record's name as the reader says it: on retail by its id, in this client's language, since
 -- the stored name is the sender's (issue #177); the stored tree name everywhere else.
 function SpecChecker:SpecName(spec)
-    if type(spec) ~= "table" then return nil end
+    if type(spec) ~= "table" or SpecChecker.IsEmptyReading(spec) then return nil end   -- no point: no tree (#651)
     return spec.specID and GuildOS.Compat.SpecName(spec.specID) or spec.tree
 end
 
@@ -267,6 +285,7 @@ function SpecChecker:GetSpecLabel(memberKey)
     if not data or not data.spec then return nil end
 
     local s   = data.spec
+    if SpecChecker.IsEmptyReading(s) then return nil end   -- no point spent names no tree (issue #651)
     if s.specID then return self:SpecName(s) end   -- retail: the spec's name, no trees to count
     local pts = s.points or {}
     local dist = table.concat(pts, "/")
@@ -406,13 +425,15 @@ function SpecChecker:OnInspectReady(guid)
     end
 
     local spec = self:BuildSpecRecord(points, names)
-    local talentsPerTab = {}
-    for i = 1, numTabs do
-        talentsPerTab[i] = CollectTabTalents(i, true)
+    -- An inspect that read no point (issue #651) says nothing: the member keeps what they had.
+    if not SpecChecker.IsEmptyReading(spec) then
+        local talentsPerTab = {}
+        for i = 1, numTabs do
+            talentsPerTab[i] = CollectTabTalents(i, true)
+        end
+        spec.talents = talentsPerTab
+        member.spec = spec
     end
-    spec.talents = talentsPerTab
-
-    member.spec = spec
 
     inspectPending = nil
 
