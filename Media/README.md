@@ -5,17 +5,20 @@ Texturas do botão do minimapa. TGA 32-bit sem compressão, origem topo-esquerda
 
 | Arquivo | O que é |
 |---|---|
-| `minimap-logo.tga` | Escudo central do logo (`GuildOSM.png`), recortado em círculo. Já vem colorido, não tingir. |
+| `minimap-logo.tga` | O logo oficial (#646): o G rúnico dourado em 0,8 de um disco escuro, recortado em círculo. Já vem colorido, não tingir. Também é o brasão de Opções › Créditos. |
+| `addon-icon.tga` | Ícone da lista de addons (`## IconTexture` do `GuildOS.toc`): o G rúnico sobre um tile escuro quadrado. |
 | `lite-logo.tga` | Logo do GuildOS Lite (issue #480), o logo prata inteiro com a faixa "LITE", 64x64: ícone da lista de addons do Lite. |
 | `lite-minimap.tga` | Ícone do botão do minimapa do Lite: só o escudo central do logo prata (recorte `392,228`–`632,468` do PNG de 1024), sobre um disco azul-escuro, recortado em círculo, 64x64. Com `lite-logo`, a única arte que o Lite carrega. |
 | `minimap-ring.tga` | Anel fino branco. Tingido em Lua com `GuildOS.Colors.gold`, para acompanhar o tema e acender no hover. |
 
 ## Como regerar
 
-`minimap-logo.tga` sai de `GuildOSM.png` na raiz do addon, recorte
-`left=445 top=240 130x130` (o escudo, sem o wordmark), redimensionado para 64x64
-e mascarado por um círculo de raio 31. O logo inteiro não serve: a 24px a espada,
-o cajado, as asas e o texto "GUILD OS" viram borrão.
+`minimap-logo.tga` e `addon-icon.tga` vêm do kit da marca (`brand/kit/addon/` nos arquivos do projeto, `minimap-logo.svg`
+e `addon-icon.svg`): o SVG rasterizado a 64x64 e gravado como TGA topo-esquerda (Pillow `orientation=1`). O G usa o
+corte pequeno do logo (traço mais grosso), que segura a 24px. Cores: ouro `#E8B95C` e sombra `#B9862F` sobre tinta
+`#17181B`. Sem azul: é a cor da Aliança, e o logo fica neutro entre facções.
+
+`GuildOSM.png` é o brasão ilustrado de antes (#646 o trocou); fica no git só como histórico, o jogo não carrega.
 
 `minimap-ring.tga` é um `<circle cx=32 cy=32 r=30 stroke=white stroke-width=3>`
 rasterizado a 64x64 — a 30px na tela isso dá um traço de ~1.4px.

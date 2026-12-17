@@ -5,7 +5,7 @@
 ## Version: 2.16.14
 ## SavedVariables: GuildOSDB
 ## DefaultState: enabled
-## IconTexture: Interface\AddOns\GuildOS\Media\minimap-logo
+## IconTexture: Interface\AddOns\GuildOS\Media\addon-icon
 ## X-License: MIT
 ## X-Category: Guild
 ## X-Website: https://github.com/danielcosta42/GuildOS
