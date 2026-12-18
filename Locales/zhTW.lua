@@ -5854,3 +5854,8 @@ L["SoftRes: no reserves found in the CSV. Export it from softres.it with the Ite
 L["2 · Loot settings"] = "2 · 戰利品設定"
 L["The site's rule decides who takes each item. These are set here, in the game."] = "每件物品歸誰由網站規則決定。以下設定在遊戲中這裡設定。"
 L["Roll duration: %d s (set on guildos.me)"] = "擲骰時長：%d 秒（在 guildos.me 設定）"
+-- #664: the sync prefix refused or unregistered
+L["The game refused GuildOS's sync channel: your addons together registered the most it allows. Turn off a few addons you do not use, then /reload."] = "遊戲拒絕了 GuildOS 的同步頻道：你的插件合計註冊數已達上限。請關閉幾個不用的插件，然後 /reload。"
+L["The game refused GuildOS's sync channel, so no guild data can arrive. Type /reload; if it says this again, type /guildos errors."] = "遊戲拒絕了 GuildOS 的同步頻道，因此無法收到公會資料。請輸入 /reload；如果再次出現，請輸入 /guildos errors。"
+L["GuildOS was not listening for guild data on this character. It is now: press Sync again."] = "GuildOS 之前沒有在這個角色上接收公會資料。現在已開啟：請再點一次同步。"
+L["Officers' Room, Data audit shows what reached this client this session: received, stored and dropped."] = "軍官室的資料審查會顯示本次工作階段收到、儲存與丟棄的內容。"

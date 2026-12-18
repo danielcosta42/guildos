@@ -3633,3 +3633,8 @@ L["Loot: %s"] = "Loot: %s"
 L["2 · Loot settings"] = "2 · Loot settings"
 L["The site's rule decides who takes each item. These are set here, in the game."] = "The site's rule decides who takes each item. These are set here, in the game."
 L["Roll duration: %d s (set on guildos.me)"] = "Roll duration: %d s (set on guildos.me)"
+-- #664: the sync prefix refused or unregistered
+L["The game refused GuildOS's sync channel: your addons together registered the most it allows. Turn off a few addons you do not use, then /reload."] = "The game refused GuildOS's sync channel: your addons together registered the most it allows. Turn off a few addons you do not use, then /reload."
+L["The game refused GuildOS's sync channel, so no guild data can arrive. Type /reload; if it says this again, type /guildos errors."] = "The game refused GuildOS's sync channel, so no guild data can arrive. Type /reload; if it says this again, type /guildos errors."
+L["GuildOS was not listening for guild data on this character. It is now: press Sync again."] = "GuildOS was not listening for guild data on this character. It is now: press Sync again."
+L["Officers' Room, Data audit shows what reached this client this session: received, stored and dropped."] = "Officers' Room, Data audit shows what reached this client this session: received, stored and dropped."

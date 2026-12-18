@@ -5975,3 +5975,8 @@ L["SoftRes: no reserves found in the CSV. Export it from softres.it with the Ite
 L["2 · Loot settings"] = "2 · Ajustes del botín"
 L["The site's rule decides who takes each item. These are set here, in the game."] = "La regla del sitio decide quién se lleva cada objeto. Estos ajustes se hacen aquí, en el juego."
 L["Roll duration: %d s (set on guildos.me)"] = "Duración de la tirada: %d s (definida en guildos.me)"
+-- #664: the sync prefix refused or unregistered
+L["The game refused GuildOS's sync channel: your addons together registered the most it allows. Turn off a few addons you do not use, then /reload."] = "El juego rechazó el canal de sincronización de GuildOS: tus addons juntos registraron el máximo permitido. Desactiva algunos addons que no uses y escribe /reload."
+L["The game refused GuildOS's sync channel, so no guild data can arrive. Type /reload; if it says this again, type /guildos errors."] = "El juego rechazó el canal de sincronización de GuildOS, así que no puede llegar ningún dato de la hermandad. Escribe /reload; si vuelve a salir, escribe /guildos errors."
+L["GuildOS was not listening for guild data on this character. It is now: press Sync again."] = "GuildOS no estaba escuchando los datos de la hermandad en este personaje. Ahora sí: pulsa Sincronizar otra vez."
+L["Officers' Room, Data audit shows what reached this client this session: received, stored and dropped."] = "Sala de oficiales, Auditoría de datos muestra lo que llegó a este cliente en esta sesión: recibido, guardado y descartado."

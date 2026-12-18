@@ -251,7 +251,7 @@ function GuildOS:Initialize()
     -- The interface style is the account's, and is settled before anything is drawn (#122).
     if self.Style then self.Style:Resolve() end
 
-    self.Compat.RegisterAddonPrefix(self.PREFIX)
+    self:RegisterSyncPrefix()
 
     self:Print("v" .. self.VERSION .. " |cffFFD700by Chehul|r" .. L[" loaded. Type |cffFFD700/guildos|r to open."])
 end
@@ -1878,6 +1878,21 @@ end
 local ERROR_RING_MAX = 50
 
 -- Push one message into the session error ring shown by /guildos errors.
+-- The sync prefix, and the game's answer (#664): a refused one receives no guildmate's data, so it is recorded and
+-- said once a session instead of leaving "not synced yet" with no reason. The reason, or nil when registered.
+function GuildOS:RegisterSyncPrefix()
+    local ok, result = pcall(function() return self.Compat.RegisterAddonPrefix(self.PREFIX) end)
+    local why = ok and self.Compat.PrefixRefusal(result) or (not ok and "error") or nil
+    if self.State then self.State.prefixRefused = why end
+    if why and not self._prefixTold then
+        self._prefixTold = true
+        self:RecordError("Addon prefix " .. tostring(self.PREFIX) .. " was refused (" .. why .. ")")
+        self:Print(why == "max" and L["The game refused GuildOS's sync channel: your addons together registered the most it allows. Turn off a few addons you do not use, then /reload."]
+            or L["The game refused GuildOS's sync channel, so no guild data can arrive. Type /reload; if it says this again, type /guildos errors."])
+    end
+    return why
+end
+
 function GuildOS:RecordError(msg)
     local ring = GuildOS.State.errors
     ring[#ring + 1] = { msg = tostring(msg), when = (GetServerTime and GetServerTime()) or 0 }
