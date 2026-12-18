@@ -781,6 +781,15 @@ local function lootTable()
     check(LM:WhyHere({ pr = 0, rollType = "MS" }, byPR) == "PR 0.00", "no EP and no GP above the minimum: PR 0.00")
     check(LM:WhyHere({ pr = 2.5, rollType = "MS" }, byPR) == "PR 2.50", "a PR as it is: " .. LM:WhyHere({ pr = 2.5, rollType = "MS" }, byPR))
     check(GuildOS.Points.PRText(nil) == "\226\128\148" and GuildOS.Points.PRText(0 / 0) == "\226\128\148", "and no PR at all is a dash too")
+    -- The site's EPGP model orders by the EP over GP ratio (#661): the loot master reads it as PR.
+    local byRatio = { v = 1, model = "epgp", order = { { k = "response" }, { k = "ratio", num = "ep", den = "gp" }, { k = "roll" } } }
+    local w = LM:WhyHere({ ep = 300, gp = 100, gpBase = 50, rollType = "OS" }, byRatio)
+    check(w == "PR 2.00", "the EP/GP ratio shows as PR: " .. w)
+    w = LM:WhyHere({ ep = 0, gp = 0, gpBase = 0, rollType = "OS" }, byRatio)
+    check(w == "PR 0.00", "no EP yet: PR 0.00 (" .. w .. ")")
+    w = LM:WhyHere({ dkp = 40, ep = 10, gp = 0, gpBase = 0, rollType = "MS" },
+      { v = 1, model = "custom", order = { { k = "ratio", num = "dkp", den = "ep" } } })
+    check(w == "DKP/EP 4.00", "another ratio by its accounts: " .. w)
   end
 
   -- A roll: the candidates in the rule's order, and why.

@@ -201,7 +201,8 @@ if takeEP.delta < 0 then pre319.spent = pre319.spent - takeEP.delta end
 check(pre319.earned == 6 and pre319.spent == 2, "a client from before #319 misreads it, which is why the snapshot follows")
 
 -- ── Outside EPGP ────────────────────────────────────────────────────
-home.mode = "dkp"
+-- The points follow the loot system in force (#661): outside EPGP is a DKP pool under a DKP system.
+home.mode, GuildOS.db.settings.lootSystem = "dkp", "dkp"
 local dkpBefore = P:Get(K("Bo"))
 e = P:AwardRow({ name = "Bo", amount = 5, note = "x", charge = true, take = "ep" })
 check(e and e.kind == "spend" and e.acct == nil and P:Get(K("Bo")) == dkpBefore - 5, "in DKP a charge is a charge, whatever the choice says")
@@ -209,6 +210,6 @@ none, why = P:Correct(K("Bo"), "ep", 1)
 check(not none and why == "mode", "and a correction is refused")
 said = P:Command("correct ep Bo 1")
 check(said and said:find("EPGP", 1, true), "/gos points correct says it is for EPGP")
-home.mode = "epgp"
+home.mode, GuildOS.db.settings.lootSystem = "epgp", "epgp"
 
 print(("points-correct: %d checks passed"):format(checks))

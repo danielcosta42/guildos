@@ -298,7 +298,33 @@ local function modeOf(mode)
     return mode
 end
 
-function Points:GetMode(coreName) return modeOf(poolOf(coreName).mode) end
+-- EPGP whenever the loot system in force for the pool is EPGP (#661): a guild whose EPGP comes from the
+-- site's rule (#613), the night's rule or a core's rule never went through SetLootSystem, and its pool
+-- kept the DKP mode it was saved with, so the Accounts tab said DKP and new entries took no EP/GP side.
+-- The standings are the same rows in either mode; nothing is written here.
+local function systemOfPool(coreName)
+    if not (GuildOS.GetLootSystem and GuildOS.db) then return nil end
+    local core = coreName
+    if core == nil then core = Points:ActiveCore() end
+    local CM = GuildOS.CoreManager
+    local active = CM and CM.GetActiveName and CM:GetActiveName() or ""
+    -- The raid's own core (or the guild, with none) also follows the night's rule.
+    if core == active or (core == "" and not (CM and CM.GetCore and CM:GetCore(active))) then
+        return GuildOS:GetLootSystem()
+    end
+    return GuildOS:GetLootSystem(core)
+end
+
+-- The mode saved on the pool, the loot system aside: what SetLootSystem moves.
+function Points:SavedMode(coreName) return modeOf(poolOf(coreName).mode) end
+
+function Points:GetMode(coreName)
+    local mode = self:SavedMode(coreName)
+    if mode ~= "epgp" then
+        if systemOfPool(coreName) == "epgp" then return "epgp" end
+    end
+    return mode
+end
 
 function Points:SetMode(mode, coreName)
     if not GuildOS:IsOfficer() then return end
@@ -976,7 +1002,7 @@ function Points:Room(key, amount, rk, pool)
         if left < amount then amount, why = left, "weekly" end
     end
     local cap = tonumber(c.cap) or 0
-    if cap > 0 and pool.mode ~= "epgp" then
+    if cap > 0 and pool.mode ~= "epgp" and not (pool == self:Pool() and self:GetMode() == "epgp") then
         local s = pool.standings[key]
         local left = math.max(0, cap - (s and s.current or c.startingPoints or 0))
         if left < amount then amount, why = left, "cap" end
