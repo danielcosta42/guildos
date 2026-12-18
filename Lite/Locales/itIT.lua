@@ -514,6 +514,7 @@ L["Loot system: %s, set on guildos.me (in force for this raid)"] = "Sistema di b
 L["Loot system: %s, set on guildos.me (in force once the raid is on)"] = "Sistema di bottino: %s, impostato su guildos.me (in vigore quando inizia l'incursione)"
 L["Loot table"] = "Tavolo del bottino"
 L["Loot window closed before delivery - use the roll frame to deliver the item via trade."] = "Finestra del bottino chiusa prima della consegna - usa la finestra dei tiri per consegnare l'oggetto tramite commercio."
+L["Loot: %s"] = "Bottino: %s"
 L["Lost the roll for %s (%d paid, %d back)"] = "Tiro perso per %s (%d pagati, %d restituiti)"
 L["Lower Blackrock Spire"] = "Cima di Roccianera inferiore"
 L["MM/DD"] = "MM/GG"

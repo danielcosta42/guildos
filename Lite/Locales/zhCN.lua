@@ -509,6 +509,7 @@ L["Loot system: %s, set on guildos.me (in force for this raid)"] = "拾取系统
 L["Loot system: %s, set on guildos.me (in force once the raid is on)"] = "拾取系统：%s，在 guildos.me 设置（团队开始后生效）"
 L["Loot table"] = "战利品分配台"
 L["Loot window closed before delivery - use the roll frame to deliver the item via trade."] = "交付前拾取窗口已关闭——请使用掷骰窗口通过交易交付物品。"
+L["Loot: %s"] = "战利品：%s"
 L["Lost the roll for %s (%d paid, %d back)"] = "掷骰未中：%s（支付 %d，返还 %d）"
 L["Lower Blackrock Spire"] = "黑石塔下层"
 L["MM/DD"] = "月/日"

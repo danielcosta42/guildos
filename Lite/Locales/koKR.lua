@@ -509,6 +509,7 @@ L["Loot system: %s, set on guildos.me (in force for this raid)"] = "전리품 �
 L["Loot system: %s, set on guildos.me (in force once the raid is on)"] = "전리품 방식: %s, guildos.me에서 설정 (공격대가 시작되면 적용)"
 L["Loot table"] = "전리품 테이블"
 L["Loot window closed before delivery - use the roll frame to deliver the item via trade."] = "전달 전에 전리품 창이 닫혔습니다 - 주사위 창에서 거래로 아이템을 전달하세요."
+L["Loot: %s"] = "전리품: %s"
 L["Lost the roll for %s (%d paid, %d back)"] = "%s 주사위 패배 (지불 %d, 반환 %d)"
 L["Lower Blackrock Spire"] = "검은바위 첨탑 하층"
 L["MM/DD"] = "월/일"

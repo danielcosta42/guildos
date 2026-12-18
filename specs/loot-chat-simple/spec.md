@@ -21,3 +21,13 @@ vencedor e +1. Ninguém lia, e o popup do GuildOS já mostra tudo isso ao vivo (
 - Forever: contagem agendada como nos outros clientes, salvo probe do mesmo build que viu a linha cair.
 - Testes: tools/loot-click.lua (contagem e Forever), loot-contract, loot-cores, loot-council, loot-exceptions,
   loot-responses, loot-rare, site-night (prioridades e ficha ocultas).
+
+## Itens do corpo ao abrir (issue #658, Daniel 18/12/2026)
+"Uma boa também é anunciar o loot assim que o loot master abrir o loot." Quando o loot master abre um corpo
+(LOOT_OPENED, com "Auto-announce loot" ligado), uma linha no chat da raide: `Loot: [a] [b] ...`, só com os
+itens que entram na distribuição (Rare+ ou BoE, o filtro da tabela).
+- Uma vez por corpo: chave = GUID da fonte (`Compat.LootSourceGUID`), senão o conjunto de links; reabrir não repete.
+- Linha passa de 255 bytes: quebra em mais linhas, nunca no meio de um link; todas começam com `Loot: `.
+- Mesmo caminho da contagem (#640): vale no Forever, salvo `/guildos probe chat` medido bloqueando neste build.
+- Fora da raide, imprime só para o loot master (SafeSendChat).
+Testes: `tools/loot-window.lua` (seção 4b).

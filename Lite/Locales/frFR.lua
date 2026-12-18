@@ -509,6 +509,7 @@ L["Loot system: %s, set on guildos.me (in force for this raid)"] = "Système de 
 L["Loot system: %s, set on guildos.me (in force once the raid is on)"] = "Système de butin : %s, défini sur guildos.me (en vigueur dès que le raid commence)"
 L["Loot table"] = "Table du butin"
 L["Loot window closed before delivery - use the roll frame to deliver the item via trade."] = "Fenêtre de butin fermée avant la remise - utilisez la fenêtre de jet pour remettre l'objet via échange."
+L["Loot: %s"] = "Butin : %s"
 L["Lost the roll for %s (%d paid, %d back)"] = "Jet perdu pour %s (%d payés, %d rendus)"
 L["Lower Blackrock Spire"] = "Pic Rochenoire inférieur"
 L["MM/DD"] = "MM/JJ"

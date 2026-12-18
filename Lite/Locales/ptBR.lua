@@ -510,6 +510,7 @@ L["Loot system: %s, set on guildos.me (in force for this raid)"] = "Sistema de s
 L["Loot system: %s, set on guildos.me (in force once the raid is on)"] = "Sistema de saque: %s, definido no guildos.me (em vigor quando a raide começar)"
 L["Loot table"] = "Mesa de loot"
 L["Loot window closed before delivery - use the roll frame to deliver the item via trade."] = "Janela de loot fechada antes da entrega - use a janela de roll para entregar o item via troca."
+L["Loot: %s"] = "Loot: %s"
 L["Lost the roll for %s (%d paid, %d back)"] = "Perdeu a rolagem de %s (pagou %d, voltaram %d)"
 L["Lower Blackrock Spire"] = "Pico da Rocha Negra Inferior"
 L["MM/DD"] = "MM/DD"
