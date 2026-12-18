@@ -1949,8 +1949,9 @@ end
 
 -- `class` (a class file name, from the line's GUID) colours the name as the game's /g does; without it, the line's own.
 -- The guild's tag in front of an allied line, in its colour, as the player chose (#589): "[Guild] ", "[GdH] " or "".
--- In front of it, the chat it came from (#618): [Family] for the family's, the alliance's tag for the alliance's, so
--- the two read apart even mixed with /g: "[PDN · Corvos] ", "[Family · Netos] ", or "[PDN] " with the guild hidden.
+-- In front of it, for the alliance's lines, the alliance's tag (#618), so they read apart from the family's even mixed
+-- with /g: "[PDN · Corvos] " or "[PDN] " with the guild hidden. The family's carry only the guild: "[Netos] ", or
+-- "[Family] " with the guild hidden.
 -- GuildOS Lite has no AllianceChat: its chat tag (Lite/GuildWindow.lua, GuildOS.LiteChatTag) answers TagFor the same way,
 -- and may ask for a dot in the guild's colour instead of a tag (IsDot).
 function Link.TagText(guild, which)
@@ -1963,7 +1964,9 @@ function Link.TagText(guild, which)
     end
     local source
     if which == "family" then
-        source = L["Family"]
+        -- The family's lines carry only the guild (Daniel, 18/12): "[NdH]". The word comes back only when nothing else
+        -- would mark the line (the guild's tag hidden), so a family line never reads as the player's own /g.
+        if not tag or tag == "" then source = L["Family"] end
     elseif which == "alliance" then
         local cfg = Link:Config()
         source = cfg and cfg.tag or nil

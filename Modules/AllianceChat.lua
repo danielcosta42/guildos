@@ -131,7 +131,7 @@ end
 -- Where each chat shows, per character (issue #618, decided by the maintainer on 2026-12-15)
 --
 -- Two chats: the family's ("family") and the alliance's ("alliance"). By default both show with /g, each line tagged
--- with where it came from ([Family], or the alliance's tag) and the guild as the player chose (#589). Each player
+-- with the guild as the player chose (#589), the alliance's behind its tag ([Family] if the guild is hidden). Each player
 -- sends each chat to another chat window (one of theirs, or a new one) or hides it. Local to the player and to the
 -- character: GuildOSDB.chatRoutes[character] = { family = route, alliance = route }, a route being "guild", "off"
 -- or a chat window's number (with Chattynator, its window's).

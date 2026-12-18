@@ -161,7 +161,7 @@ local function familyRoundTrip(h, joinedAtLogin)
   for _, e in ipairs(shown) do
     if e[1] == "CHAT_MSG_GUILD" and tostring(e[2]):find("hello from the branch", 1, true)
       -- the guild by its name, or by its short code (Lite's chat tag, Lite/GuildWindow.lua, shows "BG" by default)
-      and (tostring(e[2]):find("Branch Guild", 1, true) or tostring(e[2]):find("[Family \194\183 BG]", 1, true)) then back = true end
+      and (tostring(e[2]):find("Branch Guild", 1, true) or tostring(e[2]):find("[BG]", 1, true)) then back = true end
   end
   return out, back, string.format("%d sent, %d shown", #sent, #shown)
 end

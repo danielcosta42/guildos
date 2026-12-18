@@ -62,7 +62,7 @@ chat (causas C1 a C8, U1 a U3): https://claude.ai/artifact/TzHCcWhHmAnqtHPqH9MTu
 
 - Dois chats: `family` e `alliance`. Para cada um, por personagem (`GuildOSDB.chatRoutes[personagem]`): `guild` (junto
   do /g, padrão), o número de uma janela de chat, ou `off`.
-- Cada linha leva a etiqueta do chat: `[Família]` ou `[TAG]` da aliança, seguida do nome da guilda como o jogador
+- Cada linha leva a etiqueta do chat: só o nome da guilda (família, ex.: `[NdH]`; `[Família]` se o jogador escondeu a guilda) ou `[TAG]` da aliança seguida do nome da guilda como o jogador
   escolheu (#589).
 - "Nova janela" cria uma janela de chat do jogo com o nome do chat e manda o chat para ela.
 - Chattynator e Ellesmere Chat continuam como no #540/#551/#559: o número é a janela deles.

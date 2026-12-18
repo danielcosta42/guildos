@@ -667,6 +667,12 @@ do
   check(not off:find("Guilda B]", 1, true) and not off:find("[GB]", 1, true) and off:find("|Hplayer:Bob-Realm|h", 1, true),
     "off: no guild tag, the line still reads as /g")
   check(Link.TagText("Guilda B") == "", "off: the replayed line gets no tag either")
+  check(Link.TagText("Guilda B", "family"):find("[" .. GuildOS.L["Family"] .. "]", 1, true),
+    "off: a family line still says where it came from (#666)")
+  prefs.guildTag = "short"
+  local fam = Link.TagText("Guilda B", "family")
+  check(fam:find("[GB]", 1, true) and not fam:find(GuildOS.L["Family"], 1, true),
+    "short: a family line carries only the guild, no word in front (#666)")
   prefs.guildTag = "full"
   check(AC:NextGuildTag() == "short" and AC:NextGuildTag() == "off" and AC:NextGuildTag() == "full", "the button cycles full, short, off")
   check(AC:GuildTagLabel() ~= "" , "the button names the choice")
