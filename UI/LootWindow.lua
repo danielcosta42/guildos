@@ -843,7 +843,12 @@ local function drawLootSettings(content, y, scope, inForce, col, fromSite)
         y = y + 24
     end
 
-    if not fromSite or fromSite.time == nil then numberField("rollDuration", 50, 3, 30) end
+    if not fromSite or fromSite.time == nil then
+        numberField("rollDuration", 50, 3, 30)
+    else
+        -- The site's rule names the roll's time: said here, read-only, so the officer knows where it went.
+        y = paragraph(content, string.format(L["Roll duration: %d s (set on guildos.me)"], fromSite.time), y, 0, SP.META, C.label)
+    end
     if not fromSite then numberField("minAttendancePct", 50, 3, 0) end
     check("autoAnnounce", L["Auto-announce loot when ML opens loot window"], cfg.autoAnnounce ~= false)
     if not fromSite then
