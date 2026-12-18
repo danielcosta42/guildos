@@ -143,8 +143,10 @@ else
     section("dungeon", levels(L["Classic dungeons, level %d to %d"], CLASSIC_HIGH), CLASSIC_HIGH)
     section("raid", L["Raids"], {
         item("onyxias-lair", "Onyxia's Lair", 249, 60, 60, nil, 40),
-        item("barrow-deeps", "Barrow Deeps", nil, 60, 60, nil, 40),
-        item("forever-hyjal-summit", "Hyjal Summit", nil, 60, 60, nil, 40),
+        -- Blizzard's raid overview of 9 December 2026: Barrow Deeps is ten, Hyjal twenty (issue #670),
+        -- the same as Modules/Readiness.lua and the site's catalogue.
+        item("barrow-deeps", "Barrow Deeps", nil, 60, 60, nil, 10),
+        item("forever-hyjal-summit", "Hyjal Summit", nil, 60, 60, nil, 20),
     })
 end
 
