@@ -417,6 +417,18 @@ check(list[1].pr and list[1].pr >= list[2].pr and list[2].pr >= list[3].pr, "the
 
 GuildOS:SetLootSystem("dkp")
 check(P:GetMode() == "dkp" and P:EP(K("Bo")) == 270, "back to DKP, the same rows are still there")
+-- EPGP that never went through SetLootSystem here (#661): the site's rule, the night's, a core's, or the choice
+-- another officer published. The pool keeps the DKP mode it was saved with, and reads as EPGP all the same.
+GuildOS.db.settings.lootSystem = "epgp"
+check(GuildOS.db.points.mode == "dkp" and P:GetMode() == "epgp" and P:GetMode("") == "epgp",
+  "the loot system in force is EPGP: the points read as EPGP, the saved mode untouched")
+local list2 = P:GetStandings()
+check(list2[1].pr ~= nil, "and the standings read by priority")
+local e661 = P:Award(K("Bo"), 25, "boss")
+check(e661 and e661.acct == "ep" and P:EP(K("Bo")) == 295, "an award takes the EP side")
+P:Charge(K("Bo"), 25, "undo the test award")
+GuildOS.db.settings.lootSystem = "dkp"
+check(P:GetMode() == "dkp", "back on DKP, DKP again")
 
 -- ── EP for bank donations (Snuchyboochy) ────────────────────────────
 do

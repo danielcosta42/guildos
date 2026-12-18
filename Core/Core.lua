@@ -2825,7 +2825,7 @@ function GuildOS:SetLootSystem(sys, coreName)
     -- A core's choice moves that core's own pool.
     local pool = ofCore and coreName or nil
     if self.Points and self.Points.GetMode and self.db and self.db.points and self:IsOfficer() then
-        local mode = self.Points:GetMode(pool)
+        local mode = (self.Points.SavedMode or self.Points.GetMode)(self.Points, pool)
         if sys == "epgp" and mode ~= "epgp" then self.Points:SetMode("epgp", pool)
         elseif (sys == "dkp" or sys == "dkpbid" or sys == "dkpsealed") and mode == "epgp" then
             self.Points:SetMode("dkp", pool)

@@ -5411,6 +5411,11 @@ function LootMaster:WhyHere(c, rule)
         elseif k == "pr" then
             local P = GuildOS.Points
             parts[#parts + 1] = "PR " .. (P and P.PRText and P.PRText(c.pr) or string.format("%.2f", math.max(0, c.pr or 0)))
+        elseif k == "ratio" then
+            -- The site's EPGP model orders by EP over GP (#661): that ratio is the PR the loot master reads.
+            local name = (entry.num == "ep" and entry.den == "gp") and "PR"
+                or string.format("%s/%s", tostring(entry.num or "?"):upper(), tostring(entry.den or "?"):upper())
+            parts[#parts + 1] = string.format("%s %.2f", name, math.max(0, LR:RatioOf(c, { order = { entry }, accounts = rule.accounts }) or 0))
         elseif k == "account" then
             local acct = LR:Counter(entry.acct, rule) or LR:Queue(entry.acct, rule)
             local held = LR:Held(c, entry.acct, rule)

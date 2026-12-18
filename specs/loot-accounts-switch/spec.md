@@ -24,3 +24,26 @@ só tem Rule / Lists / History. A aba Accounts não aparece, nem depois de /relo
 - Pontos desligados + /roll: nem switch nem aba.
 - Pontos ligados: nada muda.
 - Testes: tools/loot-window.lua (bloco #650), tools/locales.lua, todos os tools/*.lua.
+
+## EPGP do site lido como DKP; PR na tabela (#661)
+
+### Problema
+Depois do #650 a aba Accounts aparece, mas o cabeçalho diz DKP (e a lista Balance / Earned / Spent) enquanto a regra
+e a Loot Table dizem EPGP. Na tabela do ML não aparece o PR de cada candidato.
+
+### Causa
+- O modo dos pontos só virava EPGP quando um oficial escolhia EPGP no jogo (`SetLootSystem`). EPGP vindo da regra do
+  site (#613), da regra da noite, da regra de um core ou da escolha publicada por outro oficial deixava o pool em DKP.
+- O modelo EPGP do site ordena por `ratio` (EP / GP). `LootMaster:WhyHere` não tinha o caso `ratio`: a coluna Why
+  ficava vazia. A ordem em si já lia EP/GP certo: resposta, depois a razão, depois o roll (razões iguais, como dois
+  raiders ainda sem EP, caem no roll).
+
+### Decisão
+- `Points:GetMode` lê EPGP sempre que o sistema de loot em vigor para aquele pool é EPGP; nada é gravado.
+- `Points:SavedMode` é o modo salvo, o que `SetLootSystem` move.
+- Coluna Why: "PR 2.00" para a razão EP/GP; outra razão aparece pelas contas ("DKP/EP 4.00").
+
+### Aceite
+- Sistema EPGP com o pool salvo em DKP: Accounts diz EPGP, a lista lê EP / GP / PR, um prêmio entra como EP.
+- Tabela do ML com o modelo EPGP do site: cada candidato mostra o PR.
+- Testes: tools/loot-points.lua, tools/loot-window.lua, tools/points-correct.lua e todos os tools/*.lua.
