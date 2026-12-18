@@ -200,6 +200,29 @@ function Compat.RegisterAddonPrefix(prefix)
     if RegisterAddonMessagePrefix then return RegisterAddonMessagePrefix(prefix) end
 end
 
+-- Why the game refused a prefix, from RegisterAddonPrefix's answer, or nil when it took it (#664). Retail and WoW:
+-- Forever answer Enum.RegisterAddonMessagePrefixResult (0 Success, 1 DuplicatePrefix: already ours, 2 InvalidPrefix,
+-- 3 MaxPrefixes: every addon together registered the most a client takes); older clients a boolean. A refused
+-- prefix receives nothing: every guildmate's data is lost on this client, silently.
+function Compat.PrefixRefusal(result)
+    if result == nil or result == true then return nil end
+    if result == false then return "refused" end
+    local E = (Enum and Enum.RegisterAddonMessagePrefixResult) or {}
+    if result == (E.Success or 0) or result == (E.DuplicatePrefix or 1) then return nil end
+    if result == (E.MaxPrefixes or 3) then return "max" end
+    if result == (E.InvalidPrefix or 2) then return "invalid" end
+    return tostring(result)
+end
+
+-- Whether this client receives `prefix`: true, false, or nil when the client cannot say.
+function Compat.PrefixRegistered(prefix)
+    local f = C_ChatInfo and C_ChatInfo.IsAddonMessagePrefixRegistered
+    if not f then return nil end
+    local ok, on = pcall(f, prefix)
+    if not ok or Compat.IsSecret(on) then return nil end
+    return on and true or false
+end
+
 -- Whether another addon is loaded, by its folder name (C_AddOns on retail, WoW: Forever and the 2.5.5 client;
 -- the old global elsewhere). False when the client cannot say.
 function Compat.IsAddOnLoaded(name)

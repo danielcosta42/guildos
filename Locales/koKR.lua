@@ -5854,3 +5854,8 @@ L["SoftRes: no reserves found in the CSV. Export it from softres.it with the Ite
 L["2 · Loot settings"] = "2 · 전리품 설정"
 L["The site's rule decides who takes each item. These are set here, in the game."] = "각 아이템을 누가 받을지는 사이트 규칙이 정합니다. 아래 설정은 여기 게임에서 정합니다."
 L["Roll duration: %d s (set on guildos.me)"] = "주사위 시간: %d초 (guildos.me에서 설정)"
+-- #664: the sync prefix refused or unregistered
+L["The game refused GuildOS's sync channel: your addons together registered the most it allows. Turn off a few addons you do not use, then /reload."] = "게임이 GuildOS 동기화 채널을 거부했습니다: 애드온들이 허용된 최대 수를 등록했습니다. 쓰지 않는 애드온을 몇 개 끄고 /reload 하세요."
+L["The game refused GuildOS's sync channel, so no guild data can arrive. Type /reload; if it says this again, type /guildos errors."] = "게임이 GuildOS 동기화 채널을 거부해 길드 데이터를 받을 수 없습니다. /reload 를 입력하고, 다시 나오면 /guildos errors 를 입력하세요."
+L["GuildOS was not listening for guild data on this character. It is now: press Sync again."] = "이 캐릭터에서 GuildOS가 길드 데이터를 받고 있지 않았습니다. 이제 받습니다: 동기화를 다시 누르세요."
+L["Officers' Room, Data audit shows what reached this client this session: received, stored and dropped."] = "장교실의 데이터 점검에서 이번 세션에 받은 것, 저장한 것, 버린 것을 볼 수 있습니다."

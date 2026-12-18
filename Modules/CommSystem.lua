@@ -1220,7 +1220,17 @@ function CommSystem:ReportSync(window)
     GuildOS:Print(string.format(L["Sync: data from %d member(s) arrived; %d member(s) have GuildOS."],
         arrived, withAddon or 0))
     if arrived == 0 then
-        GuildOS:Print(L["No member data arrived. Check that guildmates with GuildOS are online, then type /guildos errors to see what failed."])
+        -- A client that does not receive the prefix hears nobody (#664): registered again, and said, rather than the
+        -- generic hint. A refusal says itself (GuildOS:RegisterSyncPrefix).
+        if GuildOS.Compat.PrefixRegistered and GuildOS.Compat.PrefixRegistered(GuildOS.PREFIX) == false then
+            GuildOS._prefixTold = nil
+            if not GuildOS:RegisterSyncPrefix() then
+                GuildOS:Print(L["GuildOS was not listening for guild data on this character. It is now: press Sync again."])
+            end
+        else
+            GuildOS:Print(L["No member data arrived. Check that guildmates with GuildOS are online, then type /guildos errors to see what failed."])
+            GuildOS:Print(L["Officers' Room, Data audit shows what reached this client this session: received, stored and dropped."])
+        end
     end
     return arrived, withAddon
 end
