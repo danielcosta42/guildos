@@ -568,6 +568,47 @@ do
   widgets, buttons, dropdowns = {}, {}, {}
   drew, problem = pcall(GuildOS.RefreshLootRuleTab, GuildOS, content, "Beta")
   check(drew, "the Rule tab draws while the site's rule plays (" .. tostring(problem) .. ")")
+  -- Issue #660: the site's rule is read-only, yet the officer still names the disenchanter and the bank (and the
+  -- threshold, the announce, who draws) of that core; the rule's own settings stay the site's.
+  -- The settings' controls this stub does not list: the boxes (AttachSaveButton), switches and dropdowns.
+  local UIs, made = GuildOS.UI, {}
+  local real = { CreateCheckbox = rawget(UIs, "CreateCheckbox"), AttachSaveButton = rawget(UIs, "AttachSaveButton") }
+  rawset(UIs, "CreateCheckbox", function(...) local cb = real.CreateCheckbox(...); made[#made + 1] = cb.checkbox; return cb end)
+  rawset(UIs, "AttachSaveButton", function(ui, box, ...) made[#made + 1] = box; return real.AttachSaveButton(ui, box, ...) end)
+  local function redraw()
+    made, widgets, buttons, dropdowns = {}, {}, {}, {}
+    return pcall(GuildOS.RefreshLootRuleTab, GuildOS, content, "Beta")
+  end
+  local function lootKeys()
+    local keys = {}
+    for _, list in ipairs({ made, dropdowns }) do
+      for _, w in ipairs(list) do if w.lootKey then keys[w.lootKey] = w end end
+    end
+    return keys
+  end
+  drew, problem = redraw()
+  check(drew, "the Rule tab draws again (" .. tostring(problem) .. ")")
+  local keys = lootKeys()
+  check(keys.disenchanter and keys.bank and keys.lootThreshold and keys.autoAnnounce and keys.mlDrawsRolls,
+    "with the site's rule, the officer still sets the disenchanter, the bank, the threshold, the announce and who draws")
+  check(keys.rollDuration, "and the roll's time, while the site's rule names none")
+  check(not keys.minAttendancePct and not keys.attTiebreaker and not keys.recvPenalty and not keys.wishlistOnlyMode
+    and not keys.dkpMinBid and not button("Add answer"), "but nothing the site's rule decides")
+  GuildOS.LootMaster:SetLootSetting("disenchanter", "Enchanty", "Beta")
+  check(CM:GetLootConfig("Beta").disenchanter == "Enchanty", "a disenchanter saved there is that core's")
+  local timed = LR:For("Beta")
+  timed.time = 40
+  GuildOS.db.companionRoster = { lootRule = timed }
+  drew, problem = redraw()
+  keys = lootKeys()
+  check(drew and keys.disenchanter and not keys.rollDuration, "a site rule with its own time hides the roll's time")
+  timed.time = nil
+  officer = false
+  drew, problem = redraw()
+  check(drew and next(lootKeys()) == nil, "a member sees no setting")
+  officer = true
+  rawset(UIs, "CreateCheckbox", real.CreateCheckbox)
+  rawset(UIs, "AttachSaveButton", real.AttachSaveButton)
   GuildOS.db.companionRoster = {}
   widgets, buttons, dropdowns = {}, {}, {}
   drew, problem = pcall(GuildOS.RefreshLootRuleTab, GuildOS, content, "Beta")

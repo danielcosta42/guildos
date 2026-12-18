@@ -772,13 +772,17 @@ local function drawModels(content, y, scope, redraw)
     return y
 end
 
--- The loot master's settings' labels, in the order they are drawn.
-local function settingsLabels(inForce)
-    local labels = {
-        { key = "rollDuration", text = L["Roll duration (sec):"] },
-        { key = "minAttendancePct", text = L["Min attendance % for MS:"] },
-    }
-    if inForce == "dkpbid" or inForce == "dkpsealed" then
+-- The loot master's settings' labels, in the order they are drawn. `fromSite`: the site's rule, which plays
+-- (issue #660): only what it never decides is drawn. The roll's time only when that rule names none.
+local function settingsLabels(inForce, fromSite)
+    local labels = {}
+    if not fromSite or fromSite.time == nil then
+        labels[#labels + 1] = { key = "rollDuration", text = L["Roll duration (sec):"] }
+    end
+    if not fromSite then
+        labels[#labels + 1] = { key = "minAttendancePct", text = L["Min attendance % for MS:"] }
+    end
+    if not fromSite and (inForce == "dkpbid" or inForce == "dkpsealed") then
         labels[#labels + 1] = { key = "dkpMinBid", text = L["Min bid (DKP):"] }
         labels[#labels + 1] = { key = "dkpBidTime", text = L["Bid duration (sec):"] }
     end
@@ -789,8 +793,11 @@ local function settingsLabels(inForce)
 end
 
 -- The loot master's settings of the scope, whatever its loot system: each field saves on its own.
--- `col` is the form's field column (labelColumn).
-local function drawLootSettings(content, y, scope, inForce, col)
+-- `col` is the form's field column (labelColumn). `fromSite`: the site's rule, which plays (issue #660). The
+-- attendance, the tiebreakers, the wishlist council and the bids are the rule's, so they are not drawn, nor
+-- the roll's time when it names one; what this client does with the loot (announce, who draws, the
+-- threshold, the disenchanter, the bank) is.
+local function drawLootSettings(content, y, scope, inForce, col, fromSite)
     local LM = GuildOS.LootMaster
     local cfg = LM:LootSettings(scope)
     local function saved(key, value)
@@ -802,7 +809,7 @@ local function drawLootSettings(content, y, scope, inForce, col)
     end
 
     local texts = {}
-    for _, f in ipairs(settingsLabels(inForce)) do texts[f.key] = f.text end
+    for _, f in ipairs(settingsLabels(inForce, fromSite)) do texts[f.key] = f.text end
     local function line(key) formLabel(content, texts[key], y) end
     local function numberField(key, width, maxLetters, default)
         line(key)
@@ -836,17 +843,24 @@ local function drawLootSettings(content, y, scope, inForce, col)
         y = y + 24
     end
 
-    numberField("rollDuration", 50, 3, 30)
-    numberField("minAttendancePct", 50, 3, 0)
+    if not fromSite or fromSite.time == nil then
+        numberField("rollDuration", 50, 3, 30)
+    else
+        -- The site's rule names the roll's time: said here, read-only, so the officer knows where it went.
+        y = paragraph(content, string.format(L["Roll duration: %d s (set on guildos.me)"], fromSite.time), y, 0, SP.META, C.label)
+    end
+    if not fromSite then numberField("minAttendancePct", 50, 3, 0) end
     check("autoAnnounce", L["Auto-announce loot when ML opens loot window"], cfg.autoAnnounce ~= false)
-    -- The one control of `wishlistOnlyMode` (issue #346): the loot table and the Config tab had their own.
-    check("wishlistOnlyMode", L["Wishlist Auto-Council (check wishlist before rolling)"], cfg.wishlistOnlyMode and true or false)
-    check("attTiebreaker", L["Attendance tiebreaker"], cfg.attTiebreaker ~= false)
-    check("recvPenalty", L["Penalize Players Who Received Items This Lockout"], cfg.recvPenalty ~= false)
+    if not fromSite then
+        -- The one control of `wishlistOnlyMode` (issue #346): the loot table and the Config tab had their own.
+        check("wishlistOnlyMode", L["Wishlist Auto-Council (check wishlist before rolling)"], cfg.wishlistOnlyMode and true or false)
+        check("attTiebreaker", L["Attendance tiebreaker"], cfg.attTiebreaker ~= false)
+        check("recvPenalty", L["Penalize Players Who Received Items This Lockout"], cfg.recvPenalty ~= false)
+    end
     -- ADR-0058: the raider's own /roll by default; the old way for a client where /roll from a click fails.
     check("mlDrawsRolls", L["The loot master's addon draws the rolls (old way: a click does not /roll)"], cfg.mlDrawsRolls == true)
     y = y + 4
-    if inForce == "dkpbid" or inForce == "dkpsealed" then
+    if not fromSite and (inForce == "dkpbid" or inForce == "dkpsealed") then
         numberField("dkpMinBid", 60, 6, 0)
         numberField("dkpBidTime", 50, 3, 30)
     end
@@ -1052,6 +1066,18 @@ function GuildOS:RefreshLootRuleTab(content, scope)
         y = y + 28
     end
     below = below + close(modelCard, model, y) + GAP + 4
+
+    -- 2 · With the site's rule (officers, issue #660): the rule is read-only, but the loot settings the site
+    -- never sends stay this client's to set, the disenchanter above all (a site core had nowhere to name one).
+    if isOfficer and siteRule and inForce ~= "external" and LM then
+        local setCard, set = card(L["2 · Loot settings"], 0, below, leftW)
+        local labels = {}
+        for _, f in ipairs(settingsLabels(inForce, siteRule)) do labels[#labels + 1] = f.text end
+        local col = labelColumn(set, labels)
+        y = paragraph(set, L["The site's rule decides who takes each item. These are set here, in the game."], 0, 0, SP.META, C.label)
+        y = drawLootSettings(set, y, scope, inForce, col, siteRule)
+        below = below + close(setCard, set, y) + GAP + 4
+    end
 
     -- 2 · The model's settings and the answers (officers): one form, one label column for the
     -- settings and the rule's rows alike (#371).
