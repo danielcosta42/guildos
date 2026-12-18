@@ -25,6 +25,8 @@ Mock aprovado pela UX: `/mnt/project-files/ux/addon-lite/` (pedido do jogador tu
   ou `/gos lite hide` e `/gos lite show`. Escondido avisa no chat como voltar (`/gos lite show`).
 - Mínimo: uma faixa de 28px colada embaixo da janela (CommunitiesFrame ou GuildFrame): próxima raide + Inscrever,
   minha presença e o botão "GuildOS Lite ▾" (copiar o link do site da guilda, Opções, Esconder da janela de guilda).
+  Título longo de raide (#668) é cortado com "..." para caber o botão e a presença (`GW.RaidWidth`); o título inteiro
+  aparece no tooltip. Se a janela for estreita demais, a presença sai antes do título.
 - Tag das guildas aliadas no chat: Sigla (padrão), ponto (●) ou nada.
 - ADR-0046: a faixa é nossa, filha de UIParent, ancorada na janela; só getters, nenhum SetScript em frame da Blizzard
   (só `hooksecurefunc("ToggleGuildFrame")` e um poll de 0,2 s no nosso frame enquanto a janela está aberta); some em
@@ -46,3 +48,4 @@ Mock aprovado pela UX: `/mnt/project-files/ux/addon-lite/` (pedido do jogador tu
 - [x] Lite sozinho: heap ~6,5 MB após coleta contra ~12 MB do completo; 0 erros de handler.
 - [x] Com os dois ligados o Lite descansa e avisa.
 - [x] Faixa: abre com a janela, some com ela, `/gos lite hide|show`, tag Sigla/ponto/nada (`tools/lite-boot.lua`).
+- [x] Título longo de raide não empurra "Inscrever no site" para cima da presença (#668, `tools/lite-boot.lua`).

@@ -266,9 +266,54 @@ local function build()
     f.att = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.att:SetPoint("RIGHT", f.menu, "LEFT", -12, 0)
     f.att:SetJustifyH("RIGHT")
-    -- The raid's text gives way to the right side, never under it.
-    f.raid:SetPoint("RIGHT", f.att, "LEFT", -100, 0)
+    -- The raid's text gives way to the right side, never under it: Draw sizes it (GW.RaidWidth), and a cut title
+    -- shows whole on hover.
+    f.raidHit = CreateFrame("Frame", nil, f)
+    f.raidHit:SetAllPoints(f.raid)
+    f.raidHit:EnableMouse(true)
+    f.raidHit:SetScript("OnEnter", function(self)
+        if not (f.raid.IsTruncated and f.raid:IsTruncated()) then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(f.raid:GetText() or "", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    f.raidHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
     return f
+end
+
+-- How wide the raid's text may be (#668): what the strip leaves after the label, the sign-up button (when shown),
+-- the attendance and the menu, and never wider than the text itself, so the button stays beside a short title and a
+-- long one is cut ("...") instead of pushing the button over the attendance. Widths in pixels; signupW nil = hidden.
+local GAP_LABEL, GAP_BUTTON, GAP_ATT, GAP_MENU = 6, 8, 12, 12
+function GW.RaidWidth(stripW, labelW, textW, signupW, attW, menuW)
+    local room = stripW - 10 - labelW - GAP_LABEL - (attW > 0 and attW + GAP_ATT or 0) - menuW - 8 - GAP_MENU
+        - (signupW and signupW + GAP_BUTTON or 0)
+    return math.max(0, math.min(textW, room))
+end
+
+local function width(o)
+    return o and o.GetWidth and o:GetWidth() or 0
+end
+
+local function textWidth(fs)
+    return fs and fs.GetStringWidth and fs:GetStringWidth() or 0
+end
+
+-- Sizes the raid's text to what is left; on a window too narrow for both, the attendance goes first.
+function GW.Fit(f)
+    if not (f.raid and f.raid.SetWidth) then return end
+    f.raid:SetWidth(0)   -- measure the whole title, not the last cut
+    local stripW = width(f)
+    if stripW <= 0 and f.on then stripW = width(f.on) - 2 * INSET end
+    local signupW = f.signup:IsShown() and width(f.signup) or nil
+    local labelW, textW, menuW = textWidth(f.label), textWidth(f.raid), width(f.menu)
+    local attW = textWidth(f.att)
+    local w = GW.RaidWidth(stripW, labelW, textW, signupW, attW, menuW)
+    if w < math.min(textW, 80) and attW > 0 then
+        f.att:SetText("")
+        w = GW.RaidWidth(stripW, labelW, textW, signupW, 0, menuW)
+    end
+    f.raid:SetWidth(math.max(1, w))
 end
 
 -- Draws the strip under `panel`, or hides it.
@@ -292,6 +337,7 @@ function GW:Draw(panel)
     strip.signup:SetWidth((strip.signup:GetFontString() and strip.signup:GetFontString():GetStringWidth() or 60) + 24)
     strip.signup:SetShown(r ~= nil and r.mine ~= "yes" and (not r.web or webRaid))
     strip.att:SetText(GW.AttendanceLine(self:Attendance()))
+    GW.Fit(strip)
     strip:Show()
 end
 
