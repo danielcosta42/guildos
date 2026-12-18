@@ -509,6 +509,7 @@ L["Loot system: %s, set on guildos.me (in force for this raid)"] = "Beutesystem:
 L["Loot system: %s, set on guildos.me (in force once the raid is on)"] = "Beutesystem: %s, auf guildos.me festgelegt (in Kraft, sobald der Schlachtzug läuft)"
 L["Loot table"] = "Beutetisch"
 L["Loot window closed before delivery - use the roll frame to deliver the item via trade."] = "Beutefenster vor der Übergabe geschlossen - nutze das Würfelfenster, um den Gegenstand per Handel zu übergeben."
+L["Loot: %s"] = "Beute: %s"
 L["Lost the roll for %s (%d paid, %d back)"] = "Wurf um %s verloren (%d bezahlt, %d zurück)"
 L["Lower Blackrock Spire"] = "Untere Schwarzfelsspitze"
 L["MM/DD"] = "MM/TT"

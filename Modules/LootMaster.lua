@@ -807,8 +807,50 @@ function LootMaster:OnLootOpened()
     end
 
     if #items > 0 then
+        self:AnnounceLootList(items)
         GuildOS.LootMaster:ShowLootFrame(items)
     end
+end
+
+-- The corpse's items in the raid's chat as the loot master opens it (issue #658): "Loot: [a] [b]", once a
+-- corpse (its source GUID, else the set of links), split where a line would pass 255 bytes, never inside a
+-- link. It goes the way the countdown does (#640): on WoW: Forever too, unless a `/guildos probe chat` on
+-- this build measured its timer line dropped. Nothing else of the corpse is said in chat (issue #638).
+LootMaster.LOOT_LIST_MAX = 255
+function LootMaster:LootListLines(links)
+    local fmt = L["Loot: %s"]
+    local room = self.LOOT_LIST_MAX - (#fmt - 2)
+    local lines, cur = {}, nil
+    for _, link in ipairs(links) do
+        if cur and #cur + 1 + #link <= room then
+            cur = cur .. " " .. link
+        else
+            if cur then lines[#lines + 1] = format(fmt, cur) end
+            cur = link
+        end
+    end
+    if cur then lines[#lines + 1] = format(fmt, cur) end
+    return lines
+end
+
+function LootMaster:AnnounceLootList(items)
+    if GuildOS.Compat.NeedsClick() and self:TimerChatBlocked() then return end
+    local links, key = {}, nil
+    for _, it in ipairs(items) do
+        links[#links + 1] = it.link
+        key = key or GuildOS.Compat.LootSourceGUID(it.slot)
+    end
+    if #links == 0 then return end
+    if not key then
+        local sorted = {}
+        for i, l in ipairs(links) do sorted[i] = l end
+        table.sort(sorted)
+        key = table.concat(sorted, "")
+    end
+    self.lootListSaid = self.lootListSaid or {}
+    if self.lootListSaid[key] then return end
+    self.lootListSaid[key] = true
+    for _, line in ipairs(self:LootListLines(links)) do self:SafeSendChat(line, "RAID") end
 end
 
 function LootMaster:OnLootClosed()

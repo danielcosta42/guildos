@@ -1260,12 +1260,63 @@ local function signup()
   f:Hide()
 end
 
+-- ── 4b. The corpse's items in the raid's chat (issue #658) ─────────────
+local function lootList()
+  loadModules()
+  local LM = GuildOS.LootMaster
+  local said = {}
+  local realSay = LM.SafeSendChat
+  LM.SafeSendChat = function(_, msg, channel) said[#said + 1] = { msg = msg, channel = channel } end
+  local A = "|cffa335ee|Hitem:28770::::::::70:::::|h[Crown of the Abyssal Wind]|h|r"
+  local B = "|cffa335ee|Hitem:28771::::::::70:::::|h[Gauntlets of the Dragonslayer]|h|r"
+  local guid = "Creature-0-1-2-3-17257-0001"
+  local realGUID = GuildOS.Compat.LootSourceGUID
+  GuildOS.Compat.LootSourceGUID = function() return guid end
+  LM.lootListSaid = nil
+  LM:AnnounceLootList({ { slot = 1, link = A }, { slot = 2, link = B } })
+  check(#said == 1 and said[1].msg == "Loot: " .. A .. " " .. B and said[1].channel == "RAID",
+    "opening a corpse says its items in the raid's chat: " .. tostring(said[1] and said[1].msg))
+  LM:AnnounceLootList({ { slot = 1, link = A }, { slot = 2, link = B } })
+  check(#said == 1, "opening the same corpse again says nothing")
+  guid = "Creature-0-1-2-3-17257-0002"
+  LM:AnnounceLootList({ { slot = 1, link = A } })
+  check(#said == 2 and said[2].msg == "Loot: " .. A, "another corpse is said")
+  -- No source GUID on this client: the set of links keys the corpse.
+  GuildOS.Compat.LootSourceGUID = function() return nil end
+  LM:AnnounceLootList({ { slot = 1, link = B }, { slot = 2, link = A } })
+  LM:AnnounceLootList({ { slot = 1, link = A }, { slot = 2, link = B } })
+  check(#said == 3, "without a GUID the same items, in any order, are said once")
+  -- Many items: lines under 255 bytes, no link cut.
+  local many = {}
+  for i = 1, 6 do many[i] = { slot = i, link = ("|cffa335ee|Hitem:%d::::::::70:::::|h[Item of the Long Name %d]|h|r"):format(30000 + i, i) } end
+  local before = #said
+  LM:AnnounceLootList(many)
+  local joined, ok = "", true
+  for i = before + 1, #said do
+    ok = ok and #said[i].msg <= 255 and said[i].msg:find("^Loot: ") ~= nil
+    joined = joined .. said[i].msg
+  end
+  local all = true
+  for _, it in ipairs(many) do all = all and joined:find(it.link, 1, true) ~= nil end
+  check(#said - before >= 2 and ok and all, "a long list splits into lines of 255 bytes or less, every link whole")
+  -- WoW: Forever with a probe that measured its timer line dropped: nothing.
+  local realNC, realBlocked = GuildOS.Compat.NeedsClick, LM.TimerChatBlocked
+  GuildOS.Compat.NeedsClick = function() return true end
+  LM.TimerChatBlocked = function() return true end
+  before = #said
+  LM:AnnounceLootList({ { slot = 1, link = "|cffa335ee|Hitem:1|h[X]|h|r" } })
+  check(#said == before, "where the chat is measured blocked, nothing is said")
+  GuildOS.Compat.NeedsClick, LM.TimerChatBlocked = realNC, realBlocked
+  GuildOS.Compat.LootSourceGUID, LM.SafeSendChat = realGUID, realSay
+end
+
 for _, style in ipairs({ "guildos", "forever" }) do
   local UI = load(style)
   dropdown(UI)
   lootTab(UI)
   lootTable()
   popup()
+  lootList()
   cores()
   signup()
 end

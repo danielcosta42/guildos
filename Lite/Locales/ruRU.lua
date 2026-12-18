@@ -509,6 +509,7 @@ L["Loot system: %s, set on guildos.me (in force for this raid)"] = "Систем
 L["Loot system: %s, set on guildos.me (in force once the raid is on)"] = "Система добычи: %s, задана на guildos.me (вступит в силу с началом рейда)"
 L["Loot table"] = "Стол добычи"
 L["Loot window closed before delivery - use the roll frame to deliver the item via trade."] = "Окно добычи закрыто до выдачи — используйте окно бросков, чтобы передать предмет обменом."
+L["Loot: %s"] = "Добыча: %s"
 L["Lost the roll for %s (%d paid, %d back)"] = "Проигран бросок за %s (уплачено %d, возвращено %d)"
 L["Lower Blackrock Spire"] = "Нижний Черноверх"
 L["MM/DD"] = "ММ/ДД"
