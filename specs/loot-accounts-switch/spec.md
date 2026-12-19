@@ -63,7 +63,7 @@ MS não cobraram GP; e a importação em Loot › Accounts no site diz DKP.
   líder não dá nada (fica igual; a resposta ao jogador diz isso).
 - O export do companion mandava o modo salvo do pool (`dkp`), não o modo em vigor (`GetMode`, #661).
 - Preço "tabela" lê o custo de item do pool (`itemCost`, padrão 0): sem preço, o item sai de graça. Decisão do preço
-  padrão com o Daniel (card na thread do projeto); fica fora deste PR até a escolha.
+  padrão: Daniel escolheu (card, 19/12) um preço padrão por slot.
 
 ### Decisão
 - `Points:RuleFigures(rule)`: lê da regra os números dos pontos. Uma conta `dkp`/`ep` de saldo define bossAward,
@@ -74,6 +74,9 @@ MS não cobraram GP; e a importação em Loot › Accounts no site diz DKP.
   raide: idem, só quando a regra define o EP.
 - Aba Accounts: esses campos mostram o número da regra, desligados, com "Set by the loot rule on guildos.me"; o resumo e
   o botão Award Raid usam o mesmo número.
+- EPGP sem preço definido: peitoral 100 (`Points.DEFAULT_CHEST_GP`), os outros slots a parte deles (anel 50, arma de
+  duas mãos 200); o preço próprio da guilda vem antes. O ML vê o preço ao abrir o roll (nota só para ele, o chat segue
+  só com o item, #638); a linha da raide diz "[EPGP] X +N GP".
 - Export: `mode` = `Points:GetMode(core)`. O site também lê o modo pela regra em vigor (guildos-web #1620).
 
 ### Aceite
