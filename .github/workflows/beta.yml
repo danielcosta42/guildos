@@ -1,6 +1,6 @@
 name: Beta build
 
-# A vX.Y.Z-beta.N tag becomes a GitHub pre-release and nothing else (issue #11,
+# A vX.Y.Z-beta.N tag becomes a GitHub pre-release here (issue #11; the stores' beta channel is publish.yml, #603/#676,
 # ADR-0017). The stores keep shipping the Anniversary TOC through release.yml and
 # publish.yml: this job never runs them, never pushes to main, and only edits the
 # TOC and the version constant inside its own checkout.
@@ -56,4 +56,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" .release/GuildOS-*.zip \
             --prerelease \
             --title "GuildOS ${GITHUB_REF_NAME} (WoW: Forever beta)" \
-            --notes "Beta build for testing on the WoW: Forever beta. Not published to CurseForge or Wago. Install and test steps: README, \"Testing on the Forever beta\"."
+            --notes "Beta build for testing on the WoW: Forever beta. Also on the beta channel of CurseForge and Wago. Install and test steps: README, \"Testing on the Forever beta\"."
