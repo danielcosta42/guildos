@@ -3985,7 +3985,17 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
     end
     y = y + #flow * 20 + 4
     f.pointsText = nil
-    if st.points then
+    if st.epgp then
+        local pts = text("points", self:EPGPLines(st.epgp), 10, C.silver)
+        pts:SetPoint("TOPLEFT", POPUP_PAD, -y)
+        pts:SetWidth(POPUP_W - POPUP_PAD * 2)
+        pts:SetJustifyH("LEFT")
+        f.pointsText = pts
+        -- Many answers, or a long language, wrap the price line: the block grows, never over the buttons (UX #675).
+        local ptsH = pts.GetStringHeight and pts:GetStringHeight() or 0
+        f.pointsH = math.max(28, ptsH + 4)
+        y = y + f.pointsH
+    elseif st.points then
         local line = (st.entry or 0) > 0
             and string.format(L["Points: %d. Entering this roll costs %d; whoever loses gets %d back."], st.points, st.entry, st.refund or 0)
             or string.format(L["Points: %d."], st.points)
@@ -5512,6 +5522,11 @@ function LootMaster:Standing(itemId, rule)
         end
         if GuildOS.LootRule:UsesPoints(rule) then
             out.points = P:Get(key)
+            -- EPGP (#672): the raider's EP, GP and priority, and what this item adds to their GP for each answer.
+            if GuildOS.LootRule:SystemOf(rule) == "epgp" then
+                out.epgp = { ep = P:EP(key), gp = P:GP(key), pr = P:PR(key),
+                    prices = itemId and self:GPPrices("item:" .. itemId, rule) or {} }
+            end
             local entry = GuildOS.LootRule:EntryEffect(rule)
             local cfg = P:Pool().config or {}
             out.entry = entry and entry.value or tonumber(cfg.entryCost) or 0
@@ -5520,6 +5535,33 @@ function LootMaster:Standing(itemId, rule)
         end
     end
     return out
+end
+
+-- What an item adds to the winner's GP under `rule`, for each of its answers (#672): { { label, gp }, ... }, in the
+-- rule's order. Empty when the price is the winner's bid or a share of what they hold (it is not known before).
+function LootMaster:GPPrices(itemLink, rule)
+    local LR, P = GuildOS.LootRule, GuildOS.Points
+    local effect = LR:ChargeEffect(rule)
+    local how = effect and effect.price or "table"
+    if how ~= "table" and how ~= "fixed" then return {} end
+    local price = how == "fixed" and (effect.value or 0) or P:PriceOf(itemLink, "epgp")
+    local out = {}
+    for _, r in ipairs(LR:Responses(rule)) do
+        out[#out + 1] = { label = LR:ResponseLabel(r), gp = math.max(0, math.floor(price * (r.cost or 1) + 0.5)) }
+    end
+    return out
+end
+
+-- The EPGP lines of the popup (#672): "EP 300 · GP 140 · PR 2.14" and "This item: MS +75 GP · OS free".
+function LootMaster:EPGPLines(e)
+    local P = GuildOS.Points
+    local first = string.format(L["EP %d · GP %d · PR %s"], e.ep or 0, e.gp or 0, P.PRText(e.pr))
+    local parts = {}
+    for _, x in ipairs(e.prices or {}) do
+        parts[#parts + 1] = x.gp > 0 and string.format(L["%s +%d GP"], x.label, x.gp) or string.format(L["%s free"], x.label)
+    end
+    if #parts == 0 then return first end
+    return first .. "\n" .. string.format(L["This item: %s"], table.concat(parts, " · "))
 end
 
 -- What an item is, in one line for the popup: its slot, its type and its item level, as far as the

@@ -5865,3 +5865,8 @@ L["Set by the loot rule on guildos.me"] = "guildos.me의 전리품 규칙이 정
 L["%s costs %d GP (main spec)."] = "%s: %d GP (주 특성)."
 L["[EPGP] %s +%d GP for %s"] = "[EPGP] %s +%d GP: %s"
 L["Other slots cost a share of it; 0 = 100 by default"] = "다른 부위는 그 일부; 0 = 기본값 100"
+-- #674: the EPGP lines of the roll popup
+L["EP %d · GP %d · PR %s"] = "EP %d · GP %d · PR %s"
+L["%s +%d GP"] = "%s +%d GP"
+L["%s free"] = "%s 무료"
+L["This item: %s"] = "이 아이템: %s"
