@@ -128,7 +128,7 @@ bash = shutil.which("bash")
 check(bash is not None, "bash is available to run the steps")
 git = shutil.which("git")
 check(git is not None, "git is available to build the checkout")
-NOTES = ('Beta build for testing on the WoW: Forever beta. Not published to CurseForge or Wago. '
+NOTES = ('Beta build for testing on the WoW: Forever beta. Also on the beta channel of CurseForge and Wago. '
          'Install and test steps: README, "Testing on the Forever beta".')
 
 
