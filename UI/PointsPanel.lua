@@ -73,7 +73,7 @@ local NUMBER_FIELDS = {
     { key = "stayedAward",    label = L["Stayed until the end:"] },
     { key = "leftEarlyAward", label = L["Left early:"] },
     { key = "decayPct",       label = L["Weekly decay (%):"],      hint = L["Use the Apply Decay button to apply"] },
-    { key = "itemCost",       label = L["GP of a chest piece:"],   hint = L["Other slots cost a share of it; 0 = items cost nothing"], epgp = true },
+    { key = "itemCost",       label = L["GP of a chest piece:"],   hint = L["Other slots cost a share of it; 0 = 100 by default"], epgp = true },
     { key = "gpRefIlvl",      label = L["Reference item level:"],  hint = L["GP doubles every 26 item levels above it; 0 = ignore item level"], epgp = true },
     { key = "baseGP",         label = L["Base GP:"],               hint = L["Added to everyone's GP, so a first item does not end all priority"], epgp = true },
     { key = "minEP",          label = L["Minimum EP:"],            hint = L["Below it, after everyone who has it"], epgp = true },

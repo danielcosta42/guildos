@@ -5861,3 +5861,7 @@ L["GuildOS was not listening for guild data on this character. It is now: press 
 L["Officers' Room, Data audit shows what reached this client this session: received, stored and dropped."] = "军官室的数据审查会显示本次会话收到、保存和丢弃的内容。"
 -- #672: a points figure the site's loot rule sets
 L["Set by the loot rule on guildos.me"] = "由 guildos.me 上的拾取规则设定"
+-- #672: an item's GP price, and the GP charged
+L["%s costs %d GP (main spec)."] = "%s 价格 %d GP（主天赋）。"
+L["[EPGP] %s +%d GP for %s"] = "[EPGP] %s +%d GP：%s"
+L["Other slots cost a share of it; 0 = 100 by default"] = "其他部位按比例计价；0 = 默认 100"

@@ -63,6 +63,7 @@ local SLOT_GP = {
     INVTYPE_THROWN = 0.5, INVTYPE_RELIC = 0.5,
     INVTYPE_WEAPON = 1.5, INVTYPE_WEAPONMAINHAND = 1.5, INVTYPE_WEAPONOFFHAND = 0.5,
 }
+Points.DEFAULT_CHEST_GP = 100      -- EPGP's chest price while the guild sets none (#672): ring 50, 2H 200
 local GP_ILVL_STEP = 26           -- item levels in which an item's GP doubles
 local NIGHT = 43200               -- seconds: two counter entries closer than this are the same raid night
 local COUNTER_MAX = 100           -- the most one entry moves a counter by
@@ -1661,6 +1662,9 @@ function Points:PriceOf(itemLink, system)
     if own then return own end
     local ref = tonumber(c.gpRefIlvl) or 0
     system = system or (GuildOS.GetLootSystem and GuildOS:GetLootSystem())
+    -- EPGP with no price set (Daniel's choice, #672): a chest piece costs DEFAULT_CHEST_GP, the other slots their
+    -- share of it, as the site's EPGP rule means by "the item's price table". A guild's own price comes first.
+    if base <= 0 and system == "epgp" then base = Points.DEFAULT_CHEST_GP end
     if not (system == "epgp" or ref > 0) or base <= 0 or not itemLink then return base end
     local _, _, _, ilvl, _, _, _, _, equipLoc = GuildOS.Compat.GetItemInfo(itemLink)
     local gp = base * (SLOT_GP[equipLoc or ""] or 1)

@@ -450,6 +450,19 @@ do
   check(boss == 100 and byRule == true and P:BaseGP() == 100, "the rule in force: 100 EP per boss, base GP 100")
   check(P:Setting("raidAward") == 0 and P:Setting("onTimeAward") == 0, "what the rule earns nothing for is 0")
   check(P:GetMode() == "epgp", "the points read as EPGP")
+  -- No price set ("GP of a chest piece" 0): EPGP charges 100 for a chest, the other slots their share (Daniel, #672).
+  local wasCost = cfg.itemCost
+  cfg.itemCost, cfg.gpRefIlvl = 0, 0
+  check(P:PriceOf(LINK) == 100, "no price set: a head costs the default 100")
+  local wasInfo = GetItemInfo
+  GetItemInfo = function() return "Bands of the Abyss", LINK, 4, 76, 60, "Armor", "Misc", 1, "INVTYPE_FINGER" end
+  check(P:PriceOf(LINK) == 50, "and a ring half of it")
+  GetItemInfo = wasInfo
+  P:SetItemPrice(16914, 30)
+  check(P:PriceOf(LINK) == 30, "the guild's own price still comes first")
+  P:SetItemPrice(16914, 0)
+  check(P:PriceOf(LINK, "dkp") == 0, "a DKP guild with no price still pays nothing")
+  cfg.itemCost = wasCost
   P:Award(K("Ana"), 0 + 300, "earlier")
   check(P:GP(K("Ana")) == 100 and P:PR(K("Ana")) == 3, "GP counts the rule's base: 300 / 100")
   -- A boss dies with the pool's auto-award off: the rule's figure is given all the same, by the raid leader.

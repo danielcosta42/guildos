@@ -1316,6 +1316,11 @@ function LootMaster:DoNormalAnnounce(itemLink, _lootSlot, itemId, topEntry, prio
     self:ShowRollFrame()
 
     GuildOS:Print(L["Loot announced: "] .. itemLink .. " (" .. duration .. "s)")
+    -- What the item costs in GP, for the loot master (#672): the chat stays the item alone (#638).
+    if GuildOS.Points and GuildOS.Points.GetDB and GuildOS.Points:GetDB() and self:System() == "epgp" then
+        local gp = GuildOS.Points:PriceOf(itemLink, "epgp")
+        if gp and gp > 0 then self:MLNote(format(L["%s costs %d GP (main spec)."], itemLink, gp)) end
+    end
 end
 
 ----------------------------------------------------------------------
@@ -2897,8 +2902,12 @@ function LootMaster:RecordAward(playerName, silent, free, awarded, other, byEven
                     string.format(L["No officer in the raid confirmed charging %s %d points for %s: ask an officer to charge them."],
                         playerName, cost, itemLink))
             end
-            say(self, string.format(L["[DKP] %s charged %d points for %s"],
-                playerName, cost, itemLink), "RAID")
+            if self:System() == "epgp" then
+                say(self, string.format(L["[EPGP] %s +%d GP for %s"], playerName, cost, itemLink), "RAID")
+            else
+                say(self, string.format(L["[DKP] %s charged %d points for %s"],
+                    playerName, cost, itemLink), "RAID")
+            end
             -- Zero-sum (issue #337): what was charged goes back to whoever is in the raid, in equal
             -- shares, the winner's own among them. What each got is kept for an undo.
             if officer and LR:Splits(rule) then

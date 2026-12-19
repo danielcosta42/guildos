@@ -5861,3 +5861,7 @@ L["GuildOS was not listening for guild data on this character. It is now: press 
 L["Officers' Room, Data audit shows what reached this client this session: received, stored and dropped."] = "Комната офицеров, Проверка данных показывает, что пришло в этот клиент за сессию: получено, сохранено и отброшено."
 -- #672: a points figure the site's loot rule sets
 L["Set by the loot rule on guildos.me"] = "Задаётся правилом добычи на guildos.me"
+-- #672: an item's GP price, and the GP charged
+L["%s costs %d GP (main spec)."] = "%s стоит %d GP (основная специализация)."
+L["[EPGP] %s +%d GP for %s"] = "[EPGP] %s +%d GP за %s"
+L["Other slots cost a share of it; 0 = 100 by default"] = "Другие слоты стоят долю этого; 0 = по умолчанию 100"
