@@ -3991,7 +3991,10 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
         pts:SetWidth(POPUP_W - POPUP_PAD * 2)
         pts:SetJustifyH("LEFT")
         f.pointsText = pts
-        y = y + 28
+        -- Many answers, or a long language, wrap the price line: the block grows, never over the buttons (UX #675).
+        local ptsH = pts.GetStringHeight and pts:GetStringHeight() or 0
+        f.pointsH = math.max(28, ptsH + 4)
+        y = y + f.pointsH
     elseif st.points then
         local line = (st.entry or 0) > 0
             and string.format(L["Points: %d. Entering this roll costs %d; whoever loses gets %d back."], st.points, st.entry, st.refund or 0)

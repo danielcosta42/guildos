@@ -1042,6 +1042,14 @@ local function popup()
   local epgpLine = f.pointsText and f.pointsText.text or ""
   check(epgpLine:find("^EP %d+ \194\183 GP %d+ \194\183 PR ") and epgpLine:find("\nThis item: ", 1, false)
     and epgpLine:find("GP", 1, true), "EPGP: EP, GP, PR and the item's price per answer: " .. epgpLine)
+  -- A price line that wraps (4 answers, German): the block grows by it, the buttons move down (UX review of #675).
+  local shortTop, shortH = f.bodyTop, f.pointsH
+  local realH2 = Frame.GetStringHeight
+  Frame.GetStringHeight = function(self) if self == f.pointsText then return 48 end return realH2(self) end
+  LM:ShowRollPopup(LINK1, 30, 28770, ask)
+  check(shortH == 28 and f.pointsH == 52 and f.bodyTop == shortTop + 24,
+    "four lines of price: 52 reserved, the body 24 lower: " .. tostring(f.pointsH) .. " " .. tostring(f.bodyTop - shortTop))
+  Frame.GetStringHeight = realH2
   local prices = LM:GPPrices(LINK1, { v = 1, order = { { k = "response" } },
     responses = { { key = "MS", cost = 1 }, { key = "OS", cost = 0 } }, effects = { { k = "charge", acct = "gp", price = "fixed", value = 80 } } })
   check(#prices == 2 and prices[1].gp == 80 and prices[2].gp == 0, "a fixed price: MS 80, OS nothing")
