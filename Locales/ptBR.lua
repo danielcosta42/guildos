@@ -6044,3 +6044,9 @@ L["The game refused GuildOS's sync channel: your addons together registered the 
 L["The game refused GuildOS's sync channel, so no guild data can arrive. Type /reload; if it says this again, type /guildos errors."] = "O jogo recusou o canal de sincronização do GuildOS, então nenhum dado da guilda pode chegar. Digite /reload; se esta mensagem voltar, digite /guildos errors."
 L["GuildOS was not listening for guild data on this character. It is now: press Sync again."] = "O GuildOS não estava ouvindo os dados da guilda neste personagem. Agora está: clique em Sincronizar de novo."
 L["Officers' Room, Data audit shows what reached this client this session: received, stored and dropped."] = "Sala dos Oficiais, Auditoria de dados mostra o que chegou a este cliente nesta sessão: recebido, guardado e descartado."
+-- #672: a points figure the site's loot rule sets
+L["Set by the loot rule on guildos.me"] = "Definido pela regra de loot no guildos.me"
+-- #672: an item's GP price, and the GP charged
+L["%s costs %d GP (main spec)."] = "%s custa %d GP (spec principal)."
+L["[EPGP] %s +%d GP for %s"] = "[EPGP] %s +%d GP por %s"
+L["Other slots cost a share of it; 0 = 100 by default"] = "Os outros slots custam uma parte disso; 0 = 100 por padrão"

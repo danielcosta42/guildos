@@ -375,7 +375,8 @@ check(LM.rolls[K("Ana")].ep == 300 and LM.rolls[K("Bo")].gp == 400, "epgp: a can
 check(order() == "Ana,Bo", "epgp: 300 / 100 before 500 / 500, whatever the roll: " .. order())
 check(LM.activeLoot.decidedBy == "ratio", "epgp: and the ratio is what decided")
 LM:AwardLoot("Ana")
-check(P:GP(K("Ana")) == 40, "epgp: the winner's GP grows by the item's price on the guild's table")
+check(P:GP(K("Ana")) == 140, "epgp: the winner's GP grows by the item's price on the guild's table, over the rule's base 100")
+check(P:BaseGP() == 100 and GuildOS.db.points.config.baseGP ~= 100, "epgp: the base GP is the rule's, not the pool's (#672)")
 
 -- ranked: the answer, officer priority, the wishlist, whoever waited longer, attendance in steps, the roll.
 plays("ranked")
@@ -694,7 +695,7 @@ check(LM:RegisterRoll("Bo", "MS", 99) == nil and said[#said]:find("EP: 50, 100 n
 LM:RegisterRoll("Ana", "OS", 1)
 LM:EndRolling(true)
 LM:AwardLoot("Ana")
-check(P:GP(K("Ana")) == 25, "a fixed GP price, and off spec for half of it")
+check(P:GP(K("Ana")) - P:BaseGP() == 25, "a fixed GP price, and off spec for half of it")
 
 -- karma, losing all of it.
 plays("karma:all")

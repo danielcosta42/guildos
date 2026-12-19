@@ -5859,3 +5859,9 @@ L["The game refused GuildOS's sync channel: your addons together registered the 
 L["The game refused GuildOS's sync channel, so no guild data can arrive. Type /reload; if it says this again, type /guildos errors."] = "게임이 GuildOS 동기화 채널을 거부해 길드 데이터를 받을 수 없습니다. /reload 를 입력하고, 다시 나오면 /guildos errors 를 입력하세요."
 L["GuildOS was not listening for guild data on this character. It is now: press Sync again."] = "이 캐릭터에서 GuildOS가 길드 데이터를 받고 있지 않았습니다. 이제 받습니다: 동기화를 다시 누르세요."
 L["Officers' Room, Data audit shows what reached this client this session: received, stored and dropped."] = "장교실의 데이터 점검에서 이번 세션에 받은 것, 저장한 것, 버린 것을 볼 수 있습니다."
+-- #672: a points figure the site's loot rule sets
+L["Set by the loot rule on guildos.me"] = "guildos.me의 전리품 규칙이 정함"
+-- #672: an item's GP price, and the GP charged
+L["%s costs %d GP (main spec)."] = "%s: %d GP (주 특성)."
+L["[EPGP] %s +%d GP for %s"] = "[EPGP] %s +%d GP: %s"
+L["Other slots cost a share of it; 0 = 100 by default"] = "다른 부위는 그 일부; 0 = 기본값 100"

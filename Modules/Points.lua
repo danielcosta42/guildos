@@ -63,6 +63,7 @@ local SLOT_GP = {
     INVTYPE_THROWN = 0.5, INVTYPE_RELIC = 0.5,
     INVTYPE_WEAPON = 1.5, INVTYPE_WEAPONMAINHAND = 1.5, INVTYPE_WEAPONOFFHAND = 0.5,
 }
+Points.DEFAULT_CHEST_GP = 100      -- EPGP's chest price while the guild sets none (#672): ring 50, 2H 200
 local GP_ILVL_STEP = 26           -- item levels in which an item's GP doubles
 local NIGHT = 43200               -- seconds: two counter entries closer than this are the same raid night
 local COUNTER_MAX = 100           -- the most one entry moves a counter by
@@ -256,6 +257,67 @@ end
 -- Internal helpers — always use the active pool via GetDB()
 local function cfg()       return Points:Pool().config    end
 local function standings()  return Points:Pool().standings end
+
+----------------------------------------------------------------------
+-- What the loot rule in force says of the points themselves (#672). A rule from guildos.me that declares
+-- the points account ("dkp" or "ep", a balance) says what it earns: so much per boss killed, per raid, on
+-- time... (`earn`, by its `auto`); one that declares "gp" says the GP everyone starts with (`start`, the
+-- base GP). While such a rule is in force its figures are the pool's: the boss award, the raid's end and
+-- the base GP read them, whatever the pool's own settings and switches say, and the Accounts tab shows
+-- them read-only. A figure the rule leaves out (an `auto` it names no earn for) is 0, as the site means.
+-- The ready-made rules the game builds (FromLegacy) declare no such account: the pool's settings stay.
+----------------------------------------------------------------------
+local RULE_EARNS = { bossAward = "boss", raidAward = "raid", onTimeAward = "ontime", lateAward = "late",
+    stayedAward = "stayed", leftEarlyAward = "leftearly" }
+Points.RULE_EARNS = RULE_EARNS
+
+function Points:RuleFigures(rule)
+    if type(rule) ~= "table" or type(rule.accounts) ~= "table" then return nil end
+    local out
+    for _, a in ipairs(rule.accounts) do
+        if type(a) == "table" and a.type == "balance" then
+            if a.key == "dkp" or a.key == "ep" then
+                out = out or {}
+                for key in pairs(RULE_EARNS) do out[key] = out[key] or 0 end
+                for _, e in ipairs(type(a.earn) == "table" and a.earn or {}) do
+                    local v = type(e) == "table" and tonumber(e.value)
+                    for key, auto in pairs(RULE_EARNS) do
+                        if v and v > 0 and e.auto == auto then out[key] = out[key] + math.floor(v) end
+                    end
+                end
+            elseif a.key == "gp" and tonumber(a.start) then
+                out = out or {}
+                out.baseGP = math.max(0, math.floor(a.start))
+            end
+        end
+    end
+    return out
+end
+
+-- The rule's figures over the pool of `coreName` (nil: the pool in scope, else the active core's): the rule in
+-- force when that pool is the raid's, else the core's own rule (LootRule:For).
+function Points:RuleFiguresFor(coreName)
+    local LR = GuildOS.LootRule
+    if not (LR and LR.Active and LR.For) then return nil end
+    local CM = GuildOS.CoreManager
+    local active = CM and CM.GetActiveName and CM:GetActiveName() or ""
+    local core = coreName
+    if core == nil then core = self.scope end
+    if core == nil or core == active or core == ownerOf(active) then return self:RuleFigures(LR:Active()) end
+    return self:RuleFigures(LR:For(core))
+end
+
+-- One of the points' settings as it applies now: the rule's figure while the rule sets it (and true), else the
+-- pool's own.
+function Points:Setting(key, coreName)
+    local f = self:RuleFiguresFor(coreName)
+    if f and f[key] ~= nil then return f[key], true end
+    local pool = coreName == nil and self:Pool() or self:GetDBForCore(coreName)
+    return pool and pool.config and pool.config[key]
+end
+
+-- The base GP everyone's GP starts from.
+function Points:BaseGP(coreName) return tonumber((self:Setting("baseGP", coreName))) or 0 end
 
 -- An entry's own name: the second, sixteen random bits, then who made it (a short hash of the
 -- author's name) and a count that only grows while this client runs. The first two alone, as every
@@ -1449,11 +1511,13 @@ function Points:OnBossKill(encounterName)
         self:EarnCounters("boss", keys)
     end
     -- A pool not set up yet (the module switched off in Settings, so never initialized) awards nothing.
+    -- A rule from the site that says what a boss is worth gives it whatever the pool's switch says (#672).
     local pool = self:Pool()
-    if not (pool and pool.config and pool.config.autoAward) then return end
+    local amount, byRule = self:Setting("bossAward")
+    if not (pool and pool.config and (byRule or pool.config.autoAward)) then return end
     if not GuildOS:IsOfficer() then return end
     if not (UnitIsGroupLeader and UnitIsGroupLeader("player")) then return end
-    local amount = cfg().bossAward or 0
+    amount = tonumber(amount) or 0
     if amount <= 0 then return end
     self:AwardRaidGroup(amount, encounterName or L["Boss kill"])
 end
@@ -1521,8 +1585,11 @@ function Points:OnRaidEnd(session)
     -- Only once an officer has switched them on (`raidEndAwards`, off until then). `onTimeAward` sat in
     -- the settings for years with nothing reading it: a guild that typed a figure there long ago, and
     -- has the boss auto-award on, would have started paying it at every raid's end without being asked.
-    if not (pool and pool.config and pool.config.raidEndAwards == true) then return 0 end
-    local c = pool.config
+    -- A rule from the site that says what the raid earns pays it whatever the switch says (#672).
+    local figures = self:RuleFiguresFor()
+    if figures and figures.bossAward == nil then figures = nil end   -- the rule sets only the base GP
+    if not (pool and pool.config and (figures or pool.config.raidEndAwards == true)) then return 0 end
+    local c = figures or pool.config
     local entries = {}
     -- `tag` is what the award is of: arriving (on time or late) and leaving (to the end or early) are
     -- one award each, whichever of the two a client saw.
@@ -1559,7 +1626,7 @@ end
 
 function Points:GP(key)
     local s = standings()[key]
-    return (s and s.spent or 0) + (tonumber(cfg().baseGP) or 0)
+    return (s and s.spent or 0) + self:BaseGP()
 end
 
 -- How far PR() moves whoever is under the minimum EP: an offset to sort by, never a figure to show.
@@ -1595,6 +1662,9 @@ function Points:PriceOf(itemLink, system)
     if own then return own end
     local ref = tonumber(c.gpRefIlvl) or 0
     system = system or (GuildOS.GetLootSystem and GuildOS:GetLootSystem())
+    -- EPGP with no price set (Daniel's choice, #672): a chest piece costs DEFAULT_CHEST_GP, the other slots their
+    -- share of it, as the site's EPGP rule means by "the item's price table". A guild's own price comes first.
+    if base <= 0 and system == "epgp" then base = Points.DEFAULT_CHEST_GP end
     if not (system == "epgp" or ref > 0) or base <= 0 or not itemLink then return base end
     local _, _, _, ilvl, _, _, _, _, equipLoc = GuildOS.Compat.GetItemInfo(itemLink)
     local gp = base * (SLOT_GP[equipLoc or ""] or 1)

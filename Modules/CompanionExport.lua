@@ -797,7 +797,14 @@ local function pointsPool(core, tag, pool)
         } end
     end
     table.sort(standings, function(a, b) return a.key < b.key end)
-    return { core = core, tag = tag, mode = pool.mode or "dkp", at = math.floor(at), standings = standings }
+    -- The mode in force over the pool (#672): EPGP while the rule in force orders by EP / GP, even with the pool
+    -- saved in DKP (Points:GetMode, #661); the saved one where that cannot be read.
+    local mode = pool.mode or "dkp"
+    if P and P.GetMode then
+        local ok, m = pcall(P.GetMode, P, core)
+        if ok and (m == "dkp" or m == "epgp") and mode ~= "council" then mode = m end
+    end
+    return { core = core, tag = tag, mode = mode, at = math.floor(at), standings = standings }
 end
 
 local function corePools(each)
