@@ -6009,3 +6009,8 @@ L["Set by the loot rule on guildos.me"] = "Impostato dalla regola del bottino su
 L["%s costs %d GP (main spec)."] = "%s costa %d GP (specializzazione principale)."
 L["[EPGP] %s +%d GP for %s"] = "[EPGP] %s +%d GP per %s"
 L["Other slots cost a share of it; 0 = 100 by default"] = "Gli altri slot ne costano una parte; 0 = 100 di default"
+-- #674: the EPGP lines of the roll popup
+L["EP %d · GP %d · PR %s"] = "EP %d · GP %d · PR %s"
+L["%s +%d GP"] = "%s +%d GP"
+L["%s free"] = "%s gratis"
+L["This item: %s"] = "Questo oggetto: %s"

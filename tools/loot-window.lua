@@ -1034,6 +1034,22 @@ local function popup()
   check(f.pointsText and f.pointsText.text == "Points: 18. Entering this roll costs 4; whoever loses gets 2 back.",
     "the balance and the price of entering: " .. tostring(f.pointsText and f.pointsText.text))
   check(f.standing[1] == "Not on your lists" and not shows(f, "You wear"), "nothing worn or listed: it says so, and no empty block")
+  -- On EPGP (#674): EP, GP and priority, and what the item adds to the GP for each answer.
+  P:SetConfigKey("entryCost", 0, "")
+  GuildOS:SetLootSystem("epgp")
+  LM:ShowRollPopup(LINK1, 30, 28770, ask)
+  f = LM.rollPopup
+  local epgpLine = f.pointsText and f.pointsText.text or ""
+  check(epgpLine:find("^EP %d+ \194\183 GP %d+ \194\183 PR ") and epgpLine:find("\nThis item: ", 1, false)
+    and epgpLine:find("GP", 1, true), "EPGP: EP, GP, PR and the item's price per answer: " .. epgpLine)
+  local prices = LM:GPPrices(LINK1, { v = 1, order = { { k = "response" } },
+    responses = { { key = "MS", cost = 1 }, { key = "OS", cost = 0 } }, effects = { { k = "charge", acct = "gp", price = "fixed", value = 80 } } })
+  check(#prices == 2 and prices[1].gp == 80 and prices[2].gp == 0, "a fixed price: MS 80, OS nothing")
+  check(LM:EPGPLines({ ep = 300, gp = 140, pr = 300 / 140, prices = prices }) == "EP 300 \194\183 GP 140 \194\183 PR 2.14\nThis item: MS +80 GP \194\183 OS free",
+    "the two lines read: " .. LM:EPGPLines({ ep = 300, gp = 140, pr = 300 / 140, prices = prices }))
+  check(#LM:GPPrices(LINK1, { v = 1, order = { { k = "response" } }, effects = { { k = "charge", acct = "gp", price = "bid" } } }) == 0,
+    "a price that is a bid is not known before: no line")
+  GuildOS:SetLootSystem("dkp")
   -- A loot master from before: MS, OS and Pass by /roll.
   local rolled
   function RandomRoll(a, b) rolled = a .. "-" .. b end

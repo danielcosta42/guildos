@@ -5865,3 +5865,8 @@ L["Set by the loot rule on guildos.me"] = "由 guildos.me 上的拾取规则设�
 L["%s costs %d GP (main spec)."] = "%s 价格 %d GP（主天赋）。"
 L["[EPGP] %s +%d GP for %s"] = "[EPGP] %s +%d GP：%s"
 L["Other slots cost a share of it; 0 = 100 by default"] = "其他部位按比例计价；0 = 默认 100"
+-- #674: the EPGP lines of the roll popup
+L["EP %d · GP %d · PR %s"] = "EP %d · GP %d · PR %s"
+L["%s +%d GP"] = "%s +%d GP"
+L["%s free"] = "%s 免费"
+L["This item: %s"] = "此物品：%s"

@@ -73,3 +73,15 @@ answers in parts under 255 bytes, the loot master's own popup), `tools/loot-coun
 - `color-not-only`: every row says its answer and why in words; class colour comes with the class icon.
 - `progressive-disclosure`: the list replaces the buttons; *Change answer* brings them back on demand.
 - Addon minimums kept (UX review): font 11+, hit area 24+.
+
+## O preço em GP no popup (#674)
+
+Pedido do Daniel (card, 19/12), depois do #672: sob EPGP o popup do raider dizia só "Points: N.", sem o preço do item.
+
+- Sob uma regra EPGP (`LootRule:SystemOf` = epgp), a linha de pontos vira duas, no mesmo lugar e tamanho (10, textSoft):
+  `EP 300 · GP 140 · PR 2.14` e `This item: MS +75 GP · OS free`.
+- `LootMaster:GPPrices(link, rule)`: o preço da regra (tabela = `Points:PriceOf` com o padrão do #672, ou fixo) vezes o
+  `cost` de cada resposta. Preço por lance ou fração não é conhecido antes: sem a segunda linha.
+- `LootMaster:EPGPLines(e)` monta o texto. Altura reservada igual à de antes (28): nada abaixo se move.
+- Mock antes/depois, claro e escuro: /mnt/project-files/ux/popup-gp-674/antes-depois.png.
+- Testes: tools/loot-window.lua (bloco #674), tools/locales.lua, tools/lite-locales.lua.
