@@ -430,6 +430,47 @@ P:Charge(K("Bo"), 25, "undo the test award")
 GuildOS.db.settings.lootSystem = "dkp"
 check(P:GetMode() == "dkp", "back on DKP, DKP again")
 
+-- ── The site's EPGP rule sets the points' figures (#672) ──────────────
+-- Immortal Outlaws (Discord): the site rule says 100 EP per boss and a base GP of 100, the pool's own
+-- settings said 25 and 0, with the auto-award off. The rule in force wins, read-only in the game.
+do
+  GuildOS.db.points.standings = {}
+  cfg.bossAward, cfg.baseGP, cfg.autoAward, cfg.raidEndAwards = 25, 0, false, false
+  local site = { v = 1, model = "epgp", time = 30,
+    responses = { { key = "MS", ask = "roll", plus = true, cost = 1 }, { key = "OS", ask = "roll", plus = false, cost = 0 } },
+    order = { { k = "response" }, { k = "ratio", num = "ep", den = "gp" }, { k = "roll" } },
+    effects = { { k = "charge", acct = "gp", price = "table" } },
+    accounts = { { key = "ep", type = "balance", name = "EP", start = 0, earn = { { key = "boss", auto = "boss", value = 100 } } },
+      { key = "gp", type = "balance", name = "GP", start = 100, floor = 100 } } }
+  check(LR:Validate(site), "the site's EPGP rule reads whole")
+  check(P:Setting("bossAward") == 25 and P:BaseGP() == 0, "with no such rule in force, the pool's own figures")
+  local wasSite = LR.SiteGuild
+  LR.SiteGuild = function() return site end   -- the guild's rule as guildos.me sends it (GOSGILD1, #613)
+  local boss, byRule = P:Setting("bossAward")
+  check(boss == 100 and byRule == true and P:BaseGP() == 100, "the rule in force: 100 EP per boss, base GP 100")
+  check(P:Setting("raidAward") == 0 and P:Setting("onTimeAward") == 0, "what the rule earns nothing for is 0")
+  check(P:GetMode() == "epgp", "the points read as EPGP")
+  P:Award(K("Ana"), 0 + 300, "earlier")
+  check(P:GP(K("Ana")) == 100 and P:PR(K("Ana")) == 3, "GP counts the rule's base: 300 / 100")
+  -- A boss dies with the pool's auto-award off: the rule's figure is given all the same, by the raid leader.
+  local units = { raid1 = "Lead", raid2 = "Ana" }
+  local wasNum, wasExists, wasLeader, wasWhole = GetNumGroupMembers, UnitExists, UnitIsGroupLeader, GuildOS.Compat.UnitWholeName
+  GetNumGroupMembers = function() return 2 end
+  UnitExists = function(u) return units[u] ~= nil end
+  UnitIsGroupLeader = function() return true end
+  GuildOS.Compat.UnitWholeName = function(u) return units[u], "Realm", "MAGE" end
+  P:OnBossKill("Rage Winterchill")
+  check(P:EP(K("Ana")) == 400, "a boss kill gives the rule's 100 EP, though the pool's auto-award is off")
+  -- The raid's end: the rule names no earn for it, so nothing is paid, though the rule now owns those figures.
+  local session = { startTime = NOW - 3600, endTime = NOW, instanceID = 534, leader = K("Lead"),
+    snapshots = { { members = { [K("Ana")] = true } }, { members = { [K("Ana")] = true } } } }
+  check(P:OnRaidEnd(session) == 0, "the raid's end pays what the rule says: nothing here")
+  LR.SiteGuild = wasSite
+  check(P:Setting("bossAward") == 25 and P:BaseGP() == 0, "the rule gone, the pool's own figures again")
+  GetNumGroupMembers, UnitExists, UnitIsGroupLeader, GuildOS.Compat.UnitWholeName = wasNum, wasExists, wasLeader, wasWhole
+  GuildOS.db.points.standings = {}
+end
+
 -- ── EP for bank donations (Snuchyboochy) ────────────────────────────
 do
   GuildOS:SetLootSystem("dkp")

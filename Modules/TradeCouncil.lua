@@ -241,7 +241,7 @@ function TradeCouncil:Ranked(o)
         local row = rows[#rows]
         row.att = self:Context(key).att   -- for the rule's attendance filter (L8)
         if row.pr then
-            row.gpBase = tonumber(P:GetDB().config and P:GetDB().config.baseGP) or 0
+            row.gpBase = P.BaseGP and P:BaseGP() or (tonumber(P:GetDB().config and P:GetDB().config.baseGP) or 0)
             row.ep, row.gp = P:EP(key), P:GP(key) - row.gpBase
         end
     end

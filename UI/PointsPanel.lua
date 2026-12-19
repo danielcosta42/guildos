@@ -225,7 +225,7 @@ function GuildOS:BuildLootAccounts(panel)
         raidBtn:SetPoint("LEFT", 0, 0)
         raidBtn:SetScript("OnClick", function()
             if not scopeHolds() then panel.Refresh(); return end   -- nothing given on a core that is gone
-            local amt = inScope(function() return P:Pool().config.bossAward or 0 end)
+            local amt = tonumber((P:Setting("bossAward", scope))) or 0   -- the site rule's figure while it sets one (#672)
             local n = inScope(P.AwardRaidGroup, P, amt, L["Manual raid award"])
             if n and n > 0 then status:SetText(string.format(L["Awarded %d points to %d raiders."], amt, n)) end
         end)
@@ -431,8 +431,9 @@ function GuildOS:BuildLootAccounts(panel)
         local mode = inScope(P.GetMode, P)
         local cfg = inScope(function() return P:Pool().config end) or {}
         local MODE_NAME = { dkp = "DKP", epgp = "EPGP", council = L["Loot Council"] }
+        local bossAward, byRule = P:Setting("bossAward", scope)
         summary:SetText(string.format(L["%s · Boss award: %d · Decay: %d%% · Auto-award: %s"], MODE_NAME[mode] or tostring(mode),
-            cfg.bossAward or 0, cfg.decayPct or 0, cfg.autoAward and L["on"] or L["off"]))
+            tonumber(bossAward) or 0, cfg.decayPct or 0, (byRule or cfg.autoAward) and L["on"] or L["off"]))
 
         if settingsOpen then
             standScroll:Hide(); standHead:Hide(); empty:Hide()
@@ -611,8 +612,10 @@ function GuildOS:BuildLootAccounts(panel)
                     for _, sync in ipairs(setSyncs) do GuildOS:SafeCall(sync, inScope(function() return P:Pool().config end) or {}) end
                 end, { state = true })
                 local h
-                if f.hint then
-                    h = UI:CreateText(content, f.hint, 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
+                -- A figure the site's loot rule sets while it is in force (#672): shown, never typed here.
+                local ruled = key == "baseGP" or (P.RULE_EARNS and P.RULE_EARNS[key] ~= nil)
+                if f.hint or ruled then
+                    h = UI:CreateText(content, f.hint or "", 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
                     h:SetPoint("LEFT", box.saveButton, "RIGHT", 8, 0)
                     h:SetPoint("RIGHT", content, "RIGHT", -4, 0)
                     h:SetJustifyH("LEFT")
@@ -636,6 +639,22 @@ function GuildOS:BuildLootAccounts(panel)
                     end
                     gate(cfg)
                     setSyncs[#setSyncs + 1] = gate
+                end
+                if ruled then
+                    local onHint = f.hint or ""
+                    local function ruleGate(c)
+                        local v, set = P:Setting(key, scope)
+                        if set then
+                            box:ClearFocus(); box:Disable(); box:SetText(tostring(tonumber(v) or 0))
+                            box.pointsRuled = true
+                            if h then h:SetText(L["Set by the loot rule on guildos.me"]) end
+                        elseif box.pointsRuled then
+                            box.pointsRuled = nil; box:Enable(); box:SetText(tostring(c[key] or 0))
+                            if h then h:SetText(onHint) end
+                        end
+                    end
+                    ruleGate(cfg)
+                    setSyncs[#setSyncs + 1] = ruleGate
                 end
                 y = y + 28
             end

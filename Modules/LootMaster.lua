@@ -1829,7 +1829,7 @@ function LootMaster:RegisterRollNow(name, rollType, roll, extra)
     local ep, gp, gpBase, pr = 0, 0, 0, 0
     ctx.dkp = pointsReady and P:Get(pKey) or 0
     if pointsReady then
-        gpBase = tonumber(pointsReady.config and pointsReady.config.baseGP) or 0
+        gpBase = P.BaseGP and P:BaseGP() or (tonumber(pointsReady.config and pointsReady.config.baseGP) or 0)
         ep, gp, pr = P:EP(pKey), P:GP(pKey) - gpBase, P:PR(pKey)
     end
 

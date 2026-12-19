@@ -6003,3 +6003,5 @@ L["The game refused GuildOS's sync channel: your addons together registered the 
 L["The game refused GuildOS's sync channel, so no guild data can arrive. Type /reload; if it says this again, type /guildos errors."] = "Il gioco ha rifiutato il canale di sincronizzazione di GuildOS, quindi nessun dato della gilda può arrivare. Digita /reload; se riappare, digita /guildos errors."
 L["GuildOS was not listening for guild data on this character. It is now: press Sync again."] = "GuildOS non ascoltava i dati della gilda su questo personaggio. Ora sì: premi di nuovo Sincronizza."
 L["Officers' Room, Data audit shows what reached this client this session: received, stored and dropped."] = "Sala degli ufficiali, Verifica dati mostra cosa è arrivato a questo client in questa sessione: ricevuto, salvato e scartato."
+-- #672: a points figure the site's loot rule sets
+L["Set by the loot rule on guildos.me"] = "Impostato dalla regola del bottino su guildos.me"

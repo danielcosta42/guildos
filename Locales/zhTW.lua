@@ -5859,3 +5859,5 @@ L["The game refused GuildOS's sync channel: your addons together registered the 
 L["The game refused GuildOS's sync channel, so no guild data can arrive. Type /reload; if it says this again, type /guildos errors."] = "遊戲拒絕了 GuildOS 的同步頻道，因此無法收到公會資料。請輸入 /reload；如果再次出現，請輸入 /guildos errors。"
 L["GuildOS was not listening for guild data on this character. It is now: press Sync again."] = "GuildOS 之前沒有在這個角色上接收公會資料。現在已開啟：請再點一次同步。"
 L["Officers' Room, Data audit shows what reached this client this session: received, stored and dropped."] = "軍官室的資料審查會顯示本次工作階段收到、儲存與丟棄的內容。"
+-- #672: a points figure the site's loot rule sets
+L["Set by the loot rule on guildos.me"] = "由 guildos.me 上的拾取規則設定"
