@@ -5907,3 +5907,6 @@ L["Nobody wants anything you carry right now."] = "지금은 당신이 가진 �
 L["Nobody wants anything yet. Post an item above: the whole guild sees it."] = "아직 아무도 구하는 것이 없습니다. 위에 아이템을 올리면 길드 전체가 봅니다."
 L["Ask your guildmates for an item"] = "길드원에게 아이템 요청하기"
 L["Guildmates"] = "길드원"
+L["Cancel your want for %s? Guildmates already sent part of it."] = "%s 구함 요청을 취소할까요? 길드원이 이미 일부를 보냈습니다."
+L["Cancel want"] = "요청 취소"
+L["Keep it"] = "유지"

@@ -6027,3 +6027,6 @@ L["Nobody wants anything you carry right now."] = "Gerade sucht niemand etwas, d
 L["Nobody wants anything yet. Post an item above: the whole guild sees it."] = "Noch sucht niemand etwas. Trage oben einen Gegenstand ein: die ganze Gilde sieht ihn."
 L["Ask your guildmates for an item"] = "Bitte deine Gildenmitglieder um einen Gegenstand"
 L["Guildmates"] = "Gildenmitglieder"
+L["Cancel your want for %s? Guildmates already sent part of it."] = "Dein Gesuch für %s zurückziehen? Gildenmitglieder haben schon einen Teil geschickt."
+L["Cancel want"] = "Gesuch zurückziehen"
+L["Keep it"] = "Behalten"

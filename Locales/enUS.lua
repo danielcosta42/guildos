@@ -3686,3 +3686,6 @@ L["Nobody wants anything you carry right now."] = "Nobody wants anything you car
 L["Nobody wants anything yet. Post an item above: the whole guild sees it."] = "Nobody wants anything yet. Post an item above: the whole guild sees it."
 L["Ask your guildmates for an item"] = "Ask your guildmates for an item"
 L["Guildmates"] = "Guildmates"
+L["Cancel your want for %s? Guildmates already sent part of it."] = "Cancel your want for %s? Guildmates already sent part of it."
+L["Cancel want"] = "Cancel want"
+L["Keep it"] = "Keep it"

@@ -5907,3 +5907,6 @@ L["Nobody wants anything you carry right now."] = "目前没人求购你身上�
 L["Nobody wants anything yet. Post an item above: the whole guild sees it."] = "还没人求购。在上方发布物品：全公会都能看到。"
 L["Ask your guildmates for an item"] = "向会友求购物品"
 L["Guildmates"] = "会友"
+L["Cancel your want for %s? Guildmates already sent part of it."] = "取消你对 %s 的求购？会友已经寄来了一部分。"
+L["Cancel want"] = "取消求购"
+L["Keep it"] = "保留"

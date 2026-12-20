@@ -12,6 +12,18 @@ local L  = GuildOS.L
 local SP = UI.SP
 local Forms = GuildOS.Forms
 
+-- Cancelling a want that already got items, or has some on the way, asks first.
+GuildOS.Dialogs = GuildOS.Dialogs or {}
+GuildOS.Dialogs["GUILDOS_WANTED_CANCEL"] = {
+    text = L["Cancel your want for %s? Guildmates already sent part of it."],
+    button1 = L["Cancel want"], button2 = L["Keep it"], danger = true,
+    OnAccept = function(self, data)
+        local id = data or (self and self.data)
+        if id and GuildOS.Wanted then GuildOS.Wanted:Cancel(id) end
+    end,
+    timeout = 0, whileDead = true, hideOnEscape = true, showAlert = true, preferredIndex = 3,
+}
+
 local VIEWS = { { key = "all", label = "All" }, { key = "mine", label = "Mine" }, { key = "have", label = "I have it" } }
 
 function GuildOS:CreateWantedPanel(container, _win)
@@ -27,25 +39,13 @@ function GuildOS:CreateWantedPanel(container, _win)
         return container
     end
 
-    -- The numbers, and the views as pills at the right.
+    -- The numbers.
     local top = K.kpiRow(card, { gap = SP.FIELD_GAP })
     local openChip = UI:CreateMetricChip(top, "—", L["Open wants"])
     local canChip = UI:CreateMetricChip(top, "—", L["You can help"])
     top.chips = { openChip, canChip }
-    local pills = {}
+    top.buttons = {}
     local draw
-    for _, v in ipairs(VIEWS) do
-        local p = Forms:Pill(top, L[v.label], v.key == st.view)
-        p:SetHeight(SP.FIELD)
-        p:SetScript("OnClick", function()
-            st.view = v.key
-            for _, q in ipairs(pills) do Forms:SetOn(q, q.key == st.view) end
-            draw()
-        end)
-        p.key = v.key
-        pills[#pills + 1] = p
-    end
-    top.buttons = pills
 
     -- Post a want: the item (it grows), how many, a note, and the button.
     local form = K.formRow(card, { gap = SP.SECTION })
@@ -73,6 +73,20 @@ function GuildOS:CreateWantedPanel(container, _win)
     local filterRow = K.formRow(card, { gap = SP.SECTION })
     local search = filterRow:Field(L["Filter"], UI:CreateInput(filterRow, 260, SP.FIELD, { placeholder = L["A player or an item"], max = 60 }),
         { grow = 1, min = 160 })
+    -- The views as pills beside it (UX review of #679): every filter on one line.
+    local pills = {}
+    for _, v in ipairs(VIEWS) do
+        local p = Forms:Pill(filterRow, L[v.label], v.key == st.view)
+        p:SetHeight(SP.FIELD)
+        p.key = v.key
+        p:SetScript("OnClick", function()
+            st.view = v.key
+            for _, q in ipairs(pills) do Forms:SetOn(q, q.key == st.view) end
+            draw()
+        end)
+        pills[#pills + 1] = p
+    end
+    filterRow.buttons = pills
     search:HookScript("OnTextChanged", function(self)
         st.text = self:GetText() or ""
         if draw then draw() end
@@ -105,7 +119,12 @@ function GuildOS:CreateWantedPanel(container, _win)
             local w = row.data
             if not w then return end
             if w.who == W:MyKey() then
-                W:Cancel(w.id)
+                if (w.got or 0) > 0 or W.OnTheWay(w) > 0 then
+                    local dlg = GuildOS:ShowDialog("GUILDOS_WANTED_CANCEL", W.ItemText(w.item), nil, w.id)
+                    if dlg then dlg.data = w.id end
+                else
+                    W:Cancel(w.id)
+                end
                 return
             end
             local how, n = W:Send(w.id)

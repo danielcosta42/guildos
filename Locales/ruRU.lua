@@ -5907,3 +5907,6 @@ L["Nobody wants anything you carry right now."] = "Сейчас никто не 
 L["Nobody wants anything yet. Post an item above: the whole guild sees it."] = "Пока никто ничего не ищет. Опубликуйте предмет выше: его увидит вся гильдия."
 L["Ask your guildmates for an item"] = "Попросить предмет у согильдийцев"
 L["Guildmates"] = "Согильдийцы"
+L["Cancel your want for %s? Guildmates already sent part of it."] = "Отменить ваш запрос на %s? Согильдийцы уже прислали часть."
+L["Cancel want"] = "Отменить запрос"
+L["Keep it"] = "Оставить"
