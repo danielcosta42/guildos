@@ -49,6 +49,17 @@ away; a nickname per member. ADR-0044.
 7. **Chat Tweaks:** "Nickname (officers)", and "Also in whispers from guild members", "Also in party and raid
    chat" (off by default): the same prefix on a guild member's lines there.
 
+8. **A lista segura na tela de Inatividade (#682).** Membros › Inatividade, onde o oficial faz o purge:
+   - a segunda linha de cada membro mostra, depois do alt visto por último, a nota pública e a de oficial (esta só
+     com `CanViewOfficerNote`; uma nota que o cliente não lê, Secret Value no Forever, não aparece);
+   - quem está na lista segura diz isso em palavras, em verde: "Seguro até 30/11", "Seguro" ou "Seguro (tag na
+     nota)", e não tem botão Remover (as ações em massa já o pulariam);
+   - **Manter** (só oficiais) abre um menu: seguro por 7, 14 ou 30 dias, para sempre, e "Tirar da lista segura"
+     para uma marca feita à mão. É a mesma marca sincronizada da lista segura (`MemberMarks:SetSafe`). Quem é seguro
+     só pela tag na nota não tem o que tirar ali: a nota é dos oficiais;
+   - "Esconder a lista segura" (setting `inactiveHideSafe`, ligado por padrão): a lista mostra só quem pode sair, e
+     o resumo diz quantos seguros ficaram escondidos.
+
 ## Out of scope
 
 Hardcore; GRM's other date formats (month names); a note custom to GuildOS; syncing an imported day to the other

@@ -510,7 +510,7 @@ O.TRACKS = {
                 body = L["Bans follow alts and warn you on whisper, group or invite. The audit log keeps every change, backfilled from the game."] },
             step{ id = "motd", ch = "mod", room = "officers", entry = "motd", anchor = { "side.motd" },
                 title = L["The guild's word"],
-                body = L["MOTD and info, and the Alliance with another guild: shared chat, bans and groups."] },
+                body = L["MOTD and info. The Alliance, up to 16 guilds with chat, raids and bans in common, lives in Hall › Alliance."] },
             step{ id = "raidtools", ch = "rlb", room = "raids", entry = "raidtools", anchor = { "entry.raids.raidtools" },
                 title = L["Raid Tools"],
                 body = L["For raid leaders: invite the site's list, announce in /raid, fight assignments, a small combat HUD you can hide."] },
