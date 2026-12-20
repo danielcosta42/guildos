@@ -79,7 +79,10 @@ local FMT = "GOSCOMP1"
 -- `loot`: the ids of what the boss's loot window held at that kill (Uncommon and up, awarded or not; the site's #1081,
 -- WoW: Forever's loot table from GuildOS users' drops). Items only, never who looted; absent when no loot window of
 -- that kill was read, so a reader from before never looks at it.
-local PAYLOAD_VERSION = 17
+-- 18 adds the transmog to a gear entry: `appearance`, the source id the slot shows instead of the item's own look,
+-- or `hidden` (issue #201, the site's #227). Both absent with no transmog, on TBC Anniversary and from a member whose
+-- addon predates it.
+local PAYLOAD_VERSION = 18
 
 ----------------------------------------------------------------------
 -- JSON encoding
@@ -279,6 +282,13 @@ local function gearFor(data)
                     if id and id > 0 then gems[#gems + 1] = id end
                 end
                 if #gems > 0 then entry.gems = gems end
+            end
+            -- What the slot shows, when it is not the item (issue #201): the site draws this one.
+            local transmog = item.transmog
+            if transmog == true then
+                entry.hidden = true
+            elseif tonumber(transmog) and tonumber(transmog) > 0 then
+                entry.appearance = tonumber(transmog)
             end
             out[#out + 1] = entry
         end

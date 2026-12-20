@@ -360,12 +360,12 @@ GuildOS.JoinRequests = { ForExport = function() error("boom") end }
 GuildOS.RecordError = function() end
 local survived = GuildOS.Companion:BuildPayload()
 GuildOS.RecordError = nil
-assert(survived.joinRequests == nil and survived.members and survived.v == 17, "a failing joinRequests is left out and the rest goes")
+assert(survived.joinRequests == nil and survived.members and survived.v == 18, "a failing joinRequests is left out and the rest goes")
 GuildOS.JoinRequests = nil
 
 -- v14 (issue #251, the site's #392): a linked alt carries `main`, its main's key exactly as altLinks holds it, the
 -- same form as its own `key`. A main and anybody nobody linked carry no `main` key at all: not false, not "".
-assert(anniversary.v == 17, "the payload is v17")
+assert(anniversary.v == 18, "the payload is v18")
 
 -- v16 (issue #313, the site's #495): the guild's officer threshold rides the export with the officers' stamp,
 -- and only once somebody in the guild chose it. Without the stamp the client holds its own default, and
@@ -502,6 +502,25 @@ GetGuildRosterShowOffline = nil
 assert(anniversary.region == nil and anniversary.sessions[1].difficulty == nil and anniversary.realm == "Firemaw",
   "Anniversary sends no region and no difficulty, and its realm is the client's")
 
+assert(anniversary.v == 18, "the payload is v18")
+-- v18 (issue #201): what a slot shows when it is not the item, a source id or hidden; nothing otherwise.
+local keptGear = GuildOS.db.members["Chehul-Firemaw"].gear
+GuildOS.db.members["Chehul-Firemaw"].gear = {
+  [1] = { id = 28224, name = "Helm", transmog = 7000 },
+  [5] = { id = 28204, name = "Tunic" },
+  [15] = { id = 28249, name = "Cloak", transmog = true },
+}
+for _, m in ipairs(GuildOS.Companion:BuildPayload().members) do
+  if m.key == "Chehul-Firemaw" then
+    local by = {}
+    for _, g in ipairs(m.gear) do by[g.slot] = g end
+    assert(by[1].appearance == 7000 and by[1].hidden == nil, "a transmogged slot sends its appearance")
+    assert(by[15].hidden == true and by[15].appearance == nil, "a hidden slot says hidden")
+    assert(by[5].appearance == nil and by[5].hidden == nil, "a slot showing its item sends neither")
+  end
+end
+GuildOS.db.members["Chehul-Firemaw"].gear = keptGear
+
 for _, m in ipairs(anniversary.members) do
   if m.key == "Chehul-Firemaw" then
     assert(#m.professions == 2 and m.professions[1].name == "Leatherworking" and m.professions[2].name == "Skinning",
@@ -549,7 +568,7 @@ do
   assert(#files == 1 and files[1] == GuildOSDB.__companion, "switch off: one string, in __companion: " .. #files)
   assert(files[1] == files[1]:match("^GOSCOMP1:[a-zA-Z0-9()]+$"), "the app's regex lifts the whole string")
   local pack, json = opened(files[1])
-  assert(pack.self == true and pack.fmt == "GOSCOMP1" and pack.v == 17 and pack.count == 1, "it says it is the pack")
+  assert(pack.self == true and pack.fmt == "GOSCOMP1" and pack.v == 18 and pack.count == 1, "it says it is the pack")
   assert(pack.guildKey == "Raid Guild-Firemaw" and pack.guildName == "Raid Guild" and pack.realm == "Firemaw"
     and pack.game == "ANNIVERSARY", "it names the guild and the game, as the site's upload picks by them")
   assert(pack.exportedBy == PLAYER and pack.exportedAt == NOW and pack.addonVersion == GuildOS.VERSION, "and who, when, which addon")
@@ -883,7 +902,7 @@ do
   end
   local payload = GuildOS.Companion:BuildPayload()
   local why = payload.loot[1].why
-  assert(payload.v == 17, "additive: the payload's version does not move")
+  assert(payload.v == 18, "additive: the payload's version does not move")
   assert(GuildOS.Companion.EncodeJson(why) == '{"candidates":[{"answer":"MS","bid":0,"name":"Chehul","roll":41,'
     .. '"values":{"account:plus1":0,"attendance":96,"softres":1}},{"answer":"MS","bid":0,"name":"Rias","roll":12},'
     .. '{"answer":"OS","asked":"MS","bid":0,"name":"Kawa","roll":7}],'
@@ -939,7 +958,7 @@ do
     .. '"stay":false},{"at":0,"class":"WARRIOR","name":"Yan","role":"rdps","stay":true}],"guests":["Pugzão","Yan"],"importedAt":1754390000,"members":3,'
     .. '"name":"Núcleo Alfa","size":20,"tag":"nucleo-alfa"},{"fromDiscord":0,"guests":[],"importedAt":0,"members":1,'
     .. '"name":"So no jogo","size":10,"tag":""}],"linkedAt":1754390000}', "the receipt's documented shape: " .. json)
-  assert(payload.v == 17, "additive: the payload's version does not move")
+  assert(payload.v == 18, "additive: the payload's version does not move")
   -- A reader from before never looks at it: without it the payload is the one it always got.
   local withJson = GuildOS.Companion.EncodeJson(payload)
   payload.coreReceipt = nil
