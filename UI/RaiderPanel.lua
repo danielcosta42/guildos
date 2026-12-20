@@ -29,6 +29,7 @@ local ROW_H = 34
 -- GAP short of the right edge.
 local GAP = UI.GAP
 local HEAD_H = 22   -- the table's header row (UI:CreateTableHeader)
+local GROUP_H = 28  -- a role group's title (#684)
 
 -- A button's label in a status colour that survives the hover: the resting colour, repainted.
 local function statusLabel(btn, col)
@@ -110,6 +111,8 @@ local CARD_TOP = type(UI.CARD_TOP) == "number" and UI.CARD_TOP or 36
 -- The paper's shades of a gear state, and a class's colour as the paper prints it (the mockup's .card .c-*).
 local PAPER_GEAR = { ready = GuildOS:PaperInk("2f6e33", C.ok), gearing = GuildOS:PaperInk("a0560f", C.warn),
     missing = GuildOS:PaperInk("8f1b0b", C.danger) }
+local SOFT_HEX = string.format("%02x%02x%02x", math.floor(C.paperSoft.r * 255), math.floor(C.paperSoft.g * 255),
+    math.floor(C.paperSoft.b * 255))   -- a level under the cap, beside the name (#684)
 local function paperClass(class)
     return GuildOS.UI:InkFor("paper", "class", class)   -- the paper's class inks (UI/Helpers.lua, #449)
 end
@@ -182,6 +185,27 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
         GuildOS.Compat.ShowMenu("GuildOSRaiderRankMenu", self, rankMenu)
     end)
 
+    -- The levels in the pool and the role groups (#684): every member's own view, placed in Refresh beside the ranks.
+    local spanBtn = UI:SetButtonVariant(UI:CreateButton(card, L["Level: %s"], 110, 22), "ghost")
+    f.spanBtn = spanBtn
+    local function spanMenu(add)
+        add({ text = L["Levels in the list"], title = true })
+        local cap = GuildOS.Client.maxLevel or 0
+        for _, span in ipairs(RR().SPANS) do
+            local sp = span
+            add({ text = span == 0 and string.format(L["Level %d only"], cap) or RR().SpanText(cap, span),
+                  checked = function() return RR():Span() == sp end,
+                  func = function() RR():SetSpan(sp) end })
+        end
+    end
+    f.spanMenu = spanMenu
+    spanBtn:SetScript("OnClick", function(self)
+        GuildOS.Compat.ShowMenu("GuildOSRaiderSpanMenu", self, spanMenu)
+    end)
+    local groupBtn = UI:SetButtonVariant(UI:CreateButton(card, L["Group by role"], 110, 22), "ghost")
+    f.groupBtn = groupBtn
+    groupBtn:SetScript("OnClick", function() RR():SetGroupByRole(not RR():GroupByRole()) end)
+
     -- The table's header row: the shared one, the paper's red Cinzel and a 1px rule under it (#371).
     local header = UI:CreateTableHeader(card, HEAD_H)
     header:SetPoint("TOPLEFT", PAD, -CARD_TOP + 2)
@@ -209,6 +233,30 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
     scroll:SetPoint("BOTTOMRIGHT", 0, 0)
     UI:BindScrollChildWidth(scroll, child)
     f.child = child
+
+    -- A role group's title (#684): "Healers · 2", the count in the danger ink at 0 (the gap the leads look for).
+    f.heads = {}
+    local GROUP_TITLE = { TANK = L["Tanks"], HEALER = L["Healers"], DPS = L["DPS"], NONE = L["No role yet"] }
+    local function headRow(i)
+        local h = f.heads[i]
+        if h then return h end
+        h = CreateFrame("Frame", nil, child)
+        h:SetHeight(GROUP_H)
+        h.fs = UI:CreateText(h, "", 12, C.paperTitle.r, C.paperTitle.g, C.paperTitle.b)
+        GuildOS:ApplyFont(h.fs, 12, "button")
+        h.fs:SetPoint("BOTTOMLEFT", NAME_X, 5)
+        h.count = UI:CreateText(h, "", 12, C.paperSoft.r, C.paperSoft.g, C.paperSoft.b)
+        GuildOS:ApplyFont(h.count, 12, "tableNum")
+        h.count:SetPoint("LEFT", h.fs, "RIGHT", 6, 0)
+        local rule = h:CreateTexture(nil, "BACKGROUND")
+        rule:SetTexture(WHITE)
+        rule:SetHeight(1)
+        rule:SetPoint("BOTTOMLEFT"); rule:SetPoint("BOTTOMRIGHT")
+        rule:SetVertexColor(C.paperTitle.r, C.paperTitle.g, C.paperTitle.b, 0.5)
+        f.heads[i] = h
+        return h
+    end
+    f.GROUP_TITLE = GROUP_TITLE
 
     -- Row pool (reused across refreshes so editing doesn't leak frames).
     f.rows = {}
@@ -261,8 +309,8 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
         local isOfficer = GuildOS:IsOfficer()
         local child2 = f.child
 
-        -- Gather the guild's members at the level cap (offline included; issue #53), of the ranks that count
-        -- as raiders (an officer's filter: social ranks are not raiders by their level alone).
+        -- Gather the guild's members at the level cap, or within the span picked (#684; offline included, issue #53),
+        -- of the ranks that count as raiders (an officer's filter: social ranks are not raiders by their level alone).
         local list = {}
         local n = GetNumGuildMembers() or 0
         for i = 1, n do
@@ -270,22 +318,41 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
             if name and RR():InPool(level, rankName) then
                 local short = name:match("^([^-]+)") or name
                 local realm = name:match("-(.+)$") or GetRealmName()
-                list[#list + 1] = { name = short, key = GuildOS:GetPlayerKey(short, realm), class = classFile, online = online }
+                list[#list + 1] = { name = short, key = GuildOS:GetPlayerKey(short, realm), class = classFile, online = online,
+                    level = tonumber(level) or 0 }
             end
         end
         table.sort(list, function(a, b) return a.name:lower() < b.name:lower() end)
 
-        -- Aggregate counts for the KPI band (accumulated in the row loop).
+        -- Aggregate counts for the KPI band (accumulated in the row loop, once a member: grouped, one may show twice).
         local online, rT, rH, rD, gReady = 0, 0, 0, 0, 0
+        local cap = GuildOS.Client.maxLevel or 0
+        local grouped = RR():GroupByRole() and #list > 0   -- an empty pool: the empty line, no titles
+        local items = grouped and RR().Grouped(list, function(m) return RR():EffectiveRoles(m.key) end) or list
+        local counted, y, nRows, nHeads = {}, 0, 0, 0
 
-        for idx, m in ipairs(list) do
-            local row = f.rows[idx]
-            if not row then row = buildRow(); f.rows[idx] = row end
+        for _, m in ipairs(items) do
+          if m.role then
+            nHeads = nHeads + 1
+            local h = headRow(nHeads)
+            h:ClearAllPoints()
+            h:SetPoint("TOPLEFT", 0, -y); h:SetPoint("TOPRIGHT", 0, -y)
+            h.fs:SetText(f.GROUP_TITLE[m.role] or m.role)
+            h.count:SetText(tostring(m.count))
+            local ink = (m.count == 0 and m.role ~= "NONE") and PAPER_GEAR.missing or C.paperSoft
+            h.count:SetTextColor(ink.r, ink.g, ink.b)
+            h:Show()
+            y = y + GROUP_H
+          else
+            nRows = nRows + 1
+            local row = f.rows[nRows]
+            if not row then row = buildRow(); f.rows[nRows] = row end
             -- Hung by both top corners: a width read at refresh time is 0 on a hidden tab (#371).
             row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", 0, -(idx - 1) * ROW_H)
-            row:SetPoint("TOPRIGHT", 0, -(idx - 1) * ROW_H)
+            row:SetPoint("TOPLEFT", 0, -y)
+            row:SetPoint("TOPRIGHT", 0, -y)
             row:Show()
+            y = y + ROW_H
 
             local rec = RR():Get(m.key) or {}
             local mem = GuildOS.db.members and GuildOS.db.members[m.key]
@@ -293,15 +360,19 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
             -- Tally for the KPI band. Roles are effective (officer override or
             -- the player's own self-declared roles).
             local eff = RR():EffectiveRoles(m.key)
-            if m.online then online = online + 1 end
-            if eff.TANK   then rT = rT + 1 end
-            if eff.HEALER then rH = rH + 1 end
-            if eff.DPS    then rD = rD + 1 end
-            if (rec.gear or "") == "ready" then gReady = gReady + 1 end
+            if not counted[m.key] then
+                counted[m.key] = true
+                if m.online then online = online + 1 end
+                if eff.TANK   then rT = rT + 1 end
+                if eff.HEALER then rH = rH + 1 end
+                if eff.DPS    then rD = rD + 1 end
+                if (rec.gear or "") == "ready" then gReady = gReady + 1 end
+            end
 
-            -- Name (the class's colour on the paper; faded when offline)
+            -- Name (the class's colour on the paper; faded when offline), with the level under the cap (#684).
             local cr, cg, cb = paperClass(m.class)
-            row.nameFS:SetText(m.name); row.nameFS:SetTextColor(cr, cg, cb, m.online and 1 or 0.6)
+            local label = (m.level and m.level > 0 and m.level < cap) and (m.name .. " |cff" .. SOFT_HEX .. m.level .. "|r") or m.name
+            row.nameFS:SetText(label); row.nameFS:SetTextColor(cr, cg, cb, m.online and 1 or 0.6)
             row.nameFS:SetAlpha(m.online and 1 or 0.6)
 
             -- Roles (multi-toggle; shows the effective set).
@@ -352,10 +423,12 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
             else
                 row.noteBtn:EnableMouse(false)
             end
+          end
         end
 
-        -- Hide any leftover pooled rows.
-        for i = #list + 1, #f.rows do f.rows[i]:Hide() end
+        -- Hide any leftover pooled rows and titles.
+        for i = nRows + 1, #f.rows do f.rows[i]:Hide() end
+        for i = nHeads + 1, #f.heads do f.heads[i]:Hide() end
 
         -- KPI band: tiles across the width, GAP apart, ending GAP short of the right (#371).
         local W = f:GetWidth(); if not W or W < 200 then W = 1000 end
@@ -370,6 +443,17 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
             f.rankBtn.label:SetText(RR():RankFilterText())
             f.rankBtn:SetShown(isOfficer and true or false)
         end
+        -- The span and the groups, right to left before the ranks (only officers see that one).
+        f.spanBtn.label:SetText(string.format(L["Level: %s"], RR().SpanText(cap, RR():Span())))
+        UI:SetSelected(f.groupBtn, RR():GroupByRole())
+        f.groupBtn:ClearAllPoints()
+        if isOfficer then
+            f.groupBtn:SetPoint("RIGHT", f.rankBtn, "LEFT", -6, 0)
+        else
+            f.groupBtn:SetPoint("TOPRIGHT", -PAD, -8)
+        end
+        f.spanBtn:ClearAllPoints()
+        f.spanBtn:SetPoint("RIGHT", f.groupBtn, "LEFT", -6, 0)
         f.kpi[1].val:SetText(tostring(#list))
         f.kpi[2].val:SetText(tostring(online))
         f.kpi[3].val:SetText(tostring(rT))
@@ -377,13 +461,15 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
         f.kpi[5].val:SetText(tostring(rD))
         f.kpi[6].val:SetText(tostring(gReady))
 
-        child2:SetHeight(math.max(1, #list * ROW_H))
+        child2:SetHeight(math.max(1, y))
 
         if #list == 0 then
             if not f.emptyFS then
-                f.emptyFS = UI:CreateText(child2, string.format(L["No level-%d members found."], GuildOS.Client.maxLevel), 12, C.paperSoft.r, C.paperSoft.g, C.paperSoft.b)
+                f.emptyFS = UI:CreateText(child2, "", 12, C.paperSoft.r, C.paperSoft.g, C.paperSoft.b)
                 f.emptyFS:SetPoint("TOPLEFT", 6, -8)
             end
+            f.emptyFS:SetText(RR():Span() > 0 and string.format(L["No members of level %s found."], RR().SpanText(cap, RR():Span()))
+                or string.format(L["No level-%d members found."], cap))
             f.emptyFS:Show()
         elseif f.emptyFS then
             f.emptyFS:Hide()

@@ -47,9 +47,78 @@ function RaiderRoster:SetRankCounts(rankName, on)
     return true
 end
 
--- Whether a roster line is in the raiders' pool: at the level cap, and of a rank that counts.
+-- Whether a roster line is in the raiders' pool: at the level cap (or within the span the player picked, #684), and
+-- of a rank that counts.
 function RaiderRoster:InPool(level, rankName)
-    return (tonumber(level) or 0) >= (GuildOS.Client.maxLevel or 0) and self:RankCounts(rankName)
+    return (tonumber(level) or 0) >= self:MinLevel() and self:RankCounts(rankName)
+end
+
+----------------------------------------------------------------------
+-- Level range and role groups (#684, Discord max_morgan and ley.zer): raid leads plan ahead with the members close to
+-- the cap (55-60), grouped by role with a count each, so a missing healer shows. The span is the player's own view
+-- (db.settings.raiderSpan), never the guild's: nothing is sent.
+----------------------------------------------------------------------
+RaiderRoster.SPANS = { 0, 5, 10 }   -- levels under the cap a raider may be
+
+function RaiderRoster:Span()
+    local v = GuildOS.GetSetting and GuildOS:GetSetting("raiderSpan")
+    for _, s in ipairs(self.SPANS) do if s == v then return s end end
+    return 0
+end
+
+function RaiderRoster:SetSpan(span)
+    for _, s in ipairs(self.SPANS) do
+        if s == span then
+            if GuildOS.SetSetting then GuildOS:SetSetting("raiderSpan", s) end
+            self:Refresh()
+            return true
+        end
+    end
+    return false
+end
+
+-- The lowest level in the pool: the cap less the span, never under 1.
+function RaiderRoster:MinLevel()
+    local cap = (GuildOS.Client and GuildOS.Client.maxLevel) or 0
+    return math.max(1, cap - self:Span())
+end
+
+-- "60", or "55-60".
+function RaiderRoster.SpanText(cap, span)
+    cap, span = tonumber(cap) or 0, tonumber(span) or 0
+    if span <= 0 then return tostring(cap) end
+    return string.format("%d-%d", math.max(1, cap - span), cap)   -- a level range, not a name and realm
+end
+
+-- Grouped by role: on unless the player turned it off.
+function RaiderRoster:GroupByRole()
+    return not (GuildOS.GetSetting and GuildOS:GetSetting("raiderGroup") == false)
+end
+
+function RaiderRoster:SetGroupByRole(on)
+    if GuildOS.SetSetting then GuildOS:SetSetting("raiderGroup", on and true or false) end
+    self:Refresh()
+end
+
+-- Pure. The pool laid out by role: { { role = "TANK", count = n }, member, member, ..., { role = "HEALER", ... } }, in
+-- ROLES order, then the members with no role yet (role "NONE"). A member who plays two roles is under both (dual specs:
+-- they can fill either), so each group's count is the KPI tile's. An empty role keeps its title with 0: the gap is
+-- what the leads look for. `list` keeps its order inside a group; rolesOf(member) -> { [role] = true }.
+function RaiderRoster.Grouped(list, rolesOf)
+    local out = {}
+    local function group(role, pick)
+        local members = {}
+        for _, m in ipairs(list) do if pick(rolesOf(m) or {}) then members[#members + 1] = m end end
+        if role == "NONE" and #members == 0 then return end
+        out[#out + 1] = { role = role, count = #members }
+        for _, m in ipairs(members) do out[#out + 1] = m end
+    end
+    for _, role in ipairs(RaiderRoster.ROLES) do group(role, function(r) return r[role] end) end
+    group("NONE", function(r)
+        for _, role in ipairs(RaiderRoster.ROLES) do if r[role] then return false end end
+        return true
+    end)
+    return out
 end
 
 -- The guild's ranks in order, each with whether it counts: { { name, on } }.
