@@ -4187,8 +4187,20 @@ function Compat.CalendarOpenedEvent()
     if not ok or type(info) ~= "table" or type(info.title) ~= "string" or Compat.IsSecret(info.title) then return nil end
     local t = info.time
     if type(t) ~= "table" then return nil end
-    return { title = info.title,
+    return { title = info.title, description = Compat.PlainValue(info.description),
              startsAt = Compat.EpochOfRealm({ year = t.year, month = t.month, day = t.monthDay, hour = t.hour, minute = t.minute }) }
+end
+
+--- When the open event's invite `i` answered (C_Calendar.EventGetInviteResponseTime, the realm's clock) as UTC
+--- epoch seconds, or nil: never answered (the creator, an invite with no reply), a secret value, or a client
+--- without the call (guildos-web#959).
+function Compat.CalendarInviteAnsweredAt(i)
+    if not Compat.CalendarAvailable() or not C_Calendar.EventGetInviteResponseTime then return nil end
+    local ok, t = pcall(C_Calendar.EventGetInviteResponseTime, i)
+    if not ok or type(t) ~= "table" or Compat.IsSecret(t.year) then return nil end
+    local year = tonumber(t.year)
+    if not year or year < 2020 then return nil end
+    return Compat.EpochOfRealm({ year = year, month = t.month, day = t.monthDay, hour = t.hour, minute = t.minute })
 end
 
 -- The answers an invite can carry (Enum.CalendarStatus), by the names the companion export uses.
@@ -4197,7 +4209,7 @@ local INVITE_STATUS = { [0] = "invited", [1] = "accepted", [2] = "declined", [3]
 Compat.CALENDAR_INVITE_STATUS = INVITE_STATUS
 
 --- What the game holds of the event it has open (after CalendarOpenEvent and its CALENDAR_OPEN_EVENT), as
---- { title, description, creator, eventType, calendarType, startsAt, invites = { { name, status, classFile } } },
+--- { title, description, creator, eventType, calendarType, startsAt, invites = { { name, status, classFile, answeredAt } } },
 --- or nil. A value the client keeps secret is left out; an invite with a secret name is not listed.
 function Compat.CalendarEventDetails()
     if not Compat.CalendarAvailable() or not C_Calendar.GetEventInfo then return nil end
@@ -4218,7 +4230,7 @@ function Compat.CalendarEventDetails()
             local name = plain(inv.name)
             if type(name) == "string" and name ~= "" then
                 out.invites[#out.invites + 1] = { name = name, status = INVITE_STATUS[tonumber(plain(inv.inviteStatus)) or -1],
-                    classFile = plain(inv.classFilename), role = plain(inv.role) }
+                    classFile = plain(inv.classFilename), role = plain(inv.role), answeredAt = Compat.CalendarInviteAnsweredAt(i) }
             end
         end
     end

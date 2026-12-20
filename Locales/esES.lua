@@ -1698,6 +1698,7 @@ L["It is already in the game's calendar."] = "Ya está en el calendario del jueg
 L["It is not in the game's calendar."] = "No está en el calendario del juego."
 L["The game did not answer. Check its calendar."] = "El juego no respondió. Revisa su calendario."
 L["Sign up in Discord or on guildos.me: answers here do not count yet."] = "Apúntate en Discord o en guildos.me: las respuestas aquí aún no cuentan."
+L["Sign up here, in Discord or at %s (link your character on the site first)."] = "Apúntate aquí, en Discord o en %s (vincula antes tu personaje en el sitio)."
 L["Sign up in Discord or on the website."] = "La inscripción es en Discord o en la web."
 L["Tentative: "] = "Quizás: "
 L["Standby: "] = "En espera: "

@@ -81,7 +81,8 @@ cortados sem partir um caractere multibyte: título 64 bytes, descrição 512, n
                 "name": { "type": "string", "maxLength": 64, "description": "como o jogo escreve (pode trazer o reino)" },
                 "status": { "enum": ["invited", "accepted", "declined", "confirmed", "out", "standby",
                                      "signedup", "notsignedup", "tentative", "unknown"] },
-                "role": { "type": "string", "description": "papel da inscrição no site (TANK, HEALER, DPS...), quando conhecido" }
+                "role": { "type": "string", "description": "papel da inscrição no site (TANK, HEALER, DPS...), quando conhecido" },
+                "answeredAt": { "type": "integer", "description": "quando a pessoa respondeu (EventGetInviteResponseTime, UTC); ausente sem resposta (guildos-web#959)" }
               }
             }
           }
@@ -104,7 +105,7 @@ gameCalendar = {
           detailsAt = 1795813200,
           rsvps = {
               { name = "Chehul", status = "signedup", role = "TANK" },
-              { name = "Mira-Costa", status = "declined", role = "HEALER" },
+              { name = "Mira-Costa", status = "declined", role = "HEALER", answeredAt = 1795810000 },
               { name = "Tess", status = "tentative" },
           } },
         { key = "t1795979700:Social night", title = "Social night", startsAt = 1795979700,
@@ -136,3 +137,17 @@ ou com um evento aberto pelo Guild OS; evento que sumiu sai, o que fica mantém 
 sem resposta é abandonada; outro evento aberto no meio nunca é lido como este.
 `tools/companion-payload.lua`: o bloco ausente sem leitura, presente com os eventos em ordem, sem
 `where`, e o JSON como o site lê.
+
+## A hora da resposta e o link do site (guildos-web#959, guildos #490, 12/2026)
+
+- Cada RSVP leva `answeredAt` quando o jogo dá a hora da resposta (`Compat.CalendarInviteAnsweredAt`, sobre
+  `C_Calendar.EventGetInviteResponseTime`, relógio do reino convertido para UTC por `Compat.EpochOfRealm`). Uma hora
+  zerada (ano antes de 2020: o criador, um convite sem resposta), secreta ou um cliente sem a função: ausente. É com ela
+  que o site transforma a resposta numa inscrição na raide do site (só personagem ligado a uma conta; a resposta mais
+  nova entre jogo, Discord e site vale). **Ordem de publicação:** o site aceita a chave antes do beta do addon sair; um
+  site de antes recusaria o RSVP inteiro.
+- A descrição do evento que o addon cria para uma raide do site passa a ser "Sign up here, in Discord or at
+  guildos.me/r/<id> (link your character on the site first)." (nas 10 línguas) e a marca `guildos:<id>`. A frase antiga
+  dizia que a resposta no jogo não contava. O "Atualizar" troca a descrição só quando ela ainda é a frase antiga mais a
+  marca (`GameCalendar.IsOldText`, na língua do jogador ou em inglês, também cortada); um texto escrito por alguém fica.
+- Continua só no WoW: Forever. Retail e Anniversary ficam para outra issue (decisão do Daniel, 20/12).
