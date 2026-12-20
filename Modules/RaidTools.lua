@@ -232,6 +232,13 @@ RaidTools.TBC_INSTANCES = {
 -- WoW: Forever: the raids Modules/RaidTracker.lua has a map for (FOREVER_RAID_KEYS). The others come by
 -- the site's roster and take the targets of their size.
 RaidTools.FOREVER_INSTANCES = {
+    { key = "barrow-deeps", name = "Barrow Deeps", map = 3052, size = 10, tank = 2, healer = 3,
+      bosses = { "Chillhowl", "Khalith the Dreadspinner", "Amethrax", "Elder Tangleclaw", "Well of Sorrow",
+                 "Ravus and Darlissa", "Del'lynar Songwood", "Sonya Darkhollow" } },
+    { key = "forever-hyjal", name = "Hyjal Summit", map = 2981, size = 20, tank = 2, healer = 5,
+      bosses = { "Bandalar, Summit Guardian", "Time-Lost Battalion", "Old Gloomlurker", "Kathris the Haunted",
+                 "Elder Minderel", "Council of Thorns", "The Wild King", "Ancient of Decay", "Sylvestris Dusksong",
+                 "Gharalis the Abyssal", "Anara Chillwind", "Tracker Stillwind", "Nythus the Dreambound" } },
     { key = "forever-onyxia", name = "Onyxia's Lair", map = 249, size = 40, tank = 3, healer = 9, attune = "Ony",
       bosses = { "Onyxia" } },
 }
