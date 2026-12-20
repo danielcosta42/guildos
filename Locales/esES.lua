@@ -5099,7 +5099,7 @@ L["Pick a sentence (\"anti-flood: 5 lines in 10 s\") and tune it. No patterns to
 L["Ban list & audit log"] = "Lista de vetados y registro de auditoría"
 L["Bans follow alts and warn you on whisper, group or invite. The audit log keeps every change, backfilled from the game."] = "Los vetos siguen a los alters y te avisan al susurrar, agruparse o invitar. El registro guarda cada cambio, completado con el del juego."
 L["The guild's word"] = "La palabra de la hermandad"
-L["MOTD and info, and the Alliance with another guild: shared chat, bans and groups."] = "MDD e información, y la Alianza con otra hermandad: chat, vetos y grupos compartidos."
+L["MOTD and info. The Alliance, up to 16 guilds with chat, raids and bans in common, lives in Hall › Alliance."] = "MDD e información. La Alianza, hasta 16 hermandades con chat, bandas y vetos en común, está en Salón › Alianza."
 L["For raid leaders: invite the site's list, announce in /raid, fight assignments, a small combat HUD you can hide."] = "Para líderes de banda: invitar la lista del sitio, anunciar en /raid, asignaciones de combate, un pequeño HUD que puedes ocultar."
 L["Loot master"] = "Maestro despojador"
 L["Retail has no loot master: pick the rule (free roll, wishlist, council) and the council votes from the lists."] = "Retail no tiene maestro despojador: elige la regla (tirada libre, lista de deseos, consejo) y el consejo vota según las listas."
