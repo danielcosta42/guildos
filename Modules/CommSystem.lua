@@ -981,6 +981,13 @@ function CommSystem:_Answer(now)
             end)
         end
 
+        -- Who the recruit scanner contacted and the do-not-whisper list (#686), at most once a BACKFILL_GAP.
+        if GuildOS:IsOfficer() and GuildOS.RecruitContacts then
+            C_Timer.After(8, function()
+                GuildOS.RecruitContacts:Backfill()
+            end)
+        end
+
         if GuildOS:IsOfficer() and GuildOS.Discipline then
             C_Timer.After(5.25, function()
                 GuildOS.Discipline:Backfill()
@@ -1169,6 +1176,7 @@ function CommSystem:FullSync()
         self:BroadcastAltLinks()
         if GuildOS.AltSync then GuildOS.AltSync:Backfill(true) end   -- issue #424
         self:_BackfillMarks(true)   -- issue #429
+        if GuildOS.RecruitContacts then GuildOS.RecruitContacts:Backfill(true) end   -- issue #686
     end)
 
     C_Timer.After(1.5, function()
