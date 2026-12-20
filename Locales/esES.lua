@@ -6075,3 +6075,4 @@ L["Only raid members can reserve."] = "Solo los miembros de la banda pueden rese
 L["That item does not drop in this raid."] = "Ese objeto no cae en esta banda."
 L["%s already opened soft reserves in this raid."] = "%s ya abrió reservas en esta banda."
 L["The soft reserve host did not answer. Your reserves are as the raid last heard them."] = "El anfitrión de las reservas no respondió. Tus reservas quedan como la banda las oyó por última vez."
+L["1 other"] = "1 más"

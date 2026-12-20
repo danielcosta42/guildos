@@ -6074,3 +6074,4 @@ L["Only raid members can reserve."] = "Nur Schlachtzugsmitglieder können reserv
 L["That item does not drop in this raid."] = "Dieser Gegenstand droppt nicht in diesem Schlachtzug."
 L["%s already opened soft reserves in this raid."] = "%s hat in diesem Schlachtzug schon Soft Reserves geöffnet."
 L["The soft reserve host did not answer. Your reserves are as the raid last heard them."] = "Der Gastgeber der Soft Reserves hat nicht geantwortet. Deine Reservierungen bleiben, wie der Schlachtzug sie zuletzt gehört hat."
+L["1 other"] = "1 anderer"

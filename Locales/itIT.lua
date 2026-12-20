@@ -6098,3 +6098,4 @@ L["Only raid members can reserve."] = "Solo i membri dell'incursione possono pre
 L["That item does not drop in this raid."] = "Quell'oggetto non cade in questa incursione."
 L["%s already opened soft reserves in this raid."] = "%s ha già aperto le soft reserve in questa incursione."
 L["The soft reserve host did not answer. Your reserves are as the raid last heard them."] = "Chi ha aperto le soft reserve non ha risposto. Le tue prenotazioni restano come l'incursione le ha ricevute l'ultima volta."
+L["1 other"] = "1 altro"

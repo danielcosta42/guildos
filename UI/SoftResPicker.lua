@@ -197,7 +197,7 @@ local function refreshPicker()
                         if not G.SameRaider(e.name, me) then count = count + 1 end
                     end
                 end
-                r.others:SetText(count > 0 and string.format(L["%d others"], count) or "")
+                r.others:SetText(count > 1 and string.format(L["%d others"], count) or count == 1 and L["1 other"] or "")
                 local had = mine[id] == true
                 r.mark:SetShown(had)
                 r.btn.label:SetText(had and L["Remove"] or L["Reserve"])

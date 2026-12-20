@@ -5954,3 +5954,4 @@ L["Only raid members can reserve."] = "공격대원만 예약할 수 있습니�
 L["That item does not drop in this raid."] = "그 아이템은 이 공격대에서 나오지 않습니다."
 L["%s already opened soft reserves in this raid."] = "%s 님이 이미 이 공격대에서 소프트 예약을 열었습니다."
 L["The soft reserve host did not answer. Your reserves are as the raid last heard them."] = "소프트 예약을 연 사람이 응답하지 않았습니다. 예약은 공격대가 마지막으로 받은 상태로 유지됩니다."
+L["1 other"] = "외 1명"
