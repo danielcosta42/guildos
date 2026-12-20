@@ -107,6 +107,7 @@ ignore:
   - Modules/RaiderRoster.lua
   - Modules/RecipeTracker.lua
   - Modules/RecruitEngagement.lua
+  - Modules/RecruitContacts.lua
   - Modules/RecruitScanner.lua
   - Modules/RecruitmentSystem.lua
   - Modules/RosterColumns.lua

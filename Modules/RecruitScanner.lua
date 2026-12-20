@@ -14,8 +14,20 @@ RecruitScanner.DEFAULTS = {
     maxLevel    = GuildOS.Client.maxLevel,
     classes     = {},     -- set { WARRIOR=true }; empty = any
     batchMax    = 10,
-    cooldownSec = 1800,
+    cooldownSec = 1800,   -- before #686; read by nothing now but an older client's saved variables
+    cooldownDays = 30,    -- a player contacted within this many days is not offered again; 0 = never again (#686)
+    mode        = "whisper",   -- whisper | both | invite (#474)
+    filters     = {},     -- the saved filters, by name (#474)
 }
+
+-- The choices the screen offers (#686, #474).
+RecruitScanner.COOLDOWN_DAYS = { 1, 3, 7, 14, 30, 90, 0 }
+RecruitScanner.MODES = { "whisper", "both", "invite" }
+RecruitScanner.TEMPLATE_MAX = 255
+RecruitScanner.NAME_MAX = 32       -- bytes of a template's or a filter's name
+RecruitScanner.TEMPLATES_MAX = 20
+RecruitScanner.FILTERS_MAX = 20
+RecruitScanner.REPLY_DAYS = 14     -- a whisper back counts as a reply when this officer contacted them this recently
 
 function RecruitScanner:Initialize()
     GuildOS.db.recruitScanner = GuildOS.db.recruitScanner or {}
@@ -25,6 +37,7 @@ function RecruitScanner:Initialize()
         end
     end
     GuildOS.db.recruitScanner.inbox = GuildOS.db.recruitScanner.inbox or {}
+    self:_MigrateTemplates(GuildOS.db.recruitScanner)
     self:_ExpireInbox()     -- replies from weeks ago are not applicants waiting (issue #311)
     self._results = {}
     self._contactCd = {}
@@ -36,14 +49,231 @@ end
 ----------------------------------------------------------------------
 -- Pure logic (unit-tested)
 ----------------------------------------------------------------------
+-- The key a contacted player's cooldown and reply are remembered under: the whole key on retail
+-- (a name without a realm is this realm's), the name alone elsewhere (issue #184).
+local function contactKey(name)
+    if GuildOS.Client.isRetail then return GuildOS:KeyOfRosterName(name) end
+    return name:match("^([^-]+)") or name
+end
+
+-- A template filled for a candidate: {NAME} {GUILD} {CLASS} {LEVEL} (#474, any case), and the older [player]
+-- [class] [level]. {CLASS} is the class as the game names it; [class] stays the class's token, as it always was.
 function RecruitScanner:_ExpandTemplate(tmpl, cand)
     tmpl = tmpl or ""
     cand = cand or {}
+    local guild = (GetGuildInfo and GetGuildInfo("player")) or ""
+    local className = (cand.class and LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[cand.class]) or cand.class or ""
+    local fill = { name = cand.name or "", guild = guild, class = className, level = tostring(cand.level or "") }
     local out = tmpl
-    out = out:gsub("%[player%]", cand.name or "")
-    out = out:gsub("%[class%]", cand.class or "")
-    out = out:gsub("%[level%]", tostring(cand.level or ""))
+    out = out:gsub("%[player%]", function() return cand.name or "" end)
+    out = out:gsub("%[class%]", function() return cand.class or "" end)
+    out = out:gsub("%[level%]", function() return tostring(cand.level or "") end)
+    out = out:gsub("{(%a+)}", function(w) return fill[w:lower()] end)
     return out
+end
+
+----------------------------------------------------------------------
+-- Templates and saved filters (#474)
+--
+--   cfg.templates = { { id, name, text } }, cfg.templateId: the one in use. The single template before #474 becomes
+--   the first, "Default". There is always one.
+--   cfg.filters = { [name] = { minLevel, maxLevel, classes, templateId, mode } }, cfg.filterName: the one picked.
+----------------------------------------------------------------------
+local function cleanName(v, max)
+    if type(v) ~= "string" then return nil end
+    local s = GuildOS:SanitizeUserText(v, max or RecruitScanner.NAME_MAX)
+    s = s and s:match("^%s*(.-)%s*$") or ""
+    return s ~= "" and s or nil
+end
+
+function RecruitScanner:_MigrateTemplates(cfg)
+    if type(cfg.templates) ~= "table" or #cfg.templates == 0 then
+        cfg.templates = { { id = 1, name = GuildOS.L["Default"], text = cfg.template or self.DEFAULTS.template } }
+    end
+    local seen, nextId, kept = {}, 1, {}
+    for _, t in ipairs(cfg.templates) do
+        local id = type(t) == "table" and tonumber(t.id) or nil
+        if id and type(t.text) == "string" and not seen[id] then
+            seen[id] = true
+            t.id = id
+            nextId = math.max(nextId, id + 1)
+            t.name = cleanName(t.name) or GuildOS.L["Default"]
+            kept[#kept + 1] = t
+        end
+    end
+    cfg.templates = kept
+    if #cfg.templates == 0 then
+        cfg.templates = { { id = nextId, name = GuildOS.L["Default"], text = self.DEFAULTS.template } }
+    end
+    if not self:_TemplateById(cfg, cfg.templateId) then cfg.templateId = cfg.templates[1].id end
+    if type(cfg.filters) ~= "table" then cfg.filters = {} end
+    if cfg.filterName and not cfg.filters[cfg.filterName] then cfg.filterName = nil end
+    local known = false
+    for _, m in ipairs(self.MODES) do if cfg.mode == m then known = true end end
+    if not known then cfg.mode = "whisper" end
+    if type(cfg.cooldownDays) ~= "number" or cfg.cooldownDays < 0 then cfg.cooldownDays = self.DEFAULTS.cooldownDays end
+end
+
+function RecruitScanner:_TemplateById(cfg, id)
+    for _, t in ipairs(cfg.templates or {}) do if t.id == id then return t end end
+    return nil
+end
+
+local function cfgOf() return GuildOS.db.recruitScanner end
+
+--- The template in use.
+function RecruitScanner:CurrentTemplate()
+    local cfg = cfgOf()
+    if type(cfg.templates) ~= "table" or #cfg.templates == 0 then self:_MigrateTemplates(cfg) end
+    return self:_TemplateById(cfg, cfg.templateId) or cfg.templates[1]
+end
+
+function RecruitScanner:Templates() return cfgOf().templates or {} end
+
+function RecruitScanner:UseTemplate(id)
+    local cfg = cfgOf()
+    if not self:_TemplateById(cfg, id) then return false end
+    cfg.templateId = id
+    cfg.template = self:CurrentTemplate().text   -- what an older client reads
+    return true
+end
+
+--- The text of the template in use, edited (cut to the game's 255 bytes).
+function RecruitScanner:SetTemplateText(text)
+    local t = self:CurrentTemplate()
+    if type(text) ~= "string" then return false end
+    t.text = text:sub(1, self.TEMPLATE_MAX)
+    cfgOf().template = t.text
+    return true
+end
+
+--- A new template, named, with this text (the current one's when none): it becomes the one in use. Its id, or nil.
+function RecruitScanner:AddTemplate(name, text)
+    local cfg = cfgOf()
+    name = cleanName(name)
+    if not name or #cfg.templates >= self.TEMPLATES_MAX then return nil end
+    local id = 1
+    for _, t in ipairs(cfg.templates) do id = math.max(id, t.id + 1) end
+    cfg.templates[#cfg.templates + 1] = { id = id, name = name,
+        text = (type(text) == "string" and text or self:CurrentTemplate().text):sub(1, self.TEMPLATE_MAX) }
+    self:UseTemplate(id)
+    return id
+end
+
+--- Delete a template; the last one stays. Filters that used it fall back to the first. Whether it went.
+function RecruitScanner:DeleteTemplate(id)
+    local cfg = cfgOf()
+    if #cfg.templates <= 1 then return false end
+    for i, t in ipairs(cfg.templates) do
+        if t.id == id then
+            table.remove(cfg.templates, i)
+            if cfg.templateId == id then self:UseTemplate(cfg.templates[1].id) end
+            for _, f in pairs(cfg.filters) do
+                if f.templateId == id then f.templateId = cfg.templates[1].id end
+            end
+            return true
+        end
+    end
+    return false
+end
+
+local function copySet(t)
+    local out = {}
+    for k, v in pairs(type(t) == "table" and t or {}) do if v then out[k] = true end end
+    return out
+end
+
+--- Save the scanner's settings now (levels, classes, template, mode) as a named filter; the same name overwrites.
+function RecruitScanner:SaveFilter(name)
+    local cfg = cfgOf()
+    name = cleanName(name)
+    if not name then return false end
+    local count = 0
+    for _ in pairs(cfg.filters) do count = count + 1 end
+    if not cfg.filters[name] and count >= self.FILTERS_MAX then return false end
+    cfg.filters[name] = { minLevel = cfg.minLevel, maxLevel = cfg.maxLevel, classes = copySet(cfg.classes),
+                          templateId = cfg.templateId, mode = cfg.mode }
+    cfg.filterName = name
+    return true
+end
+
+--- Pick a saved filter: its settings become the scanner's. Whether it was found.
+function RecruitScanner:ApplyFilter(name)
+    local cfg = cfgOf()
+    local f = name and cfg.filters[name]
+    if type(f) ~= "table" then
+        cfg.filterName = nil
+        return false
+    end
+    local cap = GuildOS.Client.maxLevel
+    cfg.minLevel = math.max(0, math.min(cap, tonumber(f.minLevel) or 0))
+    cfg.maxLevel = math.max(0, math.min(cap, tonumber(f.maxLevel) or cap))
+    cfg.classes = copySet(f.classes)
+    if self:_TemplateById(cfg, f.templateId) then self:UseTemplate(f.templateId) end
+    for _, m in ipairs(self.MODES) do if f.mode == m then cfg.mode = m end end
+    cfg.filterName = name
+    self:FiltersChanged()
+    return true
+end
+
+function RecruitScanner:DeleteFilter(name)
+    local cfg = cfgOf()
+    if not (name and cfg.filters[name]) then return false end
+    cfg.filters[name] = nil
+    if cfg.filterName == name then cfg.filterName = nil end
+    return true
+end
+
+--- The saved filters' names, sorted.
+function RecruitScanner:FilterNames()
+    local out = {}
+    for n in pairs(cfgOf().filters or {}) do out[#out + 1] = n end
+    table.sort(out, function(a, b) return a:lower() < b:lower() end)
+    return out
+end
+
+----------------------------------------------------------------------
+-- Who was contacted (#686): RecruitContacts keeps it for good and shares it among officers; `_contactCd` is this
+-- session's copy (and all there is where that module is not loaded).
+----------------------------------------------------------------------
+local function cooldownSeconds()
+    local days = tonumber((GuildOS.db.recruitScanner or {}).cooldownDays) or 30
+    return days > 0 and days * 86400 or 100 * 365 * 86400
+end
+
+--- Whether the player is on the do-not-whisper list.
+function RecruitScanner:Blocked(name)
+    local RC = GuildOS.RecruitContacts
+    return RC ~= nil and RC:IsBlocked(name)
+end
+
+--- Whether the player was contacted within the cooldown, by this session or by any officer.
+function RecruitScanner:Contacted(name)
+    local cd = self._contactCd and self._contactCd[contactKey(name)]
+    if cd and cd > GetServerTime() then return true end
+    local RC = GuildOS.RecruitContacts
+    return RC ~= nil and RC:Recent(name, (GuildOS.db.recruitScanner or {}).cooldownDays)
+end
+
+-- The player was contacted now: this session's copy, and RecruitContacts for good.
+function RecruitScanner:_Remember(names)
+    local until_ = GetServerTime() + cooldownSeconds()
+    for _, n in ipairs(names) do self._contactCd[contactKey(n)] = until_ end
+    local RC = GuildOS.RecruitContacts
+    if RC then RC:Record(names) end
+end
+
+--- The scan's results as the screen shows them: `fresh` (never contacted, or the cooldown has passed) and
+--- `contacted` (within it); players on the do-not-whisper list in neither.
+function RecruitScanner:Split(results)
+    local fresh, contacted = {}, {}
+    for _, cand in ipairs(results or self:GetResults()) do
+        local who = self:Addr(cand)
+        if not self:Blocked(who) then
+            if self:Contacted(who) then contacted[#contacted + 1] = cand else fresh[#fresh + 1] = cand end
+        end
+    end
+    return fresh, contacted
 end
 
 -- Who a candidate is to the scanner: the name it is selected, shown and whispered by. On retail
@@ -51,13 +281,6 @@ end
 -- it is the whole name /who gave; elsewhere the name alone, as before (issue #184).
 function RecruitScanner:Addr(cand)
     return GuildOS.Client.isRetail and cand.full or cand.name
-end
-
--- The key a contacted player's cooldown and reply are remembered under: the whole key on retail
--- (a name without a realm is this realm's), the name alone elsewhere (issue #184).
-local function contactKey(name)
-    if GuildOS.Client.isRetail then return GuildOS:KeyOfRosterName(name) end
-    return name:match("^([^-]+)") or name
 end
 
 function RecruitScanner:_CandidateOK(cand, filters, isBannedFn)
@@ -532,24 +755,51 @@ end
 ----------------------------------------------------------------------
 -- Mass-whisper (throttled, cooldown, batch-capped)
 ----------------------------------------------------------------------
+-- The guild invites of a batch (#474): through the recruitment's own path, the officer action queue (a key press or
+-- a click of its toast), and on WoW: Forever the /ginvite line to copy. Without the recruitment module, nothing.
+function RecruitScanner:_InvitePlan(plan)
+    local R = GuildOS.Recruitment
+    if not (R and R._DoInvite) then return 0 end
+    local n = 0
+    for _, w in ipairs(plan) do
+        local short = w.name:match("^([^-]+)") or w.name
+        R:_DoInvite(short, { full = w.full or w.name, note = GuildOS.L["Found by the recruit scanner."] })
+        n = n + 1
+    end
+    return n
+end
+
+-- The selected players, as the mode says (#474): whispered, whispered and invited, or invited. Never one contacted
+-- within the cooldown (by any officer, #686), banned or on the do-not-whisper list; at most batchMax.
 function RecruitScanner:WhisperSelected(names)
     if not GuildOS:IsOfficer() then return end
     local cfg = GuildOS.db.recruitScanner
-    local now = GetServerTime()
+    local mode = cfg.mode or "whisper"
+    local text = (cfg.templates and self:CurrentTemplate().text) or cfg.template
     local plan = {}
     for _, name in ipairs(names or {}) do
         if #plan >= (cfg.batchMax or 10) then break end
-        local cd = self._contactCd[contactKey(name)]
         -- Banned again at the click: a ban may have arrived since the scan, and on retail a name
         -- without a realm is this realm's player, whoever the scan listed (issue #184).
         local banned = GuildOS.BanList and GuildOS.BanList:IsBanned(name)
-        if not (cd and cd > now) and not banned then
+        if not self:Contacted(name) and not banned and not self:Blocked(name) then
             local cand
             for _, r in ipairs(self._results) do if self:Addr(r) == name then cand = r; break end end
-            plan[#plan + 1] = { name = name, msg = self:_ExpandTemplate(cfg.template, cand or { name = name }) }
+            plan[#plan + 1] = { name = name, full = cand and cand.full,
+                                msg = self:_ExpandTemplate(text, cand or { name = name }) }
         end
     end
     if #plan == 0 then return end
+    for _, w in ipairs(plan) do if self._selected then self._selected[w.name] = nil end end
+    if mode == "invite" then
+        local names_ = {}
+        for _, w in ipairs(plan) do names_[#names_ + 1] = w.name end
+        self:_Remember(names_)
+        local n = self:_InvitePlan(plan)
+        GuildOS:Print(string.format(GuildOS.L["Inviting %d candidate(s)…"], n))
+        return
+    end
+    if mode == "both" then self:_InvitePlan(plan) end
     if GuildOS.Compat.NeedsHardware("whisper") then
         -- WoW: Forever drops a whisper sent from a timer (issue #61): the first goes out in
         -- this click, the rest one per click on "Whisper next", or one per key press of the
@@ -570,12 +820,14 @@ function RecruitScanner:WhisperSelected(names)
         end
         return
     end
+    local sent = {}
     for i, w in ipairs(plan) do
-        self._contactCd[contactKey(w.name)] = now + (cfg.cooldownSec or 1800)
+        sent[#sent + 1] = w.name
         GuildOS.Compat.After(i * 1.5, function()    -- throttle: 1.5s between whispers
             SendChatMessage(w.msg, "WHISPER", nil, w.name)
         end)
     end
+    self:_Remember(sent)
     GuildOS:Print(string.format(GuildOS.L["Whispering %d candidate(s)…"], #plan))
 end
 
@@ -614,7 +866,7 @@ function RecruitScanner:WhisperNext()
         -- The click sends it, and the WhisperQueue counts it against WoW: Forever's limit (issue #393).
         local queue = GuildOS.WhisperQueue
         if queue then queue:SendNow(w.name, w.msg) else SendChatMessage(w.msg, "WHISPER", nil, w.name) end
-        self._contactCd[contactKey(w.name)] = GetServerTime() + ((GuildOS.db.recruitScanner or {}).cooldownSec or 1800)
+        self:_Remember({ w.name })
     end
     return self:PendingWhispers()
 end
@@ -628,12 +880,24 @@ function RecruitScanner:_RegisterEvents()
     f:SetScript("OnEvent", function(_, _, msg, author)
         if GuildOS.Compat.IsSecret(msg, author) then return end  -- chat in lockdown: nothing readable
         local short = author and (author:match("^([^-]+)") or author)
-        if short and RecruitScanner._contactCd[contactKey(author)] then
+        if short and RecruitScanner:_RepliedTo(author) then
             local inbox = GuildOS.db.recruitScanner.inbox
             table.insert(inbox, 1, { name = short, msg = msg, ts = GetServerTime() })
             while #inbox > 200 do table.remove(inbox) end
         end
     end)
+end
+
+-- Whether a whisper from `author` answers this officer's scanner: contacted this session, or by this officer within
+-- REPLY_DAYS (#686: a reply after a /reload used to be lost).
+function RecruitScanner:_RepliedTo(author)
+    if self._contactCd[contactKey(author)] then return true end
+    local RC = GuildOS.RecruitContacts
+    if not RC then return false end
+    local at, by = RC:Last(author)
+    if not at or GetServerTime() - at > self.REPLY_DAYS * 86400 then return false end
+    local me = GuildOS.Compat.PlayerName()
+    return by == nil or by == me or (me and by:match("^([^-]+)") == me:match("^([^-]+)"))
 end
 
 -- A reply stays in the inbox two weeks: kept forever, the Now tab's "applicants waiting" counted
@@ -688,6 +952,62 @@ if not GuildOS.Dialogs["GUILDOS_SCOUT_WHISPER_CONFIRM"] then
         end,
         timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
     }
+end
+
+-- A name for a new filter or template (#474), and the question before one is deleted. `data`: { kind, refresh,
+-- default } / { kind, name | id, refresh }.
+local function scoutName(data, text)
+    if type(data) ~= "table" then return end
+    local ok
+    if data.kind == "filter" then ok = RecruitScanner:SaveFilter(text)
+    else ok = RecruitScanner:AddTemplate(text) ~= nil end
+    if not ok then GuildOS:Print(L["That name can't be saved (empty, or the list is full)."]) end
+    RecruitScanner:RefreshPanels(true)
+end
+if not GuildOS.Dialogs["GUILDOS_SCOUT_NAME"] then
+    GuildOS.Dialogs["GUILDOS_SCOUT_NAME"] = {
+        text = "%s",
+        button1 = L["Save"], button2 = L["Cancel"],
+        hasEditBox = true, maxLetters = RecruitScanner.NAME_MAX,
+        OnShow = function(dlg, data)
+            local box = GuildOS.Compat.PopupEditBox and GuildOS.Compat.PopupEditBox(dlg) or (dlg and dlg.editBox)
+            data = data or (dlg and dlg.data)
+            if box then box:SetText(type(data) == "table" and data.default or "") end
+        end,
+        OnAccept = function(dlg, data)
+            local box = GuildOS.Compat.PopupEditBox and GuildOS.Compat.PopupEditBox(dlg) or (dlg and dlg.editBox)
+            scoutName(data or (dlg and dlg.data), box and box:GetText() or "")
+        end,
+        EditBoxOnEnterPressed = function(box, data)
+            local dlg = box:GetParent()
+            scoutName(data or (dlg and dlg.data), box:GetText() or "")
+            if dlg then dlg:Hide() end
+        end,
+        timeout = 0, whileDead = true, hideOnEscape = true,
+    }
+end
+if not GuildOS.Dialogs["GUILDOS_SCOUT_DELETE"] then
+    GuildOS.Dialogs["GUILDOS_SCOUT_DELETE"] = {
+        text = "%s",
+        button1 = L["Delete"], button2 = L["Cancel"], danger = true,
+        OnAccept = function(dlg, data)
+            data = data or (dlg and dlg.data)
+            if type(data) ~= "table" then return end
+            if data.kind == "filter" then RecruitScanner:DeleteFilter(data.name)
+            else RecruitScanner:DeleteTemplate(data.id) end
+            RecruitScanner:RefreshPanels(true)
+        end,
+        timeout = 0, whileDead = true, hideOnEscape = true,
+    }
+end
+
+-- Every scanner screen built, repainted (a contact or a block came from another officer, #686). `fields`: their
+-- boxes, the template and the filters read again too (a filter or template saved or deleted).
+function RecruitScanner:RefreshPanels(fields)
+    for _, f in ipairs(self._panels or {}) do
+        if fields and f.syncFields then GuildOS:SafeCall(f.syncFields) end
+        if f._scannerRefresh then GuildOS:SafeCall(f._scannerRefresh) end
+    end
 end
 
 ----------------------------------------------------------------------
@@ -784,11 +1104,13 @@ function RecruitScanner:BuildInto(container)
         self._view = self._view or "results"
         local cfg = GuildOS.db.recruitScanner
         cfg.classes = cfg.classes or {}
+        self:_MigrateTemplates(cfg)
 
         ------------------------------------------------------------
-        -- One card on a board (UI/Forms.lua, the mockup's "Scanner of players without a guild"): the filters
-        -- as fields above their boxes and Scan beside them, Results and Inbox as pills, the table, then the
-        -- message's template and Whisper at the card's bottom right.
+        -- One card on a board (UI/Forms.lua, the mockup's "Scanner of players without a guild"): a saved filter
+        -- and its buttons; the filters as fields above their boxes and Scan beside them; New, Contacted, Replies
+        -- and Do not whisper as pills (#686); the table; then the template, the mode, the cooldown and the action
+        -- at the card's bottom right (#474).
         ------------------------------------------------------------
         local Forms = GuildOS.Forms
         local board = UI:CreateBoard(f, { name = "GuildOSRecruitScannerBoard" })
@@ -796,14 +1118,52 @@ function RecruitScanner:BuildInto(container)
         f.board = board
         local BTN_H = 24
 
+        -- The saved filter (#474): picking one applies its levels, classes, template and mode.
+        local filterDd = UI:CreateDropdown(card, 170, BTN_H)
+        filterDd:SetPlaceholder(L["Custom"])
+        local function paintFilters()
+            local opts = { { value = "", text = L["Custom"] } }
+            for _, n in ipairs(RecruitScanner:FilterNames()) do opts[#opts + 1] = { value = n, text = n } end
+            filterDd:SetOptions(opts)
+            filterDd:SetValue(cfg.filterName or "")
+        end
+        filterDd.onSelect = function(_, v)
+            if v and v ~= "" then RecruitScanner:ApplyFilter(v) else cfg.filterName = nil end
+            if f.syncFields then f.syncFields() end
+            GuildOS:SafeCall(refresh)
+        end
+        f.filterDd = filterDd
+        local saveFilterBtn = Forms:SmallButton(card, L["Save filter…"])
+        saveFilterBtn:SetScript("OnClick", function()
+            GuildOS:ShowDialog("GUILDOS_SCOUT_NAME", L["Name this filter (levels, classes, template and mode):"], nil,
+                { kind = "filter", refresh = refresh, default = cfg.filterName })
+        end)
+        f.saveFilterBtn = saveFilterBtn
+        local delFilterBtn = Forms:SmallButton(card, L["Delete"], "ghost")
+        delFilterBtn:SetScript("OnClick", function()
+            if not cfg.filterName then return end
+            GuildOS:ShowDialog("GUILDOS_SCOUT_DELETE", string.format(L["Delete the filter %s?"], cfg.filterName), nil,
+                { kind = "filter", name = cfg.filterName, refresh = refresh })
+        end)
+        f.delFilterBtn = delFilterBtn
+        local filterF = Forms:MakeField(card, L["Saved filter"], filterDd); filterF.fw = 190
+        card:Inline({ filterF, saveFilterBtn, delFilterBtn })
+
+        -- A change by hand: the filter picked is no longer what the boxes say.
+        local function edited()
+            cfg.filterName = nil
+            filterDd:SetValue("")
+            RecruitScanner:FiltersChanged()   -- another range or class: the next click starts over (#467)
+            GuildOS:SafeCall(refresh)
+        end
+
         local minBox = UI:CreateInput(card, 60, BTN_H, { numeric = true, max = 2, justify = "CENTER" })
         minBox:SetText(tostring(cfg.minLevel or 0))
         local function commitMin(s)
-            cfg.minLevel = math.max(0, math.min(GuildOS.Client.maxLevel, tonumber(s:GetText()) or 0))
-            s:SetText(tostring(cfg.minLevel))
+            local v = math.max(0, math.min(GuildOS.Client.maxLevel, tonumber(s:GetText()) or 0))
+            s:SetText(tostring(v))
             s:ClearFocus()
-            RecruitScanner:FiltersChanged()   -- another range: the next click starts over (#467)
-            GuildOS:SafeCall(refresh)
+            if v ~= cfg.minLevel then cfg.minLevel = v; edited() end
         end
         minBox:SetScript("OnEnterPressed", commitMin)
         minBox:HookScript("OnEditFocusLost", commitMin)
@@ -812,35 +1172,52 @@ function RecruitScanner:BuildInto(container)
         local cap = GuildOS.Client.maxLevel
         maxBox:SetText(tostring(math.min(cfg.maxLevel or cap, cap)))
         local function commitMax(s)
-            cfg.maxLevel = math.max(0, math.min(cap, tonumber(s:GetText()) or cap))
-            s:SetText(tostring(cfg.maxLevel))
+            local v = math.max(0, math.min(cap, tonumber(s:GetText()) or cap))
+            s:SetText(tostring(v))
             s:ClearFocus()
-            RecruitScanner:FiltersChanged()
-            GuildOS:SafeCall(refresh)
+            if v ~= cfg.maxLevel then cfg.maxLevel = v; edited() end
         end
         maxBox:SetScript("OnEnterPressed", commitMax)
         maxBox:HookScript("OnEditFocusLost", commitMax)
 
-        -- The class: any, or one of the classes the recruitment beacon lists (a select, not a button that cycles).
+        -- The classes (#474): any, or several, ticked in a menu that stays open. One class: the /who asks for it;
+        -- several: the results are filtered here.
         local classBtn = UI:CreateDropdown(card, 150, BTN_H)
-        local function currentClass()
-            return next(cfg.classes)
-        end
         local function classNameFor(cls)
             return cls and (LOCALIZED_CLASS_NAMES_MALE[cls] or cls) or L["Any"]
         end
-        local classOpts = { { value = "any", text = L["Any"] } }
-        for _, cls in ipairs((GuildOS.Recruitment and GuildOS.Recruitment.CLASSES) or {}) do
-            classOpts[#classOpts + 1] = { value = cls, text = classNameFor(cls) }
+        local function paintClassBtn()
+            local picked = {}
+            for _, cls in ipairs((GuildOS.Recruitment and GuildOS.Recruitment.CLASSES) or {}) do
+                if cfg.classes[cls] then picked[#picked + 1] = cls end
+            end
+            for cls in pairs(cfg.classes) do
+                local listed = false
+                for _, p in ipairs(picked) do if p == cls then listed = true end end
+                if not listed then picked[#picked + 1] = cls end
+            end
+            local text = (#picked == 0 and L["Any"]) or (#picked == 1 and classNameFor(picked[1]))
+                or (#picked == 2 and (classNameFor(picked[1]) .. ", " .. classNameFor(picked[2])))
+                or string.format(L["%d classes"], #picked)
+            classBtn:SetOptions({ { value = "label", text = text } })
+            classBtn:SetValue("label")
         end
-        classBtn:SetOptions(classOpts)
-        local function paintClassBtn() classBtn:SetValue(currentClass() or "any") end
-        classBtn.onSelect = function(_, v)
-            cfg.classes = (v and v ~= "any") and { [v] = true } or {}
-            paintClassBtn()
-            RecruitScanner:FiltersChanged()
-            GuildOS:SafeCall(refresh)
-        end
+        classBtn:SetScript("OnClick", function(btn)
+            GuildOS.Compat.ShowMenu("GuildOSScannerClassMenu", btn, function(add)
+                add({ text = L["Any"], radio = true, keepOpen = true,
+                      checked = function() return next(cfg.classes) == nil end,
+                      func = function() cfg.classes = {}; paintClassBtn(); edited() end })
+                for _, cls in ipairs((GuildOS.Recruitment and GuildOS.Recruitment.CLASSES) or {}) do
+                    add({ text = classNameFor(cls), keepOpen = true,
+                          checked = function() return cfg.classes[cls] == true end,
+                          func = function()
+                              cfg.classes[cls] = (not cfg.classes[cls]) or nil
+                              paintClassBtn()
+                              edited()
+                          end })
+                end
+            end)
+        end)
         paintClassBtn()
         f.classBtn = classBtn
 
@@ -868,22 +1245,25 @@ function RecruitScanner:BuildInto(container)
         f.foundText = foundText
         local minF = Forms:MakeField(card, L["Min level"], minBox); minF.fw = 90
         local maxF = Forms:MakeField(card, L["Max level"], maxBox); maxF.fw = 90
-        local classF = Forms:MakeField(card, L["Class"], classBtn); classF.fw = 170
+        local classF = Forms:MakeField(card, L["Classes"], classBtn); classF.fw = 170
         card:Inline({ minF, maxF, classF, scanBtn, newScanBtn, foundText })
 
-        -- Results / Inbox as pills; Clear on the inbox; select all and the count at the right.
-        local resultsTab = Forms:Pill(card, L["Results"])
-        resultsTab:SetScript("OnClick", function()
-            self._view = "results"
-            GuildOS:SafeCall(refresh)
-        end)
-        local inboxTab = Forms:Pill(card, L["Inbox"])
-        inboxTab:SetScript("OnClick", function()
-            self._view = "inbox"
-            GuildOS:SafeCall(refresh)
-        end)
-        f.tabs = { results = resultsTab, inbox = inboxTab }
-        -- Inbox view only: empties it, so old replies stop reading as applicants (issue #311).
+        -- New / Contacted / Replies / Do not whisper as pills (#686); Clear on the replies; select all and the
+        -- count at the right.
+        local function pill(view, text)
+            local p = Forms:Pill(card, text)
+            p:SetScript("OnClick", function()
+                self._view = view
+                GuildOS:SafeCall(refresh)
+            end)
+            return p
+        end
+        local resultsTab = pill("results", L["New"])
+        local contactedTab = pill("contacted", L["Contacted"])
+        local inboxTab = pill("inbox", L["Replies"])
+        local blockedTab = pill("blocked", L["Do not whisper"])
+        f.tabs = { results = resultsTab, contacted = contactedTab, inbox = inboxTab, blocked = blockedTab }
+        -- Replies view only: empties it, so old replies stop reading as applicants (issue #311).
         local clearBtn = Forms:SmallButton(card, L["Clear"])
         clearBtn:SetScript("OnClick", function()
             RecruitScanner:ClearInbox()
@@ -893,8 +1273,9 @@ function RecruitScanner:BuildInto(container)
         local selectAllCb = checkbox(card, L["Select all"], 16)
         selectAllCb:SetWidth(16 + 6 + (selectAllCb.label:GetStringWidth() or 50) + 4)
         selectAllCb.checkbox.onChanged = function(_, checked)
-            local results = RecruitScanner:GetResults()
-            for _, cand in ipairs(results) do
+            -- Only the new ones: a player contacted within the cooldown is never in a batch (#686).
+            local fresh = RecruitScanner:Split()
+            for _, cand in ipairs(fresh) do
                 local who = RecruitScanner:Addr(cand)
                 if checked then self._selected[who] = true else self._selected[who] = nil end
             end
@@ -908,26 +1289,38 @@ function RecruitScanner:BuildInto(container)
         f.selectedText = selectedText
         local viewRow = CreateFrame("Frame", nil, card)
         viewRow:SetSize(1, 22)
-        for _, w in ipairs({ resultsTab, inboxTab, clearBtn, selectAllCb, selectedText }) do w:SetParent(viewRow) end
+        local pills = { resultsTab, contactedTab, inboxTab, blockedTab }
+        for _, w in ipairs(pills) do w:SetParent(viewRow) end
+        for _, w in ipairs({ clearBtn, selectAllCb, selectedText }) do w:SetParent(viewRow) end
         card:Add(viewRow, { gap = 12, place = function(_, w)
-            resultsTab:ClearAllPoints(); resultsTab:SetPoint("LEFT", viewRow, "LEFT", 0, 0)
-            inboxTab:ClearAllPoints(); inboxTab:SetPoint("LEFT", resultsTab, "RIGHT", 6, 0)
-            clearBtn:ClearAllPoints(); clearBtn:SetPoint("LEFT", inboxTab, "RIGHT", 10, 0)
+            local x = 0
+            for i, p in ipairs(pills) do
+                p:ClearAllPoints(); p:SetPoint("LEFT", viewRow, "LEFT", x, 0)
+                x = x + (p:GetWidth() or 60) + (i < #pills and 6 or 10)
+            end
+            clearBtn:ClearAllPoints(); clearBtn:SetPoint("LEFT", viewRow, "LEFT", x, 0)
+            local leftW = x + (clearBtn:IsShown() and (clearBtn:GetWidth() or 50) or 0)
             selectedText:ClearAllPoints(); selectedText:SetPoint("RIGHT", viewRow, "RIGHT", 0, 0)
             selectedText:SetWidth(100)
             selectAllCb:ClearAllPoints(); selectAllCb:SetPoint("RIGHT", selectedText, "LEFT", -10, 0)
-            local leftW = (resultsTab:GetWidth() or 60) + 6 + (inboxTab:GetWidth() or 60) + 10 + (clearBtn:GetWidth() or 50)
             local fits = leftW + 20 + (selectAllCb:GetWidth() or 80) + 110 <= w
-            selectAllCb:SetShown(fits or self._view ~= "results")
+            selectAllCb:SetShown(fits and self._view == "results")
+            selectedText:SetShown(leftW + 20 + 100 <= w)
             viewRow:SetSize(math.max(1, w), 22)
             return 22
         end })
 
-        -- The table: its header (Results view only), then the list, filling the card.
-        local colHeader = Forms:TableHeader(card, { { L["Player"], 30 }, { L["Lvl"], 240 }, { L["Class"], 290 },
-            { L["Zone"], 410 } })
-        card:Add(colHeader, { h = 20, wide = true, gap = 8 })
-        f.colHeader = { colHeader }
+        -- The table: a header for each view but the replies, then the list, filling the card.
+        local function header(view, cols)
+            local h = Forms:TableHeader(card, cols)
+            card:Add(h, { h = 20, wide = true, gap = 8, shown = function() return self._view == view end })
+            return h
+        end
+        f.colHeader = {
+            header("results", { { L["Player"], 30 }, { L["Lvl"], 240 }, { L["Class"], 290 }, { L["Zone"], 410 } }),
+            header("contacted", { { L["Player"], 30 }, { L["Lvl"], 240 }, { L["Class"], 290 }, { L["Last contact"], 410 } }),
+            header("blocked", { { L["Player"], 4 }, { L["Added"], 240 }, { L["By"], 340 } }),
+        }
         local holder = card:Body(ROW_HEIGHT * 4, { gap = 2 })
         local scroll, child = UI:CreateScrollFrame(holder, "GuildOSRecruitScannerScroll")
         scroll:SetAllPoints()
@@ -935,16 +1328,73 @@ function RecruitScanner:BuildInto(container)
         f.child = child
         f.holder = holder
 
-        -- The message the whisper says, the tokens it takes under it, and Whisper at the card's bottom right.
-        local tmplBox = UI:CreateInput(card, 200, BTN_H, { max = 255 })
-        tmplBox:SetText(cfg.template or "")
+        -- The template (#474): which one, a new one, delete it; the text of the one picked under them.
+        local tmplDd = UI:CreateDropdown(card, 170, BTN_H)
+        local function paintTemplates()
+            local opts = {}
+            for _, t in ipairs(RecruitScanner:Templates()) do opts[#opts + 1] = { value = t.id, text = t.name } end
+            tmplDd:SetOptions(opts)
+            tmplDd:SetValue(RecruitScanner:CurrentTemplate().id)
+        end
+        local tmplBox = UI:CreateInput(card, 200, BTN_H, { max = RecruitScanner.TEMPLATE_MAX })
+        tmplDd.onSelect = function(_, id)
+            RecruitScanner:UseTemplate(id)
+            tmplBox:SetText(RecruitScanner:CurrentTemplate().text or "")
+            if cfg.filterName then edited() end
+        end
+        f.tmplDd = tmplDd
+        local newTmplBtn = Forms:SmallButton(card, L["New template…"])
+        newTmplBtn:SetScript("OnClick", function()
+            GuildOS:ShowDialog("GUILDOS_SCOUT_NAME", L["Name the new template (it starts as a copy of this one):"], nil,
+                { kind = "template", refresh = refresh })
+        end)
+        local delTmplBtn = Forms:SmallButton(card, L["Delete"], "ghost")
+        delTmplBtn:SetScript("OnClick", function()
+            local t = RecruitScanner:CurrentTemplate()
+            if #RecruitScanner:Templates() <= 1 then return end
+            GuildOS:ShowDialog("GUILDOS_SCOUT_DELETE", string.format(L["Delete the template %s?"], t.name), nil,
+                { kind = "template", id = t.id, refresh = refresh })
+        end)
+        f.delTmplBtn = delTmplBtn
+
+        -- What the batch does (#474), and when a player may be contacted again (#686).
+        local modeDd = UI:CreateDropdown(card, 160, BTN_H)
+        modeDd:SetOptions({ { value = "whisper", text = L["Whisper only"] },
+                            { value = "both", text = L["Whisper + invite"] },
+                            { value = "invite", text = L["Invite only"] } })
+        modeDd:SetValue(cfg.mode)
+        modeDd.onSelect = function(_, v)
+            cfg.mode = v
+            if cfg.filterName then edited() else GuildOS:SafeCall(refresh) end
+        end
+        f.modeDd = modeDd
+        local cdDd = UI:CreateDropdown(card, 130, BTN_H)
+        local cdOpts = {}
+        for _, d in ipairs(RecruitScanner.COOLDOWN_DAYS) do
+            cdOpts[#cdOpts + 1] = { value = d, text = d == 0 and L["Never again"]
+                or (d == 1 and L["1 day"] or string.format(L["%d days"], d)) }
+        end
+        cdDd:SetOptions(cdOpts)
+        cdDd:SetValue(cfg.cooldownDays)
+        cdDd.onSelect = function(_, v)
+            cfg.cooldownDays = v
+            GuildOS:SafeCall(refresh)
+        end
+        f.cdDd = cdDd
+        local tmplF = Forms:MakeField(card, L["Template"], tmplDd); tmplF.fw = 190
+        local modeF = Forms:MakeField(card, L["Mode"], modeDd); modeF.fw = 170
+        local cdF = Forms:MakeField(card, L["Contact again after"], cdDd); cdF.fw = 150
+        card:Inline({ tmplF, newTmplBtn, delTmplBtn, modeF, cdF }, { gap = 12 })
+
+        tmplBox:SetText(RecruitScanner:CurrentTemplate().text or "")
         local function commitTemplate(s)
-            cfg.template = s:GetText()
+            RecruitScanner:SetTemplateText(s:GetText())
             s:ClearFocus()
         end
         tmplBox:SetScript("OnEnterPressed", commitTemplate)
         tmplBox:HookScript("OnEditFocusLost", commitTemplate)
-        card:Field(L["Message template"], tmplBox, { hint = L["Tokens: [player] [class] [level]"], gap = 12 })
+        f.tmplBox = tmplBox
+        card:Field(L["Message"], tmplBox, { hint = L["Tokens: {NAME} {GUILD} {CLASS} {LEVEL}"], gap = 8 })
         local whisperBtn = UI:CreateButton(card, string.format(L["Whisper selected (%d)"], 0), 190, 26)
         UI:SetButtonVariant(whisperBtn, "primary")
         whisperBtn:SetScript("OnClick", function()
@@ -962,12 +1412,26 @@ function RecruitScanner:BuildInto(container)
         end)
         f.whisperBtn = whisperBtn
         card:Actions({ whisperBtn })
+
+        -- A saved filter picked: its boxes, its template and its mode on screen.
+        f.syncFields = function()
+            minBox:SetText(tostring(cfg.minLevel or 0))
+            maxBox:SetText(tostring(math.min(cfg.maxLevel or cap, cap)))
+            paintClassBtn()
+            paintTemplates()
+            tmplBox:SetText(RecruitScanner:CurrentTemplate().text or "")
+            modeDd:SetValue(cfg.mode)
+            cdDd:SetValue(cfg.cooldownDays)
+            paintFilters()
+        end
+        f.syncFields()
     end
 
     refresh = function()
         -- Off screen nothing is drawn: OnShow draws it (memory audit; IsShown is true under a hidden window).
         if not f:IsVisible() or not f.isOfficer then return end
 
+        local cfg = GuildOS.db.recruitScanner
         local sweep = RecruitScanner:SweepStatus()
         local wait = math.ceil(RecruitScanner:SweepWait())
         if RecruitScanner._scanBusy then
@@ -988,29 +1452,45 @@ function RecruitScanner:BuildInto(container)
         f.newScanBtn:SetShown(sweep ~= nil and not sweep.done)
         if RecruitScanner._scanBusy or wait > 0 then f.newScanBtn:Disable() else f.newScanBtn:Enable() end
         local results = RecruitScanner:GetResults()
+        local fresh, contacted = RecruitScanner:Split(results)
         local found = string.format(L["%d found"], #results)
         if sweep and sweep.truncated > 0 then found = found .. " · " .. string.format(L["%d truncated"], sweep.truncated) end
         f.foundText:SetText(found)
+        local RC = GuildOS.RecruitContacts
+        local blockedN = RC and RC:BlockedCount() or 0
+        f.tabs.results.label:SetText(string.format(L["New (%d)"], #fresh))
+        f.tabs.contacted.label:SetText(string.format(L["Contacted (%d)"], #contacted))
+        f.tabs.blocked.label:SetText(string.format(L["Do not whisper (%d)"], blockedN))
+        f.tabs.blocked:SetShown(RC ~= nil)
+        for _, p in pairs(f.tabs) do GuildOS.Forms:FitPill(p) end
+        f.delFilterBtn:SetShown(cfg.filterName ~= nil)
+        f.delTmplBtn:SetShown(#RecruitScanner:Templates() > 1)
 
+        -- Only the new ones stay selected: a player contacted or put on the list since is dropped (#686).
+        local freshSet = {}
+        for _, cand in ipairs(fresh) do freshSet[RecruitScanner:Addr(cand)] = true end
         local selCount = 0
-        for _ in pairs(self._selected) do selCount = selCount + 1 end
+        for who in pairs(self._selected) do
+            if freshSet[who] then selCount = selCount + 1 else self._selected[who] = nil end
+        end
         f.selectedText:SetText(string.format(L["%d selected"], selCount))
         local pendingW = RecruitScanner:PendingWhispers()
+        local verb = (cfg.mode == "invite" and L["Invite selected (%d)"])
+            or (cfg.mode == "both" and L["Whisper + invite (%d)"]) or L["Whisper selected (%d)"]
         f.whisperBtn.label:SetText(pendingW > 0 and string.format(L["Whisper next (%d)"], pendingW)
-                                   or string.format(L["Whisper selected (%d)"], selCount))
+                                   or string.format(verb, selCount))
 
-        local isResults = (self._view == "results")
-        for _, hdr in ipairs(f.colHeader) do hdr:SetShown(isResults) end
-        f.clearBtn:SetShown(not isResults)
+        local view = self._view
+        f.clearBtn:SetShown(view == "inbox")
         if f.board then f.board:Layout() end
-        -- Seeing the inbox is reading it: the Now tab stops counting these replies (issue #311).
+        -- Seeing the replies is reading them: the Now tab stops counting these replies (issue #311).
         -- Only on screen: the view is shared by both containers, and building the hidden one
         -- would otherwise mark replies read that nobody saw.
-        if not isResults and f:IsVisible() then RecruitScanner:MarkInboxRead() end
+        if view == "inbox" and f:IsVisible() then RecruitScanner:MarkInboxRead() end
 
-        if isResults then
-            local allSelected = #results > 0
-            for _, cand in ipairs(results) do
+        if view == "results" then
+            local allSelected = #fresh > 0
+            for _, cand in ipairs(fresh) do
                 if not self._selected[RecruitScanner:Addr(cand)] then allSelected = false; break end
             end
             f.selectAllCb.checkbox:SetChecked(allSelected)
@@ -1027,18 +1507,40 @@ function RecruitScanner:BuildInto(container)
         local function text(key, size, col)
             return pool.Take(key, function() return UI:CreateText(child, "", size, col.r, col.g, col.b) end)
         end
+        -- A quiet button at the row's right: "Don't whisper" on a result or a reply, "Remove" on the list (#686).
+        local function rowAction(label, y, onClick)
+            local b = pool.Take("rowAct", function() return GuildOS.Forms:SmallButton(child, "", "ghost") end)
+            b.label:SetText(label)
+            GuildOS.Forms:FitPill(b)
+            b:SetHeight(ROW_HEIGHT - 2)
+            b:SetPoint("TOPRIGHT", child, "TOPRIGHT", -4, -y + 1)
+            b:SetScript("OnClick", function() onClick(); GuildOS:SafeCall(refresh) end)
+            return b
+        end
+        local function emptyLine(key, msg)
+            local empty, reused = text(key, 11, C.silver)
+            if not reused then empty:SetJustifyH("LEFT"); empty:SetWordWrap(true) end
+            empty:SetText(msg)
+            empty:SetPoint("TOPLEFT", 4, -4)
+            empty:SetPoint("RIGHT", child, "RIGHT", -4, 0)
+            return math.max(20, math.ceil(empty:GetStringHeight() or 0) + 8)
+        end
+        local now = GetServerTime()
 
         local y = 0
-        if isResults then
-            for _, cand in ipairs(results) do
-                local sel = pool.Take("select", function() return checkbox(child, "", 16) end)
-                sel:SetPoint("TOPLEFT", 4, -y)
+        if view == "results" or view == "contacted" then
+            local list = (view == "results") and fresh or contacted
+            for _, cand in ipairs(list) do
                 local who = RecruitScanner:Addr(cand)   -- realm and all on retail (#184)
-                sel.checkbox:SetChecked(self._selected[who] and true or false)
-                sel.checkbox.onChanged = function(_, checked)
-                    if checked then self._selected[who] = true
-                    else self._selected[who] = nil end
-                    GuildOS:SafeCall(refresh) -- live-updates "N selected" + Whisper count
+                if view == "results" then
+                    local sel = pool.Take("select", function() return checkbox(child, "", 16) end)
+                    sel:SetPoint("TOPLEFT", 4, -y)
+                    sel.checkbox:SetChecked(self._selected[who] and true or false)
+                    sel.checkbox.onChanged = function(_, checked)
+                        if checked then self._selected[who] = true
+                        else self._selected[who] = nil end
+                        GuildOS:SafeCall(refresh) -- live-updates "N selected" + Whisper count
+                    end
                 end
 
                 -- Every column below anchors TOPLEFT with the SAME explicit
@@ -1072,26 +1574,63 @@ function RecruitScanner:BuildInto(container)
                 classFS:SetTextColor(cc and cc.r or C.textDim.r, cc and cc.g or C.textDim.g, cc and cc.b or C.textDim.b)
                 classFS:SetPoint("TOPLEFT", 290, -y)
 
+                -- The zone, or (Contacted) when and by whom; a new one contacted before the cooldown says so too.
+                local info = cand.zone or ""
+                local at, by = nil, nil
+                if RC then at, by = RC:Last(who) end
+                if at then
+                    local ago = RC.Ago(at, now)
+                    if view == "contacted" then
+                        info = by and (ago .. " · " .. (by:match("^([^-]+)") or by)) or ago
+                    else
+                        info = string.format(L["last contact %s"], ago)
+                    end
+                elseif view == "contacted" then
+                    info = L["this session"]
+                end
                 local zoneFS
                 zoneFS, reused = text("zone", 10, C.silver)
-                if not reused then zoneFS:SetWidth(300); zoneFS:SetJustifyH("LEFT") end
-                zoneFS:SetText(cand.zone or "")
+                if not reused then zoneFS:SetJustifyH("LEFT"); zoneFS:SetWordWrap(false) end
+                zoneFS:SetText(info)
                 zoneFS:SetPoint("TOPLEFT", 410, -y)
+                zoneFS:SetPoint("RIGHT", child, "RIGHT", -120, 0)
 
+                if RC then rowAction(L["Don't whisper"], y, function() RC:SetBlocked(who, true) end) end
                 y = y + ROW_HEIGHT
             end
-            if #results == 0 then
-                local none = RecruitScanner:WhoMaybeBlocked()
-                    and L["No candidates. The /who came back empty: on WoW: Forever it may be blocked on this client."]
-                    or L["No candidates."]
-                local empty, reused = text("noneFound", 11, C.silver)
-                if not reused then empty:SetJustifyH("LEFT"); empty:SetWordWrap(true) end
-                empty:SetText(none)
-                empty:SetPoint("TOPLEFT", 4, -4)
-                empty:SetPoint("RIGHT", child, "RIGHT", -4, 0)
-                y = math.max(20, math.ceil(empty:GetStringHeight() or 0) + 8)
+            if #list == 0 then
+                local none
+                if view == "contacted" then none = L["Nobody here was contacted within the cooldown."]
+                elseif #results > 0 then none = L["Everyone found was contacted within the cooldown: see Contacted."]
+                elseif RecruitScanner:WhoMaybeBlocked() then
+                    none = L["No candidates. The /who came back empty: on WoW: Forever it may be blocked on this client."]
+                else none = L["No candidates."] end
+                y = emptyLine(view == "contacted" and "noneContacted" or "noneFound", none)
             end
-        else -- inbox
+        elseif view == "blocked" then
+            local list = RC and RC:Blocked() or {}
+            for _, e in ipairs(list) do
+                local nameFS, reused = text("bName", 11, C.text)
+                if not reused then nameFS:SetWidth(220); nameFS:SetJustifyH("LEFT") end
+                nameFS:SetText(e.name or "?")
+                nameFS:SetPoint("TOPLEFT", 4, -y)
+                local atFS = text("bAt", 10, C.silver)
+                atFS:SetText(GuildOS:DateText(e.at or now))
+                atFS:SetPoint("TOPLEFT", 240, -y)
+                local byFS
+                byFS, reused = text("bBy", 10, C.silver)
+                if not reused then byFS:SetWidth(160); byFS:SetJustifyH("LEFT") end
+                byFS:SetText(e.by and (e.by:match("^([^-]+)") or e.by) or "")
+                byFS:SetPoint("TOPLEFT", 340, -y)
+                local name = e.name
+                rowAction(L["Remove"], y, function() RC:SetBlocked(name, false) end)
+                y = y + ROW_HEIGHT
+            end
+            if #list == 0 then
+                y = emptyLine("noneBlocked",
+                    L["Nobody yet. Players who decline or ask you to stop go here: the scanner never offers them again. It is no ban."])
+            end
+        else -- replies
             local inbox = RecruitScanner:GetInbox()
             for _, entry in ipairs(inbox) do
                 -- A name in the text colour: gold is the selection's (#371).
@@ -1100,25 +1639,31 @@ function RecruitScanner:BuildInto(container)
                 nameFS:SetText(entry.name or "?")
                 nameFS:SetPoint("TOPLEFT", 4, -y)
 
+                local blocked = RC and RC:IsBlocked(entry.name or "")
                 local msgFS
                 msgFS, reused = text("replyMsg", 10, C.text)
                 if not reused then msgFS:SetJustifyH("LEFT"); msgFS:SetWordWrap(false) end
                 msgFS:SetText(entry.msg or "")
                 msgFS:SetPoint("TOPLEFT", 98, -y)
-                msgFS:SetPoint("TOPRIGHT", child, "TOPRIGHT", -54, -y)
+                msgFS:SetPoint("TOPRIGHT", child, "TOPRIGHT", RC and -170 or -54, -y)
 
                 local tsFS = text("replyTime", 9, C.silver)
                 tsFS:SetText(date("%H:%M", entry.ts or 0))
-                tsFS:SetPoint("TOPRIGHT", child, "TOPRIGHT", -4, -y)
+                tsFS:SetPoint("TOPRIGHT", child, "TOPRIGHT", RC and -120 or -4, -y)
 
-                local rowH = math.max(nameFS:GetStringHeight() or 14, msgFS:GetStringHeight() or 14)
+                if RC then
+                    local name = entry.name
+                    if blocked then
+                        rowAction(L["Remove"], y, function() RC:SetBlocked(name, false) end)
+                    else
+                        rowAction(L["Don't whisper"], y, function() RC:SetBlocked(name, true) end)
+                    end
+                end
+                local rowH = math.max(nameFS:GetStringHeight() or 14, msgFS:GetStringHeight() or 14, ROW_HEIGHT - 6)
                 y = y + rowH + 6
             end
             if #inbox == 0 then
-                local empty = text("noReplies", 11, C.silver)
-                empty:SetText(L["No replies yet."])
-                empty:SetPoint("TOPLEFT", 4, -4)
-                y = 20
+                y = emptyLine("noReplies", L["No replies yet."])
             end
         end
         pool.End()
@@ -1126,6 +1671,8 @@ function RecruitScanner:BuildInto(container)
     end
 
     container._scannerRefresh = refresh
+    self._panels = self._panels or {}
+    self._panels[#self._panels + 1] = container
     f:SetScript("OnShow", function()
         RecruitScanner:ResumeSweep()
         refresh()
