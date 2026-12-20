@@ -61,6 +61,14 @@ UI:RegisterFeature({
     build = function(c, win) return GuildOS:CreateCraftsTab(c, win) end,
 })
 
+-- Wanted (issue #678, specs/wanted): what members ask guildmates for, any item, and the button that sends it.
+-- The switch stops the module and its sync too (it starts at login only).
+UI:RegisterFeature({
+    id = "wanted", label = L["Wanted"], order = 42,
+    restart = true,
+    build = function(c, win) return GuildOS:CreateWantedPanel(c, win) end,
+})
+
 -- Journal and Achievements are its last two sub-tabs on WoW: Forever (issue #367), each where its
 -- feature is present and switched on.
 UI:RegisterFeature({

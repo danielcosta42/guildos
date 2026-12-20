@@ -222,6 +222,7 @@ local function printHelp()
     if GuildOS.GuildMap then helpLine("/gos map", L["Open the live guild map"]) end
     helpLine("/gos craft <item>",  L["Who can craft an item"])
     helpLine("/gos order <item>",  L["Ask the guild's crafters to make an item"])
+    if GuildOS.Wanted then helpLine("/gos want <item> [count]", L["Ask your guildmates for an item"]) end
     if GuildOS.Companion then helpLine("/gos web [on|off]", L["Copy your guild into the web companion"]) end
 
     helpHeader(L["Raid and loot"])
@@ -590,6 +591,25 @@ local function handleCommand(msg)
             GuildOS:ShowCraftFor(itemId)
         else
             GuildOS.UI:OpenWindow("recipes", "mine")
+        end
+    elseif (msg == "want" or msg:match("^want%s")) and GuildOS.Wanted then
+        -- /guildos want [item link or id] [how many] [note] — ask the guild for an item (issue #678); no item
+        -- opens the Wanted screen.
+        local arg = strtrim((msg:gsub("^want%s*", "")))
+        local itemId = tonumber(arg:match("item:(%d+)")) or tonumber(arg:match("^(%d+)"))
+        if not itemId then
+            if GuildOS.ShowWanted then GuildOS:ShowWanted() end
+            return
+        end
+        local rest = arg:gsub("^.-|h|r", ""):gsub("^%d+", "", arg:match("item:") and 0 or 1)
+        local n, note = rest:match("^%s*(%d+)%s*(.-)%s*$")
+        if not n then note = strtrim(rest) end
+        local w, why, added = GuildOS.Wanted:Post(itemId, tonumber(n) or 1, note)
+        if not w then
+            GuildOS:Print(why or L["The want could not be posted."])
+        else
+            GuildOS:Print(added and string.format(L["Added to your want for %s: %d in all."], GuildOS.Wanted.ItemText(w.item), w.n)
+                or string.format(L["Your want for %s is posted to the guild."], GuildOS.Wanted.ItemText(w.item)))
         end
     elseif msg == "craft" or msg:match("^craft%s") then
         -- /guildos craft <item link or id> — who can craft this, the guild and the alliance.

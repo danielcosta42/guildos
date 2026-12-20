@@ -199,7 +199,8 @@ local function inGroup(id, g)
   for _, e in ipairs(UI:RoomEntries(id, true)) do if e.group == g then out[#out + 1] = e.id end end
   return table.concat(out, ",")
 end
-check(UI:RoomById("workshop").side and heads("workshop") == "Crafts,Bank", "the Workshop has a side bar: Crafts, Bank")
+check(UI:RoomById("workshop").side and heads("workshop") == "Crafts,Guildmates,Bank", "the Workshop has a side bar: Crafts, Guildmates, Bank")
+check(inGroup("workshop", "Guildmates") == "wanted", "Guildmates: what members want (#678)")
 check(inGroup("workshop", "Crafts") == "crafts,realm", "Crafts: the crafts and the realm's search")
 check(inGroup("workshop", "Bank") == "bank,tabs,ledger,needs,requests,cleanup", "Bank: the bank's six")
 check(heads("officers") == "Recruitment,Members,Maintenance,Moderation,Guild",
@@ -217,13 +218,13 @@ do
     for _, e in ipairs(list) do out[#out + 1] = e.id .. (off[e] and "~" or "") end
     return table.concat(out, ",")
   end
-  check(nav("workshop") == "crafts,realm,bank,tabs,ledger,needs,requests", "all on: the Workshop as it is, none dimmed: " .. nav("workshop"))
+  check(nav("workshop") == "crafts,realm,wanted,bank,tabs,ledger,needs,requests", "all on: the Workshop as it is, none dimmed: " .. nav("workshop"))
   disabled.bank = true
-  check(nav("workshop") == "crafts,realm,bank~,tabs~,ledger~,needs~,requests~",
+  check(nav("workshop") == "crafts,realm,wanted,bank~,tabs~,ledger~,needs~,requests~",
     "the bank switched off: its entries stay, dimmed: " .. nav("workshop"))
-  check(not UI:EntryAllowed(UI:RoomEntries("workshop", true)[3]) and UI:EntryOff(UI:RoomEntries("workshop", true)[3]),
+  check(not UI:EntryAllowed(UI:RoomEntries("workshop", true)[4]) and UI:EntryOff(UI:RoomEntries("workshop", true)[4]),
     "a dimmed entry does not open")
-  check(ids(UI:RoomEntries("workshop")) == "crafts,realm", "and is never where the room opens")
+  check(ids(UI:RoomEntries("workshop")) == "crafts,realm,wanted", "and is never where the room opens")
   check(not nav("workshop"):find("cleanup", 1, true), "an absent module (Cleanup's cond) stays hidden")
   disabled.bank = nil
   officer = false

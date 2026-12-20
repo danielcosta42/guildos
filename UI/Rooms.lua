@@ -73,12 +73,14 @@ UI.ROOMS = {
           cond = function() return GuildOS.Wishlist ~= nil or GuildOS.SoftRes ~= nil end },
         { id = "history",  label = L["History"],  feature = "loot", sub = "history" },
     } },
-    -- A side bar in two groups (#599): the crafts, then the bank.
+    -- A side bar in groups (#599): the crafts, what guildmates want (#678), then the bank.
     { id = "workshop", label = L["Workshop"], side = true, entries = {
         { id = "crafts",   label = L["Crafts"],   feature = "recipes", group = L["Crafts"] },
         -- Who crafts an item on the whole realm, the guild's crafters first (audit B27): a screen of the Crafts tab
         -- (#449), GuildOS:ShowCraftFinder's and /gos craft's.
         { id = "realm",    label = L["Search the realm"], feature = "recipes", sub = "realm", group = L["Crafts"] },
+        -- What members ask each other for, any item (#678): sent by mail or trade, lowered as it arrives.
+        { id = "wanted",   label = L["Wanted"],   feature = "wanted", group = L["Guildmates"] },
         { id = "bank",     label = L["Bank"],     feature = "bank", sub = "inventory", group = L["Bank"] },
         { id = "tabs",     label = L["Tabs"],     feature = "bank", sub = "tabs",      group = L["Bank"] },
         { id = "ledger",   label = L["Ledger"],   feature = "bank", sub = "ledger",    group = L["Bank"] },

@@ -1059,6 +1059,8 @@ local MODULE_START = {
     { "RecipeTracker", feature = "recipes", ui = "recipes", drop = true },
     -- Craft orders (issue #389): ask the guild's crafters to make an item, deliver by trade or mail.
     { "CraftOrders", feature = "recipes", ui = "recipes", drop = true },
+    -- Wanted (issue #678): a member asks guildmates for any item; what arrives lowers it by itself.
+    { "Wanted", feature = "wanted", ui = "wanted", drop = true },
     -- Winter Veil's Secret Santa (issue #437): shown while the site sends this year's event.
     { "WinterVeil", ui = "winterveil" },
     -- WoW: Forever only (issue #31); on Anniversary the module does not exist and is skipped.

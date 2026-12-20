@@ -82,6 +82,7 @@ ignore:
   - Modules/Groups.lua
   - Modules/GuildAnalytics.lua
   - Modules/GuildBank.lua
+  - Modules/Wanted.lua
   - Modules/GuildBankCleanup.lua
   - Modules/GuildBankPlan.lua
   - Modules/GuildMap.lua

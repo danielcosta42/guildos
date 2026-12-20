@@ -70,6 +70,7 @@ SyncService.GUILD_ONLY_DOMAINS = {
     gbank          = true,   -- the guild bank's picture, its ledger and asks for them (#380)
     gbankreq       = true,   -- a member's request for an item; officers close it (#380)
     craftorder     = true,   -- a member's craft order and its crafter's answers (#389)
+    wanted         = true,   -- a member's want for an item and guildmates' mails on the way (#678)
 }
 
 -- Officer domains that travel only over the game's OFFICER addon channel (issue #427): free text about a person,
