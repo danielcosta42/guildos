@@ -790,7 +790,8 @@ check(not GuildOS.GuildManager:InactiveHideSafe(), "and the officer can show it"
 local panelSrc = io.open(ADDON .. "/UI/ManagementPanel.lua"):read("*a")
 local inactSrc = panelSrc:match("local function BuildInactiveSub(.-)local function BuildSuggestSub")
 check(inactSrc:find("MM:KeepMenu", 1, true) and inactSrc:find("MM:SafeLabel(m)", 1, true)
-  and inactSrc:find('safeText == ""', 1, true) and inactSrc:find("InactiveHideSafe", 1, true),
-  "the Inactivity screen draws Keep, the safe label (no Remove for them) and the filter")
+  and inactSrc:find('safeText == ""', 1, true) and inactSrc:find("InactiveHideSafe", 1, true)
+  and inactSrc:find('row:SetScript("OnEnter"', 1, true) and inactSrc:find('L["Officer note: %s"], m.onote', 1, true),
+  "the Inactivity screen draws Keep, the safe label (no Remove for them), the filter and the notes' tooltip")
 
 print(("note-dates: %d checks passed"):format(checks))

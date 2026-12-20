@@ -413,6 +413,22 @@ local function BuildInactiveSub(panel)
         row.statusFS = UI:CreateText(row, "", UI.SP.META)
         row.statusFS:SetPoint("RIGHT", row.keepBtn, "LEFT", -8, 0)
         row.statusFS:SetJustifyH("RIGHT")
+        -- The whole second line in a tooltip (#687's review): the row cuts it with an ellipsis.
+        row:EnableMouse(true)
+        row:SetScript("OnEnter", function(self)
+            local m = self.member
+            if not (m and GameTooltip) then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(m.name, 1, 1, 1)
+            local seenText = RM and m.seen and RM.SeenText(m.seen)
+            if seenText and seenText ~= "" then GameTooltip:AddLine(seenText, 0.8, 0.8, 0.8, true) end
+            if m.note and m.note ~= "" then GameTooltip:AddLine(format(L["Note: %s"], m.note), 1, 1, 1, true) end
+            if m.onote and m.onote ~= "" then GameTooltip:AddLine(format(L["Officer note: %s"], m.onote), 1, 0.82, 0, true) end
+            local safeText = MM and MM:SafeLabel(m) or ""
+            if safeText ~= "" then GameTooltip:AddLine(safeText, 0.3, 0.9, 0.3) end
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
         GuildOS.RankButtons:Attach(row.kickBtn, "remove", function(asking)
             if row.member then
                 row.statusFS:SetText(asking and L["Remove from guild"] or RowStatus(row.member.fullName))
