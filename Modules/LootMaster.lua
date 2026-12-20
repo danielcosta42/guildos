@@ -5049,6 +5049,7 @@ function LootMaster:BuildLootTable()
         local why = LootMaster:WhyNotMove(award, "\1")
         mv.err:SetText(why or (#opts == 0 and L["Nobody else is in the raid."]) or "")
         mv:Show()
+        LootMaster:RefreshRollFrame()   -- the line stays marked while its change is open
     end
 
     -- Another item than the one rolling: the open roll is ended, awarded or cancelled first, never
