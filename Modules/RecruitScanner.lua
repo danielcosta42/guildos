@@ -1025,7 +1025,7 @@ end
 --   ------ footer (pinned to the container bottom)
 --          template label/hint, full-width template box, Whisper button
 ----------------------------------------------------------------------
-local ROW_HEIGHT = 20
+local ROW_HEIGHT = 26   -- a row holds its 24 px action button (SP.HIT, #686 review)
 
 -- Widgets reused across redraws (memory audit): a frame, texture or text the client makes is never freed,
 -- so a redraw takes the ones the last one made, by the part each plays (`key`), makes only what is missing
@@ -1394,7 +1394,7 @@ function RecruitScanner:BuildInto(container)
         tmplBox:SetScript("OnEnterPressed", commitTemplate)
         tmplBox:HookScript("OnEditFocusLost", commitTemplate)
         f.tmplBox = tmplBox
-        card:Field(L["Message"], tmplBox, { hint = L["Tokens: {NAME} {GUILD} {CLASS} {LEVEL}"], gap = 8 })
+        f.msgField = card:Field(L["Message"], tmplBox, { hint = L["Tokens: {NAME} {GUILD} {CLASS} {LEVEL}"], gap = 8 })
         local whisperBtn = UI:CreateButton(card, string.format(L["Whisper selected (%d)"], 0), 190, 26)
         UI:SetButtonVariant(whisperBtn, "primary")
         whisperBtn:SetScript("OnClick", function()
@@ -1480,6 +1480,15 @@ function RecruitScanner:BuildInto(container)
         f.whisperBtn.label:SetText(pendingW > 0 and string.format(L["Whisper next (%d)"], pendingW)
                                    or string.format(verb, selCount))
 
+        -- Invite only sends no message: its box is off and says why (#686 review).
+        local inviteOnly = cfg.mode == "invite"
+        if f.tmplBox.SetEnabled then f.tmplBox:SetEnabled(not inviteOnly) end
+        if f.tmplBox.SetAlpha then f.tmplBox:SetAlpha(inviteOnly and 0.5 or 1) end
+        if f.msgField and f.msgField.hint then
+            f.msgField.hint:SetText(inviteOnly and L["Invite only sends no message: pick a mode with a whisper to use it."]
+                or L["Tokens: {NAME} {GUILD} {CLASS} {LEVEL}"])
+        end
+
         local view = self._view
         f.clearBtn:SetShown(view == "inbox")
         if f.board then f.board:Layout() end
@@ -1512,8 +1521,8 @@ function RecruitScanner:BuildInto(container)
             local b = pool.Take("rowAct", function() return GuildOS.Forms:SmallButton(child, "", "ghost") end)
             b.label:SetText(label)
             GuildOS.Forms:FitPill(b)
-            b:SetHeight(ROW_HEIGHT - 2)
-            b:SetPoint("TOPRIGHT", child, "TOPRIGHT", -4, -y + 1)
+            b:SetHeight(24)
+            b:SetPoint("TOPRIGHT", child, "TOPRIGHT", -4, -(y + 1))
             b:SetScript("OnClick", function() onClick(); GuildOS:SafeCall(refresh) end)
             return b
         end
@@ -1532,9 +1541,10 @@ function RecruitScanner:BuildInto(container)
             local list = (view == "results") and fresh or contacted
             for _, cand in ipairs(list) do
                 local who = RecruitScanner:Addr(cand)   -- realm and all on retail (#184)
+                local ty = y + 6   -- the row's text, level with its 24 px button
                 if view == "results" then
                     local sel = pool.Take("select", function() return checkbox(child, "", 16) end)
-                    sel:SetPoint("TOPLEFT", 4, -y)
+                    sel:SetPoint("TOPLEFT", 4, -(y + 5))
                     sel.checkbox:SetChecked(self._selected[who] and true or false)
                     sel.checkbox.onChanged = function(_, checked)
                         if checked then self._selected[who] = true
@@ -1550,16 +1560,42 @@ function RecruitScanner:BuildInto(container)
                 -- (e.g. a row element vs. the whole scroll child) — explicit
                 -- -y on every column sidesteps that entirely. Offsets mirror
                 -- the column header row above (HDR + this offset).
+                -- A new one contacted before the cooldown: the zone stays, a quiet "· 41d" after the name, and the
+                -- tooltip says when (#686 review).
+                local at, by = nil, nil
+                if RC then at, by = RC:Last(who) end
                 local nameFS, reused = text("name", 11, C.text)
-                if not reused then nameFS:SetWidth(200); nameFS:SetJustifyH("LEFT") end
-                nameFS:SetText(who or "?")
-                nameFS:SetPoint("TOPLEFT", 30, -y)
+                if not reused then nameFS:SetWidth(200); nameFS:SetJustifyH("LEFT"); nameFS:SetWordWrap(false) end
+                local nameText = who or "?"
+                if view == "results" and at then
+                    local s_ = C.silver
+                    nameText = nameText .. string.format(" |cff%02x%02x%02x\194\183 %s|r", math.floor(s_.r * 255),
+                        math.floor(s_.g * 255), math.floor(s_.b * 255), RC.Ago(at, now))
+                    local hit = pool.Take("nameHit", function()
+                        local h = CreateFrame("Frame", nil, child)
+                        h:EnableMouse(true)
+                        h:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+                        return h
+                    end)
+                    hit:SetSize(200, ROW_HEIGHT - 4)
+                    hit:SetPoint("TOPLEFT", 30, -(y + 2))
+                    local tip = string.format(L["last contact %s"], RC.Ago(at, now))
+                        .. (by and (" \194\183 " .. (by:match("^([^-]+)") or by)) or "")
+                    hit:SetScript("OnEnter", function(h)
+                        if not GameTooltip then return end
+                        GameTooltip:SetOwner(h, "ANCHOR_RIGHT")
+                        GameTooltip:SetText(tip)
+                        GameTooltip:Show()
+                    end)
+                end
+                nameFS:SetText(nameText)
+                nameFS:SetPoint("TOPLEFT", 30, -ty)
 
                 local lvlFS
                 lvlFS, reused = text("level", 11, C.textDim)
                 if not reused then lvlFS:SetWidth(40) end
                 lvlFS:SetText(tostring(cand.level or "?"))
-                lvlFS:SetPoint("TOPLEFT", 240, -y)
+                lvlFS:SetPoint("TOPLEFT", 240, -ty)
 
                 local classLabel = LOCALIZED_CLASS_NAMES_MALE[cand.class] or cand.class or "?"
                 local cc = RAID_CLASS_COLORS[cand.class]
@@ -1572,27 +1608,23 @@ function RecruitScanner:BuildInto(container)
                 if not reused then classFS:SetWidth(110); classFS:SetJustifyH("LEFT") end
                 classFS:SetText(classLabel)
                 classFS:SetTextColor(cc and cc.r or C.textDim.r, cc and cc.g or C.textDim.g, cc and cc.b or C.textDim.b)
-                classFS:SetPoint("TOPLEFT", 290, -y)
+                classFS:SetPoint("TOPLEFT", 290, -ty)
 
-                -- The zone, or (Contacted) when and by whom; a new one contacted before the cooldown says so too.
+                -- The zone, or (Contacted) when and by whom.
                 local info = cand.zone or ""
-                local at, by = nil, nil
-                if RC then at, by = RC:Last(who) end
-                if at then
-                    local ago = RC.Ago(at, now)
-                    if view == "contacted" then
+                if view == "contacted" then
+                    if at then
+                        local ago = RC.Ago(at, now)
                         info = by and (ago .. " · " .. (by:match("^([^-]+)") or by)) or ago
                     else
-                        info = string.format(L["last contact %s"], ago)
+                        info = L["this session"]
                     end
-                elseif view == "contacted" then
-                    info = L["this session"]
                 end
                 local zoneFS
-                zoneFS, reused = text("zone", 10, C.silver)
+                zoneFS, reused = text("zone", 11, C.silver)
                 if not reused then zoneFS:SetJustifyH("LEFT"); zoneFS:SetWordWrap(false) end
                 zoneFS:SetText(info)
-                zoneFS:SetPoint("TOPLEFT", 410, -y)
+                zoneFS:SetPoint("TOPLEFT", 410, -ty)
                 zoneFS:SetPoint("RIGHT", child, "RIGHT", -120, 0)
 
                 if RC then rowAction(L["Don't whisper"], y, function() RC:SetBlocked(who, true) end) end
@@ -1613,15 +1645,15 @@ function RecruitScanner:BuildInto(container)
                 local nameFS, reused = text("bName", 11, C.text)
                 if not reused then nameFS:SetWidth(220); nameFS:SetJustifyH("LEFT") end
                 nameFS:SetText(e.name or "?")
-                nameFS:SetPoint("TOPLEFT", 4, -y)
-                local atFS = text("bAt", 10, C.silver)
+                nameFS:SetPoint("TOPLEFT", 4, -(y + 6))
+                local atFS = text("bAt", 11, C.silver)
                 atFS:SetText(GuildOS:DateText(e.at or now))
-                atFS:SetPoint("TOPLEFT", 240, -y)
+                atFS:SetPoint("TOPLEFT", 240, -(y + 6))
                 local byFS
-                byFS, reused = text("bBy", 10, C.silver)
+                byFS, reused = text("bBy", 11, C.silver)
                 if not reused then byFS:SetWidth(160); byFS:SetJustifyH("LEFT") end
                 byFS:SetText(e.by and (e.by:match("^([^-]+)") or e.by) or "")
-                byFS:SetPoint("TOPLEFT", 340, -y)
+                byFS:SetPoint("TOPLEFT", 340, -(y + 6))
                 local name = e.name
                 rowAction(L["Remove"], y, function() RC:SetBlocked(name, false) end)
                 y = y + ROW_HEIGHT
@@ -1637,19 +1669,19 @@ function RecruitScanner:BuildInto(container)
                 local nameFS, reused = text("replyName", 11, C.text)
                 if not reused then nameFS:SetWidth(88); nameFS:SetJustifyH("LEFT") end
                 nameFS:SetText(entry.name or "?")
-                nameFS:SetPoint("TOPLEFT", 4, -y)
+                nameFS:SetPoint("TOPLEFT", 4, -(y + 6))
 
                 local blocked = RC and RC:IsBlocked(entry.name or "")
                 local msgFS
-                msgFS, reused = text("replyMsg", 10, C.text)
+                msgFS, reused = text("replyMsg", 11, C.text)
                 if not reused then msgFS:SetJustifyH("LEFT"); msgFS:SetWordWrap(false) end
                 msgFS:SetText(entry.msg or "")
-                msgFS:SetPoint("TOPLEFT", 98, -y)
-                msgFS:SetPoint("TOPRIGHT", child, "TOPRIGHT", RC and -170 or -54, -y)
+                msgFS:SetPoint("TOPLEFT", 98, -(y + 6))
+                msgFS:SetPoint("TOPRIGHT", child, "TOPRIGHT", RC and -170 or -54, -(y + 6))
 
-                local tsFS = text("replyTime", 9, C.silver)
+                local tsFS = text("replyTime", 11, C.silver)
                 tsFS:SetText(date("%H:%M", entry.ts or 0))
-                tsFS:SetPoint("TOPRIGHT", child, "TOPRIGHT", RC and -120 or -4, -y)
+                tsFS:SetPoint("TOPRIGHT", child, "TOPRIGHT", RC and -120 or -4, -(y + 6))
 
                 if RC then
                     local name = entry.name
@@ -1659,8 +1691,7 @@ function RecruitScanner:BuildInto(container)
                         rowAction(L["Don't whisper"], y, function() RC:SetBlocked(name, true) end)
                     end
                 end
-                local rowH = math.max(nameFS:GetStringHeight() or 14, msgFS:GetStringHeight() or 14, ROW_HEIGHT - 6)
-                y = y + rowH + 6
+                y = y + ROW_HEIGHT
             end
             if #inbox == 0 then
                 y = emptyLine("noReplies", L["No replies yet."])
