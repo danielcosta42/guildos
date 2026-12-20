@@ -486,6 +486,7 @@ check(src:find("f.link:SetShown(not combat and not collapsed)", 1, true),
 -- ── 8. WoW: Forever: one invite a click, Onyxia, no HUD ─────────────────
 RT, HUD = load("forever")
 check(RT:Instance("tk") == nil and RT:Instance("forever-onyxia").size == 40, "Forever's raids are its own")
+check(RT:Instance("barrow-deeps").map == 3052 and RT:Instance("forever-hyjal").size == 20 and #RT:Instance("forever-hyjal").bosses == 13, "Forever's Barrow Deeps and Hyjal have their maps and bosses (#690)")
 check(not HUD:State().enabled and not HUD.ShouldShow(HUD:State()), "no cooldown HUD off TBC (it reads the combat log, ADR-0014)")
 check(#RT:TrackedCooldowns() > 0 and not GuildOS.Compat.CanReadCombatLog(),
   "Forever has the cooldown list but not a combat log to time it (Secret Values in an encounter, Compat.CanReadCombatLog)")

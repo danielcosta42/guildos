@@ -56,6 +56,7 @@ SyncService.OFFICER_DOMAINS = {
     marks     = true,  -- the officers' safe list and nicknames (issue #429)
     trial     = true,  -- one trial and its evaluation notes, or a pruned trial's tombstone (audit N5)
     trialg    = true,  -- the same without its notes, over GUILD, where the client has no OFFICER channel (Forever)
+    rcontact  = true,  -- who the recruit scanner whispered and the do-not-whisper list (#686), over GUILD (Forever)
     veilev    = true,  -- Winter Veil's event, its public part, from an officer's inbox to members without the companion
 }
 
