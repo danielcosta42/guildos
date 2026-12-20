@@ -1030,6 +1030,8 @@ local MODULE_START = {
     { "Birthdays" },
     -- A member's declared absence (guildos-web#1400): kept out of removals and the attendance denominator while away.
     { "Absences" },
+    -- Ask the officers (issue #700): a member's ticket, waiting for the companion's next export.
+    { "Tickets" },
     { "Milestones" },
     -- WoW: Forever only (issue #205): what happened to me, for the guild's feed on guildos.me.
     { "Journal", feature = "journal" },
