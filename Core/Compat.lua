@@ -1665,6 +1665,24 @@ function Compat.CanReadCombatLog()
     return GuildOS.Client.isAnniversary == true
 end
 
+-- The PvP board (#694): the game's honor-kill lines as format strings, those this client has (a client may lack one).
+function Compat.HonorGainFormats()
+    local out = {}
+    for _, g in ipairs({ "COMBATLOG_HONORGAIN", "COMBATLOG_HONORGAIN_NO_RANK", "COMBATLOG_HONORGAIN_EXHAUSTION1" }) do
+        local f = rawget(_G, g)
+        if type(f) == "string" and f ~= "" then out[#out + 1] = f end
+    end
+    return out
+end
+
+-- A combat log flag test (#694): bit.band where the client has it, the same sum by hand where not.
+function Compat.HasFlag(flags, mask)
+    if type(flags) ~= "number" or type(mask) ~= "number" then return false end
+    local lib = rawget(_G, "bit")
+    if lib and lib.band then return lib.band(flags, mask) ~= 0 end
+    return math.floor(flags / mask) % 2 == 1
+end
+
 function Compat.InCombat()
     return (InCombatLockdown and InCombatLockdown()) and true or false
 end
