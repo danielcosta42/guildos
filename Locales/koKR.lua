@@ -5262,6 +5262,10 @@ L["Hidden channel check: pending. It runs by itself a moment after login."] = "�
 L["Hidden channel check: pending (%s). It tries again at the next login."] = "숨겨진 채널 확인: 대기 중 (%s). 다음 로그인 때 다시 시도합니다."
 L["Hidden channel check: pending (%s). It tries again in a minute."] = "숨겨진 채널 확인: 대기 중 (%s). 1분 후 다시 시도합니다."
 
+L["Copy name"] = "이름 복사"
+L["Ctrl+C copies the name"] = "Ctrl+C로 이름을 복사합니다"
+L["Promote one rank"] = "한 계급 승급"
+L["Demote one rank"] = "한 계급 강등"
 -- A character that changed guild mid-session holds the old guild's db until a reload (#471; Modules/AllianceLink.lua)
 L["This character changed guild: type /reload first."] = "이 캐릭터는 길드를 옮겼습니다: 먼저 /reload를 입력하세요."
 
@@ -5912,6 +5916,9 @@ L["Guildmates"] = "길드원"
 L["Cancel your want for %s? Guildmates already sent part of it."] = "%s 구함 요청을 취소할까요? 길드원이 이미 일부를 보냈습니다."
 L["Cancel want"] = "요청 취소"
 L["Keep it"] = "유지"
+L["Promote %s?"] = "%s 님을 승급할까요?"
+L["Demote %s?"] = "%s 님을 강등할까요?"
+L["One click: the game makes the change at once."] = "한 번 클릭하면 게임이 바로 변경합니다."
 
 -- Modules/RecruitScanner.lua, Modules/RecruitContacts.lua (#686, #474)
 L["%d classes"] = "%d개 직업"

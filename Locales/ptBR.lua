@@ -5447,6 +5447,10 @@ L["Hidden channel check: pending. It runs by itself a moment after login."] = "T
 L["Hidden channel check: pending (%s). It tries again at the next login."] = "Teste dos canais ocultos: pendente (%s). Tenta de novo no próximo login."
 L["Hidden channel check: pending (%s). It tries again in a minute."] = "Teste dos canais ocultos: pendente (%s). Tenta de novo em um minuto."
 
+L["Copy name"] = "Copiar nome"
+L["Ctrl+C copies the name"] = "Ctrl+C copia o nome"
+L["Promote one rank"] = "Promover um posto"
+L["Demote one rank"] = "Rebaixar um posto"
 -- A character that changed guild mid-session holds the old guild's db until a reload (#471; Modules/AllianceLink.lua)
 L["This character changed guild: type /reload first."] = "Este personagem mudou de guilda: digite /reload primeiro."
 
@@ -6097,6 +6101,9 @@ L["Guildmates"] = "Colegas"
 L["Cancel your want for %s? Guildmates already sent part of it."] = "Cancelar seu pedido de %s? Os colegas já mandaram uma parte."
 L["Cancel want"] = "Cancelar pedido"
 L["Keep it"] = "Manter"
+L["Promote %s?"] = "Promover %s?"
+L["Demote %s?"] = "Rebaixar %s?"
+L["One click: the game makes the change at once."] = "Um clique: o jogo faz a mudança na hora."
 
 -- Modules/RecruitScanner.lua, Modules/RecruitContacts.lua (#686, #474)
 L["%d classes"] = "%d classes"

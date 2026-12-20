@@ -2521,6 +2521,7 @@ end
 --
 -- `drawMenu(add)` is asked each time the menu is drawn and calls add(entry) for each line, in order:
 --   { text, title = true }                      a heading
+--   { divider = true }                          a dividing line (never first or last, never two in a row)
 --   { text, func }                              a button (no func: a line that only closes, "Cancel")
 --   { text, func, checked = bool|fn, radio?, keepOpen? }   a tick (a radio with `radio`): `checked` read at each
 --     draw, func on a click; `keepOpen` leaves the menu open (the tick redrawn)
@@ -2531,6 +2532,19 @@ local function checkedOf(e)
     if type(c) == "function" then c = c() end
     return c and true or false
 end
+--- The entries `drawMenu(add)` gives, in order, with its dividers tidied: none first or last, never two in a row (a
+--- section that drew nothing leaves no empty fence). Non-tables are dropped. Pure but for drawMenu.
+function Compat.MenuEntries(drawMenu)
+    local out = {}
+    drawMenu(function(e)
+        if type(e) ~= "table" then return end
+        if e.divider and (#out == 0 or out[#out].divider) then return end
+        out[#out + 1] = e
+    end)
+    if #out > 0 and out[#out].divider then out[#out] = nil end
+    return out
+end
+
 function Compat.ShowMenu(_name, anchor, drawMenu, x, y)
     if type(drawMenu) ~= "function" then return false end
     local MU = rawget(_G, "MenuUtil")
@@ -2538,9 +2552,10 @@ function Compat.ShowMenu(_name, anchor, drawMenu, x, y)
         local resp = rawget(_G, "MenuResponse")
         local owner = type(anchor) == "table" and anchor or UIParent
         local ok = pcall(MU.CreateContextMenu, owner, function(_, root)
-            drawMenu(function(e)
-                if type(e) ~= "table" then return end
-                if e.title then
+            for _, e in ipairs(Compat.MenuEntries(drawMenu)) do
+                if e.divider then
+                    if root.CreateDivider then root:CreateDivider() end
+                elseif e.title then
                     root:CreateTitle(e.text)
                 elseif e.checked ~= nil then
                     local function isOn() return checkedOf(e) end
@@ -2554,7 +2569,7 @@ function Compat.ShowMenu(_name, anchor, drawMenu, x, y)
                     local func = e.func
                     root:CreateButton(e.text, function() if func then GuildOS:SafeCall(func) end end)
                 end
-            end)
+            end
         end)
         if ok then return true end
     end

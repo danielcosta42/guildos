@@ -5262,6 +5262,10 @@ L["Hidden channel check: pending. It runs by itself a moment after login."] = "�
 L["Hidden channel check: pending (%s). It tries again at the next login."] = "隐藏频道检测：待定（%s）。下次登录时重试。"
 L["Hidden channel check: pending (%s). It tries again in a minute."] = "隐藏频道检测：待定（%s）。一分钟后重试。"
 
+L["Copy name"] = "复制名字"
+L["Ctrl+C copies the name"] = "按 Ctrl+C 复制名字"
+L["Promote one rank"] = "提升一级会阶"
+L["Demote one rank"] = "降低一级会阶"
 -- A character that changed guild mid-session holds the old guild's db until a reload (#471; Modules/AllianceLink.lua)
 L["This character changed guild: type /reload first."] = "该角色已更换公会：请先输入 /reload。"
 
@@ -5912,6 +5916,9 @@ L["Guildmates"] = "会友"
 L["Cancel your want for %s? Guildmates already sent part of it."] = "取消你对 %s 的求购？会友已经寄来了一部分。"
 L["Cancel want"] = "取消求购"
 L["Keep it"] = "保留"
+L["Promote %s?"] = "晋升 %s？"
+L["Demote %s?"] = "降级 %s？"
+L["One click: the game makes the change at once."] = "点击一次：游戏会立即完成更改。"
 
 -- Modules/RecruitScanner.lua, Modules/RecruitContacts.lua (#686, #474)
 L["%d classes"] = "%d个职业"
