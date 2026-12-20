@@ -57,6 +57,8 @@ local IN_UI = {
   find        = { { "UI/Window.lua", "f:ToggleSearch()" } },
   order       = { { "UI/CraftOrdersPanel.lua", "function GuildOS:CreateCraftsTab" },
                   { "UI/CraftFinder.lua", "GuildOS:ShowCraftFor(itemId, c.key)" } },
+  -- The Workshop's Wanted screen and its Post want button (#678).
+  want        = { { "UI/Rooms.lua", 'feature = "wanted"' }, { "UI/WantedPanel.lua", "W:Post(id," } },
   -- The Workshop's Search the realm, a screen of the Crafts tab (#449).
   craft       = { { "UI/Rooms.lua", 'feature = "recipes", sub = "realm"' }, { "UI/CraftFinder.lua", "function GuildOS:CreateRealmSearch" } },
   scout       = { { "UI/RosterFrame.lua", "GuildOS.RecruitScanner:BuildInto(" } },

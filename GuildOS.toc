@@ -93,6 +93,7 @@ Modules\LootMaster.lua
 Modules\LootCouncil.lua
 Modules\RecipeTracker.lua
 Modules\CraftOrders.lua
+Modules\Wanted.lua
 Data\WinterVeilQuests.lua
 Modules\WinterVeil.lua
 Data\ProfCatalogForever.lua
@@ -211,6 +212,7 @@ UI\SettingsPanel.lua
 UI\HelpPanel.lua
 UI\LootWindow.lua
 UI\GuildBankPanel.lua
+UI\WantedPanel.lua
 UI\OfficerSheet.lua
 UI\RosterFrame.lua
 UI\MemberDetail.lua

@@ -655,6 +655,16 @@ local function newBoard(p, key, opts)
     return UI:CreateBoard(p, opts)
 end
 
+-- The same pieces for another Workshop screen drawn the bank's way (Wanted, #678): its cards, forms and tables.
+UI.CardKit = {
+    newBoard = newBoard, formRow = formRow, kpiRow = kpiRow, tableHead = tableHead, listBody = listBody,
+    putCell = putCell, itemCell = itemCell, putItem = putItem, paintItem = paintItem, blurb = blurb,
+    acceptLinks = acceptLinks, showItemTooltip = showItemTooltip, linkToChat = linkToChat, buttonFor = buttonFor,
+    classColor = classColor, shortName = shortName, fitChip = fitChip, textW = textW, hex = hex,
+    INK_OK = INK_OK, INK_WARN = INK_WARN, INK_DANGER = INK_DANGER,
+    ROW_H = ROW_H, ITEM_X = ITEM_X, BTN_GAP = BTN_GAP, ITEM_MAX = ITEM_MAX,
+}
+
 ----------------------------------------------------------------------
 -- Inventory
 ----------------------------------------------------------------------

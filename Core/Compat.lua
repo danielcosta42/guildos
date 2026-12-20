@@ -1700,6 +1700,35 @@ function Compat.RegisterGuildBankEvents(frame)
     end
 end
 
+-- The player's own bank (Wanted, #678): opened and closed. Retail and Forever say it through the interaction
+-- manager (Banker); the Classic clients send BANKFRAME_OPENED/CLOSED. Both are registered.
+Compat.BANKER_INTERACTION = 8
+function Compat.RegisterBankEvents(frame)
+    for _, ev in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED" }) do
+        Compat.RegisterEvent(frame, ev, true)
+    end
+end
+
+-- Whether a PLAYER_INTERACTION_MANAGER_FRAME_SHOW/HIDE is the banker's (the player's own bank).
+function Compat.IsBankerInteraction(kind)
+    local want = Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.Banker
+    return tonumber(kind) == (want or Compat.BANKER_INTERACTION)
+end
+
+-- Call fn(sender) each time the player takes an item or the money out of a mail (Wanted, #678): the name the
+-- mail came from, as the inbox shows it, or nil when the client does not say.
+function Compat.HookMailTake(fn)
+    if not hooksecurefunc then return end
+    local function senderOf(index)
+        if not GetInboxHeaderInfo then return nil end
+        local ok, _, _, sender = pcall(GetInboxHeaderInfo, index)
+        if not ok or Compat.IsSecret(sender) or type(sender) ~= "string" or sender == "" then return nil end
+        return sender
+    end
+    if TakeInboxItem then hooksecurefunc("TakeInboxItem", function(index) fn(senderOf(index)) end) end
+    if AutoLootMailItem then hooksecurefunc("AutoLootMailItem", function(index) fn(senderOf(index)) end) end
+end
+
 -- Taking an item out of the guild bank into the bags (it counts as a withdrawal).
 function Compat.GuildBankAutoStore(tab, slot)
     if AutoStoreGuildBankItem then AutoStoreGuildBankItem(tab, slot) end
