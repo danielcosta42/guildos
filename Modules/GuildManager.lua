@@ -34,6 +34,15 @@ function GuildManager:SetInactiveDays(n)
     GuildOS:SetSetting("inactiveDays", n)
     return n
 end
+
+--- Whether the Inactivity list hides who is on the safe list (#682): on unless the officer turned it off.
+function GuildManager:InactiveHideSafe()
+    return GuildOS:GetSetting("inactiveHideSafe") ~= false
+end
+
+function GuildManager:SetInactiveHideSafe(on)
+    GuildOS:SetSetting("inactiveHideSafe", on and true or false)
+end
 -- Attendance % at/above which a non-officer member is flagged a promotion candidate in the suggestions view:
 -- the "Promote regulars" preset's own threshold (#448 B8), so Suggestions and Presets never disagree.
 local PROMO_ATTENDANCE_MIN = 80
@@ -566,6 +575,12 @@ function GuildManager:GetInactiveMembers(days, countAlts, skipSafe)
                     daysOffline = math.floor(l.off),
                     seen        = other,
                     safe        = safe or nil,
+                    -- The Inactivity list's second line and its Keep (#682): the notes as this client may read them
+                    -- (a Forever Secret Value: ""), the officer's only with the right to see it, and the hand mark's end.
+                    note        = noteOf(l.note),
+                    onote       = onotes and noteOf(l.onote) or "",
+                    marked      = MM and MM:IsMarkedSafe(l.key) or nil,
+                    safeUntil   = MM and MM:SafeUntil(l.key) or nil,
                 })
             end
         end
