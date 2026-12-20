@@ -224,6 +224,7 @@ UI\BulkPanel.lua
 UI\BulkCopyBox.lua
 UI\BulkGuildMarks.lua
 UI\RankButtons.lua
+UI\RankCard.lua
 UI\ActionQueue.lua
 UI\RemindPanel.lua
 UI\AbsencesPanel.lua

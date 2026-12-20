@@ -2713,29 +2713,31 @@ local function buildMemberMenu(add, data)
     -- Rank and membership, last and fenced off from the everyday lines (promote used to sit between Inspect
     -- and Remove, and read "Promote to Guildmaster"). Our own labels, never the game's
     -- GUILD_PROMOTE: on some clients that is the leadership hand-over, and this moves one rank.
-    -- Gated on the game's own permission, not on being GM.
+    -- Offered only where the game's permission and the member's rank allow it (GuildManager:MenuRankStep):
+    -- nobody at or above one's own rank, never a promotion to it (issue #506).
     local GM = GuildOS.GuildManager
     if not isMe and GM then
-        local canPromote, canDemote, canKick = GM:CanPromote(), GM:CanDemote(), GM:CanKick()
-        if canPromote or canDemote or canKick then
+        local who = data.fullName or data.name
+        local up = GM:CanPromote() and GM:MenuRankStep("promote", who) or nil
+        local down = GM:CanDemote() and GM:MenuRankStep("demote", who) or nil
+        local canKick = GM:CanKick()
+        if up or down or canKick then
             add({ divider = true })
             add({ text = L["Rank"], title = true })
         end
 
-        if canPromote then
-            -- Queued in Bulk actions, one click of Next (audit M11): the game takes it from no other button.
-            add({ text = "|cff66FF66" .. L["Promote one rank"] .. "|r", func = function()
-                GM:Promote(data.fullName or data.name, data.key)
-                GM:RefreshUI()
+        -- The card at the cursor makes the change on one click of its button (UI/RankCard.lua, ADR-0068's
+        -- secure button); without it, Bulk actions' queue as before (audit M11).
+        local function rankLine(s, label, colour)
+            add({ text = colour .. label .. "...|r", func = function()
+                if not (GuildOS.RankCard and GuildOS.RankCard:Show(s)) then
+                    GM:QueueRankAction(s.action, s.fullName, s.key)
+                    GM:RefreshUI()
+                end
             end })
         end
-
-        if canDemote then
-            add({ text = "|cffFFCC66" .. L["Demote one rank"] .. "|r", func = function()
-                GM:Demote(data.fullName or data.name, data.key)
-                GM:RefreshUI()
-            end })
-        end
+        if up then rankLine(up, L["Promote one rank"], "|cff66FF66") end
+        if down then rankLine(down, L["Demote one rank"], "|cffFFCC66") end
 
         -- Remove, alone under its own line (it still asks to confirm, and is logged).
         if canKick then

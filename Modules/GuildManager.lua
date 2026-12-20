@@ -288,6 +288,22 @@ function GuildManager:_LiveMember(fullName)
     return nil
 end
 
+--- The roster menu's one-rank step for roster name `fullName` (issue #506): { action, fullName, name, key, from, to }
+--- (0-based ranks), or nil and why: "action", "permission" (this rank may not), "member" (not in the roster by that
+--- whole name: an ally, someone who left), "one" (Bulk actions' Eligible: never oneself, nobody at or above one's own
+--- rank, never a promotion to one's own rank nor a demotion below the last, never a safe or away member demoted).
+--- The menu offers the line only with a step; the click checks the member again (ArmRow).
+function GuildManager:MenuRankStep(action, fullName)
+    if action ~= "promote" and action ~= "demote" then return nil, "action" end
+    local BA = GuildOS.BulkActions
+    if not (BA and BA:Allowed(action)) then return nil, "permission" end
+    local m = self:_LiveMember(fullName)
+    if not m then return nil, "member" end
+    if not BA.Eligible(m, action, BA:Context()) then return nil, "one" end
+    return { action = action, fullName = m.fullName, name = m.name, key = m.key, from = m.rankIndex,
+             to = m.rankIndex + (action == "promote" and -1 or 1) }
+end
+
 --- The line for a row's button now, without a click (the row sets it as it is drawn, out of combat), or "" when
 --- the row may not act. Cheap: the full check runs on the click (ArmRow).
 function GuildManager:RowLine(action, fullName)

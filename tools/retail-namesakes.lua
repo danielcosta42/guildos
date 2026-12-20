@@ -302,7 +302,7 @@ check(not RT:IsGuildRaid({ players = { ["Bob-Gallywix"] = {}, ["Zed-TolBarad"] =
   "a pug's saved record does not make them the guild's: the roster decides")
 GuildOS.db.members["Zed-TolBarad"], GuildOS.db.members["Yan-TolBarad"] = nil, nil
 local src = assert(io.open(ADDON .. "/UI/RosterFrame.lua", "rb")):read("*a")
-check(src:find("GM:Promote(data.fullName or data.name, data.key)", 1, true)
+check(src:find('local who = data.fullName or data.name', 1, true) and src:find('MenuRankStep("promote", who)', 1, true)
   and src:find("GM:ConfirmKick(data.fullName or data.name, data.key)", 1, true),
   "the roster's rank menu acts on the whole name and key (the Set Rank submenu went with audit M11)")
 
