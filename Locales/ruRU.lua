@@ -4978,7 +4978,7 @@ L["Pick a sentence (\"anti-flood: 5 lines in 10 s\") and tune it. No patterns to
 L["Ban list & audit log"] = "Список банов и журнал аудита"
 L["Bans follow alts and warn you on whisper, group or invite. The audit log keeps every change, backfilled from the game."] = "Баны следуют за альтами и предупреждают при шёпоте, группе или приглашении. Журнал аудита хранит каждое изменение, дополненный журналом игры."
 L["The guild's word"] = "Слово гильдии"
-L["MOTD and info, and the Alliance with another guild: shared chat, bans and groups."] = "Сообщение дня и сведения, а также Союз с другой гильдией: общий чат, баны и группы."
+L["MOTD and info. The Alliance, up to 16 guilds with chat, raids and bans in common, lives in Hall › Alliance."] = "Сообщение дня и сведения. Союз — до 16 гильдий с общим чатом, рейдами и банами — находится в Зал › Союз."
 L["For raid leaders: invite the site's list, announce in /raid, fight assignments, a small combat HUD you can hide."] = "Для рейд-лидеров: пригласить список с сайта, объявить в /raid, назначения на бои, небольшой боевой HUD, который можно скрыть."
 L["Loot master"] = "Ответственный за добычу"
 L["Retail has no loot master: pick the rule (free roll, wishlist, council) and the council votes from the lists."] = "В Retail нет ответственного за добычу: выберите правило (свободный бросок, список желаний, совет), и совет голосует по спискам."

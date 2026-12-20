@@ -4978,7 +4978,7 @@ L["Pick a sentence (\"anti-flood: 5 lines in 10 s\") and tune it. No patterns to
 L["Ban list & audit log"] = "封禁名單與稽核日誌"
 L["Bans follow alts and warn you on whisper, group or invite. The audit log keeps every change, backfilled from the game."] = "封禁會追到分身，在密語、組隊或邀請時提醒你。稽核日誌記錄每次變更，並用遊戲日誌補齊。"
 L["The guild's word"] = "公會的話"
-L["MOTD and info, and the Alliance with another guild: shared chat, bans and groups."] = "今日訊息與公會資訊，以及與其他公會的同盟：共享聊天、封禁和小隊。"
+L["MOTD and info. The Alliance, up to 16 guilds with chat, raids and bans in common, lives in Hall › Alliance."] = "今日訊息與公會資訊。同盟（最多 16 個公會，共享聊天、團隊副本和封禁）位於 大廳 › 同盟。"
 L["For raid leaders: invite the site's list, announce in /raid, fight assignments, a small combat HUD you can hide."] = "團長專用：邀請網站名單、在 /raid 通告、戰鬥分配、可隱藏的小型戰鬥 HUD。"
 L["Loot master"] = "隊長分配"
 L["Retail has no loot master: pick the rule (free roll, wishlist, council) and the council votes from the lists."] = "正式服沒有隊長分配：選擇規則（自由擲骰、願望清單、委員會），委員會根據清單投票。"

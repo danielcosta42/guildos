@@ -5098,7 +5098,7 @@ L["Pick a sentence (\"anti-flood: 5 lines in 10 s\") and tune it. No patterns to
 L["Ban list & audit log"] = "Bannliste & Prüfprotokoll"
 L["Bans follow alts and warn you on whisper, group or invite. The audit log keeps every change, backfilled from the game."] = "Banns folgen den Twinks und warnen dich bei Flüstern, Gruppe oder Einladung. Das Prüfprotokoll hält jede Änderung fest, ergänzt aus dem des Spiels."
 L["The guild's word"] = "Das Wort der Gilde"
-L["MOTD and info, and the Alliance with another guild: shared chat, bans and groups."] = "MOTD und Info, und die Allianz mit einer anderen Gilde: gemeinsamer Chat, Banns und Gruppen."
+L["MOTD and info. The Alliance, up to 16 guilds with chat, raids and bans in common, lives in Hall › Alliance."] = "MOTD und Info. Das Bündnis, bis zu 16 Gilden mit gemeinsamem Chat, Schlachtzügen und Sperren, liegt unter Halle › Bündnis."
 L["For raid leaders: invite the site's list, announce in /raid, fight assignments, a small combat HUD you can hide."] = "Für Schlachtzugsleiter: die Liste der Seite einladen, in /raid ansagen, Kampfzuteilungen, ein kleines Kampf-HUD zum Ausblenden."
 L["Loot master"] = "Plündermeister"
 L["Retail has no loot master: pick the rule (free roll, wishlist, council) and the council votes from the lists."] = "Retail hat keinen Plündermeister: wähl die Regel (freies Würfeln, Wunschliste, Rat), und der Rat stimmt nach den Listen ab."
