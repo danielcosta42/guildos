@@ -32,9 +32,11 @@ GuildOS/
   LootTracker.lua         — loot history recording
   LootMaster.lua          — ML loot distribution UI and logic
   RecipeTracker.lua       — profession recipe scanning
-  OfficerNotes.lua        — officer note management + sync
+  OfficerNotes.lua        — officer notes and the member's sheet (#427, domain osheet) + sync
   TrialTracker.lua        — trial member lifecycle
   GuildManager.lua        — leadership suite: ranks/kick/MOTD/inactivity/suggestions/log
+  BulkActions.lua         — promote/demote/remove by rules, one member per click (#420)
+  AltDeparture.lua        — a member with alts removed or gone: ask about the alts, the ban, the new main (#426)
   GearAudit.lua           — guild-wide enchant audit (from synced gear)
   RaidTools.lua           — composition / buff & cooldown coverage
   Locales/
@@ -46,13 +48,17 @@ GuildOS/
   SpecChecker.lua         — spec/talent detection
   UI/
     Helpers.lua           — ALL UI factory + theme (current; target: split below)
+    OfficerSheet.lua      — the roster's hover card (alts, sheet, join; #427) and the sheet editor
     RosterFrame.lua       — main guild roster window + tabs
     MemberDetail.lua      — per-member detail slide-in panel
     ManagementPanel.lua   — "Liderança" tab (rank/inactivity/suggestions/MOTD/log)
     AuditPanel.lua        — "Audit" tab (attunement grid / enchant audit / sync health)
     RaidToolsPanel.lua    — "Raid Tools" tab (composition / cooldown coverage)
     Minimap.lua           — draggable minimap button (no LibDBIcon)
-    FeaturePanels.lua     — raids, loot, trials, settings, wishlist, recruitment panels
+    FeaturePanels.lua     — raids, trials, settings, wishlist, core sign-up, recruitment panels
+    LootWindow.lua        — the Loot tab (#346): Rule · Accounts · Lists · History; BuildLootRuleEditor
+    PointsPanel.lua       — the Loot tab's Accounts (was the points window; ShowPointsFrame opens it)
+    CorePanel.lua         — Raids › Cores (#346): the core list, Roster · Requests · Rule · Config
     RecipesPanel.lua      — profession recipes panel
     RaidHUD.lua           — floating CD tracker + consumable check popup
 ```
@@ -96,7 +102,11 @@ Until that split is done, all UI code continues to use `GuildOS.UI` / the `UI` l
 | `RecipeTracker.lua` | Recipe scanning + sync | UI |
 | `OfficerNotes.lua` | Officer note storage + sync | UI |
 | `TrialTracker.lua` | Trial lifecycle + sync | UI |
+| `LFGBoard.lua` | Who is looking for a group: my listing (roles, activities, note, TTL), everybody else's, the line in guild chat (#243, #341) | UI (UI/GroupsPanel.lua) |
+| `Groups.lua` | The groups being formed: my listing and its open spots, the requests for a spot from both ends, the party watcher that closes a spot (#341) | UI (UI/GroupsPanel.lua), who is looking (LFGBoard) |
 | `GuildManager.lua` | Rank changes, kicks, MOTD/Info, inactivity, suggestions, action log | UI, comm |
+| `BulkActions.lua` | Bulk promote/demote/remove by rules: the queue, the one line each click of the secure Next button runs (#420, ADR-0038) | UI (UI/BulkPanel.lua), the protected calls |
+| `AltDeparture.lua` | A member with alts removed (asked on the remover's client) or a main gone (asked of each officer): only questions; answers go to Bulk actions, BanList, SetMain (#426, ADR-0041) | UI (UI/AltDepartureDialog.lua), any removal or ban of its own |
 | `GearAudit.lua` | Guild-wide enchant audit from synced gear | UI |
 | `RaidTools.lua` | Composition + buff/cooldown coverage of group/online roster | UI |
 | `ConsumableChecker.lua` | Detect flask/elixir/food buffs (TBC's; Midnight's flask, food, rune and my weapon on retail, unknown never missing, #187) | UI |
@@ -111,7 +121,9 @@ Until that split is done, all UI code continues to use `GuildOS.UI` / the `UI` l
 | `UI/RosterFrame.lua` | Roster window, tabs | data writes |
 | `UI/MemberDetail.lua` | Per-member detail panel | data writes |
 | `UI/ManagementPanel.lua` | "Liderança" tab UI (calls GuildManager) | data writes |
-| `UI/FeaturePanels.lua` | Feature panels (raids/loot/etc.) | data writes |
+| `UI/BulkPanel.lua` | Leadership > Bulk actions, and the secure `GuildOSBulkNext` button | data writes |
+| `UI/FeaturePanels.lua` | Feature panels (raids/trials/settings/sign-up) | data writes |
+| `UI/LootWindow.lua` | The Loot window (#346): every loot setting's one place | data writes (LootRule, LootMaster, Points do them) |
 | `UI/RecipesPanel.lua` | Recipes panel | data writes |
 | `UI/RaidHUD.lua` | CD overlay + consumable popup | data writes |
 
@@ -240,8 +252,11 @@ Never read/write `GuildOS.db.settings.*` directly from UI files.
   version  = 1,
   settings = { sortBy, sortAsc, showOffline, minimap, officerMaxRank, officerMaxRankAt, modules,
                readyMinIlvl, readyMinIlvlAt,   -- Forever: the guild's minimum item level for a 60, on guildcfg/readymin (#206)
-               trialDays, trialDaysAt, trialAuto, trialAutoAt },  -- the guild's trial length (nil = 30) and its
+               trialDays, trialDaysAt, trialAuto, trialAutoAt,  -- the guild's trial length (nil = 30) and its
                                                -- switch for new members, on guildcfg/trialdays and trialauto (#249)
+               eventMaxRank, eventMaxRankAt,   -- the ranks that create events, on guildcfg/events (#283)
+               eventKinds, eventKindsAt },     -- the kinds those below the officers create (nil = every kind),
+                                               -- on guildcfg/eventkinds (#308)
   members  = { ["Name-Realm"] = { name, realm, class, level, race, avgIlvl,
                                    gear, professions, attunements, stats, spec,
                                    mplus, vault,   -- retail: { rating, key = { map, level } },

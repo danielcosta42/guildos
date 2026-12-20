@@ -28,6 +28,7 @@ end
 local KNOWN_EVENTS = {
   ADDON_LOADED = true, PLAYER_LOGIN = true, PLAYER_ENTERING_WORLD = true,
   GUILD_ROSTER_UPDATE = true, PLAYER_GUILD_UPDATE = true,
+  UI_SCALE_CHANGED = true, DISPLAY_SIZE_CHANGED = true,   -- Core.lua sizes the 1px lines again (#369)
 }
 function CreateFrame()
   local f = { events = {} }
@@ -129,8 +130,8 @@ check(startup.failed.Wishlist and startup.failed.Wishlist:find("exploded", 1, tr
   "the failure is recorded against the module")
 check(startup.stacks.Wishlist == "stack!", "the stack of the failure is kept")
 check(GuildOS:FeatureStartFailed("wishlist") == "Wishlist", "the wishlist window knows its module failed")
-check(GuildOS:FeatureStartFailed("points") == "Points" and GuildOS:FeatureStartFailed("dkp") == "Points",
-  "both the toggle and the window of a failed module are marked")
+check(GuildOS:FeatureStartFailed("dkp") == "Points",   -- the DKP switch is the points module's (audit B25)
+  "the toggle and the window of a failed module are marked")
 check(GuildOS:FeatureStartFailed("recipes") == nil, "a module that started does not mark its window")
 check(GuildOS.UI:IsFeatureAllowed({ id = "wishlist" }) == false, "the window of a failed module refuses to open")
 check(GuildOS.UI:IsFeatureAllowed({ id = "recipes" }) == true, "the window of a module that started still opens")
@@ -252,6 +253,7 @@ GuildOS.CompanionImport = {
   CalendarFromInbox = function() calendarReads[#calendarReads + 1] = asks end,
 }
 GuildOS:InitModules()
+-- Started at once (issue #484: the real one then goes on a roster a frame, and anything that reads it first finishes it).
 check(inboxReads == 1, "the inbox's roster is read at once, before the raid tracker needs it")
 runTimers()
 check(not started["TrialTracker:Initialize"], "rank unknown at five seconds: the officer modules wait instead of giving up")

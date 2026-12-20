@@ -13,6 +13,7 @@ GuildOS.Achievements = Achievements
 local L = GuildOS.L
 
 local DIGEST_NEW = 3   -- new ones named in one digest
+local MEDIA = GuildOS.MEDIA or "Interface\\AddOns\\GuildOS\\Media\\"   -- Core/Config.lua (a harness may load this without it)
 local DRAWN = 6        -- the insignias this addon carries (Media/renown-<series>-<n>.tga)
 local SERIES = { Horde = "renown-horde-", Alliance = "renown-alliance-" }
 
@@ -39,7 +40,7 @@ function Achievements:Insignia()
     local n = a and tonumber(a.insignia)
     local faction = UnitFactionGroup and UnitFactionGroup("player")
     local series = not GuildOS.Compat.IsSecret(faction) and SERIES[faction]
-    local tex = series and n and n >= 1 and ("Interface\\AddOns\\GuildOS\\Media\\" .. series .. math.min(DRAWN, math.floor(n))) or nil
+    local tex = series and n and n >= 1 and (MEDIA .. series .. math.min(DRAWN, math.floor(n))) or nil
     return tex, a and type(a.title) == "string" and plain(a.title) or nil
 end
 
@@ -53,6 +54,8 @@ function Achievements:Earned()
                 title = plain(e.title),
                 at = tonumber(e.at) or 0,
                 key = type(e.key) == "string" and GuildOS:LocalMemberKey(e.key) or nil,
+                -- What it asks, for the tooltip (#373), once the site sends it; absent today.
+                rule = type(e.rule) == "string" and plain(e.rule) or nil,
             }
         end
     end
@@ -65,7 +68,8 @@ function Achievements:Next()
     for _, e in ipairs(a and type(a.next) == "table" and a.next or {}) do
         local current, target = type(e) == "table" and tonumber(e.current), type(e) == "table" and tonumber(e.target)
         if current and target and target > 0 and type(e.title) == "string" then
-            out[#out + 1] = { title = plain(e.title), current = current, target = target }
+            out[#out + 1] = { title = plain(e.title), current = current, target = target,
+                rule = type(e.rule) == "string" and plain(e.rule) or nil }
         end
     end
     return out

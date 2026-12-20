@@ -49,6 +49,8 @@ local function load()
   function GuildOS:IsOfficer() return true end
   dofile(ADDON .. "/Core/Compat.lua")
   dofile(ADDON .. "/Modules/RaidTracker.lua")
+  -- Fixtures of a handful of raiders: the busiest-snapshot floor has its own harness (raid-small-visit.lua).
+  GuildOS.RaidTracker.PROGRESSION_MIN_PEOPLE = 1
   GuildOS.CoreManager = { GetPenalties = function() return { LATE = 10, LEFT_EARLY = 10, NO_CONSUMES = 10 } end }
   return GuildOS.RaidTracker
 end

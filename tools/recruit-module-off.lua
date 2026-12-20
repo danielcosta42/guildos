@@ -153,7 +153,7 @@ printed = {}
 check(R:StartAutoRecruit() == false and R.ticker == nil and tickers == 0,
   "module off: /gos recruit on starts no officer popups")
 check(GuildOS.db.recruitment.enabled == false and printed[#printed]
-  and printed[#printed]:find("The Recruitment module is off. Turn it on in Settings > General > Modules.", 1, true),
+  and printed[#printed]:find("The Recruitment module is off. Turn it on in Settings > Modules.", 1, true),
   "and says why, leaving the officer's setting as it was")
 
 GuildOS.db.settings.modules.recruitment = nil
@@ -325,5 +325,17 @@ GuildOS:ResolveGuildDB()
 check(GuildOS.db and GuildOS.db.guildRecruitment == nil and GuildOS.isGuilded == false,
   "the guildless db keeps no guild's ad")
 IsInGuild = inGuild
+
+-- /gos recruit invite takes the whole name (audit M14): "Chehul Costa" is one player on WoW: Forever.
+strtrim = strtrim or function(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
+local invitedName
+local canInvite, ginvite = CanGuildInvite, GuildInvite
+CanGuildInvite = function() return true end
+GuildInvite = function(n) invitedName = n end
+R:HandleCommand({ "invite", "Chehul", "Costa" })
+check(invitedName == "Chehul Costa", "/gos recruit invite Chehul Costa invites the whole name (" .. tostring(invitedName) .. ")")
+R:HandleCommand({ "invite", "Thrall" })
+check(invitedName == "Thrall", "a one-word name as before")
+CanGuildInvite, GuildInvite = canInvite, ginvite
 
 print(("recruit-module-off: %d checks passed"):format(checks))

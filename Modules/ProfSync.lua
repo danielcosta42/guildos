@@ -11,6 +11,7 @@
 --   req   WHISPER        { l = { line, ... } }
 --   list  WHISPER|GUILD  { l = line, h = hash, r = { ids }, x = { extra ids } }
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 if GuildOS.Client.isAnniversary then return end
 
 local ProfSync = {}
@@ -27,11 +28,14 @@ function ProfSync:Initialize()
     self.asked = {}      -- [sender .. ":" .. line] = { h = hash, at = time }
     self.outgoing = {}   -- [line] = { [requester] = true }
     GuildOS.SyncService:On(DOMAIN, function(env, sender) ProfSync:OnEnvelope(env, sender) end)
-    Compat.After(math.random(5, 15), function()
-        ProfSync:PublishSummary()
-        GuildOS.SyncService:Publish(DOMAIN, "ask", {})
-    end)
+    Compat.After(math.random(5, 15), function() ProfSync:Refresh() end)
     Compat.NewTicker(self.SUMMARY_EVERY, function() ProfSync:PublishSummary() end)
+end
+
+-- My summary out, and everyone's asked for: at login and on the window's Sync (audit B26).
+function ProfSync:Refresh()
+    self:PublishSummary()
+    GuildOS.SyncService:Publish(DOMAIN, "ask", {})
 end
 
 function ProfSync:PublishSummary()
@@ -59,12 +63,16 @@ function ProfSync:ScheduleSummary(delay)
 end
 
 -- The member key of a guildmate sender, or nil when the sender is not in the guild roster.
--- The key comes from who sent the message, never from what it says.
+-- The key comes from who sent the message, never from what it says. On WoW: Forever a sender is "First-Surname": a
+-- cut at the hyphen looked up the first name alone, refused the member or filed them under a namesake (2.9.6, #482).
+-- Only whether the sender is on the roster is asked (issue #501): GetMemberRecord answered the same, after building
+-- the member's whole record, gear decoded, for every message.
 function ProfSync:SenderKey(sender)
     if type(sender) ~= "string" then return nil end
-    local short = sender:match("^([^-]+)") or sender
-    if not GuildOS:GetMemberRecord(short, sender:match("-(.+)$")) then return nil end
-    return GuildOS.Professions.KeyFor(sender)
+    local short = GuildOS:ShortName(sender)
+    if not short or short == "" then return nil end
+    if not Compat.FindGuildRosterIndex(short, GuildOS:SenderRealm(sender) or GetRealmName()) then return nil end
+    return GuildOS:SenderKey(sender)
 end
 
 function ProfSync:OnEnvelope(env, sender)

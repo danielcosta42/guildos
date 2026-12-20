@@ -89,7 +89,7 @@ dofile(ADDON .. "/Core/Core.lua")
 dofile(ADDON .. "/Core/Compat.lua")
 dofile(ADDON .. "/Core/Utils.lua")
 dofile(ADDON .. "/Core/Commands.lua")
-for _, m in ipairs({ "CommSystem", "RaidTracker", "LootMaster", "WishlistSystem", "ConsumableChecker",
+for _, m in ipairs({ "CommSystem", "RaidTracker", "LootRule", "LootMaster", "WishlistSystem", "ConsumableChecker",
                      "PugInspector", "CompanionExport", "CompanionImport" }) do
   dofile(ADDON .. "/Modules/" .. m .. ".lua")
 end
@@ -167,7 +167,7 @@ REALM, NORM = "Firemaw", nil
 
 -- ── 4. Addon messages: mine skipped, everybody else's read and stored ───
 local decoded = 0
-LibStub("LibDeflate").DecodeForWoWAddonChannel = function() decoded = decoded + 1; return nil end
+LibStub("GuildOS-LibDeflate").DecodeForWoWAddonChannel = function() decoded = decoded + 1; return nil end
 local CS = GuildOS.CommSystem
 CS.pendingMessages = CS.pendingMessages or {}
 local function reads(sender)
@@ -250,6 +250,11 @@ GuildOS.Points = {
   GetDB = function() return { config = { itemCost = 5 } } end,
   Charge = function(_, key) charged[#charged + 1] = key end,
   Get = function() return 0 end,
+  PR = function() return 0 end,
+  EP = function() return 0 end,
+  GP = function() return 0 end,
+  PriceOf = function() return 5 end,
+  ChargeEntry = function() return {} end,
 }
 LM.QueueForTrade = function() end
 LM.testMode = true
@@ -427,7 +432,6 @@ end)
 local ALLOWED = {
   ["Core/Utils.lua"] = 1,              -- the rule itself
   ["Core/Core.lua"] = 1,               -- the per-guild database key, not a member's
-  ["Modules/Alliance.lua"] = 1,        -- a pair of guild ids
   ["Modules/GuildAnalytics.lua"] = 1,  -- a level bracket, "60-69"
   ["Modules/NoteCommand.lua"] = 1,     -- only when the author has a realm
   -- PugInspector goes through GetPlayerKey since issue #95.
@@ -455,8 +459,7 @@ for line in toc:gmatch("[^\r\n]+") do
     check(fallbacks == 0 and guildFallbacks == (rel == "Core/Core.lua" and 1 or 0) and normalizedFallbacks == 0
           and clientFallbacks == (rel == "Modules/PugInspector.lua" and 1 or 0),
           rel .. " falls back from the client's realm to a literal")
-    -- ChehulNet ships identical in other addons, so it cannot reach GuildOS's Compat.
-    check(rel == "Core/Compat.lua" or rel == "Modules/ChehulNet.lua" or not src:find('UnitName%(%s*["\']player["\']%s*%)'),
+    check(rel == "Core/Compat.lua" or not src:find('UnitName%(%s*["\']player["\']%s*%)'),
           rel .. ' reads UnitName("player"), which is only the first name on WoW: Forever; use Compat.PlayerName()')
   end
 end
@@ -497,6 +500,35 @@ issecretvalue = function(v) return v == "secret" end
 local realUnitIsUnit = UnitIsUnit
 UnitIsUnit = function() return "secret" end
 check(GuildOS.Compat.IsPlayer("raid1") == false, "a comparison the client keeps secret counts as not me")
+-- /gos ban and /gos tempban take a whole two-word Forever name, as /gos warn does.
+do
+  local bans = {}
+  local realBan, realOfficer = GuildOS.BanList, GuildOS.IsOfficer
+  GuildOS.BanList = { Add = function(_, name, reason, dur) bans[#bans + 1] = { name, reason, dur }; return true end }
+  ROSTER = { "Chehul Costa", "Bob" }
+  slash("ban Chehul Costa")
+  check(bans[#bans][1] == "Chehul Costa", "/gos ban takes a whole two-word name")
+  slash("ban Chehul Costa ninja looted")
+  check(bans[#bans][1] == "Chehul Costa" and bans[#bans][2] == "ninja looted", "and the reason after it")
+  slash("ban Bob spam")
+  check(bans[#bans][1] == "Bob" and bans[#bans][2] == "spam", "a one-word name as before")
+  slash("tempban Chehul Costa 3 spam in chat")
+  check(bans[#bans][1] == "Chehul Costa" and bans[#bans][3] == 3 * 86400 and bans[#bans][2] == "spam in chat",
+    "/gos tempban: the name runs up to the days")
+  slash("tempban Bob 7")
+  check(bans[#bans][1] == "Bob" and bans[#bans][3] == 7 * 86400 and bans[#bans][2] == "", "a one-word name, no reason")
+  slash("tempban Bob 7 left after boss 3")
+  check(bans[#bans][1] == "Bob" and bans[#bans][3] == 7 * 86400 and bans[#bans][2] == "left after boss 3",
+    "a reason that ends in a number keeps the name and the days")
+  slash("ban Ana Souza: ninja")
+  check(bans[#bans][1] == "Ana Souza" and bans[#bans][2] == "ninja", "a two-word name off the roster, with the colon")
+  slash("ban Ana Souza:")
+  check(bans[#bans][1] == "Ana Souza" and bans[#bans][2] == "", "and with no reason after it")
+  local n = #bans
+  slash("tempban Bob")
+  check(#bans == n, "no days: nothing filed")
+  GuildOS.BanList, GuildOS.IsOfficer = realBan, realOfficer
+end
 UnitIsUnit, issecretvalue, GROUP, SELF_UNIT = realUnitIsUnit, nil, {}, nil
 GuildOS.Client.has.surnames, REALM, ME, UnitFullName = false, "Firemaw", "Ana", nil
 GuildOS.DataCollector = dataCollector

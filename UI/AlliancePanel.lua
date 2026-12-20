@@ -1,24 +1,30 @@
 ----------------------------------------------------------------------
--- Guild OS - Alliance panel
--- The Alliance tab: who is federated with us, how fresh their data is, and the
--- officer controls for the pact. Two sub-tabs: Overview and Manage.
+-- Guild OS - Alliance panel (specs/salao/alianca.md §3.5)
+-- Two screens, each a room's entry (UI/Rooms.lua):
+--   * hall, the Salão's Alliance: the alliance's name and its guilds as far as the code and the
+--     channel tell, who of them is on now (a best effort, and it says so), the raids open to the
+--     alliance (guildos.me's, Alliance:OpenRaids), and the alliance room with the shared /g's switch;
+--   * setup, the Officers' Room's Alliance: "From guildos.me" with the alliance's name while the site's
+--     code is in force (managed there: nothing to paste), else the alliance code pasted by hand, which
+--     gives the chat only; the guilds blocked on this account; and the alliance's bans (guildos.me's,
+--     BanList), shown only while there is an alliance.
+-- The ambassador pact's Manage tab, its bulletin and its overview are gone (§3.4).
 --
--- Rule 10: no business logic here. Everything is rendered from
--- Alliance:Summary() / Alliance:CanAdminister(); actions call module methods.
+-- Rule 10: no business logic here. Everything is read from Alliance, AllianceLink, AllianceChat and
+-- BanList; actions call their methods.
 ----------------------------------------------------------------------
+local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local UI = GuildOS.UI
 local C  = GuildOS.Colors
 local L  = GuildOS.L
 
-local ROW_H = 22
-local TAB_H = 28        -- UI:CreateTab's fixed height
 local TAB_MIN_W = 80    -- narrowest a sub-tab may be drawn
 local TAB_PAD = 20      -- label padding inside a sub-tab
+local MAX_ONLINE = 24   -- names listed under "Online now"
+local MAX_RAIDS = 5     -- open raids listed
+local BAN_ROW_H = 18
 
--- Wrapped hint texts whose width has to follow the panel rather than the
--- fixed 460px they used to assume. Collected per CreateAlliancePanel call
--- (the builder runs once per container), so the expanded-mode tab and the
--- floating window never fight over one shared list.
+-- Wrapped hint texts whose width has to follow the panel. Collected per CreateAlliancePanel call.
 local flexHints = nil
 local function addFlexHint(fs)
     if flexHints then flexHints[#flexHints + 1] = fs end
@@ -26,495 +32,98 @@ end
 
 local function ALLY() return GuildOS.Alliance end
 
--- Explicit Show/Hide instead of SetShown: everywhere else in this codebase
--- SetShown is only ever called on Frames, and these groups mix in FontStrings
--- and Textures. Show/Hide is defined on every region, so this cannot surprise.
+-- Explicit Show/Hide: these groups mix Frames, FontStrings and Textures.
 local function setShown(widget, cond)
     if cond then widget:Show() else widget:Hide() end
 end
 
-local function clear(child)
-    for _, c in pairs({ child:GetChildren() }) do c:Hide() end
-    for _, r in pairs({ child:GetRegions() }) do r:Hide() end
+-- The shared field (#371).
+local function makeInput(parent, width, opts)
+    return UI:CreateInput(parent, width, 24, opts)
 end
 
-local function makeInput(parent, width)
-    local b = CreateFrame("EditBox", nil, parent, "BackdropTemplate")
-    b:SetSize(width, 24)
-    b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8",
-                    edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
-    b:SetBackdropColor(C.bg1.r, C.bg1.g, C.bg1.b, 1)
-    b:SetBackdropBorderColor(C.border.r, C.border.g, C.border.b, 0.4)
-    GuildOS:ApplyFont(b, 11)
-    b:SetTextColor(C.text.r, C.text.g, C.text.b)
-    b:SetTextInsets(6, 6, 0, 0)
-    b:SetAutoFocus(false)
-    b:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    return b
+-- A colour token as the hex an inline |c code takes (#371).
+local function hex(c)
+    return string.format("%02x%02x%02x", c.r * 255, c.g * 255, c.b * 255)
 end
 
-----------------------------------------------------------------------
--- Overview: the header band, the allied guild table, the blocked list.
-----------------------------------------------------------------------
-local function BuildOverview(panel)
-    local empty = UI:CreateText(panel, "", 12, C.textDim.r, C.textDim.g, C.textDim.b)
-    empty:SetPoint("TOPLEFT", 4, -6)
-    empty:SetPoint("RIGHT", -4, 0)
-    empty:SetJustifyH("LEFT")
-    empty:SetWordWrap(true)
+-- A scroll frame filling `holder` and reaching UI.SCROLL_GUTTER past its right edge (#371).
+local function fillScroll(scroll, content)
+    scroll:SetPoint("TOPLEFT", 0, 0)
+    scroll:SetPoint("BOTTOMRIGHT", UI.SCROLL_GUTTER, 0)
+    UI:BindScrollChildWidth(scroll, content)
+end
 
-    local title = UI:CreateText(panel, "", 13, C.gold.r, C.gold.g, C.gold.b)
-    title:SetPoint("TOPLEFT", 4, -6)
-
-    local status = UI:CreateText(panel, "", 11, C.textDim.r, C.textDim.g, C.textDim.b)
-    status:SetPoint("TOPLEFT", 4, -26)
-
-    local line = UI:CreateAccentLine(panel, 1)
-    line:SetPoint("TOPLEFT", 0, -44)
-    line:SetPoint("TOPRIGHT", 0, -44)
-
-    local holder = CreateFrame("Frame", nil, panel)
-    holder:SetPoint("TOPLEFT", 0, -50)
-    holder:SetPoint("BOTTOMRIGHT", 0, 4)
-    -- CreateScrollFrame does NOT anchor the scroll frame; without this the
-    -- content is clipped to 0x0 and renders as nothing, with no error.
-    local scroll, content = UI:CreateScrollFrame(holder, "GuildOSAllianceOverviewScroll")
-    scroll:SetAllPoints()
-
-    local function refresh()
-        local ally = ALLY()
-        local summary = ally and ally:Summary()
-
-        content:SetWidth(math.max(holder:GetWidth() - 12, 1))
-        clear(content)
-
-        if not summary then
-            title:Hide()
-            status:Hide()
-            line:Hide()
-            empty:Show()
-            empty:SetText(GuildOS:IsOfficer()
-                and L["This guild is not in an alliance yet. Use the Manage tab to join or found one."]
-                or L["This guild is not in an alliance yet."])
-            return
-        end
-
-        empty:Hide()
-        title:Show()
-        status:Show()
-        line:Show()
-
-        title:SetText(string.format("%s  |cff888888[%s]|r  %s",
-            summary.name, summary.tag,
-            string.format(L["%d guilds, %d members"], #summary.guilds, summary.members)))
-
-        local bridgeText = summary.bridge or L["nobody online"]
-        if summary.amBridge then
-            bridgeText = bridgeText .. " " .. L["(you)"]
-        end
-        local chanText = summary.connected and L["connected"] or L["not connected"]
-        status:SetText(string.format("%s  |cff555555.|r  %s %s",
-            string.format(L["Bridge: %s"], bridgeText),
-            summary.channel or "?", chanText))
-
-        local y = 0
-
-        ------------------------------------------------------------------
-        -- Schedule conflicts. Only rendered when there is something to say,
-        -- so a healthy week costs no vertical space at all.
-        ------------------------------------------------------------------
-        local cal = GuildOS.Calendar
-        local conflicts = (cal and cal.AllianceConflicts and cal:AllianceConflicts()) or {}
-        if #conflicts > 0 then
-            local hdr = UI:CreateText(content,
-                string.format(L["SCHEDULE CONFLICTS (%d)"], #conflicts),
-                10, C.gold.r, C.gold.g, C.gold.b)
-            hdr:SetPoint("TOPLEFT", 6, -y)
-            y = y + 16
-
-            for i = 1, math.min(#conflicts, 6) do
-                local c = conflicts[i]
-                local mins = math.floor((c.gap or 0) / 60)
-                local gapText = mins >= 60
-                    and string.format(L["%dh%02d apart"], math.floor(mins / 60), mins % 60)
-                    or string.format(L["%dmin apart"], mins)
-                local head = UI:CreateText(content, string.format(
-                    "%s  %s  |cff888888x|r  %s  |cff8888aa%s|r  |cff666666%s|r",
-                    date("%a %H:%M", c.mine.when), c.mine.title or "?",
-                    c.theirs.title or "?", c.theirs.guild or "?", gapText),
-                    11, C.text.r, C.text.g, C.text.b)
-                head:SetPoint("TOPLEFT", 10, -y)
-                head:SetWidth(math.max(content:GetWidth() - 20, 200))
-                head:SetJustifyH("LEFT")
-                head:SetWordWrap(false)
-                y = y + 15
-
-                local detail
-                if c.sharedCount > 0 then
-                    detail = string.format(L["%d signed up for both: %s"],
-                        c.sharedCount, table.concat(c.shared, ", "))
-                else
-                    detail = L["nobody in common"]
-                end
-                local sub = UI:CreateText(content, detail, 10,
-                    c.sharedCount > 0 and C.red.r or C.textDim.r,
-                    c.sharedCount > 0 and C.red.g or C.textDim.g,
-                    c.sharedCount > 0 and C.red.b or C.textDim.b)
-                sub:SetPoint("TOPLEFT", 18, -y)
-                sub:SetWidth(math.max(content:GetWidth() - 28, 200))
-                sub:SetJustifyH("LEFT")
-                sub:SetWordWrap(false)
-                y = y + 17
-            end
-            y = y + 10
-        end
-
-        ------------------------------------------------------------------
-        -- Allied guilds
-        ------------------------------------------------------------------
-        local COLS = {
-            { label = L["GUILD"],       x = 6 },
-            { label = L["SEEN"],        x = 200 },
-            { label = L["AMBASSADORS"], x = 274 },
-            { label = L["LAST SYNC"],   x = 478 },
-        }
-        for _, col in ipairs(COLS) do
-            local fs = UI:CreateHeaderText(content, col.label, 10)
-            fs:SetPoint("TOPLEFT", col.x, -y)
-            fs:SetJustifyH("LEFT")
-        end
-        y = y + 18
-
-        for i, g in ipairs(summary.guilds) do
-            local row = CreateFrame("Frame", nil, content)
-            row:SetSize(content:GetWidth() > 0 and content:GetWidth() or 600, ROW_H)
-            row:SetPoint("TOPLEFT", 0, -y)
-            row:SetPoint("TOPRIGHT", 0, -y)
-
-            local bg = row:CreateTexture(nil, "BACKGROUND")
-            bg:SetAllPoints()
-            local rc = (i % 2 == 0) and C.row2 or C.row1
-            bg:SetColorTexture(rc.r, rc.g, rc.b, rc.a or 1)
-
-            -- Filled marker when the mesh can see somebody from that guild,
-            -- hollow when it cannot. Data never vanishes; it just ages.
-            local live = g.seen > 0
-            local mark = UI:CreateText(row, live and "*" or "o", 12,
-                live and C.online.r or C.offline.r,
-                live and C.online.g or C.offline.g,
-                live and C.online.b or C.offline.b)
-            mark:SetPoint("LEFT", 6, 0)
-
-            local label = g.name
-            if g.isOwner then label = label .. " " .. L["(owner)"] end
-            if g.isMine then label = label .. " " .. L["(you)"] end
-            local nameFs = UI:CreateText(row, label, 11, C.text.r, C.text.g, C.text.b)
-            nameFs:SetPoint("LEFT", 18, 0)
-            nameFs:SetWidth(178)
-            nameFs:SetJustifyH("LEFT")
-
-            local seenFs = UI:CreateText(row, string.format("%d/%d", g.seen, g.members), 11,
-                C.textDim.r, C.textDim.g, C.textDim.b)
-            seenFs:SetPoint("LEFT", 200, 0)
-
-            local amb = table.concat(g.ambassadors, ", ")
-            local ambFs = UI:CreateText(row, amb, 11, C.textDim.r, C.textDim.g, C.textDim.b)
-            ambFs:SetPoint("LEFT", 274, 0)
-            ambFs:SetWidth(200)
-            ambFs:SetJustifyH("LEFT")
-            ambFs:SetWordWrap(false)
-
-            local age = g.ts and GuildOS:TimeAgo(g.ts) or L["never"]
-            local ageFs = UI:CreateText(row, age, 11, C.textDim.r, C.textDim.g, C.textDim.b)
-            ageFs:SetPoint("LEFT", 478, 0)
-
-            row:EnableMouse(true)
-            row:SetScript("OnEnter", function()
-                bg:SetColorTexture(C.rowHover.r, C.rowHover.g, C.rowHover.b, 1)
-                GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-                GameTooltip:AddLine(g.name)
-                GameTooltip:AddLine(string.format(
-                    L["Seen: %d of %d known members are visible on the presence mesh."],
-                    g.seen, g.members), 0.8, 0.8, 0.8, true)
-                GameTooltip:AddLine(L["Only players running Guild OS are counted, so this is a floor, not the real online count."],
-                    0.6, 0.6, 0.6, true)
-                GameTooltip:Show()
-            end)
-            row:SetScript("OnLeave", function()
-                bg:SetColorTexture(rc.r, rc.g, rc.b, rc.a or 1)
-                GameTooltip:Hide()
-            end)
-
-            y = y + ROW_H
-        end
-
-        -- Upcoming events published by allied guilds, with a slot request.
-        local events = (cal and cal.AllianceEvents and cal:AllianceEvents()) or {}
-        if #events > 0 then
-            y = y + 10
-            local hdr = UI:CreateText(content, L["UPCOMING ALLIANCE EVENTS"], 10,
-                C.gold.r, C.gold.g, C.gold.b)
-            hdr:SetPoint("TOPLEFT", 6, -y)
-            y = y + 18
-
-            for i = 1, math.min(#events, 8) do
-                local ev = events[i]
-                local size = tonumber(ev.size) or GuildOS.Client.defaultRaidSize   -- from another guild
-                local full = (ev.yes or 0) >= size
-                local when = date("%a %H:%M", ev.when)
-                local fs = UI:CreateText(content, string.format("%s  %s  |cff888888%s  %d/%d|r",
-                    when, ev.title or "?", ev.guild or "?", ev.yes or 0, size),
-                    11, C.text.r, C.text.g, C.text.b)
-                fs:SetPoint("TOPLEFT", 10, -y)
-                fs:SetWidth(math.max(content:GetWidth() - 200, 200))
-                fs:SetJustifyH("LEFT")
-                fs:SetWordWrap(false)
-
-                if full then
-                    local fullFs = UI:CreateText(content, L["full"], 10,
-                        C.textDim.r, C.textDim.g, C.textDim.b)
-                    fullFs:SetPoint("TOPRIGHT", -6, -y)
-                else
-                    local roleBtn = UI:CreateButton(content, L["DPS"], 56, 18)
-                    roleBtn.role = "DPS"
-                    local askBtn = UI:CreateButton(content, L["Request slot"], 100, 18)
-                    askBtn:SetPoint("TOPRIGHT", -6, -y + 2)
-                    roleBtn:SetPoint("RIGHT", askBtn, "LEFT", -6, 0)
-                    roleBtn:SetScript("OnClick", function()
-                        local order = { TANK = "HEALER", HEALER = "DPS", DPS = "TANK" }
-                        roleBtn.role = order[roleBtn.role] or "DPS"
-                        roleBtn.label:SetText(({ TANK = L["Tank"], HEALER = L["Healer"], DPS = L["DPS"] })[roleBtn.role])
-                    end)
-                    askBtn:SetScript("OnClick", function()
-                        local ok, err = GuildOS.Calendar:RequestAllianceSlot(
-                            ev.id, ev.guild, roleBtn.role, "")
-                        if ok then
-                            GuildOS:Print(string.format(L["Slot requested from %s."], ev.guild))
-                        elseif err then
-                            GuildOS:Print(err)
-                        end
-                    end)
-                end
-                y = y + ROW_H
-            end
-        end
-
-        if #summary.blocked > 0 then
-            y = y + 8
-            local fs = UI:CreateText(content,
-                string.format(L["Blocked: %s"], table.concat(summary.blocked, ", ")),
-                11, C.red.r, C.red.g, C.red.b)
-            fs:SetPoint("TOPLEFT", 6, -y)
-            y = y + ROW_H
-        end
-
-        content:SetHeight(math.max(y, 1))
+-- What this guild sends and receives of the alliance (the leader's switches on guildos.me, site spec 123), as two
+-- lines for the officers: read from AllianceLink:ShareLists, nil while there is no alliance.
+local SHARE_LABEL = {
+    chat = L["the shared /g"], room = L["the alliance room"], raids = L["open raids"], directory = L["the directory"],
+    crafters = L["crafters"], bans = L["bans"], map = L["positions on the map"],
+}
+local function shareText(link)
+    if not (link and link.ShareLists and link:Pact()) then return nil end
+    local sends, recvs = link:ShareLists()
+    local function names(list)
+        if #list == 0 then return L["nothing"] end
+        local out = {}
+        for i, item in ipairs(list) do out[i] = SHARE_LABEL[item] or item end
+        return table.concat(out, ", ")
     end
+    return string.format(L["This guild sends: %s."], names(sends)) .. "\n"
+        .. string.format(L["This guild receives: %s."], names(recvs))
+end
 
-    return refresh
+local function wrapText(parent, size, col)
+    local fs = UI:CreateText(parent, "", size, col.r, col.g, col.b)
+    fs:SetJustifyH("LEFT")
+    fs:SetWordWrap(true)
+    fs:SetWidth(540)   -- until the panel's size is known (MakeResponsive)
+    return fs
 end
 
 ----------------------------------------------------------------------
--- Ally card: everything the alliance already knows about one character.
--- One reusable frame, re-anchored per click. Reads Alliance:SpeakerInfo, which
--- normalises allied and own-guild data into a single shape.
-----------------------------------------------------------------------
-local allyCard
-
-local function ensureAllyCard()
-    if allyCard then return allyCard end
-
-    local f = CreateFrame("Frame", "GuildOSAllyCard", UIParent, "BackdropTemplate")
-    f:SetSize(260, 200)
-    f:SetFrameStrata("DIALOG")
-    f:SetBackdrop({
-        bgFile = "Interface\\Buttons\\WHITE8x8",
-        edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1,
-    })
-    -- A floating card is elevation 4: popup surface, lineHi border.
-    f:SetBackdropColor(C.popup.r, C.popup.g, C.popup.b, 1)
-    f:SetBackdropBorderColor(C.lineHi.r, C.lineHi.g, C.lineHi.b, 1)
-    f:EnableMouse(true)
-    f:SetMovable(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    f:Hide()
-
-    f.accent = f:CreateTexture(nil, "ARTWORK")
-    f.accent:SetPoint("TOPLEFT")
-    f.accent:SetPoint("TOPRIGHT")
-    f.accent:SetHeight(2)
-
-    f.icon = f:CreateTexture(nil, "ARTWORK")
-    f.icon:SetSize(30, 30)
-    f.icon:SetPoint("TOPLEFT", 12, -12)
-
-    f.name = UI:CreateText(f, "", 14, C.text.r, C.text.g, C.text.b)
-    f.name:SetPoint("TOPLEFT", 50, -12)
-    f.guild = UI:CreateText(f, "", 10, C.textDim.r, C.textDim.g, C.textDim.b)
-    f.guild:SetPoint("TOPLEFT", 50, -28)
-    f.sub = UI:CreateText(f, "", 11, C.silver.r, C.silver.g, C.silver.b)
-    f.sub:SetPoint("TOPLEFT", 12, -50)
-
-    f.close = UI:CreateCloseButton(f)
-    f.close:SetPoint("TOPRIGHT", -4, -4)
-    f.close:SetScript("OnClick", function() f:Hide() end)
-
-    f.body = UI:CreateText(f, "", 11, C.text.r, C.text.g, C.text.b)
-    f.body:SetPoint("TOPLEFT", 12, -70)
-    f.body:SetPoint("RIGHT", f, "RIGHT", -12, 0)
-    f.body:SetJustifyH("LEFT")
-    f.body:SetWordWrap(true)
-
-    f.whisper = UI:CreateButton(f, L["Whisper"], 76, 22)
-    f.whisper:SetPoint("BOTTOMLEFT", 12, 10)
-    f.invite = UI:CreateButton(f, L["Invite"], 76, 22)
-    f.invite:SetPoint("LEFT", f.whisper, "RIGHT", 6, 0)
-    f.sheet = UI:CreateButton(f, L["Full sheet"], 82, 22)
-    f.sheet:SetPoint("LEFT", f.invite, "RIGHT", 6, 0)
-
-    -- Ban only. Kick was pointless here: the join watchdog puts the player
-    -- back inside 20 seconds, so it promised something it could not deliver.
-    -- A ban is refused by the server on rejoin, which is what actually holds.
-    f.ban = UI:CreateButton(f, L["Ban from channel"], 118, 22)
-    f.ban:SetPoint("BOTTOMLEFT", 12, 38)
-
-    tinsert(UISpecialFrames, "GuildOSAllyCard")   -- ESC closes it
-    allyCard = f
-    return f
-end
-
-function GuildOS:ShowAllyCard(name, guild, anchor)
-    local f = ensureAllyCard()
-    local ally = GuildOS.Alliance
-    local info = (ally and ally:SpeakerInfo(name)) or {}
-    local cr, cg, cb = GuildOS:GetClassColor(info.class)
-
-    f.accent:SetColorTexture(cr, cg, cb, 0.9)
-    f.name:SetText(name or "?")
-    f.name:SetTextColor(cr, cg, cb)
-    f.guild:SetText(info.guild or guild or "")
-
-    local coords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[info.class]
-    if coords then
-        f.icon:SetTexture("Interface\\WorldStateFrame\\Icons-Classes")
-        f.icon:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
-        f.icon:Show()
-    else
-        f.icon:Hide()
-    end
-
-    local bits = {}
-    if info.level then bits[#bits + 1] = tostring(info.level) end
-    if info.class then bits[#bits + 1] = info.class end
-    if info.spec then bits[#bits + 1] = info.spec end
-    f.sub:SetText(table.concat(bits, "  \194\183  "))
-
-    local lines = {}
-    if info.main then
-        lines[#lines + 1] = string.format(L["Alt of %s"], info.main)
-    end
-    if info.professions and #info.professions > 0 then
-        local profs = {}
-        for _, p in ipairs(info.professions) do
-            profs[#profs + 1] = string.format("%s %d", L[p.n or "?"], p.r or 0)
-        end
-        lines[#lines + 1] = "|cffEDCC7B" .. L["Professions"] .. "|r\n  " .. table.concat(profs, "\n  ")
-    end
-    if info.attunements and #info.attunements > 0 then
-        lines[#lines + 1] = "|cffEDCC7B" .. L["Attunements"] .. "|r\n  " ..
-            table.concat(info.attunements, ", ")
-    end
-    if #lines == 0 then
-        -- Be explicit rather than showing an empty card: for an ally we only
-        -- ever know what their guild published.
-        lines[#lines + 1] = "|cff888888" .. L["Nothing synced for this character yet."] .. "|r"
-    end
-    f.body:SetText(table.concat(lines, "\n\n"))
-
-    f.whisper:SetScript("OnClick", function() ChatFrame_SendTell(name) end)
-    f.invite:SetScript("OnClick", function() GuildOS.Compat.InviteUnit(name) end)
-
-    -- The full member sheet only exists for our OWN guild: an ally's gear and
-    -- history are simply not data we hold.
-    setShown(f.sheet, info.own == true)
-    if info.own then
-        f.sheet:SetScript("OnClick", function()
-            -- MemberDetail needs the merged roster view, not the raw synced
-            -- entry: rank and classDisplay only exist on the live roster.
-            local record = GuildOS:GetMemberRecord(name)
-            if record and GuildOS.ShowMemberDetail then
-                f:Hide()
-                GuildOS:ShowMemberDetail(record)
-            else
-                GuildOS:Print(L["Could not load that character's sheet."])
-            end
-        end)
-    end
-
-    -- Moderating your own guildmates through a channel kick is the wrong tool:
-    -- that is a guild matter, not an alliance one.
-    local chat = GuildOS.AllianceChat
-    local canModerate = ally and ally:CanAdminister() and info.own ~= true
-        and chat and chat:CanModerate()
-    setShown(f.ban, canModerate)
-    if canModerate then
-        f.ban:SetScript("OnClick", function()
-            StaticPopup_Show("GUILDOS_ALLY_BAN",
-                string.format(L["Ban %s from the alliance channel? They cannot rejoin until unbanned."], name),
-                nil, { name = name })
-        end)
-    end
-
-    local extra = canModerate and 30 or 0
-    f:SetHeight(math.max(150, 96 + (f.body:GetStringHeight() or 0) + 44 + extra))
-    f:ClearAllPoints()
-    if anchor then
-        f:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 12, 8)
-    else
-        f:SetPoint("CENTER")
-    end
-    f:Show()
-end
-
-----------------------------------------------------------------------
--- Chat: the alliance feed. Conversation and alliance events on one timeline,
--- which is the one thing a default chat tab cannot do.
+-- The alliance room: the feed, the composer and the player's switches.
 ----------------------------------------------------------------------
 local function BuildChat(panel)
     local CHAT = function() return GuildOS.AllianceChat end
 
-    local status = UI:CreateText(panel, "", 10, C.textDim.r, C.textDim.g, C.textDim.b)
-    status:SetPoint("TOPLEFT", 6, -6)
+    -- The status and the toggles share the screen's first line, flush with its edges (#371).
+    local status = UI:CreateText(panel, "", UI.SP.META, C.textDim.r, C.textDim.g, C.textDim.b)
+    status:SetPoint("LEFT", panel, "TOPLEFT", 0, -10)
 
     local sysBtn = UI:CreateButton(panel, L["Events"], 90, 20)
-    sysBtn:SetPoint("TOPRIGHT", -6, -2)
-    local hideBtn = UI:CreateButton(panel, L["Default chat"], 120, 20)
-    hideBtn:SetPoint("RIGHT", sysBtn, "LEFT", -6, 0)
+    sysBtn:SetPoint("TOPRIGHT", 0, 0)
     local clearBtn = UI:CreateButton(panel, L["Clear"], 70, 20)
-    clearBtn:SetPoint("RIGHT", hideBtn, "LEFT", -6, 0)
+    clearBtn:SetPoint("RIGHT", sysBtn, "LEFT", -6, 0)
+    -- The shared /g: the allied guilds' /g in our guild chat (issue #344), each player's switch.
+    local gchatBtn = UI:CreateButton(panel, L["Allied /g"], 120, 20)
+    gchatBtn:SetPoint("RIGHT", clearBtn, "LEFT", -6, 0)
+    if UI.AddTooltip then
+        UI:AddTooltip(gchatBtn, L["Allied /g"], {
+            L["Shows the allied guilds' /g in your guild chat, each line tagged with its guild."],
+            L["Only on this account. Your own /g still reaches the allied guilds."],
+        })
+    end
 
     local holder = CreateFrame("Frame", nil, panel)
-    holder:SetPoint("TOPLEFT", 0, -28)
-    holder:SetPoint("BOTTOMRIGHT", 0, 32)
+    holder:SetPoint("TOPLEFT", 0, -(20 + UI.GAP))
+    holder:SetPoint("BOTTOMRIGHT", 0, 24 + UI.GAP)
     local scroll, content = UI:CreateScrollFrame(holder, "GuildOSAllianceChatScroll")
-    scroll:SetAllPoints()
+    fillScroll(scroll, content)
 
     local input = makeInput(panel, 100)
-    input:SetPoint("BOTTOMLEFT", 6, 4)
-    input:SetPoint("BOTTOMRIGHT", -74, 4)
+    input:SetPoint("BOTTOMLEFT", 0, 0)
+    input:SetPoint("BOTTOMRIGHT", -(62 + UI.GAP), 0)
     local sendBtn = UI:CreateButton(panel, L["Send"], 62, 24)
-    sendBtn:SetPoint("BOTTOMRIGHT", -6, 4)
+    sendBtn:SetPoint("BOTTOMRIGHT", 0, 0)
 
     local empty = UI:CreateText(content, L["Nothing here yet. Say hello."], 11,
-        C.textDim.r, C.textDim.g, C.textDim.b)
+        C.textSoft.r, C.textSoft.g, C.textSoft.b)
     empty:Hide()
 
     -- Blocks are POOLED. Refresh runs on every incoming message and WoW never
     -- frees a frame, so building widgets per refresh leaked for the whole
     -- session. Created on demand, parked when the log shrinks.
-    local CLASS_TEX = "Interface\\WorldStateFrame\\Icons-Classes"
     local blocks = {}
     -- Declared BEFORE getBlock: the hide button closes over it, and a later
     -- declaration would leave that closure pointing at a nil global.
@@ -526,7 +135,7 @@ local function BuildChat(panel)
         local card = CreateFrame("Frame", nil, content, "BackdropTemplate")
         card:SetBackdrop({
             bgFile = "Interface\\Buttons\\WHITE8x8",
-            edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1,
+            edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = GuildOS.UI:Edge(card),
         })
 
         -- Left accent bar in the speaker's class colour. This is the "bubble":
@@ -537,30 +146,33 @@ local function BuildChat(panel)
         accent:SetPoint("BOTTOMLEFT", 0, 0)
         accent:SetWidth(3)
 
-        local icon = card:CreateTexture(nil, "ARTWORK")
-        icon:SetSize(20, 20)
-        icon:SetPoint("TOPLEFT", 10, -7)
+        -- The mockup's chat line (.chat .ln): a small round avatar in the speaker's class, the name and the time
+        -- beside it, the lines under it; the guild's colour on a thin rail at the left.
+        local icon = UI:CreateAvatar(card, 22, false)
+        icon:SetPoint("TOPLEFT", 8, -4)
+        icon:EnableMouse(false)
 
-        local nameFS = UI:CreateText(card, "", 11, C.text.r, C.text.g, C.text.b)
-        nameFS:SetPoint("TOPLEFT", 38, -7)
+        local nameFS = UI:CreateText(card, "", 13, C.text.r, C.text.g, C.text.b)
+        nameFS:SetPoint("TOPLEFT", 38, -5)
         nameFS:SetJustifyH("LEFT")
 
-        local timeFS = UI:CreateText(card, "", 9, C.textDim.r, C.textDim.g, C.textDim.b)
-        timeFS:SetPoint("TOPRIGHT", -8, -8)
+        local timeFS = UI:CreateText(card, "", 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
+        timeFS:SetPoint("TOPRIGHT", -24, -6)
 
-        local bodyFS = UI:CreateText(card, "", 11, C.text.r, C.text.g, C.text.b)
+        local bodyFS = UI:CreateText(card, "", 13, C.text.r, C.text.g, C.text.b)
         bodyFS:SetPoint("TOPLEFT", 38, -22)
         bodyFS:SetJustifyH("LEFT")
         bodyFS:SetWordWrap(true)
 
-        -- Only the icon and the name open the card: clicking the message text
+        -- Only the icon and the name start a whisper: clicking the message text
         -- itself would fire every time somebody tries to select text.
         local hit = CreateFrame("Button", nil, card)
         hit:SetPoint("TOPLEFT", 8, -5)
         hit:SetSize(200, 22)
+        -- Hovered, the name lights to `text` (#371): gold marks selection, not a link.
         hit:SetScript("OnEnter", function(self)
             if self.name then
-                nameFS:SetTextColor(C.gold.r, C.gold.g, C.gold.b)
+                nameFS:SetTextColor(C.text.r, C.text.g, C.text.b)
             end
         end)
         hit:SetScript("OnLeave", function()
@@ -568,9 +180,8 @@ local function BuildChat(panel)
             if col then nameFS:SetTextColor(col[1], col[2], col[3]) end
         end)
         hit:SetScript("OnClick", function(self)
-            if self.name and GuildOS.ShowAllyCard then
-                GuildOS:ShowAllyCard(self.name, self.guild, self)
-            end
+            -- WoW: Forever's "First Surname" is whispered as "First-Surname" (WhisperTarget).
+            if self.name and ChatFrame_SendTell then ChatFrame_SendTell(GuildOS:WhisperTarget(self.name)) end
         end)
 
         local hide = CreateFrame("Button", nil, card)
@@ -585,7 +196,7 @@ local function BuildChat(panel)
             self.fs:SetTextColor(C.red.r, C.red.g, C.red.b)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:AddLine(L["Hide from the alliance feed"])
-            GameTooltip:AddLine(L["The message was already delivered; this only clears it from the Guild OS feed."],
+            GameTooltip:AddLine(L["The message was already delivered; this only clears it from the GuildOS feed."],
                 0.6, 0.6, 0.6, true)
             GameTooltip:Show()
         end)
@@ -602,7 +213,7 @@ local function BuildChat(panel)
         blocks[i] = {
             card = card, accent = accent, icon = icon,
             nameFS = nameFS, timeFS = timeFS, bodyFS = bodyFS, hit = hit,
-            hide = hide, classTex = CLASS_TEX,
+            hide = hide,
         }
         return blocks[i]
     end
@@ -633,9 +244,9 @@ local function BuildChat(panel)
         if p then p.system = not p.system end
         refresh()
     end)
-    hideBtn:SetScript("OnClick", function()
-        local p = CHAT() and CHAT():Prefs()
-        if p then p.hideDefault = not p.hideDefault end
+    gchatBtn:SetScript("OnClick", function()
+        local chat = CHAT()
+        if chat then chat:SetShown("alliance", chat:Route("alliance") == "off") end
         refresh()
     end)
 
@@ -643,19 +254,19 @@ local function BuildChat(panel)
         local chat = CHAT()
         if not chat then return end
         chat:MarkRead()
-        -- CreateScrollFrame sizes the child from the scroll frame AT CREATION,
-        -- when nothing has been laid out yet, so it is born 0 wide and stays
-        -- that way. Every working panel in this addon re-sets it here.
-        content:SetWidth(math.max(holder:GetWidth() - 12, 1))
+        -- The child's width is kept by BindScrollChildWidth (fillScroll), gutter included (#371).
         -- No clear() here: the rows are pooled, so this refresh shows exactly
         -- the ones it needs and parks the rest at the end.
 
         local prefs = chat:Prefs()
         sysBtn.label:SetText(prefs.system and L["Events: on"] or L["Events: off"])
-        hideBtn.label:SetText(prefs.hideDefault and L["Default chat: hidden"] or L["Default chat: shown"])
-        status:SetText(chat:IsConnected()
-            and string.format(L["%s connected"], chat:ChannelName() or "?")
-            or (chat:Prefs().chat and L["connecting..."] or L["not connected"]))
+        gchatBtn.label:SetText(chat:Route("alliance") ~= "off" and L["Allied /g: shown"] or L["Allied /g: hidden"])
+        -- Where the room stands (#449): a refusal by the server is said with its fix, never as "connecting".
+        local state, err = chat:State()
+        status:SetText(state == "joined" and L["Connected to the alliance room."]
+            or state == "failed" and ("|cff" .. hex(C.warn) .. GuildOS.AllianceLink.JoinErrorText(err) .. "|r")
+            or state == "joining" and L["connecting..."]
+            or L["not connected"])
 
         local rawLog = chat:Log()
         local hidden = chat:HiddenSet()
@@ -668,7 +279,9 @@ local function BuildChat(panel)
         local groups = GuildOS.AllianceChat.GroupLog(log, GuildOS.AllianceChat.GROUP_WINDOW)
         local canHide = GuildOS.Alliance and GuildOS.Alliance:CanAdminister()
         local myGuild = GuildOS.Alliance and GuildOS.Alliance:MyGuildName()
-        local width = math.max(content:GetWidth() - 12, 200)
+        -- The wrap width of a message: refresh runs only while the tab is shown, so the child's
+        -- width is real; the cards themselves hang by both sides (#371).
+        local width = math.max(content:GetWidth(), 200)
         local y = 0
 
         for i, g in ipairs(groups) do
@@ -676,10 +289,9 @@ local function BuildChat(panel)
             local stamp = g.t and date("%H:%M", g.t) or ""
 
             if g.sys then
-                -- Events stand apart: no card, no speaker, just a marked line.
-                local lbl = GuildOS.Colors.label
-                local col = (g.sys == "warn") and "E0B040"
-                    or string.format("%02x%02x%02x", lbl.r * 255, lbl.g * 255, lbl.b * 255)
+                -- Events stand apart: no card, no speaker, a line in `label`, or `warn` for a warning.
+                -- No marker in front of it (#371).
+                local col = hex((g.sys == "warn") and C.warn or C.label)
                 b.card:SetBackdropColor(0, 0, 0, 0)
                 b.card:SetBackdropBorderColor(0, 0, 0, 0)
                 b.accent:Hide()
@@ -688,12 +300,14 @@ local function BuildChat(panel)
                 b.hit:Hide()
                 b.hide:Hide()
                 b.timeFS:SetText(stamp)
-                b.bodyFS:SetPoint("TOPLEFT", 12, -4)
+                b.bodyFS:SetPoint("TOPLEFT", 0, -4)
                 b.bodyFS:SetWidth(width - 60)
-                b.bodyFS:SetText(string.format("|cff%s\194\187 %s|r", col, g.lines[1] or ""))
+                b.bodyFS:SetText(string.format("|cff%s%s|r", col, g.lines[1] or ""))
                 local h = math.max(18, (b.bodyFS:GetStringHeight() or 12) + 8)
-                b.card:SetPoint("TOPLEFT", 4, -y)
-                b.card:SetSize(width, h)
+                b.card:ClearAllPoints()
+                b.card:SetPoint("TOPLEFT", 0, -y)
+                b.card:SetPoint("TOPRIGHT", 0, -y)
+                b.card:SetHeight(h)
                 b.card:Show()
                 y = y + h + 2
             else
@@ -701,8 +315,9 @@ local function BuildChat(panel)
                 local cr, cg, cb = GuildOS:GetClassColor(info and info.class)
                 local own = (g.guild == myGuild)
 
-                b.card:SetBackdropColor(C.bg2.r, C.bg2.g, C.bg2.b, own and 0.35 or 0.55)
-                b.card:SetBackdropBorderColor(C.border.r, C.border.g, C.border.b, 0.35)
+                -- No box: the dark card is the room's; our own guild's lines sit a shade lighter.
+                b.card:SetBackdropColor(1, 1, 1, own and 0.03 or 0)
+                b.card:SetBackdropBorderColor(0, 0, 0, 0)
                 -- The rail is the GUILD's colour, matching the bulletin, so one
                 -- colour means one guild everywhere in this panel. Class still
                 -- reads off the icon and the name, which is where you look for
@@ -711,19 +326,13 @@ local function BuildChat(panel)
                 b.accent:SetColorTexture(gr, gg, gb, 0.95)
                 b.accent:Show()
 
-                local coords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[info and info.class]
-                if coords then
-                    b.icon:SetTexture(b.classTex)
-                    b.icon:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
-                    b.icon:Show()
-                else
-                    b.icon:Hide()
-                end
+                b.icon:SetMember(g.name, info and info.class and tostring(info.class):upper() or nil)
+                b.icon:Show()
 
                 -- The guild tag stays dim for our own guild: in an alliance
                 -- channel the signal worth reading is WHICH ALLY is speaking.
                 b.nameFS:SetText(string.format("%s  |cff%s[%s]|r",
-                    g.name or "?", own and "555566" or "8FA8C8", g.guild or "?"))
+                    g.name or "?", hex(own and C.labelDim or C.info), g.guild or "?"))
                 b.nameFS:SetTextColor(cr, cg, cb)
                 b.nameColor = { cr, cg, cb }
                 b.nameFS:Show()
@@ -734,15 +343,16 @@ local function BuildChat(panel)
                 b.bodyFS:SetText(table.concat(g.lines, "\n"))
 
                 local h = math.max(34, (b.bodyFS:GetStringHeight() or 12) + 28)
-                b.card:SetPoint("TOPLEFT", 4, -y)
-                b.card:SetSize(width, h)
+                b.card:ClearAllPoints()
+                b.card:SetPoint("TOPLEFT", 0, -y)
+                b.card:SetPoint("TOPRIGHT", 0, -y)
+                b.card:SetHeight(h)
                 b.card:Show()
 
                 b.hit.name = g.name
-                b.hit.guild = g.guild
                 b.hit:Show()
 
-                -- Hides the whole block's text, which is what the ambassador
+                -- Hides the whole block's text, which is what the officer
                 -- clicked on: a run of lines from one speaker reads as one
                 -- message and pulling half of it would look like a glitch.
                 b.hide.who = g.name
@@ -758,7 +368,7 @@ local function BuildChat(panel)
         end
 
         if #log == 0 then
-            empty:SetPoint("TOPLEFT", 6, 0)
+            empty:SetPoint("TOPLEFT", 0, 0)
             empty:Show()
             y = 20
         else
@@ -774,715 +384,999 @@ local function BuildChat(panel)
         end)
     end
 
+    -- Repainted by the hall (BuildHall), which listens to the room for both.
+    return refresh
+end
+
+----------------------------------------------------------------------
+-- Salão › Alliance, as the mockup's (#449 phase 3): dark cards on the wood, in two columns from 700px and one
+-- under the other below. On the left the alliance (its name, its guilds in their colours, the raids open to it);
+-- on the right who is on now, and the alliance room as tall as what is left of the screen.
+----------------------------------------------------------------------
+local HALL_TWO, HALL_SHARE, HALL_GUTTER = 700, 0.535, 12
+local HALL_PAD, HALL_TOP = 14, 16
+local ROOM_MIN = 240
+
+local function BuildHall(panel)
+    local info = UI:CreateCard(panel, "", { dark = true })
+    local onlineCard = UI:CreateCard(panel, "", { dark = true })
+    local roomCard = UI:CreateCard(panel, "", { dark = true })
+
+    -- Each card's title, its own line in the title face (the soft gold on the dark card).
+    local title = UI:CreateSectionTitle(info, "", true)
+    local empty = wrapText(info, 12, C.textSoft)
+    local guildsFS = wrapText(info, 12, C.text)
+    local shareFS = wrapText(info, 11, C.textSoft)
+    local raidsHdr = UI:CreateSectionTitle(info, L["Open raids"], true)
+    local raidsFS = wrapText(info, 12, C.text)
+    local onlineHdr = UI:CreateSectionTitle(onlineCard, L["Online now"], true)
+    local onlineFS = wrapText(onlineCard, 12, C.text)
+    local onlineHint = wrapText(onlineCard, 11, C.textSoft)
+    onlineHint:SetText(L["Best effort: only who spoke on the alliance channel or runs GuildOS is seen."])
+    local roomHdr = UI:CreateSectionTitle(roomCard, L["Alliance room"], true)
+    roomHdr:SetPoint("TOPLEFT", HALL_PAD, -HALL_TOP)
+    -- What the room is, under its title (#449): not /g, and readable by every allied member.
+    local roomHint = wrapText(roomCard, 11, C.textSoft)
+    roomHint:SetText(L["A chat for every guild of the alliance, apart from /g. Every member of every allied guild can read it."])
+    roomHint:SetPoint("TOPLEFT", HALL_PAD, -(HALL_TOP + 20))
+    roomHint:SetPoint("RIGHT", roomCard, "RIGHT", -HALL_PAD, 0)
+
+    -- The room fills its card under the title and its hint.
+    local room = CreateFrame("Frame", nil, roomCard)
+    room:SetPoint("TOPLEFT", HALL_PAD, -(HALL_TOP + 44))
+    room:SetPoint("BOTTOMRIGHT", -HALL_PAD, HALL_PAD - 4)
+    local refreshRoom = BuildChat(room)
+
+    -- A line of text in a card, at `y` from its top, `w` wide; the next line's y.
+    local function place(fs, y, w)
+        fs:ClearAllPoints()
+        fs:SetPoint("TOPLEFT", HALL_PAD, -y)
+        if w then fs:SetWidth(w) end
+        fs:Show()
+        return y + math.max(14, fs:GetStringHeight() or 12) + 6
+    end
+    local function put(card, x, y, w, h)
+        card:ClearAllPoints()
+        card:SetPoint("TOPLEFT", x, -y)
+        card:SetSize(w, h)
+        card:Show()
+        return y + h + HALL_GUTTER
+    end
+
+    local function refresh()
+        local ally = ALLY()
+        local pact = ally and ally:Get()
+        local inPact = pact ~= nil
+        local W = math.max(260, (panel:GetWidth() or 0))
+        local two = W >= HALL_TWO
+        local lw = two and math.floor((W - HALL_GUTTER) * HALL_SHARE) or W
+        local rw = two and (W - HALL_GUTTER - lw) or W
+        for _, w in ipairs({ guildsFS, shareFS, raidsHdr, raidsFS, onlineCard, roomCard, room }) do
+            w:Hide()
+        end
+        setShown(empty, not inPact)
+        if not inPact then
+            title:SetText(L["Alliance"])
+            -- With the site's block read and naming none, guildos.me says so; with no block at all (a member without the
+            -- companion), the code may still be on its way from an officer who runs it (#449).
+            local link = GuildOS.AllianceLink
+            local siteSays = link and link:SiteCode()
+            local lines = { L["This guild is not in an alliance yet."],
+                siteSays == nil and L["If the guild is in an alliance on guildos.me, the code arrives when an officer who runs the companion is online."]
+                    or (ALLY() and ALLY().MOVED or "") }
+            empty:SetText(table.concat(lines, "\n"))
+            local y = place(title, HALL_TOP)
+            y = place(empty, y + 2, lw - 2 * HALL_PAD)
+            put(info, 0, 2, lw, y + HALL_PAD - 6)
+            return
+        end
+        local name = ally:Name() or pact.tag
+        GuildOS:SetTitleText(title, name == pact.tag and name or string.format("%s [%s]", name, pact.tag))
+        local y = place(title, HALL_TOP)
+
+        -- The guilds, in their colours, ours marked, the others with how many are seen on now.
+        local parts = {}
+        -- How many the site lists of each allied guild (GOSALLY1's directory), when it sent one.
+        local counts = {}
+        for _, d in ipairs(ally:Directory()) do counts[d.guild] = #d.members end
+        for _, g in ipairs(ally:Guilds()) do
+            local label = "|cff" .. ally.GuildColorHex(g.name) .. g.name .. "|r"
+            if counts[g.name] and counts[g.name] > 0 then
+                label = label .. " |cff" .. hex(C.textSoft) .. string.format(L["(%d in the directory)"], counts[g.name]) .. "|r"
+            end
+            if g.mine then
+                label = label .. " " .. L["(you)"]
+            elseif (g.online or 0) > 0 then
+                label = label .. " |cff" .. hex(C.ok) .. string.format(L["%d online"], g.online) .. "|r"
+            end
+            parts[#parts + 1] = label
+        end
+        guildsFS:SetText(table.concat(parts, "\n"))
+        y = place(guildsFS, y + 2, lw - 2 * HALL_PAD)
+        -- What flows, as the leader set it on guildos.me (site spec 123).
+        local shared = shareText(GuildOS.AllianceLink)
+        if shared then
+            shareFS:SetText(shared)
+            y = place(shareFS, y + 2, lw - 2 * HALL_PAD)
+        end
+
+        -- Raids open to the alliance, from guildos.me (GOSALLY1): nothing until the site sends them.
+        local raids = ally:OpenRaids()
+        if #raids > 0 then
+            local asOf = ally:AsOf()
+            raidsHdr:SetText(L["Open raids"] .. (asOf and ("  |cff" .. hex(C.textSoft)
+                .. string.format(L["(as of %s)"], GuildOS:LocalDate("%a %H:%M", asOf)) .. "|r") or ""))
+            y = place(raidsHdr, y + 10)
+            local lines = {}
+            for i = 1, math.min(#raids, MAX_RAIDS) do
+                local r = raids[i]
+                local when = r.when and GuildOS:DateText(r.when, " %H:%M") or "?"
+                local count = r.size and string.format(" (%d/%d)", r.going or 0, r.size)
+                    or (r.going and string.format(" (%d)", r.going) or "")
+                local extra = (r.where and ("  " .. GuildOS:SanitizeUserText(r.where, 80)) or "")
+                    .. (r.leader and ("  " .. string.format(L["led by %s"], GuildOS:SanitizeUserText(r.leader, 48))) or "")
+                lines[#lines + 1] = when .. "  " .. GuildOS:SanitizeUserText(r.title or "?", 60) .. count
+                    .. "  |cff" .. ally.GuildColorHex(r.guild) .. "[" .. tostring(r.guild or "?") .. "]|r"
+                    .. "|cff" .. hex(C.textSoft) .. extra .. "|r"
+            end
+            -- Nothing here signs anybody up (alianca.md §3.2): the site and Discord do.
+            lines[#lines + 1] = "|cff" .. hex(C.textSoft) .. L["Sign up in Discord or on the website."] .. "|r"
+            raidsFS:SetText(table.concat(lines, "\n"))
+            y = place(raidsFS, y, lw - 2 * HALL_PAD)
+        end
+        local yl = put(info, 0, 2, lw, y + HALL_PAD - 6)
+
+        -- Who of the alliance is on now, by guild.
+        local online, names = ally:OnlineNow(), {}
+        for i = 1, math.min(#online, MAX_ONLINE) do
+            local p = online[i]
+            names[#names + 1] = p.name .. " |cff" .. ally.GuildColorHex(p.guild) .. "[" .. p.guild .. "]|r"
+        end
+        if #online > MAX_ONLINE then names[#names + 1] = "+" .. (#online - MAX_ONLINE) end
+        onlineFS:SetText(#names > 0 and table.concat(names, ", ") or L["nobody online"])
+        local oy = place(onlineHdr, HALL_TOP)
+        oy = place(onlineFS, oy + 2, rw - 2 * HALL_PAD)
+        oy = place(onlineHint, oy, rw - 2 * HALL_PAD)
+        local xr, yr = two and (lw + HALL_GUTTER) or 0, two and 2 or yl
+        yr = put(onlineCard, xr, yr, rw, oy + HALL_PAD - 6)
+
+        -- The alliance room, as tall as what is left under the cards on its side.
+        local roomH = math.max(ROOM_MIN, (panel:GetHeight() or 0) - yr - 2)
+        put(roomCard, xr, yr, rw, roomH)
+        room:Show()
+        refreshRoom()
+    end
+
     if GuildOS.AllianceChat then
         GuildOS.AllianceChat:OnRefresh(function()
             if panel:IsVisible() then refresh() end
         end)
     end
-
+    -- Laid out again at the screen's new width.
+    if panel.HookScript then
+        panel:HookScript("OnSizeChanged", function() if panel:IsVisible() then GuildOS:SafeCall(refresh) end end)
+    end
     return refresh
 end
 
 ----------------------------------------------------------------------
--- Bulletin: notices posted by any ambassador in the alliance.
+-- Officers' Room › Alliance
 ----------------------------------------------------------------------
-local function BuildBulletin(panel)
-    ------------------------------------------------------------------
-    -- Identity band. This board is the face of the alliance, so it opens
-    -- with who the alliance IS: name, size, and one colour chip per member
-    -- guild. The chips are the same colours the notices use, so the legend
-    -- and the content teach each other.
-    ------------------------------------------------------------------
-    local title = UI:CreateText(panel, "", 14, C.gold.r, C.gold.g, C.gold.b)
-    title:SetPoint("TOPLEFT", 8, -6)
-    local count = UI:CreateText(panel, "", 10, C.textDim.r, C.textDim.g, C.textDim.b)
-    count:SetPoint("TOPRIGHT", -8, -9)
+-- The Officers' Room's Alliance is drawn on a parchment card (specs/salao/fase3.md): the paper's inks
+-- (UI/Kit.lua), the shared colours where the kit is absent.
+local P = setmetatable({}, { __index = function(_, k)
+    local Kit = rawget(GuildOS, "Kit")
+    return (Kit and Kit.PAPER or C)[k]
+end })
 
-    local chips = {}
-    local function getChip(i)
-        if chips[i] then return chips[i] end
-        chips[i] = panel:CreateTexture(nil, "ARTWORK")
-        chips[i]:SetSize(14, 4)
-        return chips[i]
+local function BuildSetup(panel)
+    local LINK = function() return GuildOS.AllianceLink end
+    local board = UI:CreateBoard(panel, { name = "GuildOSAllianceSetupBoard" })
+    local state = { officer = false, site = false, blocking = false, bans = false, share = false }
+
+    -- The code (the mockup's "Alliance code"): where it stands, the tag and Generate, the code, and Save for
+    -- the guild at the card's bottom right. Pasted by hand the code gives the chat only (alianca.md §3.3).
+    local codeCard = board:Card(L["Alliance code"], { col = 1 })
+    local status = UI:CreateText(codeCard, "", 12, P.text.r, P.text.g, P.text.b)
+    status:SetJustifyH("LEFT")
+    codeCard:Add(status, { place = function(fs, w) fs:SetWidth(w); return math.ceil(tonumber(fs:GetStringHeight()) or 14) end })
+    local chatOnly = wrapText(codeCard, UI.SP.META, P.textSoft)
+    chatOnly:SetText(L["Chat only: the shared /g and the alliance room. Members, crafters, raids and bans come from guildos.me."])
+    codeCard:Add(chatOnly, { gap = 4, place = function(fs, w) fs:SetWidth(w); return math.ceil(tonumber(fs:GetStringHeight()) or 12) end })
+    -- What this guild sends and receives (the leader's switches, site spec 123), while there is an alliance.
+    local shareLine = wrapText(codeCard, UI.SP.META, P.textSoft)
+    codeCard:Add(shareLine, { gap = 4, shown = function() return state.share end,
+        place = function(fs, w) fs:SetWidth(w); return math.ceil(tonumber(fs:GetStringHeight()) or 12) end })
+    local editing = function() return state.officer and not state.site end
+
+    local tagBox = makeInput(codeCard, 110)
+    local genBtn = UI:CreateButton(codeCard, L["Generate"], 110, 24)
+    genBtn:SetWidth(math.ceil(tonumber(genBtn.label:GetStringWidth()) or 60) + 24)
+    local tagField = codeCard:Field(L["Tag (letters and numbers)"], tagBox, { w = 160, button = genBtn, gap = 10, shown = editing })
+    local lineBox = makeInput(codeCard, 300)
+    lineBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    codeCard:Field(L["Alliance code"], lineBox, { shown = editing })
+    local hint = wrapText(codeCard, UI.SP.META, P.textDim)
+    hint:SetText(L["Paste this same code here in every guild of the alliance and save, once. It goes in the guild master's public note where the game allows it, and every member hands it on at login: nobody in particular has to be online."])
+    codeCard:Add(hint, { shown = editing, place = function(fs, w) fs:SetWidth(w); return math.ceil(tonumber(fs:GetStringHeight()) or 12) end })
+    local removeBtn = UI:CreateButton(codeCard, L["Turn off for the guild"], 170, 24)
+    removeBtn:SetWidth(math.ceil(tonumber(removeBtn.label:GetStringWidth()) or 120) + 24)
+    local writeBtn = UI:CreateButton(codeCard, L["Save for the guild"], 170, 24)
+    UI:SetButtonVariant(writeBtn, "primary")
+    writeBtn:SetWidth(math.ceil(tonumber(writeBtn.label:GetStringWidth()) or 120) + 24)
+    codeCard:Actions({ removeBtn, writeBtn }, { shown = editing })
+    local tagLbl = tagField.label
+
+    -- An allied guild blocked on this account: its lines on the channel are not shown, and nobody is told.
+    local blockCard = board:Card(L["Ignore a guild locally"], { col = 2, shown = function() return state.blocking end })
+    local blockBox = makeInput(blockCard, 200)
+    local blockBtn = UI:CreateButton(blockCard, L["Block"], 90, 24)
+    blockCard:Field(L["Guild"], blockBox, { button = blockBtn })
+    local blockedFS = wrapText(blockCard, UI.SP.META, P.textDim)
+    blockCard:Add(blockedFS, { place = function(fs, w) fs:SetWidth(w); return math.ceil(tonumber(fs:GetStringHeight()) or 12) end })
+    local unblockBtn = UI:CreateButton(blockCard, L["Unblock"], 90, 24)
+    blockCard:Actions({ unblockBtn })
+
+    -- The alliance's bans, guildos.me's (BanList, #408): read-only, an alert for the officers. Hidden while
+    -- this guild has no alliance on the site (audit B7).
+    local bansCard = board:Card(L["The alliance's bans"], { col = 2, fill = true, minH = 160,
+        shown = function() return state.bans end })
+    local bansHdr = bansCard
+    local holder = bansCard:Body(BAN_ROW_H * 4)
+    local scroll, content = UI:CreateScrollFrame(holder, "GuildOSAllianceBansScroll")
+    fillScroll(scroll, content)
+    local bansEmpty = wrapText(content, 11, P.textSoft)
+    bansEmpty:SetPoint("TOPLEFT", 0, 0)
+    bansEmpty:SetText(L["No bans from the alliance. The site sends them with the companion when other guilds share theirs."])
+    addFlexHint(bansEmpty)
+    local rows = {}
+    local function row(i)
+        if rows[i] then return rows[i] end
+        local fs = UI:CreateText(content, "", 11, P.text.r, P.text.g, P.text.b)
+        fs:SetPoint("TOPLEFT", 0, -(i - 1) * BAN_ROW_H)
+        fs:SetPoint("RIGHT", content, "RIGHT", 0, 0)
+        fs:SetJustifyH("LEFT")
+        fs:SetWordWrap(false)
+        rows[i] = fs
+        return fs
     end
-
-    local rule = UI:CreateSeparator(panel)
-    rule:SetPoint("TOPLEFT", 0, -38)
-    rule:SetPoint("TOPRIGHT", 0, -38)
-
-    local box = makeInput(panel, 100)
-    box:SetPoint("TOPLEFT", 8, -48)
-    box:SetPoint("RIGHT", panel, "RIGHT", -104, 0)
-    box:SetHeight(26)
-    local placeholder = UI:CreateText(box, L["Write a notice for the alliance"], 11,
-        C.textDim.r, C.textDim.g, C.textDim.b)
-    placeholder:SetPoint("LEFT", 8, 0)
-    box:SetScript("OnTextChanged", function(self)
-        setShown(placeholder, (self:GetText() or "") == "")
-    end)
-
-    local postBtn = UI:CreateButton(panel, L["Post"], 88, 26)
-    postBtn:SetPoint("TOPRIGHT", -8, -48)
-
-    local hint = UI:CreateText(panel, "", 9, C.textDim.r, C.textDim.g, C.textDim.b)
-    hint:SetPoint("TOPLEFT", 8, -78)
-
-    local holder = CreateFrame("Frame", nil, panel)
-    holder:SetPoint("TOPLEFT", 0, -94)
-    holder:SetPoint("BOTTOMRIGHT", 0, 4)
-    local scroll, content = UI:CreateScrollFrame(holder, "GuildOSAllianceBoardScroll")
-    scroll:SetAllPoints()
-
-    local empty = UI:CreateText(content, "", 12, C.textDim.r, C.textDim.g, C.textDim.b)
-    empty:Hide()
 
     local refresh
-
-    -- Notice cards, pooled: WoW never frees a frame.
-    local cards = {}
-    local function getCard(i)
-        if cards[i] then return cards[i] end
-        local card = CreateFrame("Frame", nil, content, "BackdropTemplate")
-        card:SetBackdrop({
-            bgFile = "Interface\\Buttons\\WHITE8x8",
-            edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1,
-        })
-        card:SetBackdropBorderColor(C.border.r, C.border.g, C.border.b, 0.3)
-
-        local rail = card:CreateTexture(nil, "ARTWORK")
-        rail:SetPoint("TOPLEFT", 0, 0)
-        rail:SetPoint("BOTTOMLEFT", 0, 0)
-        rail:SetWidth(3)
-
-        -- Eyebrow: who said it, institutionally. Small and uppercase in the
-        -- guild colour, so it reads as a stamp rather than as body text.
-        local who = UI:CreateText(card, "", 10, C.textDim.r, C.textDim.g, C.textDim.b)
-        who:SetPoint("TOPLEFT", 14, -8)
-        who:SetJustifyH("LEFT")
-
-        local when = UI:CreateText(card, "", 9, C.textDim.r, C.textDim.g, C.textDim.b)
-        when:SetPoint("TOPRIGHT", -26, -9)
-
-        -- The notice is the biggest thing on the card. It is the only part
-        -- anyone opened this tab to read.
-        local body = UI:CreateText(card, "", 13, C.text.r, C.text.g, C.text.b)
-        body:SetPoint("TOPLEFT", 14, -24)
-        body:SetJustifyH("LEFT")
-        body:SetWordWrap(true)
-
-        local del = CreateFrame("Button", nil, card)
-        del:SetSize(18, 18)
-        del:SetPoint("TOPRIGHT", -5, -5)
-        del.fs = del:CreateFontString(nil, "OVERLAY")
-        GuildOS:ApplyFont(del.fs, 13)
-        del.fs:SetPoint("CENTER")
-        del.fs:SetText("\195\151")
-        del.fs:SetTextColor(C.textDim.r, C.textDim.g, C.textDim.b)
-        del:SetScript("OnEnter", function() del.fs:SetTextColor(C.red.r, C.red.g, C.red.b) end)
-        del:SetScript("OnLeave", function() del.fs:SetTextColor(C.textDim.r, C.textDim.g, C.textDim.b) end)
-        del:SetScript("OnClick", function(self)
-            local ok, err = ALLY():RemoveBoardPost(self.postId)
-            if not ok and err then GuildOS:Print(err) end
-            refresh()
-        end)
-
-        cards[i] = { card = card, rail = rail, who = who, when = when, body = body, del = del }
-        return cards[i]
-    end
-
-    postBtn:SetScript("OnClick", function()
-        local ok, err = ALLY():PostBoard(box:GetText())
-        if ok then
-            box:SetText("")
-        elseif err then
-            GuildOS:Print(err)
-        end
-        refresh()
-    end)
-    box:SetScript("OnEnterPressed", function() postBtn:Click() end)
-
-    refresh = function()
-        local ally = ALLY()
-        local Ally = GuildOS.Alliance
-        content:SetWidth(math.max(holder:GetWidth() - 12, 1))
-
-        local summary = ally and ally:Summary()
-        title:SetText((summary and summary.name) or "")
-        count:SetText(summary
-            and string.format(L["%d guilds, %d members"], #summary.guilds, summary.members) or "")
-
-        local shown = 0
-        if summary then
-            for i, g in ipairs(summary.guilds) do
-                local chip = getChip(i)
-                local r, gg, b = Ally.GuildColor(g.name)
-                chip:SetColorTexture(r, gg, b, 0.95)
-                chip:SetPoint("TOPLEFT", 8 + (i - 1) * 18, -28)
-                chip:Show()
-                shown = i
-            end
-        end
-        for i = shown + 1, #chips do chips[i]:Hide() end
-
-        local canPost = ally and ally:CanAdminister()
-        setShown(box, canPost)
-        setShown(postBtn, canPost)
-        setShown(placeholder, canPost and (box:GetText() or "") == "")
-        hint:SetText(canPost and L["Ambassadors can post. Everyone in the alliance sees it."]
-            or L["Only alliance ambassadors can post here."])
-
-        local posts = (ally and ally.BoardPosts and ally:BoardPosts()) or {}
-        local mine = ally and ally:MyGuildName()
-        local width = math.max(content:GetWidth() - 8, 200)
-        local y = 0
-
-        for i, p in ipairs(posts) do
-            local c = getCard(i)
-            local r, g, b = Ally.GuildColor(p.guild)
-
-            c.card:SetBackdropColor(C.bg2.r, C.bg2.g, C.bg2.b, 0.5)
-            c.rail:SetColorTexture(r, g, b, 0.95)
-
-            c.who:SetText(string.format("|cff%s%s|r  |cff666666\194\183|r  %s",
-                Ally.GuildColorHex(p.guild), (p.guild or "?"):upper(), p.by or "?"))
-            c.when:SetText(p.ts and GuildOS:TimeAgo(p.ts) or "")
-
-            c.body:SetWidth(width - 40)
-            c.body:SetText(p.text or "")
-
-            -- Only your own guild's notices can be pulled, and only by an
-            -- ambassador: the same independence rule as the rest of the pact.
-            c.del.postId = p.id
-            setShown(c.del, canPost and p.guild == mine)
-
-            local h = math.max(46, (c.body:GetStringHeight() or 12) + 34)
-            c.card:SetPoint("TOPLEFT", 4, -y)
-            c.card:SetSize(width, h)
-            c.card:Show()
-            y = y + h + 6
-        end
-
-        for i = #posts + 1, #cards do cards[i].card:Hide() end
-
-        if #posts == 0 then
-            -- An empty board is an invitation, not a status report.
-            empty:SetText(canPost and L["Nothing here yet. Welcome the allied guilds."]
-                or L["Nothing here yet."])
-            empty:SetPoint("TOPLEFT", 8, -4)
-            empty:Show()
-            y = 24
-        else
-            empty:Hide()
-        end
-        content:SetHeight(math.max(y, 1))
-    end
-
-    return refresh
-end
-
-----------------------------------------------------------------------
--- Manage: found, invite, block, remove, leave, and the channel toggle.
-----------------------------------------------------------------------
-local function BuildManage(panel)
-    local notOfficer = UI:CreateText(panel, L["Only officers can manage the alliance."],
-        12, C.textDim.r, C.textDim.g, C.textDim.b)
-    notOfficer:SetPoint("TOPLEFT", 6, -8)
-
-    local body = CreateFrame("Frame", nil, panel)
-    body:SetPoint("TOPLEFT", 0, 0)
-    body:SetPoint("BOTTOMRIGHT", 0, 0)
-
-    ------------------------------------------------------------------
-    -- No pact yet. JOINING comes first and is one field: almost every guild
-    -- joins, exactly one founds.
-    ------------------------------------------------------------------
-    local joinHdr = UI:CreateHeaderText(body, L["Join an alliance"], 11)
-    local joinBox = makeInput(body, 100)
-    local joinBtn = UI:CreateButton(body, L["Join"], 90, 24)
-    local joinHint = UI:CreateText(body, L["Paste the invite an ambassador gave you."],
-        10, C.textDim.r, C.textDim.g, C.textDim.b)
-
-    -- Fallback, shown ONLY after a join failed to find anybody. The mesh
-    -- normally supplies the contact, so asking up front would be friction
-    -- charged to everyone to cover a minority case.
-    local joinWarn = UI:CreateText(body, "", 10, C.gold.r, C.gold.g, C.gold.b)
-    addFlexHint(joinWarn)
-    joinWarn:SetJustifyH("LEFT")
-    joinWarn:SetWordWrap(true)
-    local contactBox = makeInput(body, 200)
-    local contactBtn = UI:CreateButton(body, L["Try with this name"], 140, 24)
-    contactBtn:SetPoint("LEFT", contactBox, "RIGHT", 8, 0)
-
-    -- /gos ally request: no invite in hand, ask an officer of a guild already in the alliance (#142).
-    local reqHdr = UI:CreateHeaderText(body, L["Ask to join an alliance"], 11)
-    local reqTagBox = makeInput(body, 110)
-    local reqWhoBox = makeInput(body, 200)
-    reqWhoBox:SetPoint("LEFT", reqTagBox, "RIGHT", 8, 0)
-    local reqBtn = UI:CreateButton(body, L["Send request"], 120, 24)
-    reqBtn:SetPoint("LEFT", reqWhoBox, "RIGHT", 8, 0)
-    local reqHint = UI:CreateText(body, L["Alliance tag and an officer of a guild already in it. They approve the request."],
-        10, C.textDim.r, C.textDim.g, C.textDim.b)
-
-    local foundSep = UI:CreateSeparator(body)
-
-    local foundHdr = UI:CreateHeaderText(body, L["Found an alliance"], 11)
-    local tagBox = makeInput(body, 110)
-    local nameBox = makeInput(body, 240)
-    nameBox:SetPoint("LEFT", tagBox, "RIGHT", 8, 0)
-    local foundBtn = UI:CreateButton(body, L["Create"], 90, 24)
-    foundBtn:SetPoint("LEFT", nameBox, "RIGHT", 8, 0)
-    local foundHint = UI:CreateText(body, L["Tag (letters and numbers) and a display name."],
-        10, C.textDim.r, C.textDim.g, C.textDim.b)
-
-    -- Invite / block, shown once a pact exists.
-    local inviteHdr = UI:CreateHeaderText(body, L["Invite a guild"], 11)
-    inviteHdr:SetPoint("TOPLEFT", 6, -10)
-    local inviteBox = makeInput(body, 200)
-    inviteBox:SetPoint("TOPLEFT", 6, -30)
-    local inviteBtn = UI:CreateButton(body, L["Invite"], 90, 24)
-    inviteBtn:SetPoint("LEFT", inviteBox, "RIGHT", 8, 0)
-    local inviteHint = UI:CreateText(body,
-        L["Name any officer of that guild. They get a prompt and must accept."],
-        10, C.textDim.r, C.textDim.g, C.textDim.b)
-    inviteHint:SetPoint("TOPLEFT", 6, -58)
-
-    ------------------------------------------------------------------
-    -- Ambassadors. Rows are POOLED (created once, shown/hidden), because
-    -- WoW never frees a frame: rebuilding them per refresh would leak.
-    ------------------------------------------------------------------
-    local ambHdr = UI:CreateHeaderText(body, L["Ambassadors of this guild"], 11)
-    local ambRows = {}
-    for i = 1, 8 do
-        local row = CreateFrame("Frame", nil, body)
-        row:SetSize(360, 20)
-        row.name = UI:CreateText(row, "", 11, C.text.r, C.text.g, C.text.b)
-        row.name:SetPoint("LEFT", 6, 0)
-        row.name:SetWidth(250)
-        row.name:SetJustifyH("LEFT")
-        row.del = UI:CreateButton(row, L["Remove"], 80, 18)
-        row.del:SetPoint("LEFT", 264, 0)
-        row:Hide()
-        ambRows[i] = row
-    end
-    local ambBox = makeInput(body, 200)
-    local ambAddBtn = UI:CreateButton(body, L["Add"], 90, 24)
-    ambAddBtn:SetPoint("LEFT", ambBox, "RIGHT", 8, 0)
-    local ambHint = UI:CreateText(body,
-        L["Ambassadors speak for the guild: they invite, approve slots and post."],
-        10, C.textDim.r, C.textDim.g, C.textDim.b)
-    -- Vacancy state: shown instead of the list when the guild lost them all.
-    local ambWarn = UI:CreateText(body, "", 11, C.red.r, C.red.g, C.red.b)
-    addFlexHint(ambWarn)
-    ambWarn:SetJustifyH("LEFT")
-    ambWarn:SetWordWrap(true)
-    local ambClaimBtn = UI:CreateButton(body, L["Claim ambassador"], 170, 24)
-
-    -- Join code. Shown ONLY to ambassadors: it is stored on every member's
-    -- client (they all have to validate it) so this is a deterrent against
-    -- casual sharing rather than real secrecy, and the hint says as much.
-    local codeHdr = UI:CreateHeaderText(body, L["Join code"], 11)
-    local codeBox = makeInput(body, 140)
-    codeBox:SetAutoFocus(false)
-    codeBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    local codeNewBtn = UI:CreateButton(body, L["New code"], 100, 24)
-    codeNewBtn:SetPoint("LEFT", codeBox, "RIGHT", 8, 0)
-    local codeHint = UI:CreateText(body,
-        L["A guild with this code joins without anyone having to approve. Anyone in the alliance can be the contact."],
-        10, C.textDim.r, C.textDim.g, C.textDim.b)
-    addFlexHint(codeHint)
-    codeHint:SetJustifyH("LEFT")
-    codeHint:SetWordWrap(true)
-
-    local blockHdr = UI:CreateHeaderText(body, L["Ignore a guild locally"], 11)
-    local blockBox = makeInput(body, 200)
-    local blockBtn = UI:CreateButton(body, L["Block"], 90, 24)
-    blockBtn:SetPoint("LEFT", blockBox, "RIGHT", 8, 0)
-    local unblockBtn = UI:CreateButton(body, L["Unblock"], 90, 24)
-    unblockBtn:SetPoint("LEFT", blockBtn, "RIGHT", 6, 0)
-    local blockHint = UI:CreateText(body,
-        L["Only affects you. The pact is untouched and nobody is told."],
-        10, C.textDim.r, C.textDim.g, C.textDim.b)
-
-    local removeHdr = UI:CreateHeaderText(body, L["Remove a guild from the pact"], 11)
-    local removeBox = makeInput(body, 200)
-    local removeBtn = UI:CreateButton(body, L["Remove"], 90, 24)
-    removeBtn:SetPoint("LEFT", removeBox, "RIGHT", 8, 0)
-    local removeHint = UI:CreateText(body, L["Only the founding guild can do this."],
-        10, C.textDim.r, C.textDim.g, C.textDim.b)
-
-    local chatBtn = UI:CreateButton(body, L["Alliance chat"], 150, 24)
-    local chatHint = UI:CreateText(body,
-        L["A custom channel is public: anyone who guesses the name can join. Keep secrets out of it."],
-        10, C.textDim.r, C.textDim.g, C.textDim.b)
-    addFlexHint(chatHint)
-    chatHint:SetJustifyH("LEFT")
-    chatHint:SetWordWrap(true)
-
-    -- Channel ownership goes to whoever joined first, which is usually not an
-    -- ambassador, so the people who need to moderate cannot. This hands it over
-    -- in one action. Only the owner can, so it hides for everyone else.
-    local modBtn = UI:CreateButton(body, L["Give ambassadors channel moderation"], 250, 24)
-    modBtn:SetScript("OnClick", function()
-        local n = GuildOS.AllianceChat and GuildOS.AllianceChat:PromoteAmbassadors() or 0
-        if n > 0 then
-            GuildOS:Print(string.format(L["Asked the server to promote %d ambassador(s)."], n))
-        else
-            GuildOS:Print(L["Only the channel owner can do that."])
-        end
-    end)
-
-    local leaveBtn = UI:CreateButton(body, L["Leave the alliance"], 170, 24)
-
-    local foundGroup  = { joinHdr, joinBox, joinBtn, joinHint, foundSep,
-                          foundHdr, tagBox, nameBox, foundBtn, foundHint,
-                          reqHdr, reqTagBox, reqWhoBox, reqBtn, reqHint }
-    -- Set by a join that could not find anybody on the mesh.
-    local needContact = false
-    local memberGroup = { inviteHdr, inviteBox, inviteBtn, inviteHint, ambHdr,
-                          blockHdr, blockBox, blockBtn, unblockBtn, blockHint,
-                          removeHdr, removeBox, removeBtn, removeHint,
-                          chatBtn, chatHint, modBtn, leaveBtn,
-                          codeHdr, codeBox, codeNewBtn, codeHint }
-
     local function say(ok, err)
         if not ok and err then GuildOS:Print(err) end
     end
 
-    local refresh   -- forward declaration so handlers can re-render
-
-    -- The no-pact side also runs on an offset, because the contact fallback
-    -- appears and disappears between renders.
-    local function layoutJoin()
-        local y = 10
-        joinHdr:SetPoint("TOPLEFT", 6, -y);   y = y + 20
-        joinBox:SetPoint("TOPLEFT", 6, -y)
-        joinBox:SetPoint("RIGHT", body, "RIGHT", -110, 0)
-        joinBtn:SetPoint("TOPRIGHT", -8, -y); y = y + 30
-        joinHint:SetPoint("TOPLEFT", 6, -y);  y = y + 24
-        if needContact then
-            joinWarn:SetPoint("TOPLEFT", 6, -y);   y = y + 30
-            contactBox:SetPoint("TOPLEFT", 6, -y); y = y + 32
+    genBtn:SetScript("OnClick", function()
+        local link = LINK()
+        if not link then return end
+        local tag = GuildOS.Alliance.NormalizeTag(tagBox:GetText())
+        if tag == "" then
+            GuildOS:Print(L["Name the alliance with a tag."])
+            return
         end
-        reqHdr:SetPoint("TOPLEFT", 6, -y);     y = y + 20
-        reqTagBox:SetPoint("TOPLEFT", 6, -y);  y = y + 30
-        reqHint:SetPoint("TOPLEFT", 6, -y);    y = y + 24
-        foundSep:SetPoint("TOPLEFT", 4, -y)
-        foundSep:SetPoint("TOPRIGHT", -4, -y); y = y + 16
-        foundHdr:SetPoint("TOPLEFT", 6, -y);   y = y + 20
-        tagBox:SetPoint("TOPLEFT", 6, -y);     y = y + 30
-        foundHint:SetPoint("TOPLEFT", 6, -y)
-    end
-
-    -- Everything under the invite block is laid out with a running offset,
-    -- because the ambassador list grows and shrinks. Fixed offsets would either
-    -- overlap or leave a hole.
-    local function layout(ambCount, vacancy)
-        local y = 86
-        ambHdr:SetPoint("TOPLEFT", 6, -y)
-        y = y + 20
-        for i, row in ipairs(ambRows) do
-            if i <= ambCount then
-                row:SetPoint("TOPLEFT", 6, -y)
-                y = y + 20
-            end
-        end
-        if vacancy then
-            ambWarn:SetPoint("TOPLEFT", 6, -y)
-            y = y + 32
-            ambClaimBtn:SetPoint("TOPLEFT", 6, -y)
-            y = y + 30
-        else
-            ambBox:SetPoint("TOPLEFT", 6, -(y + 4))
-            y = y + 34
-            ambHint:SetPoint("TOPLEFT", 6, -y)
-            y = y + 24
-        end
-
-        codeHdr:SetPoint("TOPLEFT", 6, -y);     y = y + 20
-        codeBox:SetPoint("TOPLEFT", 6, -y);     y = y + 28
-        codeHint:SetPoint("TOPLEFT", 6, -y);    y = y + 30
-        blockHdr:SetPoint("TOPLEFT", 6, -y);    y = y + 20
-        blockBox:SetPoint("TOPLEFT", 6, -y);    y = y + 28
-        blockHint:SetPoint("TOPLEFT", 6, -y);   y = y + 24
-        removeHdr:SetPoint("TOPLEFT", 6, -y);   y = y + 20
-        removeBox:SetPoint("TOPLEFT", 6, -y);   y = y + 28
-        removeHint:SetPoint("TOPLEFT", 6, -y);  y = y + 26
-        chatBtn:SetPoint("TOPLEFT", 6, -y);     y = y + 28
-        chatHint:SetPoint("TOPLEFT", 6, -y);    y = y + 30
-        modBtn:SetPoint("TOPLEFT", 6, -y);      y = y + 30
-        leaveBtn:SetPoint("TOPLEFT", 6, -y)
-    end
-
-    ambAddBtn:SetScript("OnClick", function()
-        local who = ambBox:GetText()
-        local ok, err = ALLY():AddAmbassador(who)
+        -- The same tag keeps its key, so the guilds already set need nothing new.
+        local cfg = link:Config()
+        local key = (cfg and cfg.tag == tag) and cfg.key or link.NewKey()
+        lineBox:SetText(link.Build(tag, key))
+        lineBox:HighlightText()
+    end)
+    writeBtn:SetScript("OnClick", function()
+        local link = LINK()
+        if not link then return end
+        local ok, err = link:SetCode(strtrim(lineBox:GetText() or ""))
         say(ok, err)
-        if ok then
-            GuildOS:Print(string.format(L["%s is now an ambassador."], who))
-            ambBox:SetText("")
+        -- `err` is true when it went in the guild master's note too (issue #431).
+        if ok and err == true then
+            GuildOS:Print(L["Saved in the guild master's public note. Every member gets it at login, with nobody online."])
+        elseif ok then
+            GuildOS:Print(L["Saved. The guild gets it now."])
         end
         refresh()
     end)
-
-    codeNewBtn:SetScript("OnClick", function()
-        local ok, res = ALLY():RegenerateCode()
-        if ok then
-            GuildOS:Print(string.format(L["New join code: %s"], res))
-        elseif res then
-            GuildOS:Print(res)
-        end
+    removeBtn:SetScript("OnClick", function()
+        local link = LINK()
+        if not link then return end
+        say(link:SetCode(nil))
         refresh()
     end)
-
-    ambClaimBtn:SetScript("OnClick", function()
-        local ok, err = ALLY():ClaimAmbassador()
-        say(ok, err)
-        if ok then GuildOS:Print(L["You are now an ambassador of this guild."]) end
-        refresh()
-    end)
-
-    local function tryJoin(contact)
-        local ok, err, marker = ALLY():JoinWithToken(joinBox:GetText(), contact)
-        if ok then
-            GuildOS:Print(L["Join sent. If somebody from that alliance is online you are in."])
-            joinBox:SetText("")
-            contactBox:SetText("")
-            needContact = false
-        else
-            needContact = (marker == "needContact")
-            if needContact then
-                joinWarn:SetText(L["Nobody from that alliance is visible right now. Name anyone in it and try again."])
-            end
-            if err then GuildOS:Print(err) end
-        end
-        refresh()
-    end
-
-    joinBtn:SetScript("OnClick", function() tryJoin(nil) end)
-    joinBox:SetScript("OnEnterPressed", function() joinBtn:Click() end)
-    contactBtn:SetScript("OnClick", function() tryJoin(contactBox:GetText()) end)
-    reqBtn:SetScript("OnClick", function()
-        local who = strtrim(reqWhoBox:GetText() or "")
-        local ok, err = ALLY():RequestJoin(reqTagBox:GetText(), who)
-        say(ok, err)
-        if ok then GuildOS:Print(string.format(L["Join request sent to %s."], who)) end
-    end)
-    contactBox:SetScript("OnEnterPressed", function() contactBtn:Click() end)
-
-    foundBtn:SetScript("OnClick", function()
-        local ok, err = ALLY():Create(tagBox:GetText(), nameBox:GetText())
-        say(ok, err)
-        if ok then
-            tagBox:SetText("")
-            nameBox:SetText("")
-            if GuildOS.AllianceChat then GuildOS.AllianceChat:Join() end
-        end
-        refresh()
-    end)
-
-    inviteBtn:SetScript("OnClick", function()
-        local target = inviteBox:GetText()
-        local ok, err = ALLY():Invite(target)
-        say(ok, err)
-        if ok then
-            GuildOS:Print(string.format(L["Invite sent to %s."], target))
-            inviteBox:SetText("")
-        end
-        refresh()
-    end)
-
     blockBtn:SetScript("OnClick", function()
         say(ALLY():Block(blockBox:GetText()))
         blockBox:SetText("")
         refresh()
     end)
-
     unblockBtn:SetScript("OnClick", function()
         say(ALLY():Unblock(blockBox:GetText()))
         blockBox:SetText("")
         refresh()
     end)
 
-    removeBtn:SetScript("OnClick", function()
-        local guild = removeBox:GetText()
-        StaticPopup_Show("GUILDOS_ALLY_REMOVE",
-            string.format(L["Remove %s from the alliance?"], guild), nil,
-            { guild = guild, after = function() removeBox:SetText(""); refresh() end })
-    end)
-
-    chatBtn:SetScript("OnClick", function()
-        local chat = GuildOS.AllianceChat
-        if not chat then return end
-        chat:SetEnabled(not chat:Prefs().chat)
-        refresh()
-    end)
-
-    leaveBtn:SetScript("OnClick", function()
-        StaticPopup_Show("GUILDOS_ALLY_LEAVE",
-            L["Leave the alliance? Your guild stops sharing and stops receiving."], nil,
-            { after = function() refresh() end })
-    end)
-
-    refresh = function()
-        local ally = ALLY()
-        local isOfficer = GuildOS:IsOfficer()
-        setShown(notOfficer, not isOfficer)
-        setShown(body, isOfficer)
-        if not isOfficer then return end
-
-        local hasPact = ally and ally:Get() ~= nil
-        for _, w in ipairs(foundGroup) do setShown(w, not hasPact) end
-        for _, w in ipairs(memberGroup) do setShown(w, hasPact) end
-        if not hasPact then
-            for _, row in ipairs(ambRows) do row:Hide() end
-            ambBox:Hide(); ambAddBtn:Hide(); ambHint:Hide()
-            ambWarn:Hide(); ambClaimBtn:Hide()
-            setShown(joinWarn, needContact)
-            setShown(contactBox, needContact)
-            setShown(contactBtn, needContact)
-            layoutJoin()
-            return
+    local function refreshBans(officer)
+        local BL = GuildOS.BanList
+        local list = (officer and BL) and BL:AllianceBans() or nil
+        local shown = officer and BL and ((list and #list > 0) or BL:HasSiteAlliance()) or false
+        state.bans = shown and true or false
+        setShown(bansHdr, shown)
+        for _, fs in ipairs(rows) do fs:Hide() end
+        if not shown then return end
+        local n = 0
+        for _, b in ipairs(list or {}) do
+            n = n + 1
+            local fs = row(n)
+            fs:SetText(string.format("|cff%s%s|r  %s", hex(P.red), tostring(b.name or "?"), BL.AllianceLine(b))
+                .. (b.note and ("  |cff" .. hex(P.textDim) .. b.note .. "|r") or ""))
+            fs:Show()
         end
-        joinWarn:Hide(); contactBox:Hide(); contactBtn:Hide()
-
-        ------------------------------------------------------------------
-        -- Ambassadors
-        ------------------------------------------------------------------
-        local entry = ally:_MyEntry()
-        local list = (entry and entry.ambassadors) or {}
-        local me = (Ambiguate and Ambiguate(GuildOS.Compat.PlayerName() or "", "short")) or GuildOS.Compat.PlayerName()
-        local vacancy = GuildOS.Alliance._CanClaimAmbassador(list, ally:_GuildRosterShortSet())
-        local canEdit = ally:CanAdminister()
-
-        for i, row in ipairs(ambRows) do
-            local amb = list[i]
-            if amb and not vacancy then
-                local label = amb
-                if amb:lower() == tostring(me):lower() then
-                    label = label .. "  " .. L["(you)"]
-                end
-                row.name:SetText(label)
-                -- Never offer to remove the last one: that would lock the guild
-                -- out of its own pact, and the module refuses it anyway.
-                setShown(row.del, canEdit and #list > 1)
-                row.del:SetScript("OnClick", function()
-                    local ok, err = ALLY():RemoveAmbassador(amb)
-                    say(ok, err)
-                    if ok then
-                        GuildOS:Print(string.format(L["%s is no longer an ambassador."], amb))
-                    end
-                    refresh()
-                end)
-                row:Show()
-            else
-                row:Hide()
-            end
-        end
-
-        setShown(ambWarn, vacancy)
-        setShown(ambClaimBtn, vacancy)
-        setShown(ambBox, not vacancy and canEdit)
-        setShown(ambAddBtn, not vacancy and canEdit)
-        setShown(ambHint, not vacancy)
-        if vacancy then
-            ambWarn:SetText(L["No ambassador of this guild is on the roster any more. Without one this guild cannot invite, approve slots or post."])
-        end
-        layout(vacancy and 0 or #list, vacancy)
-        if not vacancy then
-            ambAddBtn:SetPoint("LEFT", ambBox, "RIGHT", 8, 0)
-        end
-
-        -- Enable/Disable rather than SetEnabled: both exist on Button and
-        -- EditBox in this client, these two are the ones guaranteed to.
-        local isOwner = ally:Get().owner == ally:MyGuildName()
-        if isOwner then
-            removeBtn:Enable()
-            removeBox:Enable()
-        else
-            removeBtn:Disable()
-            removeBox:Disable()
-        end
-
-        -- Ambassadors only. A plain officer manages the pact but does not
-        -- get the code to hand around.
-        local isAmb = ally:CanAdminister()
-        for _, w in ipairs({ codeHdr, codeBox, codeNewBtn, codeHint }) do
-            setShown(w, isAmb)
-        end
-        if isAmb then
-            codeBox:SetText(ally:JoinToken() or "")
-            if ally:Get().owner == ally:MyGuildName() then
-                codeNewBtn:Enable()
-            else
-                codeNewBtn:Disable()
-            end
-        end
-
-        local chat = GuildOS.AllianceChat
-        local on = chat and chat:Prefs().chat
-        -- UI:CreateButton has no SetText; the label is a child FontString.
-        chatBtn.label:SetText(on and L["Alliance chat: on"] or L["Alliance chat: off"])
+        setShown(bansEmpty, n == 0)
+        content:SetHeight(math.max(1, n * BAN_ROW_H, n == 0 and 30 or 0))
     end
 
+    refresh = function()
+        local link = LINK()
+        if not link then return end
+        local cfg = link:Config()
+        local mine = ALLY() and ALLY():MyGuildName()
+        local pact = link:Pact()
+        local site = cfg ~= nil and cfg.site == true
+        chatOnly:SetText(site
+            and L["This alliance is managed on guildos.me: its guilds, its key and who sees what. The companion brings it here; there is nothing to paste."]
+            or L["Chat only: the shared /g and the alliance room. Members, crafters, raids and bans come from guildos.me."])
+        if site then
+            -- The site's code is in force (alianca.md §3.2): managed there, nothing to paste here.
+            status:SetText(string.format(L["From guildos.me: %s [%s]"], cfg.name or cfg.tag, cfg.tag))
+        elseif pact and cfg and cfg.open then
+            local n = 0
+            for _ in pairs(pact.guilds) do n = n + 1 end
+            status:SetText(string.format(L["Active: %s, %d guilds."], cfg.tag, n))
+        elseif cfg and mine and cfg.guilds[mine] then
+            status:SetText(string.format(L["Active: %s, %d guilds."], cfg.tag, #cfg.order))
+        elseif cfg then
+            status:SetText(L["The code does not name this guild."])
+        else
+            status:SetText(L["No alliance set up for this guild."]
+                .. (link:SiteCode() == nil and ("\n" .. L["If the guild is in an alliance on guildos.me, the code arrives when an officer who runs the companion is online."]) or ""))
+        end
+        -- The server refused the channel (#449): said here too, with its fix, since the code is set here.
+        local chatState, chatErr
+        if GuildOS.AllianceChat then chatState, chatErr = GuildOS.AllianceChat:State() end
+        if chatState == "failed" and chatErr then
+            status:SetText((status:GetText() or "") .. "\n|cff" .. hex(P.red) .. link.JoinErrorText(chatErr) .. "|r")
+        end
+        -- WoW: Forever: the hidden channel's background messages (the allies' map) are off until probed (#466).
+        local off = cfg and link.ChannelOffNote and link.ChannelOffNote()
+        if off then status:SetText((status:GetText() or "") .. "\n|cff" .. hex(P.textDim) .. off .. "|r") end
+        local shared = shareText(link)
+        state.share = shared ~= nil
+        shareLine:SetText(shared or "")
+        setShown(shareLine, shared ~= nil)
+        local officer = GuildOS:IsOfficer()
+        state.officer, state.site = officer and true or false, site and true or false
+        for _, w in ipairs({ tagLbl, tagBox, genBtn, lineBox, writeBtn, removeBtn, hint }) do
+            setShown(w, officer and not site)
+        end
+        local blocking = officer and pact ~= nil
+        state.blocking = blocking and true or false
+        setShown(blockCard, blocking)
+        if blocking then
+            local list = ALLY():Blocked()
+            blockedFS:SetText(#list > 0 and string.format(L["Blocked: %s"], table.concat(list, ", "))
+                or L["Lines from a blocked guild are not shown on this account. Nobody is told."])
+        end
+        refreshBans(officer)
+        if board.Layout then board:Layout() end
+        if not officer or site then return end
+        if not lineBox:HasFocus() then
+            local line = link:Suggest()
+            local parsed = line and link.Parse(line)
+            lineBox:SetText(line or "")
+            if parsed and tagBox:GetText() == "" then
+                tagBox:SetText(parsed.tag)
+            end
+        end
+        if link:Config() then removeBtn:Enable() else removeBtn:Disable() end
+    end
     return refresh
 end
 
 ----------------------------------------------------------------------
--- Confirmations
+-- Salão › Alliance › Manage (#617, specs/alianca-unificada): the open alliance managed from the game
 ----------------------------------------------------------------------
-local function registerPopups()
-    if StaticPopupDialogs["GUILDOS_ALLY_REMOVE"] then return end
+-- What the guild master asks goes to guildos.me on the companion's next upload (Modules/AllianceDesk.lua); the
+-- screen says what waits and what the site refused (ui-ux-pro-max: state-clarity, persistent-errors). Every other
+-- member sees the same cards read-only, with no button they cannot use (read-only-distinction). One primary action
+-- per card (primary-action); leaving, removing and dissolving ask first in a danger dialog (confirmation-dialogs,
+-- destructive-emphasis). The chats' routes are each player's, on this character (user-preferences).
+local DESK_INVITES = 3     -- invites to this guild drawn at once
+local DESK_SENT = 5        -- sent invites listed, each with its Cancel
+local DESK_ROW_H = 22      -- a row of the share table
+local COMPANION_URL = "https://guildos.me/download"
 
-    StaticPopupDialogs["GUILDOS_ALLY_REMOVE"] = {
-        text = "%s", button1 = L["Remove"], button2 = L["Cancel"],
-        OnAccept = function(self)
-            local d = self and self.data
-            if not d then return end
-            local ok, err = GuildOS.Alliance:RemoveGuild(d.guild)
-            if not ok and err then GuildOS:Print(err) end
-            if d.after then d.after() end
-        end,
-        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+local function deskDialogs()
+    local D = GuildOS.Dialogs
+    if not D or D.GUILDOS_ALLY_LEAVE then return end
+    local function ask(op, field)
+        return function(self, data)
+            data = data or (self and self.data)
+            local Desk = GuildOS.AllianceDesk
+            if not Desk or type(data) ~= "table" then return end
+            local id, why = Desk:Ask(op, field and { guild = data.guild } or nil)
+            if data.after then data.after(id, why) end
+        end
+    end
+    D.GUILDOS_ALLY_LEAVE = {
+        text = L["Leave %s? The alliance's chat and bans stop for your guild. Coming back takes a new invite."],
+        button1 = L["Leave the alliance"], button2 = L["Stay"], danger = true,
+        OnAccept = ask("leave"), timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
     }
-
-    StaticPopupDialogs["GUILDOS_ALLY_BAN"] = {
-        text = "%s", button1 = L["Ban"], button2 = L["Cancel"],
-        OnAccept = function(self)
-            local d = self and self.data
-            if d and d.name and GuildOS.AllianceChat:Ban(d.name) then
-                GuildOS:Print(string.format(L["Asked the server to ban %s from the channel."], d.name))
-            end
-        end,
-        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    D.GUILDOS_ALLY_DISSOLVE = {
+        text = L["Dissolve %s? Every guild leaves it and its chat stops."],
+        button1 = L["Dissolve"], button2 = L["Cancel"], danger = true, irreversible = true,
+        OnAccept = ask("dissolve"), timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
     }
-
-    StaticPopupDialogs["GUILDOS_ALLY_LEAVE"] = {
-        text = "%s", button1 = L["Leave"], button2 = L["Cancel"],
-        OnAccept = function(self)
-            local ok, err = GuildOS.Alliance:Leave()
-            if not ok and err then GuildOS:Print(err) end
-            local d = self and self.data
-            if d and d.after then d.after() end
-        end,
-        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    D.GUILDOS_ALLY_REMOVE = {
+        text = L["Remove %s from the alliance? Its chat with you stops, and coming back takes a new invite."],
+        button1 = L["Remove"], button2 = L["Cancel"], danger = true,
+        OnAccept = ask("remove", true), timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
     }
 end
 
+local function BuildDesk(panel, host)
+    local Forms = GuildOS.Forms
+    local DESK = function() return GuildOS.AllianceDesk end
+    local CHAT = function() return GuildOS.AllianceChat end
+    local board = UI:CreateBoard(panel, { name = "GuildOSAllianceDeskBoard" })
+    -- form: the form open on the empty state ("create" or "code"); decide: this client may ask the site.
+    local st = { form = nil, decide = false, mode = "none", family = false, site = nil, invites = {}, sent = {},
+                 pending = {}, refusals = {}, companion = "on", waitJoin = nil, pasted = false, familyMain = false }
+    local refresh
+    local shareSeen = {}   -- the switches drawn: the queued change over the site's
+    local function textRow(card, size, ink, opts)
+        opts = opts or {}
+        local fs = UI:CreateText(card, "", size or UI.SP.META, (ink or P.text).r, (ink or P.text).g, (ink or P.text).b)
+        fs:SetJustifyH("LEFT")
+        fs:SetWordWrap(true)
+        card:Add(fs, { gap = opts.gap, shown = opts.shown, place = function(f, w)
+            f:SetWidth(math.max(1, w))
+            return math.ceil(tonumber(f:GetStringHeight()) or 14)
+        end })
+        return fs
+    end
+    local function said(line, id, why)
+        if id then
+            line:Ok(L["Waiting for the companion: it goes to guildos.me on the next upload (logout or /reload)."])
+        else
+            line:Fail(DESK().WhyText(why))
+        end
+        refresh()
+    end
+    local hasSite = function() return st.site ~= nil end
+    local deciding = function() return st.decide end
+
+    -- What waits for the companion, and the companion's state (the mock's section 2).
+    local waitCard = board:Card(L["Waiting for the companion"], { span = true,
+        shown = function() return #st.pending > 0 or (st.decide and st.companion ~= "on") end })
+    local waitFS = textRow(waitCard, 12)
+    local waitHint = textRow(waitCard, UI.SP.META, P.textSoft)
+    -- Where the companion is, in a box that selects itself (the game opens no link): Ctrl+C copies it.
+    local urlBox = makeInput(waitCard, 260)
+    urlBox:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    urlBox:SetScript("OnMouseUp", function(self) self:SetFocus(); self:HighlightText() end)
+    urlBox:SetScript("OnTextChanged", function(self, user) if user then self:SetText(COMPANION_URL); self:HighlightText() end end)
+    waitCard:Field(L["Get the companion (Ctrl+C copies)"], urlBox, { shown = function() return st.companion == "none" end })
+
+    -- What the site refused, in the red ink until dismissed (persistent-errors).
+    local refusedCard = board:Card(L["Refused by guildos.me"], { span = true, shown = function() return #st.refusals > 0 end })
+    local refusedFS = textRow(refusedCard, 12, P.red)
+    local dismissBtn = Forms:Button(refusedCard, L["Dismiss"])
+    refusedCard:Actions({ dismissBtn })
+
+    -- State A: no alliance (empty-states: what it is, and the one way in).
+    local aloneCard = board:Card(L["Alliance"], { col = 1,
+        shown = function() return not hasSite() and st.form == nil and not st.family end })
+    local aloneFS = textRow(aloneCard, 12)
+    local aloneSoft = textRow(aloneCard, UI.SP.META, P.textSoft)
+    local codeBtn = Forms:Button(aloneCard, L["I have a code"])
+    local createBtn = Forms:Button(aloneCard, L["Create alliance"], "primary")
+    aloneCard:Actions({ codeBtn, createBtn }, { shown = function() return st.decide and not st.waitJoin and not st.pasted end })
+
+    -- Create: the name, the tag and what the alliance shares from the start (progressive-disclosure).
+    local createCard = board:Card(L["Create alliance"], { col = 1, shown = function() return st.form == "create" end })
+    local nameBox = makeInput(createCard, 220)
+    local tagBox = makeInput(createCard, 90)
+    createCard:Pair(Forms:MakeField(createCard, L["Name (2 to 48 characters)"], nameBox),
+        Forms:MakeField(createCard, L["Tag (letters and numbers)"], tagBox), { split = 0.65 })
+    createCard:Note(L["What the alliance shares (the leader changes it later):"], { gap = 8 })
+    local startChecks = {}
+    for _, item in ipairs({ "chat", "room", "raids", "bans", "crafters", "directory", "map" }) do
+        local chk = createCard:Check(GuildOS.AllianceDesk and GuildOS.AllianceDesk.ITEM_LABEL[item] or item, nil, { gap = 2 })
+        startChecks[item] = chk.checkbox or chk
+    end
+    local createLine = createCard:Status()
+    local createCancel = Forms:Button(createCard, L["Cancel"])
+    local createGo = Forms:Button(createCard, L["Create"], "primary")
+    createCard:Actions({ createCancel, createGo })
+
+    -- "I have a code": an open invite's code, from another guild's officer.
+    local codeCard = board:Card(L["I have a code"], { col = 1, shown = function() return st.form == "code" end })
+    local codeBox = makeInput(codeCard, 220)
+    codeCard:Field(L["Invite code"], codeBox, { hint = L["The guild that invites you gives it on guildos.me or in the game."] })
+    local codeLine = codeCard:Status()
+    local codeCancel = Forms:Button(codeCard, L["Cancel"])
+    local codeGo = Forms:Button(codeCard, L["Accept and join"], "primary")
+    codeCard:Actions({ codeCancel, codeGo })
+
+    -- State B: invites named for this guild.
+    local inviteCards = {}
+    for i = 1, DESK_INVITES do
+        local c = board:Card(L["Invite to an alliance"], { col = 2,
+            shown = function() return not hasSite() and st.invites[i] ~= nil and not st.waitJoin end })
+        c.fs = textRow(c, 12)
+        c.soft = textRow(c, UI.SP.META, P.textSoft)
+        c.line = c:Status()
+        c.decline = Forms:Button(c, L["Decline"])
+        c.accept = Forms:Button(c, L["Accept and join"], "primary")
+        c:Actions({ c.decline, c.accept }, { shown = deciding })
+        inviteCards[i] = c
+    end
+
+    -- States C and D: the alliance, its guilds, this guild's role.
+    local allyCard = board:Card("", { col = 1, shown = hasSite })
+    local allyRole = textRow(allyCard, UI.SP.META, P.textSoft)
+    local allyGuilds = textRow(allyCard, 12)
+    local allyWarn = textRow(allyCard, UI.SP.META, P.red, { shown = function() return st.otherWorld end })
+    local allyReadOnly = textRow(allyCard, UI.SP.META, P.textSoft, { shown = function() return not st.decide end })
+    local takeBtn = Forms:Button(allyCard, L["Take the lead"], "primary")
+    allyCard:Actions({ takeBtn }, { shown = function() return st.decide and st.site and st.site.leadOffer and st.mode ~= "leader" end })
+    local allyLine = allyCard:Status()
+
+    -- What this guild sends and receives, per item (the leader's off items locked, with why).
+    local shareCard = board:Card(L["What this guild sends and receives"], { col = 2, shown = hasSite })
+    local shareHead = CreateFrame("Frame", nil, shareCard)
+    shareHead:SetSize(1, DESK_ROW_H)
+    local shItem = UI:CreateText(shareHead, L["Item"], UI.SP.META, P.textSoft.r, P.textSoft.g, P.textSoft.b)
+    shItem:SetPoint("LEFT", 0, 0)
+    local shSend = UI:CreateText(shareHead, L["Sends"], UI.SP.META, P.textSoft.r, P.textSoft.g, P.textSoft.b)
+    local shRecv = UI:CreateText(shareHead, L["Receives"], UI.SP.META, P.textSoft.r, P.textSoft.g, P.textSoft.b)
+    shSend:SetPoint("RIGHT", shareHead, "RIGHT", -70, 0)
+    shRecv:SetPoint("RIGHT", shareHead, "RIGHT", -2, 0)
+    shareCard:Add(shareHead, { h = DESK_ROW_H, wide = true })
+    local shareRows = {}
+    local SHARE_SHOWN = { "chat", "room", "raids", "directory", "crafters", "bans", "map" }
+    for _, item in ipairs(SHARE_SHOWN) do
+        local row = CreateFrame("Frame", nil, shareCard)
+        row:SetSize(1, DESK_ROW_H)
+        row.label = UI:CreateText(row, "", 12, P.text.r, P.text.g, P.text.b)
+        row.label:SetPoint("LEFT", 0, 0)
+        row.label:SetPoint("RIGHT", row, "RIGHT", -150, 0)
+        row.label:SetJustifyH("LEFT")
+        -- Each switch's holder as narrow as its box, set under its column's header.
+        local sendBox, recvBox = UI:CreateCheckbox(row, "", 18), UI:CreateCheckbox(row, "", 18)
+        sendBox:SetSize(22, 18)
+        recvBox:SetSize(22, 18)
+        sendBox:SetPoint("RIGHT", row, "RIGHT", -84, 0)
+        recvBox:SetPoint("RIGHT", row, "RIGHT", -16, 0)
+        row.send, row.recv = sendBox.checkbox or sendBox, recvBox.checkbox or recvBox
+        row.item = item
+        shareCard:Add(row, { h = DESK_ROW_H, gap = 2, wide = true })
+        shareRows[#shareRows + 1] = row
+    end
+    shareCard:Note(L["Changes reach guildos.me and the other guilds on the next companion upload."], { gap = 8 })
+    local shareLine = shareCard:Status()
+
+    -- The leader's items: what the alliance shares at all.
+    local itemsCard = board:Card(L["The alliance's items"], { col = 2, shown = function() return st.mode == "leader" end })
+    itemsCard:Note(L["What the whole alliance shares. An item off here is off for every guild."])
+    local itemChecks = {}
+    for _, item in ipairs(SHARE_SHOWN) do
+        local chk = itemsCard:Check(GuildOS.AllianceDesk and GuildOS.AllianceDesk.ITEM_LABEL[item] or item, nil, { gap = 2 })
+        itemChecks[item] = chk.checkbox or chk
+    end
+    local itemsLine = itemsCard:Status()
+
+    -- Invite: a guild by its name, or an open code to hand over; the invites still open, each with Cancel.
+    local invCard = board:Card(L["Invite a guild"], { col = 1, shown = function() return hasSite() and st.decide end })
+    invCard:Note(L["Name a guild of this world, or get a code for its guild master."])
+    local guildBox = makeInput(invCard, 200)
+    local inviteBtn = Forms:Button(invCard, L["Invite"], "primary")
+    invCard:Field(L["Guild name"], guildBox, { button = inviteBtn })
+    local openCodeBox = makeInput(invCard, 200)
+    openCodeBox:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    invCard:Field(L["Invite code"], openCodeBox, { shown = function() return st.openCode ~= nil end })
+    local copyFS = textRow(invCard, UI.SP.META, P.textSoft, { shown = function() return st.openCode ~= nil end })
+    local getCodeBtn = Forms:Button(invCard, L["Get a code"])
+    invCard:Actions({ getCodeBtn })
+    local sentFS = textRow(invCard, UI.SP.META, P.textSoft, { shown = function() return #st.sent > 0 end, gap = 8 })
+    local cancelBtns = {}
+    for i = 1, DESK_SENT do cancelBtns[i] = Forms:SmallButton(invCard, "", "ghost") end
+    invCard:Flow(cancelBtns, { shown = function() return #st.sent > 0 end })
+    local invLine = invCard:Status()
+
+    -- Hand over, remove, leave, dissolve: set apart, in the danger colour (destructive-emphasis).
+    local endCard = board:Card(L["Leave or hand over"], { col = 1, shown = function() return hasSite() and st.decide end })
+    local whoBox = makeInput(endCard, 200)
+    endCard:Field(L["Allied guild"], whoBox, { shown = function() return st.mode == "leader" end })
+    local leadBtn = Forms:Button(endCard, L["Offer the lead"])
+    local removeBtn = Forms:Button(endCard, L["Remove"])
+    UI:SetButtonVariant(removeBtn, "danger")
+    endCard:Flow({ leadBtn, removeBtn }, { shown = function() return st.mode == "leader" end })
+    endCard:Note(L["The leading guild cannot leave: offer the lead first, or dissolve the alliance."],
+        { gap = 8, shown = function() return st.mode == "leader" end })
+    local leaveBtn = Forms:Button(endCard, L["Leave the alliance"])
+    UI:SetButtonVariant(leaveBtn, "danger")
+    local dissolveBtn = Forms:Button(endCard, L["Dissolve the alliance"])
+    UI:SetButtonVariant(dissolveBtn, "danger")
+    endCard:Actions({ leaveBtn, dissolveBtn })
+    local endLine = endCard:Status()
+
+    -- States E and F: family mode, configured on the site; and the family as one block of an open alliance.
+    local famCard = board:Card(L["Family mode"], { col = 2, shown = function() return st.family end })
+    local famFS = textRow(famCard, 12)
+    local famSoft = textRow(famCard, UI.SP.META, P.textSoft)
+    local movedFS = textRow(famCard, UI.SP.META, P.text, { gap = 8, shown = function() return st.familyMoved end })
+    movedFS:SetText(L["The family is now the Alliance's family mode. Nothing changes for your guild, and it stays free."])
+    local gotBtn = Forms:Button(famCard, L["Got it"])
+    famCard:Flow({ gotBtn }, { shown = function() return st.familyMoved end })
+    local famBtn = Forms:Button(famCard, L["Family health"])
+    famCard:Actions({ famBtn })
+    gotBtn:SetScript("OnClick", function() DESK():FamilyMovedSeen(); refresh() end)
+
+    -- The hand-pasted code (chat only): set in Code and bans, said here so the screen is not blank.
+    local pastedCard = board:Card(L["Alliance code"], { col = 2, shown = function() return st.pasted and not hasSite() end })
+    pastedCard:Note(L["This guild's alliance comes from a code pasted by hand: the chat only. It is set under Code and bans."])
+
+    -- Where the chats show, for this player on this character (user-preferences).
+    local chatCard = board:Card(L["Where the chats show"], { col = 2,
+        shown = function() return st.chats ~= nil and #st.chats > 0 end })
+    chatCard:Note(L["Your setting, on this character only. Each line carries the tag of the chat it came from."])
+    local routeBtns, newBtns = {}, {}
+    for i, chat in ipairs({ "family", "alliance" }) do
+        routeBtns[i] = Forms:Button(chatCard, "")
+        newBtns[i] = Forms:Button(chatCard, L["New chat window"])
+        routeBtns[i].chat, newBtns[i].chat = chat, chat
+        local function listed()
+            for _, c in ipairs(st.chats or {}) do if c == chat then return true end end
+            return false
+        end
+        chatCard:Flow({ routeBtns[i], newBtns[i] }, { gap = 6, shown = listed })
+        -- Hidden, said under its button: nothing of that chat reaches this character.
+        chatCard:Note(L["You will not see this chat."], { gap = 2, ink = P.red, shown = function()
+            return listed() and CHAT() ~= nil and CHAT():Route(chat) == "off"
+        end })
+    end
+    local chatLine = chatCard:Status()
+
+    ------------------------------------------------------------------
+    -- Actions
+    ------------------------------------------------------------------
+    local function ask(line, op, fields)
+        local Desk = DESK()
+        if not Desk then return end
+        local id, why = Desk:Ask(op, fields)
+        said(line, id, why)
+        return id
+    end
+    createBtn:SetScript("OnClick", function()
+        st.form = "create"
+        for item, chk in pairs(startChecks) do
+            chk:SetChecked(GuildOS.AllianceDesk.START_ITEMS[item] and true or false)
+        end
+        refresh()
+    end)
+    codeBtn:SetScript("OnClick", function() st.form = "code"; refresh() end)
+    createCancel:SetScript("OnClick", function() st.form = nil; createLine:Clear(); refresh() end)
+    codeCancel:SetScript("OnClick", function() st.form = nil; codeLine:Clear(); refresh() end)
+    createGo:SetScript("OnClick", function()
+        local Desk = DESK()
+        if not Desk then return end
+        local id, why = Desk:Ask("create", { name = nameBox:GetText(), tag = tagBox:GetText() })
+        if not id then createLine:Fail(Desk.WhyText(why)); return end
+        -- The items chosen go right after the create, in the same upload (the site runs them in order).
+        local items, differs = {}, false
+        for _, item in ipairs(Desk.ITEMS) do
+            local chk = startChecks[item]
+            items[item] = chk and (chk:GetChecked() and true or false) or Desk.START_ITEMS[item]
+            if items[item] ~= Desk.START_ITEMS[item] then differs = true end
+        end
+        if differs then Desk:Ask("items", { items = items }) end
+        st.form = nil
+        said(allyLine, id)
+    end)
+    codeGo:SetScript("OnClick", function()
+        local Desk = DESK()
+        if not Desk then return end
+        local id, why = Desk:Ask("accept", { code = strtrim(codeBox:GetText() or "") })
+        if not id then codeLine:Fail(Desk.WhyText(why)); return end
+        st.form = nil
+        codeBox:SetText("")
+        refresh()
+    end)
+    for i, c in ipairs(inviteCards) do
+        c.accept:SetScript("OnClick", function()
+            local inv = st.invites[i]
+            if inv then ask(c.line, "accept", { invite = inv.id }) end
+        end)
+        c.decline:SetScript("OnClick", function()
+            local inv = st.invites[i]
+            if inv then DESK():Decline(inv.id); refresh() end
+        end)
+    end
+    takeBtn:SetScript("OnClick", function() ask(allyLine, "takeLead") end)
+    dismissBtn:SetScript("OnClick", function()
+        for _, r in ipairs(st.refusals) do DESK():Dismiss(r.id) end
+        refresh()
+    end)
+
+    -- A switch changed: the whole table goes, the newest replacing one still waiting.
+    local function shareNow()
+        local share = {}
+        for _, item in ipairs(DESK().ITEMS) do
+            local v = shareSeen and shareSeen[item]
+            share[item] = { send = v and v.send or false, recv = v and v.recv or false }
+        end
+        for _, row in ipairs(shareRows) do
+            share[row.item] = { send = row.send:GetChecked() and true or false, recv = row.recv:GetChecked() and true or false }
+        end
+        return share
+    end
+    for _, row in ipairs(shareRows) do
+        local function changed() if not st.painting then ask(shareLine, "share", { share = shareNow() }) end end
+        row.send.onChanged, row.recv.onChanged = changed, changed
+    end
+    for _, item in ipairs(SHARE_SHOWN) do
+        itemChecks[item].onChanged = function()
+            if st.painting then return end
+            local items = {}
+            for _, i in ipairs(DESK().ITEMS) do
+                local chk = itemChecks[i]
+                items[i] = chk and (chk:GetChecked() and true or false) or ((st.items or {})[i] == true)
+            end
+            ask(itemsLine, "items", { items = items })
+        end
+    end
+    inviteBtn:SetScript("OnClick", function()
+        local name = strtrim(guildBox:GetText() or "")
+        if name == "" then invLine:Fail(L["Name the guild to invite."]); return end
+        if ask(invLine, "invite", { guild = name }) then guildBox:SetText("") end
+    end)
+    getCodeBtn:SetScript("OnClick", function() ask(invLine, "invite", {}) end)
+    for i, b in ipairs(cancelBtns) do
+        b:SetScript("OnClick", function()
+            local inv = st.sent[i]
+            if inv then ask(invLine, "revoke", { invite = inv.id }) end
+        end)
+    end
+    local function confirm(which, guild, line)
+        deskDialogs()
+        local data = { guild = guild, after = function(id, why) said(line, id, why) end }
+        local name = guild or (st.site and st.site.name) or "?"
+        if GuildOS.ShowDialog then
+            local dlg = GuildOS:ShowDialog(which, name, nil, data)
+            if dlg then dlg.data = data end
+        end
+    end
+    leaveBtn:SetScript("OnClick", function() confirm("GUILDOS_ALLY_LEAVE", nil, endLine) end)
+    dissolveBtn:SetScript("OnClick", function() confirm("GUILDOS_ALLY_DISSOLVE", nil, endLine) end)
+    removeBtn:SetScript("OnClick", function()
+        local g = strtrim(whoBox:GetText() or "")
+        if g == "" then endLine:Fail(L["Name the allied guild."]); return end
+        confirm("GUILDOS_ALLY_REMOVE", g, endLine)
+    end)
+    leadBtn:SetScript("OnClick", function()
+        local g = strtrim(whoBox:GetText() or "")
+        if g == "" then endLine:Fail(L["Name the allied guild."]); return end
+        ask(endLine, "lead", { guild = g })
+    end)
+    famBtn:SetScript("OnClick", function() if host and host.SelectSub then host.SelectSub("family") end end)
+    for i, b in ipairs(routeBtns) do
+        if GuildOS.AllianceChat then GuildOS.AllianceChat.WireRouteButton(b, b.chat, function() refresh() end) end
+        newBtns[i]:SetScript("OnClick", function()
+            local id, err = CHAT():NewWindowFor(newBtns[i].chat)
+            if id then chatLine:Ok(CHAT():RouteLabel(newBtns[i].chat)) else chatLine:Fail(err) end
+            refresh()
+        end)
+    end
+
+    ------------------------------------------------------------------
+    -- Paint
+    ------------------------------------------------------------------
+    local function fit(b, text)
+        b.label:SetText(text)
+        b:SetWidth(math.ceil(tonumber(b.label:GetStringWidth()) or 60) + 24)
+    end
+    local function when(ts)
+        return GuildOS.DateText and GuildOS:DateText(ts) or tostring(ts)
+    end
+
+    refresh = function()
+        local Desk = DESK()
+        if not Desk then return end
+        local s = Desk:State()
+        local F = GuildOS.Family
+        st.site, st.mode, st.pasted = s.site, s.mode, s.pasted and true or false
+        st.family = s.family and true or false
+        st.familyMain = st.family and F and F:IsMain() or false
+        -- A branch of a family is decided for by its main guild (the site refuses it: family-block).
+        st.decide = Desk:CanDecide() and (not st.family or st.familyMain) and true or false
+        st.invites = Desk:Invites()
+        st.sent = st.decide and Desk:Sent() or {}
+        st.pending = Desk:Pending()
+        st.refusals = st.decide and Desk:Refusals() or {}
+        st.companion = Desk:CompanionState()
+        st.waitJoin = Desk:Waiting("create") or Desk:Waiting("accept")
+        st.otherWorld = st.site ~= nil and Desk:OtherWorld()
+        st.openCode, st.openUntil = nil, nil
+        if st.decide then st.openCode, st.openUntil = Desk:OpenCode() end
+        st.items = st.site and st.site.items or nil
+        st.familyMoved = Desk.FamilyMovedDue and Desk:FamilyMovedDue() or false
+
+        -- Waiting for the companion.
+        local lines = {}
+        for i, p in ipairs(st.pending) do
+            if i > 5 then lines[#lines + 1] = string.format(L["+%d more"], #st.pending - 5); break end
+            lines[#lines + 1] = "\194\183 " .. p.label
+        end
+        if #st.pending > 0 then
+            waitFS:SetText(string.format(L["%d change(s) waiting for the companion: they go out when you log out or /reload."], #st.pending)
+                .. "\n" .. table.concat(lines, "\n"))
+        else
+            waitFS:SetText("")
+        end
+        if st.companion == "on" then
+            waitHint:SetText("")
+        elseif st.companion == "off" then
+            waitHint:SetText(L["The companion is off in Settings: changes stay on this computer until it is on again."])
+        else
+            waitHint:SetText(string.format(L["Without the companion, changes stay on this computer. The chat works; creating, inviting and changing items need it, or do it on %s."], "guildos.me"))
+        end
+        urlBox:SetText(COMPANION_URL)
+
+        -- Refusals.
+        local rl = {}
+        for _, r in ipairs(st.refusals) do rl[#rl + 1] = r.label .. ": " .. r.why end
+        refusedFS:SetText(table.concat(rl, "\n"))
+
+        -- Empty state.
+        if st.waitJoin then
+            aloneFS:SetText(string.format(L["Waiting for the companion: %s."], Desk.Label(st.waitJoin)))
+        else
+            aloneFS:SetText(L["This guild is not in an alliance yet. An alliance joins independent guilds, up to 16, with chat, events, bans and crafters in common. It is free."])
+        end
+        if st.pasted then
+            aloneSoft:SetText("")
+        elseif st.decide then
+            aloneSoft:SetText(#st.invites > 0 and L["An invite waits for this guild: see it beside."] or "")
+        else
+            aloneSoft:SetText(L["Ask your guild master, or an officer with the permission, to create or accept an alliance."])
+        end
+
+        -- Invites.
+        for i, c in ipairs(inviteCards) do
+            local inv = st.invites[i]
+            if inv then
+                c.fs:SetText(string.format(L["%s invited this guild to the alliance %s [%s]."], inv.from, inv.alliance, inv.tag))
+                c.soft:SetText(string.format(L["Valid until %s. Accepting sends and receives only the chat and the room; the rest is switched on item by item."], when(inv.expiresAt))
+                    .. (st.decide and "" or ("\n" .. L["Only the guild master or an officer with the permission accepts."])))
+            end
+        end
+
+        -- The alliance.
+        local site = st.site
+        if site then
+            local titleFS = rawget(allyCard, "title")
+            if titleFS then GuildOS:SetTitleText(titleFS, string.format("%s [%s]", site.name or "?", site.tag or "?")) end
+            allyRole:SetText(st.mode == "leader" and L["This guild leads the alliance."] or L["This guild is a member."])
+            local mine = GuildOS.Alliance and GuildOS.Alliance:MyGuildName()
+            local gl = {}
+            for _, g in ipairs(site.guilds or {}) do
+                local tags = {}
+                if site.leader and GuildOS.SameGuildName(g.name, site.leader) then tags[#tags + 1] = L["leading guild"] end
+                if g.self or (mine and GuildOS.SameGuildName(g.name, mine)) then tags[#tags + 1] = L["your guild"] end
+                if F and F.IsFamilyGuild and F:IsFamilyGuild(g.name) then tags[#tags + 1] = L["family"] end
+                gl[#gl + 1] = "\194\183 " .. g.name .. (#tags > 0 and ("  |cff" .. hex(P.textSoft) .. table.concat(tags, " \194\183 ") .. "|r") or "")
+            end
+            allyGuilds:SetText(#gl > 0 and table.concat(gl, "\n") or L["The guilds show after the next companion download."])
+            allyWarn:SetText(L["This alliance has guilds in another world: the in-game chat may not reach them."])
+            allyReadOnly:SetText(st.family and not st.familyMain
+                and L["The family's main guild decides for the whole family. What you see here is read-only."]
+                or L["Only the guild master, or an officer who manages the guild on guildos.me, changes the alliance from the game. What you see here is read-only."])
+            if site.leadOffer and st.mode ~= "leader" then
+                allyRole:SetText(allyRole:GetText() .. " " .. L["The leading guild offered this guild the lead."])
+            end
+            -- The switches: the queued change over the site's, the leader's off items locked with why.
+            local waiting = Desk:Waiting("share")
+            shareSeen = waiting and waiting.share or site.share or {}
+            st.painting = true
+            for _, row in ipairs(shareRows) do
+                local v = shareSeen[row.item] or {}
+                local locked = st.items ~= nil and st.items[row.item] == false
+                row.label:SetText((Desk.ITEM_LABEL[row.item] or row.item)
+                    .. (locked and ("  |cff" .. hex(P.textDim) .. L["(off for the whole alliance)"] .. "|r") or ""))
+                row.send:SetChecked(v.send and not locked)
+                row.recv:SetChecked(v.recv and not locked)
+                for _, cb in ipairs({ row.send, row.recv }) do
+                    if st.decide and not locked then cb:Enable() else cb:Disable() end
+                end
+            end
+            local wItems = Desk:Waiting("items")
+            local items = wItems and wItems.items or st.items or {}
+            for item, chk in pairs(itemChecks) do
+                chk:SetChecked(items[item] == true)
+                if st.decide then chk:Enable() else chk:Disable() end
+            end
+            st.painting = false
+        end
+
+        -- Invite.
+        openCodeBox:SetText(st.openCode or "")
+        copyFS:SetText(st.openUntil and string.format(L["Hand this code to the other guild's guild master. Valid until %s."], when(st.openUntil)) or "")
+        local sl = {}
+        for i, b in ipairs(cancelBtns) do
+            local inv = st.sent[i]
+            b:SetShown(inv ~= nil)
+            if inv then
+                local age = inv.createdAt and GuildOS.TimeAgo and GuildOS:TimeAgo(inv.createdAt) or nil
+                local what = inv.guild and string.format(L["Invite: %s"], inv.guild)
+                    or L["Open invite: any guild with the code"]
+                sl[#sl + 1] = "\194\183 " .. what .. (age and (" \194\183 " .. string.format(L["created %s"], age)) or "")
+                fit(b, inv.guild and string.format(L["Cancel %s"], inv.guild) or string.format(L["Cancel open invite %d"], i))
+            end
+        end
+        sentFS:SetText(#sl > 0 and (L["Invites sent, waiting for an answer:"] .. "\n" .. table.concat(sl, "\n")) or "")
+
+        -- Leave or hand over.
+        setShown(leaveBtn, st.mode == "member")
+        setShown(dissolveBtn, st.mode == "leader")
+
+        -- Family mode.
+        if st.family and F then
+            local fl = {}
+            for _, g in ipairs(F:Guilds()) do
+                fl[#fl + 1] = "\194\183 " .. tostring(g.name) .. "  |cff" .. hex(P.textSoft)
+                    .. (g.main and L["main guild"] or L["branch"]) .. "|r"
+            end
+            famFS:SetText(table.concat(fl, "\n"))
+            local soft = L["Ranks, roster and recruiting are shared across the family's guilds. Configured on guildos.me by the main guild's guild master."]
+            if s.familyInAlliance and site then
+                soft = soft .. "\n" .. string.format(L["The family sits in %s as one block. The main guild decides for it."], site.name or "?")
+            end
+            famSoft:SetText(soft)
+        end
+
+        -- The chats.
+        local chats = {}
+        if st.family then chats[#chats + 1] = "family" end
+        if site or st.pasted then chats[#chats + 1] = "alliance" end
+        st.chats = chats
+        local Chat = CHAT()
+        for _, b in ipairs(routeBtns) do
+            if Chat then fit(b, Chat:RouteLabel(b.chat)) end
+        end
+
+        if board.Layout then board:Layout() end
+    end
+    if GuildOS.AllianceDesk and GuildOS.AllianceDesk.OnChange then
+        GuildOS.AllianceDesk:OnChange(function() if panel:IsShown() then refresh() end end)
+    end
+    -- Its fields by name, for tools/alliance-panel.lua.
+    panel.deskParts = { name = nameBox, tag = tagBox, code = codeBox, guild = guildBox, who = whoBox,
+                        openCode = openCodeBox, shareRows = shareRows, items = itemChecks, start = startChecks }
+    return refresh
+end
+
 ----------------------------------------------------------------------
--- Entry point, called from UI/RosterFrame.lua
+-- Entry point (UI/Features.lua)
 ----------------------------------------------------------------------
--- Bulletin first: it is the alliance's front page, the thing an allied leader
--- should land on. Bulletin and Chat need a pact to mean anything, so they hide
--- until there is one, and the panel opens on whichever tab is first VISIBLE.
+-- One place for the alliance (#617): Salão › Alliance for everyone, its management on Manage (the guild master or
+-- an officer with the permission decides, the rest read), the family's health while the guild is in one, and the
+-- hand-pasted code and the bans for the officers. The Officers' Room's entry opens Manage (UI/Rooms.lua).
 local SUBTABS = {
-    { key = "bulletin", label = L["Bulletin"], needsPact = true },
-    { key = "chat",     label = L["Chat"],     needsPact = true },
-    { key = "overview", label = L["Overview"] },
-    { key = "manage",   label = L["Manage"] },
+    { key = "hall",   label = L["Overview"] },
+    { key = "manage", label = L["Manage"] },
+    { key = "family", label = L["Family"],
+      cond = function() return GuildOS.FamilyHealth ~= nil and GuildOS.FamilyHealth:Shown() and true or false end },
+    { key = "setup",  label = L["Code and bans"], officer = true },
 }
 
 function GuildOS:CreateAlliancePanel(parent, _mainFrame)
-    registerPopups()
     parent.subPanels = {}
     parent.activeSub = nil
 
@@ -1495,8 +1389,11 @@ function GuildOS:CreateAlliancePanel(parent, _mainFrame)
 
     local btns = {}
     local function selectSub(key)
+        if not btns[key] then key = "hall" end
         parent.activeSub = key
-        for k, info in pairs(parent.subPanels) do info.panel:SetShown(k == key) end
+        for k, info in pairs(parent.subPanels) do
+            info.panel:SetShown(k == key)
+        end
         for k, btn in pairs(btns) do btn:SetActive(k == key) end
         local info = parent.subPanels[key]
         if info and info.refresh then GuildOS:SafeCall(info.refresh) end
@@ -1510,88 +1407,66 @@ function GuildOS:CreateAlliancePanel(parent, _mainFrame)
         btns[t.key] = btn
     end
 
-    -- Flow the VISIBLE tabs only, so hiding Chat and Bulletin without a
-    -- pact leaves no gap in the bar. UI:FlowBar wraps to a second row when
-    -- the window is too narrow, and its returned height is what pushes the
-    -- sub-panels down.
-    local hasPactNow = false
-    local function layoutTabs(hasPact)
-        hasPactNow = hasPact
-        local visible, first = {}, nil
+    -- The officers' screen only for an officer; the bar flows what is shown.
+    local function layoutTabs()
+        local visible = {}
         for _, t in ipairs(SUBTABS) do
-            local btn = btns[t.key]
-            local show = hasPact or not t.needsPact
-            setShown(btn, show)
-            if show then
-                visible[#visible + 1] = btn
-                first = first or t.key
-            end
+            local show = (not t.officer or GuildOS:IsOfficer()) and (not t.cond or t.cond())
+            setShown(btns[t.key], show)
+            if show then visible[#visible + 1] = btns[t.key] end
         end
-        UI:FlowBar(bar, visible, { gap = 4, rowGap = 4, rowH = TAB_H })
-        return first
+        UI:FlowBar(bar, visible, { gap = 4, rowGap = 4, rowH = 28 })
     end
 
-    -- Anchored to the bar, not a fixed offset, so a wrapped two-row tab
-    -- bar pushes the content down instead of hiding behind it.
+    -- Flush with the bar's left edge, UI.GAP under it, ending UI.GAP short of its right edge (#371). The Officers'
+    -- Room's setup lays its parchment cards on the wood there (UI/Forms.lua, the mockup's "Alliance code").
     local function makeSubPanel()
         local p = CreateFrame("Frame", nil, parent)
-        p:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 2, -8)
-        p:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -12, 10)
+        p:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -UI.GAP)
+        p:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -(10 + UI.GAP), 10)
         p:Hide()
         return p
     end
 
     local builders = {
-        chat = BuildChat, overview = BuildOverview,
-        bulletin = BuildBulletin, manage = BuildManage,
+        hall = BuildHall, setup = BuildSetup,
+        manage = function(p) return BuildDesk(p, parent) end,
+        family = function(p) return GuildOS.CreateFamilyPanel and GuildOS:CreateFamilyPanel(p) or nil end,
     }
     flexHints = {}
     for _, t in ipairs(SUBTABS) do
-        local p = makeSubPanel()
+        local p = makeSubPanel(t.key)
         parent.subPanels[t.key] = { panel = p, refresh = builders[t.key](p) }
     end
-    -- Take this instance's list and close the collector, so a second
-    -- container starts a fresh one.
     local myHints = flexHints
     flexHints = nil
-
-    -- Unread count on the Chat tab, so a message that lands while you are on
-    -- another tab is not silently missed.
-    local function paintUnread()
-        local chat = GuildOS.AllianceChat
-        local n = (chat and chat.unread) or 0
-        local btn = btns["chat"]
-        if not btn then return end
-        btn.label:SetText(n > 0 and string.format("%s (%d)", L["Chat"], n) or L["Chat"])
-    end
-    if GuildOS.AllianceChat then
-        GuildOS.AllianceChat:OnRefresh(function()
-            if parent:IsVisible() then paintUnread() end
-        end)
-    end
+    -- Opened from a room entry that names a sub-tab, the room's row is the only row of tabs (#445).
+    UI:CollapsibleSubBar(parent, bar, function()
+        local frames = {}
+        for k, info in pairs(parent.subPanels) do frames[k] = info.panel end
+        return frames
+    end, { 0, -UI.GAP })
 
     parent:SetScript("OnShow", function()
-        local hasPact = GuildOS.Alliance and GuildOS.Alliance:Get() ~= nil
-        local first = layoutTabs(hasPact)
+        layoutTabs()
         local want = parent.activeSub
-        -- Falling out of a pact must not strand the panel on a hidden tab, and
-        -- the landing tab is simply the first visible one, so reordering
-        -- SUBTABS is the only thing anyone has to change.
-        if not want or not btns[want] or not btns[want]:IsShown() then
-            want = first or "overview"
-        end
+        if not want or not btns[want]:IsShown() then want = "hall" end
         selectSub(want)
-        paintUnread()
     end)
 
-    ----------------------------------------------------------------
-    -- Layout: the tab bar rewraps and the wrapped hint texts follow the
-    -- panel instead of the fixed 460px they used to assume.
-    ----------------------------------------------------------------
-    UI:MakeResponsive(parent, function(_, w, _)
+    UI:MakeResponsive(parent, function(_, w, h)
         bar:SetWidth(math.max(TAB_MIN_W, w - 20))
-        layoutTabs(hasPactNow)
-        local hintW = math.max(220, w - 90)
-        for _, fs in ipairs(myHints) do fs:SetWidth(hintW) end
+        layoutTabs()
+        -- The setup's cards at its area's width and height (its anchors say so; the game says so a frame later).
+        local areaH = h - 8 - 10 - (bar:IsShown() and ((tonumber(bar:GetHeight()) or 28) + UI.GAP) or 0)
+        for _, key in ipairs({ "setup", "manage", "family" }) do
+            local info = parent.subPanels[key]
+            local b = info and rawget(info.panel, "board")
+            if type(b) == "table" and b.Layout then
+                b:Layout(w - 20 - UI.GAP - (tonumber(UI.SCROLL_GUTTER) or 12), areaH)
+            end
+        end
+        local hintW = math.max(220, w - 40)
+        for _, fs in ipairs(myHints) do fs:SetWidth((UI.OnPaper and UI:OnPaper(fs)) and (hintW - 28) or hintW) end
     end)
 end

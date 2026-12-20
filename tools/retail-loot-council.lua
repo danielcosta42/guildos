@@ -163,6 +163,7 @@ local function load(retail)
   dofile(ADDON .. "/Modules/LootTracker.lua")
   dofile(ADDON .. "/Modules/Points.lua")
   dofile(ADDON .. "/Modules/WishlistSystem.lua")
+  dofile(ADDON .. "/Modules/LootRule.lua")
   dofile(ADDON .. "/Modules/TradeCouncil.lua")
   dofile(ADDON .. "/Core/Commands.lua")
 end
@@ -322,6 +323,59 @@ GuildOS.db.settings.lootSystem = nil
 rows = TC:Ranked(o)
 check(rows[1].key == "Bob-TolBarad" and rows[1].roll == 70, "in a free roll, the higher roll first (Bob's roll kept from his Greed)")
 
+-- Audit L8: a rule that needs what an answer row cannot hold is refused on Trade Council, with the reason, and
+-- the guild's rule applies.
+do
+  local LR = GuildOS.LootRule
+  local function ruleOf(order, extra)
+    local r = { v = 1, model = "custom", order = order }
+    for k, v in pairs(extra or {}) do r[k] = v end
+    return r
+  end
+  check(LR:TradeCouncilGap(ruleOf({ { k = "response" }, { k = "wishlist" }, { k = "points" }, { k = "pr" }, { k = "roll" } })) == nil,
+    "the answer, the wishlist place, points, EP/GP and the roll are what Trade Council fills")
+  check(LR:TradeCouncilGap(ruleOf({ { k = "response" }, { k = "ratio", num = "ep", den = "gp" } })) == nil,
+    "and the site's EPGP ratio, from the row's EP and GP")
+  check(LR:TradeCouncilGap(ruleOf({ { k = "softres" }, { k = "roll" } })) == "softres", "a soft reserve is refused")
+  check(LR:TradeCouncilGap(ruleOf({ { k = "prio" } })) == "prio", "an officer priority")
+  check(LR:TradeCouncilGap(ruleOf({ { k = "received" } })) == "received", "items received")
+  check(LR:TradeCouncilGap(ruleOf({ { k = "attendance" } })) == "attendance", "attendance")
+  check(LR:TradeCouncilGap(ruleOf({ { k = "roll" } }, { accounts = { { key = "plus1", type = "counter", name = "+1" } } })) == "accounts",
+    "a counter")
+  check(LR:TradeCouncilGap(ruleOf({ { k = "roll" } }, { filters = { { k = "reserved", act = "block" } } })) == "filters",
+    "a check on who may ask the row cannot hold")
+  -- L8: the filters FromLegacy adds from ordinary settings (an entry cost, a least attendance) are filled.
+  check(LR:TradeCouncilGap(ruleOf({ { k = "roll" } }, { filters = { { k = "attendance", min = 50, act = "block" } } })) == nil,
+    "L8: an attendance filter reads the row's attendance")
+  check(LR:TradeCouncilGap(LR:FromLegacy("dkp", { entryCost = 10, minAttendancePct = 40 })) == nil,
+    "L8: a DKP guild with an entry cost and a least attendance keeps its rule on Trade Council")
+  do
+    local cands = {
+      LR:FromAnswer({ key = "Poor", choice = "N", roll = 99, points = 5 }),
+      LR:FromAnswer({ key = "Rich", choice = "N", roll = 10, points = 50 }),
+    }
+    local r = LR:FromLegacy("dkp", { entryCost = 10 })
+    for _, c in ipairs(cands) do c.rollType = LR:AnswerFor(c, c.rollType, r) or "PASS" end
+    LR:Sort(cands, r)
+    check(cands[1].key == "Rich" and cands[2].rollType == "PASS", "L8: who cannot pay the entry ranks as a pass")
+  end
+  check(LR:TradeCouncilGap(ruleOf({ { k = "roll" } }, { responses = { { key = "BIS", ask = "roll" } } })) == "answers",
+    "and answers of its own")
+  -- The guild keeps a rule by soft reserve: Trade Council ranks by the plain roll and says why.
+  local custom = ruleOf({ { k = "response" }, { k = "softres" }, { k = "roll" } },
+    { responses = { { key = "MS", label = "MS", ask = "roll", plus = true, cost = 1 }, { key = "OS", label = "OS", ask = "roll", cost = 1 } } })
+  check(LR:Validate(custom), "the rule reads whole")
+  GuildOS.db.settings.lootRule = custom
+  local used, gap = LR:ForTradeCouncil()
+  check(gap == "softres" and used ~= custom and LR:TradeCouncilGap(used) == nil, "it is refused, and a rule Trade Council fills applies")
+  local line = LR:TradeCouncilLine()
+  check(line and line:find("soft reserves", 1, true), "and the reason is said: " .. tostring(line))
+  rows = TC:Ranked(o)
+  check(rows[1].key == "Bob-TolBarad" and rows[1].roll == 70, "the answers are ranked by the rule that applies")
+  GuildOS.db.settings.lootRule = nil
+  check(LR:TradeCouncilLine() == nil, "a rule Trade Council fills says nothing")
+end
+
 -- ── 5. Awarding, and the trade ────────────────────────────────────────
 GuildOS.db.settings.lootSystem = nil
 TC:Award(o.id, "Stranger-Nemesis")
@@ -350,6 +404,13 @@ local row = GuildOS.db.lootHistory[1]
 check(#GuildOS.db.lootHistory == 1 and row.playerKey == "Ana-Gallywix" and row.player == "Ana-Gallywix"
   and row.awarded and row.from == "Chehul-TolBarad" and row.raid == "The Voidspire" and row.timestamp == DROP,
   "the award is recorded: my row of that drop becomes the winner's, at the drop's time")
+-- Why it went to her (issue #336): the record every award keeps, written here too.
+local why = row.why
+check(type(why) == "table" and why.v == 1 and why.rule == "rolls" and why.ruleAt == 0 and why.votes == nil,
+  "the row keeps the award's record: the guild's rule, and no council")
+check(why.decidedBy == "ml" and why.candidates[1].name == "Ana-Gallywix" and why.candidates[2].name == "Bob-TolBarad"
+  and why.candidates[2].roll == 70, "awarded against the order: the winner first, then the order, and the awarder decided: "
+  .. tostring(why.decidedBy) .. " " .. tostring(why.candidates[1].name) .. " " .. tostring(why.candidates[2] and why.candidates[2].name))
 check(o.done and o.closed and lastAddon().text == ("D|%s|Ana-Gallywix|Chehul-TolBarad"):format(o.id),
   "however long the winner took, and the raid hears it went through: winner and who awarded it")
 check(GuildOS.Wishlist:IsItemDelivered(250001) == false, "the item is the winner's now, not mine")
@@ -597,7 +658,9 @@ TC:Answer("65A1B2C30070", "N")
 check(#rolls == nr and #addon == na, "an answer held behind another message has not gone out, and has not rolled")
 NOW = NOW + 30   -- held longer than the roll's wait
 C.FlushHeldMessages()
-check(addon[#addon].text == "A|65A1B2C30070|N|" and #rolls == nr + 1, "once it goes out, the roll follows it")
+-- The answer is sent now (SendAddonMessageNow): it goes ahead of the held sync (#478), then the sync.
+check(#addon == na + 2 and addon[na + 1].text == "A|65A1B2C30070|N|" and addon[na + 2].text == "some sync"
+  and #rolls == nr + 1, "once it goes out (ahead of the held sync line), the roll follows it")
 rolled("Chehul", 42)
 check(TC:Get("65A1B2C30070").answers["Chehul-TolBarad"].roll == 42, "and my own roll still binds: the wait starts when the answer went out")
 NOW = NOW - 30

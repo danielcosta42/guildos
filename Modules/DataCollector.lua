@@ -3,6 +3,9 @@
 -- Collects gear, professions, and stats from the local player
 -- and stores data received from other guild members
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
+local C_Timer = GuildOS.Timer or C_Timer   -- timed by /gos debug spikes (Core/Core.lua)
+local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local DataCollector = {}
 GuildOS.DataCollector = DataCollector
 
@@ -10,6 +13,9 @@ function DataCollector:Initialize()
     GuildOS:RekeyMembersToThisRealm()   -- Forever: one key per member (issue #95)
     -- and in every table synced from another client (#97); bad stored data must not stop start-up
     GuildOS:SafeCall(GuildOS.LocalizeStoredMemberTables, GuildOS)
+    -- Every member row's gear kept compact (db.schema.gear, memoria.md); idempotent, so also what an older
+    -- version wrote since the last load.
+    GuildOS:SafeCall(GuildOS.Gear.MigrateDB, GuildOS.db)
     -- Register inventory change events
     local frame = CreateFrame("Frame")
     GuildOS.Compat.RegisterEvent(frame, "PLAYER_EQUIPMENT_CHANGED")
@@ -31,7 +37,8 @@ function DataCollector:Initialize()
     frame:SetScript("OnEvent", function(_, event)
         if event == "PLAYER_EQUIPMENT_CHANGED" or event == "TRANSMOGRIFY_SUCCESS"
             or event == "TRANSMOG_DISPLAYED_OUTFIT_CHANGED" or event == "VIEWED_TRANSMOG_OUTFIT_SLOT_SAVE_SUCCESS" then
-            C_Timer.After(0.5, function()
+            -- A swap fires once per slot: one collection and one broadcast for the burst (audit D10).
+            DataCollector:Soon("gear", function()
                 DataCollector:CollectMyData()
                 -- Broadcast updated gear to guild after a short delay
                 C_Timer.After(2, function()
@@ -41,7 +48,7 @@ function DataCollector:Initialize()
                 end)
             end)
         elseif event == "SKILL_LINES_CHANGED" or event == "CHAT_MSG_SKILL" then
-            C_Timer.After(1, function() DataCollector:CollectProfessions() end)
+            DataCollector:Soon("skills", function() DataCollector:CollectProfessions() end)
         elseif event == "GET_ITEM_INFO_RECEIVED" or event == "PLAYER_TALENT_UPDATE"
             or event == "CHARACTER_POINTS_CHANGED" then
             -- Only react while a prior snapshot was known-incomplete (these events,
@@ -67,10 +74,36 @@ function DataCollector:Initialize()
     end)
 end
 
+-- Run `fn` once, COALESCE seconds after the last of a burst of calls under `name` (audit D10).
+DataCollector.COALESCE = 1   -- seconds a burst of equipment or skill events is gathered into one collection
+DataCollector._soon = {}
+function DataCollector:Soon(name, fn)
+    local pending = self._soon[name]
+    self._soon[name] = { fn = fn, at = GetTime() + self.COALESCE }
+    if pending then return end
+    local function fire()
+        local p = self._soon[name]
+        if not p then return end
+        local wait = p.at - GetTime()
+        if wait > 0 then return C_Timer.After(wait, fire) end
+        self._soon[name] = nil
+        p.fn()
+    end
+    C_Timer.After(self.COALESCE, fire)
+end
+
+-- Whether my data was collected within FRESH seconds: the login's broadcast follows the login's collection
+-- instead of collecting again (audit D9).
+DataCollector.FRESH = 10
+function DataCollector:Fresh()
+    return self.collectedAt ~= nil and GetTime() - self.collectedAt < self.FRESH
+end
+
 ----------------------------------------------------------------------
 -- Collect all local player data
 ----------------------------------------------------------------------
 function DataCollector:CollectMyData()
+    self.collectedAt = GetTime and GetTime() or nil   -- the harnesses' clients may have no clock
     local name = GuildOS.Compat.PlayerName()
     local realm = GetRealmName()
     local key = GuildOS:GetPlayerKey(name, realm)
@@ -97,11 +130,13 @@ function DataCollector:CollectMyData()
     data.raceToken = raceToken
     data.sex = sex
     data.lastUpdate = time()
+    data.addonVersion = GuildOS.VERSION   -- the own row reads it too, as the roster's version column does
 
-    -- Collect gear
+    -- Collect gear: kept compact (row.gc, one string per slot; GuildOS:MemberGear reads it, memoria.md)
     local gear, gearIncomplete = self:CollectGear()
-    data.gear = gear
-    data.avgIlvl = GuildOS.Compat.AverageItemLevel() or self:CalculateAvgIlvl(data.gear)
+    data.gc = GuildOS.Gear.PackSet(gear)
+    data.gear = nil
+    data.avgIlvl = GuildOS.Compat.AverageItemLevel() or self:CalculateAvgIlvl(gear)
 
     -- Collect professions
     data.professions = self:CollectProfessions()
@@ -128,12 +163,23 @@ function DataCollector:CollectMyData()
         elseif why == "no-api" then
             data.spec = nil   -- no talent API on this client: absent, and nothing to wait for
             absent.spec = true
+        elseif why == "no-points" then
+            data.spec = nil      -- read, and no point spent: no tree to keep from before (issue #651)
         elseif why == nil then
             specMissing = true   -- the tabs have not loaded yet: the talent events re-collect
         end
+        -- A record kept from before that counted no point (an older reading) names the first tree,
+        -- Elemental for a shaman, and is never right (issue #651).
+        if GuildOS.SpecChecker.IsEmptyReading(data.spec) then data.spec = nil end
         -- WoW: Forever's reasons (no-config, no-points, no-trees) are waited on by nobody:
         -- the periodic collect reads the tree once there is one, and holding the snapshot
         -- open for them blocked the gear's corrective broadcast below level 10 (issue #41).
+    end
+    -- WoW: Forever's talents, by talent id (issue #399). What cannot be read yet keeps what was
+    -- read before, never blanked; other clients never set it.
+    if GuildOS.SpecChecker and GuildOS.SpecChecker.CollectOwnTalents then
+        local talents = GuildOS.SpecChecker:CollectOwnTalents()
+        if talents then data.talents = talents end
     end
     -- Named in the broadcast, so the other officers drop what they still hold for these fields (issue #10).
     data.absent = next(absent) and absent or nil
@@ -326,7 +372,7 @@ function DataCollector:CollectGear()
 
             -- Parse enchant and gems from the item link
             -- TBC format: item:itemId:enchantId:gem1:gem2:gem3:gem4:suffixId:uniqueId:...
-            local enchantId, gems = self:ParseItemLink(itemLink)
+            local enchantId, gems, suffix = self:ParseItemLink(itemLink)
 
             gear[slotId] = {
                 link = itemLink,
@@ -336,6 +382,7 @@ function DataCollector:CollectGear()
                 ilvl = itemLevel or 0,
                 enchantId = enchantId,
                 gems = gems,
+                suffix = suffix,   -- the random suffix ("of the Eagle"), issue #399; nil without one
                 transmog = GuildOS.Compat.Transmog(slotId),   -- source id, or true when hidden (issue #201)
             }
         else
@@ -347,10 +394,13 @@ function DataCollector:CollectGear()
 end
 
 ----------------------------------------------------------------------
--- Parse enchant and gem IDs from an item link
+-- Parse enchant, gem and random suffix IDs from an item link
+-- Returns enchantId (nil without one), the gems, and the random suffix id: the field after the four gems,
+-- what makes an "of the Eagle" item what it is (issue #399). Nil when the link has none (0 or
+-- empty). Kept with its sign: the game writes some suffixes as negative ids.
 ----------------------------------------------------------------------
 function DataCollector:ParseItemLink(link)
-    if not link then return nil, {} end
+    if not link then return nil, {}, nil end
 
     -- item:itemId:enchantId:gem1:gem2:gem3:gem4:suffixId:uniqueId:...
     local parts = { strsplit(":", link:match("item:([%d:-]+)") or "") }
@@ -365,7 +415,10 @@ function DataCollector:ParseItemLink(link)
         end
     end
 
-    return enchantId > 0 and enchantId or nil, gems
+    local suffix = tonumber(parts[7])
+    if suffix and (suffix == 0 or suffix ~= math.floor(suffix)) then suffix = nil end
+
+    return enchantId > 0 and enchantId or nil, gems, suffix
 end
 
 ----------------------------------------------------------------------
@@ -617,14 +670,18 @@ end
 ----------------------------------------------------------------------
 -- Store data received from another player
 ----------------------------------------------------------------------
+-- Returns true once stored, else false and why ("rejected", "stale"): CommSystem counts both
+-- (issue #312).
+DataCollector.BROADCAST_REDRAW = 2   -- seconds between two roster redraws for guildmates' data
+local function refreshRosterUI() GuildOS:RefreshRosterUI() end
 function DataCollector:StoreReceivedData(playerKey, data)
-    if not data or type(data) ~= "table" then return end
-    if not data.name or not data.class then return end
+    if not data or type(data) ~= "table" then return false, "rejected" end
+    if not data.name or not data.class then return false, "rejected" end
 
     -- Timestamp check: skip if incoming data is older than what we have
     local existing = GuildOS.db.members[playerKey] or {}
     if existing.lastUpdate and data.lastUpdate and data.lastUpdate < existing.lastUpdate then
-        return
+        return false, "stale"
     end
 
     -- Snapshot prior state for milestone detection BEFORE the merge mutates
@@ -635,17 +692,33 @@ function DataCollector:StoreReceivedData(playerKey, data)
     local prevAttune = 0
     if existing.attunements then
         for _, a in ipairs(existing.attunements) do
-            if a.complete then prevAttune = prevAttune + 1 end
+            if a.complete and not a.isKey then prevAttune = prevAttune + 1 end   -- as Milestones counts
         end
     end
 
-    -- Merge with existing data (skip recipes, handled separately)
+    -- Merge with existing data (skip recipes and their hashes, handled separately)
     for k, v in pairs(data) do
-        if k ~= "recipes" then
+        if k == "stats" and type(v) == "table" and type(existing.stats) == "table" then
+            -- Stats the sender's client could not read this time (secret while WoW: Forever restricts them) keep
+            -- the last values heard, instead of wiping them (#449).
+            local merged = {}
+            for sk, sv in pairs(existing.stats) do merged[sk] = sv end
+            for sk, sv in pairs(v) do merged[sk] = sv end
+            existing.stats = merged
+        elseif k == "gear" then
+            -- Kept compact (memoria.md): the old shape any version sends becomes row.gc.
+            if type(v) == "table" then
+                existing.gc = GuildOS.Gear.PackSet(v)
+                existing.gear = nil
+            end
+        elseif k ~= "recipes" and k ~= "rh" and k ~= "gc" then
             existing[k] = v
         end
     end
     -- A field the sender's client cannot collect at all is dropped, not kept stale (issue #10).
+    -- A spec that counted no point, sent now or kept from before, names no tree (issue #651): dropped,
+    -- so an older client's empty reading never seats an Enhancement shaman as Elemental.
+    if GuildOS.SpecChecker and GuildOS.SpecChecker.IsEmptyReading(existing.spec) then existing.spec = nil end
     if type(data.absent) == "table" then
         if data.absent.spec then existing.spec = nil end
         if data.absent.professions then existing.professions = nil end
@@ -660,25 +733,16 @@ function DataCollector:StoreReceivedData(playerKey, data)
         GuildOS.Milestones:Check(playerKey, existing, prevLevel, prevAttune, hadPrior)
     end
 
-    -- Store recipes if included in broadcast
-    if data.recipes then
-        if not GuildOS.db.recipes then GuildOS.db.recipes = {} end
-        if not GuildOS.db.recipes[playerKey] then GuildOS.db.recipes[playerKey] = {} end
+    -- Store recipes if included in broadcast (a client before audit D3; none with Crafts off, B25)
+    -- In the old shape, converted into the compact store (RecipeTracker:Put keeps the spell IDs it had).
+    if type(data.recipes) == "table" and GuildOS.RecipeTracker then
         local DC = GuildOS.DataCollector
+        local own = GuildOS.RecipeTracker:OwnKeys()[playerKey]
         for profName, recipes in pairs(data.recipes) do
-            local canonical = DC and DC.GetCanonicalProfName and DC:GetCanonicalProfName(profName) or profName
-            -- Remove old localized keys that map to the same canonical profession
-            for oldKey, _ in pairs(GuildOS.db.recipes[playerKey]) do
-                if oldKey ~= canonical and DC and DC.GetCanonicalProfName and DC:GetCanonicalProfName(oldKey) == canonical then
-                    GuildOS.db.recipes[playerKey][oldKey] = nil
-                end
+            if type(profName) == "string" and type(recipes) == "table" then
+                local canonical = DC and DC.GetCanonicalProfName and DC:GetCanonicalProfName(profName) or profName
+                GuildOS.RecipeTracker:Put(playerKey, canonical, recipes, own)
             end
-            -- Preserve spellIds: merge from existing data into incoming
-            -- (same player = same locale, names match)
-            if GuildOS.RecipeTracker then
-                GuildOS.RecipeTracker:MergeSpellIds(GuildOS.db.recipes[playerKey][canonical], recipes)
-            end
-            GuildOS.db.recipes[playerKey][canonical] = recipes
         end
     end
 
@@ -691,8 +755,14 @@ function DataCollector:StoreReceivedData(playerKey, data)
     -- GuildOS.RosterFrame:RefreshRoster() call) because the Roster tab builds
     -- lazily now — RefreshRoster does not exist until that tab has been
     -- activated at least once, and RefreshRosterUI nil-guards for that and
-    -- also covers the floating roster window.
-    GuildOS:RefreshRosterUI()
+    -- also covers the floating roster window. At most once every BROADCAST_REDRAW seconds (issue #501): with the
+    -- roster window open every member's broadcast, 49 a minute, redrew the whole list.
+    if GuildOS.Coalesce and GetTime then
+        GuildOS:Coalesce("broadcastRoster", DataCollector.BROADCAST_REDRAW, refreshRosterUI)
+    else
+        refreshRosterUI()   -- a host without a clock (a test's light stub)
+    end
+    return true
 end
 
 ----------------------------------------------------------------------
@@ -724,19 +794,23 @@ function DataCollector:GetBroadcastData()
         addonVersion = GuildOS.VERSION,
     }
 
-    -- Serialize gear with just essential info
-    if myData.gear then
+    -- Serialize gear with just essential info, in the old shape every version reads (memoria.md)
+    local myGear = GuildOS:MemberGear(myData)
+    if myGear then
         clean.gear = {}
-        for slotId, item in pairs(myData.gear) do
-            local gearEntry = {
+        for _, slotId in ipairs(GuildOS.Gear.Slots(myGear)) do
+            local item = myGear[slotId]
+            if type(item) ~= "table" then item = nil end
+            local gearEntry = item and {
                 id = item.id,
                 name = item.name,
                 quality = item.quality,
                 ilvl = item.ilvl,
                 enchantId = item.enchantId,
+                suffix = item.suffix,   -- issue #399; absent without one
                 transmog = item.transmog,   -- issue #201; absent from an older client
             }
-            if item.gems and #item.gems > 0 then
+            if item and item.gems and #item.gems > 0 then
                 gearEntry.gems = {}
                 for _, gem in ipairs(item.gems) do
                     tinsert(gearEntry.gems, { id = gem.id })
@@ -754,6 +828,12 @@ function DataCollector:GetBroadcastData()
     -- Include talent spec
     if myData.spec then
         clean.spec = myData.spec
+    end
+
+    -- WoW: Forever's talents by talent id (issue #399). StoreReceivedData merges them like any
+    -- field; absent until my client has read a tree.
+    if type(myData.talents) == "table" then
+        clean.talents = myData.talents
     end
 
     -- Include self-declared roles (the player's own preference; the Raider
@@ -782,11 +862,10 @@ function DataCollector:GetBroadcastData()
         clean.resistances = myData.resistances
     end
 
-    -- Include recipes (keyed by profession). On WoW: Forever ProfSync carries them, by hash,
-    -- instead of every broadcast (issue #31).
-    local myKey = GuildOS:GetPlayerKey(myData.name, myData.realm or GetRealmName())
-    if not GuildOS.Professions and GuildOS.db.recipes and GuildOS.db.recipes[myKey] then
-        clean.recipes = GuildOS.db.recipes[myKey]
+    -- The recipes' hashes, one per profession, never the lists (audit D3): a guildmate whose copy differs
+    -- asks for that list (RecipeTracker). On WoW: Forever and retail ProfSync carries them (issue #31).
+    if not GuildOS.Professions and GuildOS.RecipeTracker then
+        clean.rh = GuildOS.RecipeTracker:OwnHashes()
     end
 
     return clean

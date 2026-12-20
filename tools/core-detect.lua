@@ -124,6 +124,18 @@ for _, game in ipairs({ "forever", "anniversary" }) do
     G("the start line comes first, then which core"))
   RT:TakeSnapshot("roster_change")
   check(lines("Raid core:") == 1, G("the same answer is not said again at every snapshot"))
+  -- Who leads the raid is kept with the session: that client pays what the raid's end gives (Points).
+  check(RT.currentRaid.leader == nil, G("a client that names no leader keeps none"))
+  UnitIsGroupLeader = function(unit) return unit == "raid2" end
+  RT:TakeSnapshot("roster_change")
+  check(RT.currentRaid.leader == GuildOS:GetPlayerKey("Fay"), G("the session keeps who leads the raid: " .. tostring(RT.currentRaid.leader)))
+  UnitIsGroupLeader = function() return false end
+  RT:TakeSnapshot("roster_change")
+  check(RT.currentRaid.leader == GuildOS:GetPlayerKey("Fay"), G("and the last leader seen stays when the raid has none left"))
+  UnitIsGroupLeader = function(unit) return unit == "player" end
+  RT:TakeSnapshot("roster_change")
+  check(RT.currentRaid.leader == GuildOS:GetPlayerKey(GuildOS.Compat.PlayerName()), G("me, when I lead"))
+  UnitIsGroupLeader = nil
 
   -- ── Before the first pull the raid follows who showed up; the pull settles it ──
   RT, CM = load(game)
@@ -258,13 +270,15 @@ for _, game in ipairs({ "forever", "anniversary" }) do
   check(RT.currentRaid.groupTag == "Alpha", G("an alt in the raid counts as their main, for their main's core alone"))
 
   -- ── A realm is someone's, or not, as the game says ─────────────────────
+  -- On WoW: Forever there are no realms: a unit's second name is its surname, joined to the first as
+  -- the roster writes it (issue #26, Compat.UnitWholeName).
   RT, CM = load(game)
-  roster(CM, "Alpha", { "Ann", "Bob" })
+  roster(CM, "Alpha", game == "forever" and { "Ann Lima", "Bob Reis" } or { "Ann", "Bob" })
   RT:SetGroupTag("Zulu")
-  group({ { "Ann", "Elsewhere" }, { "Bob", "Elsewhere" } })
+  group(game == "forever" and { { "Ann", "Lima" }, { "Bob", "Reis" } } or { { "Ann", "Elsewhere" }, { "Bob", "Elsewhere" } })
   RT:StartSession(409)
   if game == "forever" then
-    check(RT.currentRaid.groupTag == "Alpha", G("a realm the client reports is no one's, as every Forever key"))
+    check(RT.currentRaid.groupTag == "Alpha", G("a surname the client gives apart is the roster's whole name"))
   else
     check(RT.currentRaid.groupTag == "Zulu", G("namesakes from another realm are not the roster's"))
   end
@@ -540,6 +554,7 @@ end
 
 -- ── The loot rules really are re-read ───────────────────────────────────
 local RT, CM = load("forever")
+dofile(ADDON .. "/Modules/LootRule.lua")
 dofile(ADDON .. "/Modules/LootMaster.lua")
 local LM = GuildOS.LootMaster
 CM:Create("Alpha"); CM:Create("Bravo")
@@ -551,10 +566,12 @@ end
 cfg("Alpha", { roll = 15, auto = true, wish = true, de = "Ann", thr = 4 })
 cfg("Bravo", { roll = 45, auto = false, wish = false, de = "Bob", thr = 2 })
 RT:SetGroupTag("Alpha")
-check(LM.ROLL_DURATION == 15 and LM.AUTO_ANNOUNCE == true and LM.WISHLIST_ONLY_MODE == true and LM.disenchanter == "Ann"
+check(LM.ROLL_DURATION == 15 and LM:GetCfg().autoAnnounce == true and LM.WISHLIST_ONLY_MODE == true and LM.disenchanter == "Ann"
   and LM.LOOT_THRESHOLD == 4, "loot: switching the active core loads all of its cached rules")
 RT:SetGroupTag("Bravo")
-check(LM.ROLL_DURATION == 45 and LM.AUTO_ANNOUNCE == false and LM.WISHLIST_ONLY_MODE == false and LM.disenchanter == "Bob"
+check(LM.ROLL_DURATION == 45 and LM:GetCfg().autoAnnounce == false and LM.WISHLIST_ONLY_MODE == false and LM.disenchanter == "Bob"
   and LM.LOOT_THRESHOLD == 2, "loot: and switching back loads the other's")
 
+-- Audit R16: the auto-announce switch is read where it acts (GetCfg), never through a dead cache.
+check(LM.AUTO_ANNOUNCE == nil, "loot: no AUTO_ANNOUNCE cache is kept")
 print(("core-detect: %d checks passed"):format(checks))

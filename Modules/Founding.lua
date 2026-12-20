@@ -12,6 +12,7 @@
 --
 -- WoW: Forever only.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 if GuildOS.Client.isAnniversary or GuildOS.Client.isRetail then return end
 
 local Founding = {}
@@ -33,8 +34,7 @@ local function dayOf(t) return t - t % DAY end
 local function myKey() return GuildOS:GetPlayerKey(Compat.PlayerName()) end
 
 local function senderKey(sender)
-    local short = sender:match("^([^-]+)") or sender
-    return GuildOS:GetPlayerKey(short, sender:match("-(.+)$"))
+    return GuildOS:SenderKey(sender)   -- Forever's "Ana-Costa" is the roster's "Ana Costa", never "Ana" (#482)
 end
 
 local function isInt(v) return type(v) == "number" and v == math.floor(v) end
@@ -45,11 +45,11 @@ local function onGuild() return GuildOS:IsOnGuildDB() end
 
 -- Whether a key is the GM's on the guild roster this client holds.
 local function isGMKey(key)
-    local n = GetNumGuildMembers() or 0
+    local n = GuildOS.RosterCount() or 0
     for i = 1, n do
-        local name, _, rankIndex = GetGuildRosterInfo(i)
+        local name, _, rankIndex = GuildOS.RosterInfo(i)
         if name and rankIndex == 0 then
-            return GuildOS:GetPlayerKey(name:match("^([^-]+)") or name, name:match("-(.+)$")) == key
+            return GuildOS:KeyOfRosterName(name) == key
         end
     end
     return false
@@ -266,11 +266,11 @@ function Founding:_Founders()
     local f = self:Get()
     if not f then return {} end
     local out, last = {}, Founding.WindowEnd(f.foundedAt)
-    local n = GetNumGuildMembers() or 0
+    local n = GuildOS.RosterCount() or 0
     for i = 1, n do
-        local name, _, rankIndex = GetGuildRosterInfo(i)
+        local name, _, rankIndex = GuildOS.RosterInfo(i)
         if name then
-            local key = GuildOS:GetPlayerKey(name:match("^([^-]+)") or name, name:match("-(.+)$"))
+            local key = GuildOS:KeyOfRosterName(name)
             -- The member's own claim and this client's first sighting both only bound the join from
             -- above (each is "known since"): the earlier is the better guess.
             -- Switched on with no /reload, Initialize has not made this table yet.
@@ -280,6 +280,13 @@ function Founding:_Founders()
             if seen and (not joinedAt or seen < joinedAt) then joinedAt, src = seen, "firstSeen" end
             local manual = f.manual and f.manual[key]
             local left = GuildOS.db.foundingLeft and GuildOS.db.foundingLeft[key]
+            -- The GM founded the guild: they joined on the founding day, not when a client first saw them, which
+            -- put them after members who joined later (Discord, thanks chioku_k). Nobody joined before it either.
+            -- The founding GM is who declared the founding (f.declaredBy), not whoever leads the guild now: a guild
+            -- that changed hands has a GM who may have joined long after.
+            local founderGM = f.declaredBy and key == f.declaredBy
+            if founderGM and (not joinedAt or f.foundedAt < joinedAt) then joinedAt, src = f.foundedAt, "founded" end
+            if joinedAt and joinedAt < f.foundedAt then joinedAt = f.foundedAt end
             if rankIndex == 0 or manual or (not left and joinedAt and joinedAt <= last) then
                 out[key] = { joinedAt = joinedAt or f.foundedAt, src = src or "firstSeen" }
             end
@@ -345,9 +352,9 @@ function Founding:Later(now)
 end
 
 ----------------------------------------------------------------------
--- The badge (issue #209): a scroll by a founding member's name, in the roster and their card.
+-- The badge (issue #209): the founder's banner mark by a founding member's name, in the roster and their card
+-- (#449: UI.RosterMarks' "founder", Media/Salao/mark-banner.tga, with the Members list's tooltip).
 ----------------------------------------------------------------------
-Founding.BADGE = "|TInterface\\Icons\\INV_Scroll_03:12|t"
 
 -- Days since 1970-01-01 of a UTC calendar date (H. Hinnant's days_from_civil), so an anniversary
 -- needs no time zone: the client's own clock zone is not the guild's.

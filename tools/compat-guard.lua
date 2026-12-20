@@ -3,13 +3,12 @@
 -- Scans every Lua file the TOC loads (outside Libs) and exits 1, naming each file:line, when one
 -- of them reaches a listed API by name (it reads names, not expressions). Comments and string literals are blanked first, so a
 -- name in a comment or an error message is not a call. Exempt: Core/Compat.lua (where the calls
--- belong), Core/Probe.lua (it records which of these APIs exist) and Modules/ChehulNet.lua (shared
--- verbatim with other addons; it cannot call into GuildOS). A file the TOC lists that is not on disk
--- is a hit too.
+-- belong) and Core/Probe.lua (it records which of these APIs exist). A file the TOC lists that is not
+-- on disk is a hit too.
 --
 --   lua5.1 tools/compat-guard.lua            (from the repository root; CI runs it in the lint job)
 local ROOT = ROOT or "."
-local EXEMPT = { ["Core/Compat.lua"] = true, ["Core/Probe.lua"] = true, ["Modules/ChehulNet.lua"] = true }
+local EXEMPT = { ["Core/Compat.lua"] = true, ["Core/Probe.lua"] = true }
 
 -- Old globals: flagged wherever the bare name appears (a call, an existence check, `"x" .. Name(...)`,
 -- `_G.Name`), unless it is a field or method of something else (`Compat.GetItemInfo`, `tip:GetSpellInfo`).
@@ -19,18 +18,46 @@ local GLOBALS = {
   -- WoW: Forever professions (issue #31).
   "GetProfessions", "GetProfessionInfo",
   "GetContainerNumSlots", "GetContainerItemLink", "GetContainerItemInfo", "UseContainerItem",
+  -- Moved to C_Container as well (craft orders, issue #389).
+  "PickupContainerItem", "SplitContainerItem",
   "GuildRoster", "RegisterAddonMessagePrefix", "SendAddonMessage", "SendAddonMessageLogged",
   -- Moved to C_PartyInfo / C_Item, and the globals gone on WoW: Forever (issue #43).
   "InviteUnit", "InviteByName", "GetItemQualityColor", "GetItemCount",
+  -- Moved to C_PartyInfo as well (issue #378).
+  "ConvertToRaid",
+  -- Raid groups: moving and swapping go through Compat, which knows what a client lacks (issue #400).
+  "SetRaidSubgroup", "SwapRaidSubgroup",
   -- Forbidden to addons on WoW: Forever 1.60.1.70790: Compat.GuildInvite (issue #256).
   "GuildInvite",
+  -- A rank's rights to change ranks and remove (issue #420): Compat nil-guards them.
+  "CanGuildPromote", "CanGuildDemote", "CanGuildRemove",
   -- What a tooltip is showing: the Classic readers, and the data type the retail client
   -- registers by (issue #19). Reading one behind Compat's back is a feature that goes quiet
   -- on the other client, which is the failure this guard exists to make loud.
   "GetItem", "GetSpell", "GetUnit", "TooltipDataType",
+  -- The guild bank (issue #380): its switch differs by client and its calls may be missing.
+  "GetNumGuildBankTabs", "GetGuildBankTabInfo", "GetGuildBankItemInfo", "GetGuildBankItemLink",
+  "QueryGuildBankTab", "QueryGuildBankLog", "GetGuildBankTransaction", "GetGuildBankMoneyTransaction",
+  "PickupGuildBankItem", "SplitGuildBankItem", "SetCurrentGuildBankTab", "GetCurrentGuildBankTab",
+  "AutoStoreGuildBankItem", "DepositGuildBankMoney",
+  -- The officer action queue's binding and the crest's tabard (#449): refused in combat, missing on some clients.
+  "SetBindingClick", "SetLargeGuildTabardTextures", "SetSmallGuildTabardTextures",
+  -- Whether another addon is loaded (#449, OpenMap): C_AddOns or the old global, by client.
+  "IsAddOnLoaded",
+  -- The guild's event log: Compat probes it and answers nil where a client has none.
+  "QueryGuildEventLog", "GetNumGuildEvents", "GetGuildEventInfo",
+  -- The addon's memory (/gos debug mem, memory audit): C_AddOns or the old globals, by client.
+  "UpdateAddOnMemoryUsage", "GetAddOnMemoryUsage",
+  -- The quest log (#450): C_QuestLog or the Classic-era globals, secret values guarded, by client.
+  "GetNumQuestLogEntries", "GetQuestLogTitle", "GetQuestTagInfo", "GetQuestLogIndexByID",
+  -- The game's AddOns options (GuildOS Lite's settings, issue #480): Settings on retail and the newer Classic
+  -- clients, InterfaceOptions on the older ones.
+  "InterfaceOptions_AddCategory", "InterfaceOptionsFrame_OpenToCategory", "RegisterCanvasLayoutCategory",
+  "RegisterAddOnCategory", "OpenToCategory",
 }
 -- Names only these APIs have: as a field or method of anything but Compat they are flagged too.
-local API_ONLY = { GuildRoster = true, RegisterAddonMessagePrefix = true, SendAddonMessage = true,
+local API_ONLY = { RegisterCanvasLayoutCategory = true, RegisterAddOnCategory = true, OpenToCategory = true,
+                   GuildRoster = true, RegisterAddonMessagePrefix = true, SendAddonMessage = true,
                    SendAddonMessageLogged = true,
                    GetItem = true, GetSpell = true, GetUnit = true, TooltipDataType = true }
 -- What a local named Compat may be.
@@ -39,7 +66,17 @@ local COMPAT_SOURCES = { ["GuildOS.Compat"] = true, ["GuildOS.Compat"] = true, [
 local NAMESPACES = { "C_Item", "C_Spell", "C_UnitAuras", "C_Container", "C_TradeSkillUI", "C_Club", "ChatThrottleLib",
                      "TooltipUtil", "TooltipDataProcessor", "C_ClassTalents", "C_Traits",
                      -- Retail's Mythic+ and Great Vault (issue #187).
-                     "C_MythicPlus", "C_ChallengeMode", "C_WeeklyRewards" }
+                     "C_MythicPlus", "C_ChallengeMode", "C_WeeklyRewards", "C_Calendar",
+                     -- The game's addon CPU meter, retail 11.0.2 on (issue #324).
+                     "C_AddOnProfiler",
+                     -- Whether the server opens a guild bank (issue #380).
+                     "C_GuildBank",
+                     -- The guild map's reads (#449): secret and missing answers are Compat's to handle.
+                     "C_Map",
+                     -- Another addon's state (#449): C_AddOns or the old global, by client.
+                     "C_AddOns",
+                     -- The quest log (#450).
+                     "C_QuestLog" }
 
 -- Blank comments and strings, keeping every newline so line numbers stay true.
 local function blank(src)
@@ -155,10 +192,14 @@ end
 function M.files(root, read)
   read = read or readFile
   local toc = assert(read(root .. "/GuildOS.toc"), "no GuildOS.toc under " .. root)
-  local list = {}
+  -- GuildOS Lite's TOC too (issue #480), where there is one: its own files (Lite/) are scanned like any other.
+  local lite = read(root .. "/GuildOSLite.toc")
+  if lite then toc = toc .. "\n" .. lite end
+  local list, seen = {}, {}
   for line in toc:gmatch("[^\r\n]+") do
     local rel = line:match("^%s*([^#]%S*%.lua)%s*$")
-    if rel and not rel:find("^Libs") then list[#list + 1] = (rel:gsub("\\", "/")) end
+    rel = rel and (rel:gsub("\\", "/"))
+    if rel and not rel:find("^Libs") and not seen[rel] then seen[rel] = true; list[#list + 1] = rel end
   end
   return list
 end

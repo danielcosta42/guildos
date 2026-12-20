@@ -148,7 +148,7 @@ check(B:RemoveKey(rows["Bob-Gallywix"]) and store["bob-gallywix"].removed and no
   "the x on Bob-Gallywix's row lifts his ban")
 B:Add("Bob-Gallywix", "again")
 local manage = assert(io.open(ADDON .. "/UI/ManagementPanel.lua", "rb")):read("*a")
-check(manage:find("GuildOS.BanList:RemoveKey(key)", 1, true) and not manage:find("BanList:Remove(nm)", 1, true),
+check(manage:find("GuildOS.BanList:ConfirmRemoveKey(key, who)", 1, true) and not manage:find("BanList:Remove(nm)", 1, true),
   "the ban list's x lifts by the row's key")
 
 -- The game's own names: a whisper, a join and a unit's tooltip.
@@ -208,13 +208,23 @@ check(not S:_CandidateOK({ name = "Zed", full = "Zed-Gallywix" }, {}, banned)
 B:RemoveKey("zed-gallywix")
 B:Add("Zed", "this realm's")
 local WHO = { { fullName = "Zed", level = 80, filename = "MAGE" }, { fullName = "Zed-Gallywix", level = 80, filename = "MAGE" } }
-C_FriendList = { GetNumWhoResults = function() return #WHO end, GetWhoInfo = function(i) return WHO[i] end }
-GuildOS.db.recruitScanner = { template = "hi [player]", batchMax = 10, cooldownSec = 1800, inbox = {} }
+C_FriendList = { GetNumWhoResults = function() return #WHO end, GetWhoInfo = function(i) return WHO[i] end,
+                 SendWho = function() end, SetWhoToUi = function() end }
+GuildOS.db.recruitScanner = { template = "hi [player]", batchMax = 10, cooldownSec = 1800, inbox = {}, classes = {} }
 S._contactCd = {}
-S:_OnWhoResult()
+check(S:Scan() == true, "the scan's click sends its first slice")
+handlers[#handlers](nil, "WHO_LIST_UPDATE")   -- the sweep's /who frame: its answer
 local res = S:GetResults()
 check(#res == 1 and res[1].name == "Zed" and S:Addr(res[1]) == "Zed-Gallywix",
   "the scan keeps Zed-Gallywix, under his whole name, and leaves this realm's banned Zed out")
+-- The sweep (#467): one realm's Zed in two slices is one candidate, and the two namesakes stay two.
+do
+  local into, index = {}, {}
+  S:_Merge(into, index, { { name = "Zed", full = "Zed-Gallywix", level = 80 }, { name = "Zed", full = "Zed-Kazzak", level = 80 } }, {}, banned)
+  S:_Merge(into, index, { { name = "Zed", full = "Zed-Gallywix", level = 80 }, { name = "Zed", full = "Zed", level = 80 }, { name = "Zed", full = "Zed-Azralon", level = 80 } }, {}, banned)
+  check(#into == 2 and into[1].full == "Zed-Gallywix" and into[2].full == "Zed-Kazzak",
+    "the sweep merges by the whole name: Zed-Gallywix once, Zed-Kazzak too, this realm's banned Zed never")
+end
 local whispered = {}
 SendChatMessage = function(msg, kind, _, target) whispered[#whispered + 1] = { msg = msg, kind = kind, target = target } end
 S:WhisperSelected({ S:Addr(res[1]) })
@@ -285,8 +295,16 @@ local RT = GuildOS.RaidTracker
 check(not RT:IsGuildRaid({ players = { ["Bob-TolBarad"] = {}, ["Zed-TolBarad"] = {}, ["Ana-Azralon"] = {} } }),
   "a raid of two strangers and one guildmate is not a guild raid, whatever their names share")
 check(RT:IsGuildRaid({ players = { ["Bob-Gallywix"] = {}, ["Zed-TolBarad"] = {} } }), "half of the guild is")
+-- Audit R2: a pug with a saved record (an inspect, a broadcast) is still not the guild's.
+GuildOS.db.members = GuildOS.db.members or {}
+GuildOS.db.members["Zed-TolBarad"], GuildOS.db.members["Yan-TolBarad"] = { name = "Zed" }, { name = "Yan" }
+check(not RT:IsGuildRaid({ players = { ["Bob-Gallywix"] = {}, ["Zed-TolBarad"] = {}, ["Yan-TolBarad"] = {} } }),
+  "a pug's saved record does not make them the guild's: the roster decides")
+GuildOS.db.members["Zed-TolBarad"], GuildOS.db.members["Yan-TolBarad"] = nil, nil
 local src = assert(io.open(ADDON .. "/UI/RosterFrame.lua", "rb")):read("*a")
-check(src:find("GM:GetRankIndex(data.fullName or data.name)", 1, true), "the roster's rank menu asks with the whole name")
+check(src:find("GuildManager:Promote(data.fullName or data.name, data.key)", 1, true)
+  and src:find("GuildManager:ConfirmKick(data.fullName or data.name, data.key)", 1, true),
+  "the roster's rank menu acts on the whole name and key (the Set Rank submenu went with audit M11)")
 
 -- ── 4. Forever keeps the name alone ───────────────────────────────────
 B = load(false)

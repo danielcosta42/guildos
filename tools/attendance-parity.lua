@@ -65,6 +65,10 @@ function LibStub() return nil end
 
 dofile(ADDON .. "/Modules/RaidTracker.lua")
 local RT = GuildOS.RaidTracker
+-- The fixtures' nights hold a handful of raiders each: the busiest-snapshot floor of a progression
+-- night (RaidTracker:IsProgressionNight) is left out here, so these answers stay the lockout and
+-- penalty rules the site checks. The floor has its own harness (raid-small-visit.lua).
+RT.PROGRESSION_MIN_PEOPLE = 1
 
 -- Two cores with different weights, because the whole reason the rules travel is
 -- that an officer can change them and the website cannot assume 10/10/10.
@@ -204,8 +208,9 @@ for _, n in ipairs({ { R, "Quarta" }, { R + 5 * DAY + HOUR, "Segunda" }, { R + 5
 end
 
 -- WoW: Forever: the same nights in raids nobody listed, told apart by the size the game gave.
--- Gruul's place is a 20, Magtheridon's a 40 and Karazhan's a 10, so the size decides exactly as
--- TBC's ids did; and one more 20, recorded with no size, counts for nothing (issue #90).
+-- Gruul's place is a 20, Magtheridon's a 40 and Karazhan's a 10, which counts on Forever as every raid
+-- does (#321) where TBC's Karazhan did not; and one more 20, recorded with no size, counts for
+-- nothing (issue #90).
 if FOREVER then
   GuildOS.Client = { isAnniversary = false }
   local MOVED = { [565] = { 9001, 20 }, [544] = { 9002, 40 }, [532] = { 9010, 10 } }

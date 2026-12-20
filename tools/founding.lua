@@ -178,6 +178,28 @@ check(F:JoinedAtOf(key("Orin Vale")) == nil and F:JoinedAtOf(key("Early Bird")) 
 check(G.db.foundingJoins[key("Mira Thornwood")].src == "firstSeen", "and nobody claims the game's own date before a probe finds it")
 local founders = F:Founders()
 check(founders[key("Chehul Costa")], "the GM is always a founder")
+-- The GM founded the guild: their join is the founding day, not when a client first saw them, so no member who
+-- joined later is dated before them (Discord, thanks chioku_k).
+check(founders[key("Chehul Costa")].joinedAt == LAUNCH and founders[key("Chehul Costa")].src == "founded",
+  "the GM joined on the founding day, not when first seen: " .. tostring(founders[key("Chehul Costa")].joinedAt))
+-- The guild changed hands: the founding GM is who declared it, not today's GM, who keeps their own date.
+do
+  local f = F:Get()
+  local keepBy = f.declaredBy
+  f.declaredBy = key("Mira Thornwood")
+  F:Forget()
+  local fs = F:Founders()
+  check(fs[key("Chehul Costa")] and fs[key("Chehul Costa")].joinedAt == LAUNCH + 9 * DAY and fs[key("Chehul Costa")].src ~= "founded",
+    "today's GM who did not found it: their own first sighting, not the founding day")
+  check(fs[key("Mira Thornwood")] and fs[key("Mira Thornwood")].joinedAt == f.foundedAt and fs[key("Mira Thornwood")].src == "founded",
+    "the GM who founded it: the founding day")
+  f.declaredBy = keepBy
+  F:Forget()
+end
+for k, v in pairs(founders) do
+  check(v.joinedAt >= LAUNCH, "nobody joined before the founding day: " .. k)
+  check(v.joinedAt >= founders[key("Chehul Costa")].joinedAt, "nobody is dated before the founding GM: " .. k)
+end
 check(founders[key("Mira Thornwood")], "whoever joined inside the 14 days is one")
 check(founders[key("Tess Varn")] and founders[key("Tess Varn")].joinedAt == LAUNCH + 2 * DAY, "the earlier of a claim and this client's sighting")
 check(founders[key("Orin Vale")] and founders[key("Orin Vale")].src == "firstSeen", "a member with no claim, by when this client first saw them")
@@ -208,7 +230,14 @@ check(not digest(month + 3600, month + 7200):find("turned", 1, true), "said once
 local year = F.AddMonths(LAUNCH, 12)
 check(digest(year - DAY, year + 3600):find("Ashen Vow turned 1 year(s) old", 1, true), "a year is a year, not 12 months")
 
-check(F.BADGE:find("|T", 1, true) == 1, "the badge is a texture")
+check(F.BADGE == nil, "the old scroll badge is gone (#449)")
+do
+  local function read(path) local fh = assert(io.open(ADDON .. "/" .. path, "rb")); local t = fh:read("*a"); fh:close(); return t end
+  local md, rf = read("UI/MemberDetail.lua"), read("UI/RosterFrame.lua")
+  check(not md:find("INV_Scroll", 1, true) and not md:find("Founding.BADGE", 1, true) and md:find("Marks.Create(frame.header)", 1, true),
+    "the member card marks a founder with the Members list's banner mark, not the old scroll")
+  check(rf:find('founder = "mark-banner"', 1, true), "the founder's mark is the banner")
+end
 
 -- A founder who leaves loses the badge, and coming back does not bring it back (issue #209).
 local present = {}

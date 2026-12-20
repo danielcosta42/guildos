@@ -1,8 +1,10 @@
 ----------------------------------------------------------------------
 -- Guild OS - LFG Board
--- Members mark themselves available for a group (role + note + TTL).
+-- Members mark themselves available for a group (roles + activities + note + TTL).
 -- Everyone sees a live board. An entry is always keyed by the comm
 -- envelope sender, so nobody can publish availability for someone else.
+-- The board is drawn by the Groups tab (UI/GroupsPanel.lua, issue #341); the groups being
+-- formed are Modules/Groups.lua.
 ----------------------------------------------------------------------
 local LFGBoard = {}
 GuildOS.LFGBoard = LFGBoard
@@ -13,12 +15,28 @@ local DEFAULT_TTL = 5400   -- 90 minutes
 local TTL_MIN     = 1800   -- 30 minutes, the shortest duration the UI offers
 local TTL_MAX     = 7200   -- 120 minutes, the longest duration the UI offers
 local NOTE_MAX    = 60
+local ACTS_MAX    = 6      -- activities one listing names
+local ACT_ID_MAX  = 32     -- bytes of an activity id
 local ENTRY_COOLDOWN = 5   -- accept at most one entry per sender per 5s
 local GUILD_LINE_COOLDOWN = 300   -- at most one line in guild chat per 5 minutes
 
 LFGBoard.DEFAULTS = { notify = true, postToGuild = true, lastRole = "ANY", lastNote = "",
-                      lastTtl = DEFAULT_TTL, allianceScope = false }
+                      lastTtl = DEFAULT_TTL, roles = "", lastMode = "seek",
+                      autoInvite = true, toast = true, filterCat = "all", filterLevel = false,
+                      -- Off by default (#450): the group quests in my log go out only when I say so.
+                      shareQuests = false }
 LFGBoard.ROLES    = { "ANY", "TANK", "HEALER", "DPS" }
+-- The roles of a listing since issue #341: a subset of these letters, in this order. `role` above
+-- still goes out beside it, which is all a client before #341 reads.
+LFGBoard.ROLE_LETTERS = { "T", "H", "D" }
+LFGBoard.DURATIONS = { TTL_MIN, 3600, DEFAULT_TTL, TTL_MAX }
+local LETTER_OF = { TANK = "T", HEALER = "H", DPS = "D" }
+local ROLE_OF   = { T = "TANK", H = "HEALER", D = "DPS" }
+-- The catalogue's own card for quests: a listing that names quests (#450) names it too, which is what a
+-- client before #450 shows for it.
+local QUEST_ACT = "elite-quests"
+LFGBoard.QUEST_ACT = QUEST_ACT
+local function quests() return GuildOS.GroupQuests end
 
 function LFGBoard:Initialize()
     GuildOS.db.lfgBoard = GuildOS.db.lfgBoard or {}
@@ -33,36 +51,7 @@ function LFGBoard:Initialize()
     end
     self._cd = self._cd or {}
     self:Prune()
-    if GuildOS.AllianceSync then
-        GuildOS.AllianceSync:Register("lfg", {
-            priority = "NORMAL",
-            cap = 100,
-            build = function()
-                return LFGBoard._BuildAllianceLfg(GuildOS.db.lfgBoard, GetServerTime(), 100)
-            end,
-        })
-    end
     self:_RegisterTests()
-    self:_RegisterAllianceTests()
-end
-
-function LFGBoard:_RegisterAllianceTests()
-    if not GuildOS.SelfTest then return end
-    GuildOS.SelfTest:Register("lfgboard.alliance_build_prunes", function()
-        local store = {
-            ["Ann-R"] = { role = "TANK", note = "MC", ts = 1000, ttl = 600 },   -- alive at 1200
-            ["Bob-R"] = { role = "DPS",  note = "any", ts = 100,  ttl = 300 },  -- expired at 1200
-            ["Cid-R"] = { role = "HEALER", note = "", ts = 1100, ttl = 600 },   -- alive
-        }
-        local out = LFGBoard._BuildAllianceLfg(store, 1200, 100)
-        if #out ~= 2 then return false, "expired entry crossed the wire: " .. #out end
-        if out[1].n ~= "Ann" or out[2].n ~= "Cid" then return false, "not sorted by key" end
-        if out[1].r ~= "TANK" then return false, "role lost" end
-        if #LFGBoard._BuildAllianceLfg(store, 1200, 1) ~= 1 then return false, "cap not enforced" end
-        if #LFGBoard._BuildAllianceLfg(nil, 1200, 100) ~= 0 then return false, "nil must not error" end
-        if #LFGBoard._BuildAllianceLfg(store, 99999, 100) ~= 0 then return false, "all expired" end
-        return true
-    end)
 end
 
 ----------------------------------------------------------------------
@@ -90,6 +79,8 @@ function LFGBoard:ActiveList(store, now, onlineSet)
             out[#out + 1] = {
                 key = key, name = key:match("^([^-]+)") or key,
                 role = e.role or "ANY", note = e.note or "", ts = e.ts, ttl = e.ttl,
+                roles = e.roles or LETTER_OF[e.role or "ANY"] or "", acts = e.acts or {},
+                quests = e.quests or {}, shared = e.shared or {},
             }
         end
     end
@@ -100,83 +91,6 @@ function LFGBoard:ActiveList(store, now, onlineSet)
     table.sort(out, function(a, b)
         if (a.ts or 0) ~= (b.ts or 0) then return (a.ts or 0) > (b.ts or 0) end
         return a.key < b.key
-    end)
-    return out
-end
-
-----------------------------------------------------------------------
--- Alliance pool
-----------------------------------------------------------------------
-
--- Snapshot for the alliance `lfg` domain. Expired entries are pruned HERE, so
--- a dead listing never crosses the wire and never costs a revision on the
--- other side. Sorted by key so the change fingerprint is stable.
-function LFGBoard._BuildAllianceLfg(store, now, cap)
-    local out = {}
-    if type(store) ~= "table" then
-        return out
-    end
-    cap = tonumber(cap) or 100
-    local keys = {}
-    for key in pairs(store) do
-        if type(key) == "string" then
-            keys[#keys + 1] = key
-        end
-    end
-    table.sort(keys)
-    for _, key in ipairs(keys) do
-        if #out >= cap then
-            break
-        end
-        local e = store[key]
-        if LFGBoard:_IsActive(e, now) then
-            out[#out + 1] = {
-                n = key:match("^([^-]+)") or key,
-                r = e.role or "ANY",
-                t = e.note or "",
-                ts = e.ts,
-                ttl = e.ttl,
-            }
-        end
-    end
-    return out
-end
-
--- Allied listings, in the same row shape the board renderer already consumes.
--- The guild is folded into the note so no renderer change is needed; allied
--- rows carry no `key`, which is what makes them read-only in the board.
-function LFGBoard:AllianceList(now)
-    local ally, sync = GuildOS.Alliance, GuildOS.AllianceSync
-    local pact = ally and ally:Get()
-    local out = {}
-    if not pact or not sync then
-        return out
-    end
-    local mine = ally:MyGuildName()
-    for guildName in pairs(pact.guilds) do
-        if guildName ~= mine and not ally:IsBlocked(guildName) then
-            local entry = sync:Remote(guildName, "lfg")
-            if entry and type(entry.data) == "table" then
-                for _, row in ipairs(entry.data) do
-                    local e = { role = row.r, note = row.t, ts = row.ts, ttl = row.ttl }
-                    if self:_IsActive(e, now) then
-                        out[#out + 1] = {
-                            key   = nil,
-                            name  = row.n,
-                            role  = row.r or "ANY",
-                            note  = "|cff8888aa[" .. guildName .. "]|r " .. (row.t or ""),
-                            ts    = row.ts,
-                            ttl   = row.ttl,
-                            guild = guildName,
-                        }
-                    end
-                end
-            end
-        end
-    end
-    table.sort(out, function(a, b)
-        if (a.ts or 0) ~= (b.ts or 0) then return (a.ts or 0) > (b.ts or 0) end
-        return (a.name or "") < (b.name or "")
     end)
     return out
 end
@@ -199,6 +113,45 @@ end
 -- drift between production and the test that pins it.
 function LFGBoard:_SanitizeRole(role)
     return (type(role) == "string" and tContains(self.ROLES, role) and role) or "ANY"
+end
+
+-- The roles of a listing: the letters of ROLE_LETTERS it names, each once and in that order, so two
+-- clients write the same set the same way. Anything else (a number, a table, a colour escape) is no
+-- role at all, which reads as "any".
+function LFGBoard:_SanitizeRoles(roles)
+    if type(roles) ~= "string" then return "" end
+    local out = ""
+    for _, letter in ipairs(self.ROLE_LETTERS) do
+        if roles:find(letter, 1, true) then out = out .. letter end
+    end
+    return out
+end
+
+-- One activity id off the wire, or nil: lowercase letters, digits and hyphens, as the catalogue
+-- writes them. An id this client's catalogue does not have is kept (a newer version's), and shown
+-- as some other activity.
+function LFGBoard:_SanitizeAct(id)
+    if type(id) ~= "string" or #id == 0 or #id > ACT_ID_MAX or id:find("[^%l%d%-]") then return nil end
+    return id
+end
+
+-- The activities of a listing: up to ACTS_MAX ids, each once, in the order they came.
+function LFGBoard:_SanitizeActs(acts)
+    local out, seen = {}, {}
+    if type(acts) ~= "table" then return out end
+    for i = 1, ACTS_MAX * 2 do
+        local id = self:_SanitizeAct(acts[i])
+        if id and not seen[id] and #out < ACTS_MAX then
+            seen[id] = true
+            out[#out + 1] = id
+        end
+    end
+    return out
+end
+
+-- The one role a client before #341 shows for these roles: the only one, or any.
+function LFGBoard:_LegacyRole(roles)
+    return ROLE_OF[roles or ""] or "ANY"
 end
 
 -- Clamp a lifetime to the range the UI actually offers (30m to 120m). An
@@ -230,8 +183,18 @@ function LFGBoard:_BuildEntry(p, now)
     local age = tonumber(p and p.age) or 0
     if age ~= age or age < 0 then age = 0 end
     if age > ttl then age = ttl end
+    -- A listing from before #341 has only `role`: its roles are that one.
+    local role = self:_SanitizeRole(p and p.role)
+    local roles = self:_SanitizeRoles(p and p.roles)
+    if roles == "" then roles = LETTER_OF[role] or "" end
+    local Q = quests()
     return {
-        role = self:_SanitizeRole(p and p.role),
+        role = role,
+        roles = roles,
+        acts = self:_SanitizeActs(p and p.acts),
+        -- The quests picked and, opted in, the ids shared from the log (#450): a client before it ignores both.
+        quests = Q and Q:_SanitizeQuests(p and p.quests) or {},
+        shared = Q and Q:_SanitizeIds(p and p.shared) or {},
         note = GuildOS:SanitizeUserText(p and p.note, NOTE_MAX),
         ts = now - age,
         ttl = ttl,
@@ -298,21 +261,51 @@ end
 -- Returns the stored entry so callers print exactly what was published
 -- (sanitized note, clamped ttl) instead of what they passed in. `toGuild` is the board's box: the
 -- slash command never speaks in guild chat, where nobody who typed it agreed to be heard.
-function LFGBoard:SetAvailable(role, note, ttl, toGuild)
+-- `roles` and `acts` are the Groups tab's (issue #341): given roles decide `role`, the one a client
+-- before #341 reads.
+-- `picked` are the quests of my log the form picked (#450, { {id, t} }): they go out with Elite quests
+-- among the activities, and, with the share preference on, up to SHARE_MAX ids of my log's group quests.
+function LFGBoard:SetAvailable(role, note, ttl, toGuild, roles, acts, picked)
     note = GuildOS:SanitizeUserText(note, NOTE_MAX)
     ttl = self:_ClampTtl(ttl or GuildOS.db.lfgPrefs.lastTtl or DEFAULT_TTL)
-    role = self:_SanitizeRole(role or GuildOS.db.lfgPrefs.lastRole or "ANY")
-    local entry = { role = role, note = note, ts = GetServerTime(), ttl = ttl }
+    if roles ~= nil then
+        roles = self:_SanitizeRoles(roles)
+        role = self:_LegacyRole(roles)
+    else
+        role = self:_SanitizeRole(role or GuildOS.db.lfgPrefs.lastRole or "ANY")
+        roles = LETTER_OF[role] or ""
+    end
+    acts = self:_SanitizeActs(acts)
+    local Q = quests()
+    picked = Q and Q:_SanitizeQuests(picked) or {}
+    local questAct
+    if #picked > 0 and not tContains(acts, QUEST_ACT) and #acts < ACTS_MAX then
+        acts[#acts + 1], questAct = QUEST_ACT, true
+    end
+    local prefs = GuildOS.db.lfgPrefs
+    local shared = (Q and prefs.shareQuests) and Q:SharedIds(picked) or {}
+    local entry = { role = role, roles = roles, acts = acts, note = note, ts = GetServerTime(), ttl = ttl,
+                    quests = picked, shared = shared, questAct = questAct }
     GuildOS.db.lfgBoard[myKey()] = entry
-    GuildOS.db.lfgPrefs.lastRole, GuildOS.db.lfgPrefs.lastNote, GuildOS.db.lfgPrefs.lastTtl = role, note, ttl
-    if toGuild then self:_SayInGuild(role, note) end
+    prefs.lastRole, prefs.lastNote, prefs.lastTtl, prefs.roles = role, note, ttl, roles
+    if toGuild then self:_SayInGuild(role, note, acts, nil, picked) end
     if GuildOS.CommSystem then
         GuildOS.CommSystem:SendMessage(GuildOS.CommSystem.MSG_TYPES.LFG,
-            LibSerialize:Serialize({ role = role, note = note, ttl = ttl }))
+            LibSerialize:Serialize({ role = role, roles = roles, acts = acts, note = note, ttl = ttl,
+                quests = #picked > 0 and picked or nil, shared = #shared > 0 and shared or nil }))
     end
     self:Refresh()
     return entry
 end
+
+-- My own live listing, or nil.
+function LFGBoard:Mine()
+    local store = GuildOS.db and GuildOS.db.lfgBoard
+    local entry = store and store[myKey()]
+    return self:_IsActive(entry, GetServerTime()) and entry or nil
+end
+
+function LFGBoard:MyKey() return myKey() end
 
 function LFGBoard:ClearAvailable()
     GuildOS.db.lfgBoard[myKey()] = nil
@@ -343,29 +336,43 @@ function LFGBoard:Rebroadcast()
     local age = now - entry.ts
     if age < 0 then age = 0 end
     GuildOS.CommSystem:SendMessage(GuildOS.CommSystem.MSG_TYPES.LFG,
-        LibSerialize:Serialize({ role = entry.role, note = entry.note, ttl = entry.ttl, age = age }))
+        LibSerialize:Serialize({ role = entry.role, roles = entry.roles, acts = entry.acts, note = entry.note,
+            ttl = entry.ttl, age = age,
+            quests = (entry.quests and #entry.quests > 0) and entry.quests or nil,
+            shared = (entry.shared and #entry.shared > 0) and entry.shared or nil }))
     return true
 end
 
 -- Incoming: the key ALWAYS comes from the envelope sender, never the payload.
-function LFGBoard:HandleEntry(sender, data)
-    if not sender then return end
-    -- Cooldown first, before the deserialize and before any repaint, so a
-    -- flooding peer costs us nothing. Keyed on the short name so "Bob" and
-    -- "Bob-Realm" share one bucket.
-    if self:_RateLimited(sender:match("^([^-]+)") or sender) then return end
-    local ok, p = LibSerialize:Deserialize(data)
-    if not ok or type(p) ~= "table" then return end
-    local short = sender:match("^([^-]+)") or sender
-    local realm = sender:match("-(.+)$") or GetRealmName()
-    local key = GuildOS:GetPlayerKey(short, realm)
+-- Only over GUILD, where the sender is a guildmate by the channel itself: a whisper can come from
+-- anybody (issue #341; `channel` is nil only from a harness that passes none).
+function LFGBoard:HandleEntry(sender, data, channel)
+    if not sender or (channel ~= nil and channel ~= "GUILD") then return end
+    -- The roster's name and key: on WoW: Forever "Ana-Costa" is "Ana Costa", never "Ana" (2.9.6, #482).
+    local short, key = GuildOS:ShortName(sender), GuildOS:SenderKey(sender)
+    if not key then return end
     GuildOS.db.lfgBoard = GuildOS.db.lfgBoard or {}
-    if p.clear then
+    -- Taking a listing down is heard whatever the cooldown says, as a group's (Groups:HandleGroup):
+    -- it changes something only when we hold that listing, once. Dropped, it left a player who listed
+    -- and then formed a group (which takes the listing down a moment later) on the board for 90
+    -- minutes (#449). Peeked before the cooldown, which only ever drops.
+    local okPeek, peek = LibSerialize:Deserialize(data)
+    if okPeek and type(peek) == "table" and peek.clear then
+        if GuildOS.db.lfgBoard[key] == nil then return end
         GuildOS.db.lfgBoard[key] = nil
-    else
+        self:Refresh()
+        return
+    end
+    -- Cooldown before any repaint, so a flooding peer costs us nothing. Keyed on the short name so
+    -- "Bob" and "Bob-Realm" share one bucket.
+    if self:_RateLimited(short) then return end
+    local ok, p = okPeek, peek
+    if not ok or type(p) ~= "table" then return end
+    do
         local now = GetServerTime()
         local wasActive = self:_IsActive(GuildOS.db.lfgBoard[key], now)
         local entry, age = self:_BuildEntry(p, now)
+        if type(entry) == "table" then entry.rx = now end   -- heard now (Groups:SweepOffline keeps it)
         GuildOS.db.lfgBoard[key] = entry
         -- Print the SANITIZED note, never the raw payload: string.format("%s")
         -- does not call tostring in Lua 5.1, so a peer sending a boolean or a
@@ -374,48 +381,109 @@ function LFGBoard:HandleEntry(sender, data)
         -- age > 0 means this is a rebroadcast of an older post, not news.
         local prefs = GuildOS.db.lfgPrefs
         if age == 0 and not wasActive and prefs and prefs.notify and key ~= myKey() then
-            GuildOS:Print(string.format(L["%s is available: %s"], short,
-                (entry.note ~= "" and entry.note) or L["(no note)"]))
+            local what = self:Describe(entry)
+            GuildOS:Print(string.format(L["%s is available: %s"], short, what ~= "" and what or L["(no note)"]))
         end
     end
     self:Refresh()
 end
 
+-- Every change to the board or the groups lands here (Groups calls it too): the Groups tab's paint, then
+-- whoever else listens (the Hall's "Groups now" card, #449), each guarded.
+LFGBoard.listeners = {}
+function LFGBoard:OnRefresh(fn)
+    if type(fn) == "function" then self.listeners[#self.listeners + 1] = fn end
+end
 function LFGBoard:Refresh()
     if self.uiRefresh then GuildOS:SafeCall(self.uiRefresh) end
+    for i = 1, #self.listeners do GuildOS:SafeCall(self.listeners[i]) end
 end
 
 ----------------------------------------------------------------------
--- UI (self-contained popup -- mirrors Modules/GuildAnalytics.lua:Show())
+-- What the Groups tab and the chat lines read
 ----------------------------------------------------------------------
-local ROW_HEIGHT = 22
--- 30m / 60m / 90m / 120m. The ends are the same constants _ClampTtl enforces,
--- so the offered range and the accepted range cannot drift apart.
-local DURATIONS  = { TTL_MIN, 3600, DEFAULT_TTL, TTL_MAX }
-
 local function roleDisplay(role)
     if role == "TANK" then return L["Tank"] end
     if role == "HEALER" then return L["Healer"] end
     if role == "DPS" then return L["DPS"] end
     return L["Any"]
 end
+function LFGBoard:RoleName(role) return roleDisplay(role) end
+
+-- An activity's name: the game's own for an instance this client knows, the catalogue's otherwise,
+-- and "another activity" for an id only a newer version has.
+function LFGBoard:ActivityName(id)
+    local cat = GuildOS.GroupActivities
+    local it = cat and cat.byId[id]
+    if not it then return L["Another activity"] end
+    local own = it.map and GuildOS.Compat.InstanceName(it.map)
+    return own or it.name
+end
+
+-- An activity's short name as players say it (UBRS), for the cramped lines; its name where it has none.
+function LFGBoard:ActivityShort(id)
+    local cat = GuildOS.GroupActivities
+    local it = cat and cat.byId[id]
+    return it and it.short or self:ActivityName(id)
+end
+
+-- The activities of a listing and its note, as one line: "Deadmines, Gnomeregan: until 23h".
+-- A listing's quests (#450) by their titles, my log's where I have them; Elite quests is then not said again.
+function LFGBoard:Describe(entry)
+    local names = {}
+    local qs, Q = entry.quests or {}, quests()
+    for _, id in ipairs(entry.acts or {}) do
+        if not (id == QUEST_ACT and #qs > 0) then names[#names + 1] = self:ActivityName(id) end
+    end
+    for _, q in ipairs(qs) do names[#names + 1] = Q and Q:Title(q.id, q.t) or q.t end
+    local what, note = table.concat(names, ", "), entry.note or ""
+    if what ~= "" and note ~= "" then return what .. ": " .. note end
+    return what ~= "" and what or note
+end
 
 -- The post in guild chat, which is what reaches somebody with the board closed, or with no addon
 -- at all (#243). At most one every five minutes, saved so a /reload does not skip it, because taking
 -- a post down and putting it back is one click each. The addon's notice goes out regardless, even if
 -- it says the same thing: a line can be dropped with no error (a rank that may not speak), and not
--- everybody shows guild chat, so nothing here can know the line reached anyone.
-function LFGBoard:_SayInGuild(role, note)
+-- everybody shows guild chat, so nothing here can know the line reached anyone. `line` is the whole
+-- line when Modules/Groups.lua speaks for a group: one cooldown for both, so a leader cannot say two.
+function LFGBoard:_SayInGuild(role, note, acts, line, picked)
     local prefs, now = GuildOS.db.lfgPrefs, GetServerTime()
-    if not IsInGuild() or now - (prefs.lastGuildLine or 0) < GUILD_LINE_COOLDOWN then return end
-    local line = role == "ANY" and L["[Guild OS] LFG"] or string.format(L["[Guild OS] LFG as %s"], roleDisplay(role))
-    if note ~= "" then line = line .. ": " .. note end
-    if GuildOS.Compat.SendChatMessage(line, "GUILD") then prefs.lastGuildLine = now end
+    if not IsInGuild() or now - (prefs.lastGuildLine or 0) < GUILD_LINE_COOLDOWN then return false end
+    if not line then
+        line = role == "ANY" and L["[GuildOS] LFG"] or string.format(L["[GuildOS] LFG as %s"], roleDisplay(role))
+        local what = self:Describe({ acts = acts, note = note, quests = picked })
+        if what ~= "" then line = line .. ": " .. what end
+    end
+    if not GuildOS.Compat.SendChatMessage(line, "GUILD") then return false end
+    prefs.lastGuildLine = now
+    return true
+end
+
+-- Seconds until the guild line's cooldown lets another out, 0 when it does now (#378).
+function LFGBoard:GuildLineWait(now)
+    local prefs = GuildOS.db and GuildOS.db.lfgPrefs
+    local last = prefs and prefs.lastGuildLine or 0
+    return math.max(0, GUILD_LINE_COOLDOWN - ((now or GetServerTime()) - last))
+end
+
+-- "+30 min" on my own listing, never past the longest duration from now (#378): said again at once,
+-- so the board everywhere shows the new end.
+function LFGBoard:Extend(by)
+    local entry = self:Mine()
+    if not entry then return false end
+    local now = GetServerTime()
+    entry.ttl = self:_ClampTtl(entry.ts + entry.ttl - now + (by or 1800))
+    entry.ts, entry.warned = now, nil
+    self:Rebroadcast()
+    self:Refresh()
+    return true
 end
 
 local function durationDisplay(seconds)
     return string.format(L["%dm"], math.floor((seconds or 0) / 60))
 end
+function LFGBoard:DurationName(seconds) return durationDisplay(seconds) end
 
 -- Online guild roster snapshot for the board's online-only filter: an
 -- { [key] = true } set plus a { [key] = classFile } lookup for row colors.
@@ -437,266 +505,27 @@ function LFGBoard:_BuildOnlineRoster()
     return onlineSet, classByKey
 end
 
--- A small button that cycles through `values` on click, painting itself
--- via labelFn(value). Starts on initValue (falls back to the first entry
--- when initValue isn't found, e.g. a stale pref).
-local function makeCycleButton(parent, width, values, labelFn, initValue)
-    local btn = GuildOS.UI:CreateButton(parent, "", width, 22)
-    local idx = 1
-    for i, v in ipairs(values) do if v == initValue then idx = i end end
-    local function paint() btn.label:SetText(labelFn(values[idx])) end
-    paint()
-    btn:SetScript("OnClick", function()
-        idx = (idx % #values) + 1
-        paint()
-    end)
-    function btn:GetValue() return values[idx] end
-    return btn
+-- The few choices the Groups tab keeps between sessions. The panel asks and tells through these two:
+-- it never writes the saved table itself.
+local PREFS = { postToGuild = "boolean", roles = "string", lastMode = "string",
+                autoInvite = "boolean", toast = "boolean", filterCat = "string", filterLevel = "boolean",
+                shareQuests = "boolean" }
+function LFGBoard:Pref(key)
+    local prefs = GuildOS.db and GuildOS.db.lfgPrefs
+    return prefs and PREFS[key] and prefs[key]
+end
+function LFGBoard:SetPref(key, value)
+    local prefs = GuildOS.db and GuildOS.db.lfgPrefs
+    if not prefs or type(value) ~= PREFS[key] then return false end
+    if key == "roles" then value = self:_SanitizeRoles(value) end
+    prefs[key] = value
+    return true
 end
 
+-- The board is the Groups tab's Active view since issue #341. With the tab switched off in Settings
+-- the opener says so itself.
 function LFGBoard:Show()
-    local UI = GuildOS.UI
-    local C = GuildOS.Colors
-
-    local f = self.frame
-    if not f then
-        f = CreateFrame("Frame", "GuildOSLFGBoardFrame", UIParent, "BackdropTemplate")
-        f:SetSize(560, 460)
-        f:SetPoint("CENTER")
-        f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
-        f:SetBackdropColor(0.058, 0.058, 0.075, 0.98)
-        f:SetBackdropBorderColor(C.border.r, C.border.g, C.border.b, C.border.a)
-        UI:StylePopup(f)
-        f:SetFrameStrata("HIGH")
-        f:SetMovable(true)
-        f:EnableMouse(true)
-        f:RegisterForDrag("LeftButton")
-        f:SetScript("OnDragStart", function(s) s:StartMoving() end)
-        f:SetScript("OnDragStop", function(s) s:StopMovingOrSizing() end)
-
-        local title = UI:CreateTitle(f, L["LFG Board"], 15)
-        title:SetPoint("TOPLEFT", 16, -14)
-        local close = UI:CreateCloseButton(f)
-        close:SetPoint("TOPRIGHT", -8, -8)
-        close:SetScript("OnClick", function() f:Hide() end)
-
-        -- Guild / Alliance scope. Hidden entirely when there is no pact, so
-        -- guilds that never federate see no new control at all.
-        local scopeBtn = UI:CreateButton(f, L["Scope: Guild"], 130, 20)
-        scopeBtn:SetPoint("TOPRIGHT", -36, -12)
-        scopeBtn:Hide()
-        scopeBtn:SetScript("OnClick", function()
-            GuildOS.db.lfgPrefs.allianceScope = not GuildOS.db.lfgPrefs.allianceScope
-            LFGBoard:Refresh()
-        end)
-        f.scopeBtn = scopeBtn
-
-        ------------------------------------------------------------
-        -- Row 1: You: Role [ Any ]   Looking for [ .............. ]
-        -- All row anchors are fixed pixel offsets straight off `f`
-        -- (not chained sibling-to-sibling), so row 1 and row 2 line
-        -- up under each other regardless of localized label widths.
-        ------------------------------------------------------------
-        local youLbl = UI:CreateText(f, L["You:"], 11, C.textDim.r, C.textDim.g, C.textDim.b)
-        youLbl:SetPoint("TOPLEFT", 16, -47)
-
-        local roleLbl = UI:CreateText(f, L["Role"], 11, C.textDim.r, C.textDim.g, C.textDim.b)
-        roleLbl:SetPoint("TOPLEFT", 60, -47)
-
-        local roleBtn = makeCycleButton(f, 90, LFGBoard.ROLES, roleDisplay, self:_DefaultRole())
-        roleBtn:SetPoint("TOPLEFT", 94, -45)
-        f.roleBtn = roleBtn
-
-        local noteLbl = UI:CreateText(f, L["Looking for"], 11, C.textDim.r, C.textDim.g, C.textDim.b)
-        noteLbl:SetPoint("TOPLEFT", 196, -47)
-
-        local noteBox = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
-        noteBox:SetHeight(20)
-        noteBox:SetPoint("TOPLEFT", 272, -46)
-        noteBox:SetPoint("TOPRIGHT", -16, -46)
-        noteBox:SetAutoFocus(false)
-        noteBox:SetMaxLetters(NOTE_MAX)
-        noteBox:SetText(GuildOS.db.lfgPrefs.lastNote or "")
-        noteBox:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
-        f.noteBox = noteBox
-
-        ------------------------------------------------------------
-        -- Row 2: Duration [ 90m ]                 [ I'm available ]
-        ------------------------------------------------------------
-        local durLbl = UI:CreateText(f, L["Duration"], 11, C.textDim.r, C.textDim.g, C.textDim.b)
-        durLbl:SetPoint("TOPLEFT", 60, -79)
-
-        local durationBtn = makeCycleButton(f, 90, DURATIONS, durationDisplay, GuildOS.db.lfgPrefs.lastTtl)
-        durationBtn:SetPoint("TOPLEFT", 94, -77)
-        f.durationBtn = durationBtn
-
-        local actionBtn = UI:CreateButton(f, L["I'm available"], 150, 24)
-        actionBtn:SetPoint("TOPRIGHT", -16, -77)
-        actionBtn:SetScript("OnClick", function()
-            if LFGBoard:AmAvailable() then
-                LFGBoard:ClearAvailable()
-            else
-                LFGBoard:SetAvailable(roleBtn:GetValue(), noteBox:GetText(), durationBtn:GetValue(),
-                    GuildOS.db.lfgPrefs.postToGuild)
-            end
-        end)
-        f.actionBtn = actionBtn
-
-        ------------------------------------------------------------
-        -- Separator, right-aligned count, column header.
-        ------------------------------------------------------------
-        local sep = UI:CreateSeparator(f)
-        sep:SetPoint("TOPLEFT", 12, -106)
-        sep:SetPoint("TOPRIGHT", -12, -106)
-
-        local countText = UI:CreateText(f, "", 11, C.silver.r, C.silver.g, C.silver.b)
-        countText:SetPoint("TOPRIGHT", -16, -114)
-        f.countText = countText
-
-        -- On the row of the count, where the longest translation still has the width: beside the
-        -- action button it would run under it.
-        local chatCb = UI:CreateCheckbox(f, L["Also post in guild chat"], 18)
-        chatCb:SetPoint("TOPLEFT", 12, -112)
-        chatCb.checkbox:SetChecked(GuildOS.db.lfgPrefs.postToGuild and true or false)
-        chatCb.checkbox.onChanged = function(_, checked) GuildOS.db.lfgPrefs.postToGuild = checked and true or false end
-
-        local hPlayer = UI:CreateText(f, L["PLAYER"], 10, C.textDim.r, C.textDim.g, C.textDim.b)
-        hPlayer:SetPoint("TOPLEFT", 16, -132)
-        local hRole = UI:CreateText(f, L["ROLE"], 10, C.textDim.r, C.textDim.g, C.textDim.b)
-        hRole:SetPoint("TOPLEFT", 180, -132)
-        local hFor = UI:CreateText(f, L["FOR"], 10, C.textDim.r, C.textDim.g, C.textDim.b)
-        hFor:SetPoint("TOPLEFT", 250, -132)
-        local hNote = UI:CreateText(f, L["LOOKING FOR"], 10, C.textDim.r, C.textDim.g, C.textDim.b)
-        hNote:SetPoint("TOPLEFT", 310, -132)
-
-        ------------------------------------------------------------
-        -- Scroll list -- fills all remaining space below the column
-        -- header. ScrollFrame gotcha: CreateScrollFrame does NOT
-        -- anchor the scroll frame itself -- SetAllPoints() here, or
-        -- content is clipped to 0x0. Holder starts at -150, well
-        -- clear of the column header text painted at -132 (10pt,
-        -- ~13px tall -> bottom edge around -145).
-        ------------------------------------------------------------
-        local holder = CreateFrame("Frame", nil, f)
-        holder:SetPoint("TOPLEFT", 12, -150)
-        holder:SetPoint("BOTTOMRIGHT", -12, 14)
-        local scroll, child = UI:CreateScrollFrame(holder, "GuildOSLFGBoardScroll")
-        scroll:SetAllPoints()
-        f.child = child
-        f.holder = holder
-        self.frame = f
-    end
-
-    local function refresh()
-        if not f:IsShown() then return end
-        self:Prune()
-
-        local amAvailable = self:AmAvailable()
-        f.actionBtn.label:SetText(amAvailable and L["Stop"] or L["I'm available"])
-        if amAvailable then
-            f.actionBtn:SetBaseColor(C.red.r * 0.30, C.red.g * 0.16, C.red.b * 0.16, 0.92)
-        else
-            f.actionBtn:SetBaseColor(C.bg2.r, C.bg2.g, C.bg2.b, 0.92)
-        end
-
-        local onlineSet, classByKey = self:_BuildOnlineRoster()
-        local now = GetServerTime()
-        local list = self:ActiveList(GuildOS.db.lfgBoard, now, onlineSet)
-
-        -- Alliance scope: append the allied pool. Allied entries carry a guild
-        -- and no local key, so the row renderer treats them as read-only.
-        local ally = GuildOS.Alliance
-        local inAlliance = ally and ally:Get() ~= nil
-        if f.scopeBtn then
-            if inAlliance then f.scopeBtn:Show() else f.scopeBtn:Hide() end
-            f.scopeBtn.label:SetText(GuildOS.db.lfgPrefs.allianceScope
-                and L["Scope: Alliance"] or L["Scope: Guild"])
-        end
-        if inAlliance and GuildOS.db.lfgPrefs.allianceScope then
-            for _, row in ipairs(self:AllianceList(now)) do
-                list[#list + 1] = row
-            end
-        end
-
-        f.countText:SetText(string.format(L["%d available"], #list))
-
-        -- Reset ALL row state before repaint (children and regions),
-        -- the pattern every list in this addon uses.
-        local child = f.child
-        for _, c in pairs({ child:GetChildren() }) do c:Hide() end
-        for _, r in pairs({ child:GetRegions() }) do r:Hide() end
-        child:SetWidth(f.holder:GetWidth() - 12)
-
-        local myKeyVal = myKey()
-        local y = 0
-        for _, entry in ipairs(list) do
-            local isMe = (entry.key == myKeyVal)
-            local classFile = classByKey[entry.key]
-            local cc = (classFile and RAID_CLASS_COLORS[classFile]) or C.text
-
-            local nameBtn = CreateFrame("Button", nil, child)
-            nameBtn:SetPoint("TOPLEFT", 4, -(y + 2))
-            nameBtn:SetSize(158, ROW_HEIGHT - 4)
-            local nameFS = UI:CreateText(nameBtn, entry.name, 11, cc.r, cc.g, cc.b)
-            nameFS:SetPoint("LEFT", 0, 0)
-            nameFS:SetWidth(150)
-            nameFS:SetJustifyH("LEFT")
-            nameFS:SetWordWrap(false)
-            if not isMe then
-                nameBtn:EnableMouse(true)
-                nameBtn:SetScript("OnClick", function() ChatFrame_SendTell(entry.name) end)
-                nameBtn:SetScript("OnEnter", function() nameFS:SetTextColor(C.gold.r, C.gold.g, C.gold.b) end)
-                nameBtn:SetScript("OnLeave", function() nameFS:SetTextColor(cc.r, cc.g, cc.b) end)
-            end
-
-            local roleFS = UI:CreateText(child, roleDisplay(entry.role), 11, C.text.r, C.text.g, C.text.b)
-            roleFS:SetPoint("TOPLEFT", 168, -(y + 4))
-            roleFS:SetWidth(64)
-            roleFS:SetJustifyH("LEFT")
-            roleFS:SetWordWrap(false)
-
-            local forFS = UI:CreateText(child, string.format(L["%dm"], self:_Remaining(entry, now)), 11,
-                C.textDim.r, C.textDim.g, C.textDim.b)
-            forFS:SetPoint("TOPLEFT", 238, -(y + 4))
-            forFS:SetWidth(54)
-            forFS:SetJustifyH("LEFT")
-            forFS:SetWordWrap(false)
-
-            -- The note stops short of the invite button, which its label may have grown (issue #28).
-            local noteReserve = 66
-            if isMe then
-                local youFS = UI:CreateText(child, L["(you)"], 10, C.textDim.r, C.textDim.g, C.textDim.b)
-                youFS:SetPoint("TOPRIGHT", -8, -(y + 4))
-            else
-                local inviteBtn = UI:CreateButton(child, L["Invite"], 56, 18)
-                inviteBtn:SetPoint("TOPRIGHT", -4, -(y + 2))
-                noteReserve = math.max(noteReserve, inviteBtn:GetWidth() + 10)
-                inviteBtn:SetScript("OnClick", function() GuildOS.Compat.InviteUnit(entry.name) end)
-            end
-
-            local noteFS = UI:CreateText(child, entry.note or "", 11, C.textDim.r, C.textDim.g, C.textDim.b)
-            noteFS:SetPoint("TOPLEFT", 298, -(y + 4))
-            noteFS:SetWidth(math.max(10, child:GetWidth() - 298 - noteReserve))
-            noteFS:SetJustifyH("LEFT")
-            noteFS:SetWordWrap(false)
-
-            y = y + ROW_HEIGHT
-        end
-
-        if #list == 0 then
-            local empty = UI:CreateText(child, L["Nobody is available right now. Be the first!"], 11,
-                C.silver.r, C.silver.g, C.silver.b)
-            empty:SetPoint("TOPLEFT", 4, -4)
-            y = 20
-        end
-
-        child:SetHeight(math.max(1, y))
-    end
-
-    self.uiRefresh = refresh
-    f:SetScript("OnShow", refresh)
-    f:Show()
-    refresh()
+    return GuildOS.UI:OpenWindow("groups", "active")
 end
 
 ----------------------------------------------------------------------
@@ -728,11 +557,11 @@ function LFGBoard:_ParseAvailArgs(args, rest, defaultRole)
     -- by if you need a healer" would delist instead of post. notify keeps
     -- taking its on/off value.
     if (first == "off" or first == "stop") and #args == 1 then return "clear" end
-    if first == "notify" then
+    if first == "notify" or first == "toast" then
         local v = args[2] and args[2]:lower()
-        if v == "on" then return "notify", nil, nil, true end
-        if v == "off" then return "notify", nil, nil, false end
-        return "notify"
+        if v == "on" then return first, nil, nil, true end
+        if v == "off" then return first, nil, nil, false end
+        return first
     end
     -- Only a leading token counts as a role, so "need 2 dps" stays all note.
     local role, note = ROLE_TOKENS[first], rest
@@ -750,6 +579,10 @@ function LFGBoard:HandleCommand(args, rest)
     elseif action == "notify" then
         if value ~= nil then prefs.notify = value end
         GuildOS:Print(prefs.notify and L["LFG notify |cff4CFF4Con|r."] or L["LFG notify |cffFF4444off|r."])
+    elseif action == "toast" then
+        -- The small notice when a guildmate forms a group (#378).
+        if value ~= nil then prefs.toast = value end
+        GuildOS:Print(prefs.toast ~= false and L["Group notices |cff4CFF4Con|r."] or L["Group notices |cffFF4444off|r."])
     elseif action == "set" then
         -- Print the stored entry, so the confirmation shows the sanitized note
         -- and the clamped duration that guildmates will actually see.
@@ -897,6 +730,8 @@ function LFGBoard:_RegisterTests()
         if action ~= "notify" or value ~= nil then return false, "bare notify reports only" end
         action, _, _, value = LFGBoard:_ParseAvailArgs({ "notify", "on" }, "notify on")
         if action ~= "notify" or value ~= true then return false, "notify on -> true" end
+        action, _, _, value = LFGBoard:_ParseAvailArgs({ "toast", "off" }, "toast off")
+        if action ~= "toast" or value ~= false then return false, "toast off -> false (#378)" end
         action, _, _, value = LFGBoard:_ParseAvailArgs({ "notify", "off" }, "notify off")
         if action ~= "notify" or value ~= false then return false, "notify off -> false" end
         return true

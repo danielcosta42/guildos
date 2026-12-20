@@ -1248,6 +1248,25 @@ available before 4 November.
   that a `/reload` cut short is left: by `Probe:Initialize` a moment after login, or by the next run before it writes
   its own. `Gossip.CHANNEL = false` ships the route off: with it on, the beacon goes through
   `GuildOSNet` and not by YELL. Only a new version turns it on, after the probe has run in a real client.
+- The channel probe runs by itself (v2.11.2 hotfix, seen in game: an officer who never typed the command never sent a
+  hello, and the status told players to type a debug command). `Probe:AutoChannel`, once a game build, only where
+  `Compat.ChannelAddonState()` is "pending" (WoW: Forever with no measure of this build; Anniversary and retail never
+  run it): first look `AUTO_WAIT` (40 s) after the modules start, then every `AUTO_RETRY` (60 s) while something stands
+  in the way, `AUTO_TRIES` (10) looks a session. It waits for the channel gate (`GuildOS:ChannelGateState`, the game's
+  own channels in), and skips in combat, in an encounter, in chat lockdown, while another probe runs, and with
+  `AUTO_CHANNELS` (9) channels joined, so the tenth stays free. The automatic run is `RunChannel(true)`: no output, no
+  click (a timer has no key press; `clickSkipped = "auto"`), the timer's message retried every 2 s while the channel
+  has no number, and the verdict 0.5 s after its echo instead of `CHANNEL_WAIT`. Only a measure (`timer ~= nil`) is
+  written, with `auto = true`; a run that measured nothing keeps the old result and says why (`Probe:AutoChannelWhy`).
+  The command in the middle of an automatic run takes it over (click from its key press, verdict printed).
+  `Probe:_ChannelApplied` makes a new result count at once: `ChannelAddonOK` reads `GuildOSDB` every time, the
+  family's hello goes now, the Family tab repaints. The player sees the state, never a command:
+  `AllianceLink.ChannelCheckText` ("Hidden channel check: on / pending (why) / off (why)") in `/gos family status`,
+  the Family tab's channel card and, while not on, `ChannelOffNote` (`/gos ally status`, the Alliance panel).
+- The probe gates sending only. Family (`Family:_OnAddon`, the `CHAT_MSG_ADDON` handler in `Family:Initialize`) and the
+  allies' map (`AllianceMap:HandleLine`) read what others send whatever `ChannelAddonOK` says: an unprobed client hears
+  the others (`tools/family.lua`). A branch's main-officer threshold stays 1 outside a forward's `said` (see
+  `Family:MainOfficerMax`): a hello's threshold is the main's word and moving it either way was refused in review.
 - The Audit panel (Sync) shows, from `Gossip:Audit()` (a copy is kept in `GuildOSDB.recruitAudit`, nothing goes to
   the site): rounds, ads in and out, known peers, discards, the whisper spelling or that none came back, requests open
   / asked / delivered, invites sent and how many times the game's invite line came back, drops by name and by guild,
@@ -1421,3 +1440,1415 @@ written into each record would be undone by any officer still on the old version
   joined with only a non-officer alt online, or with everyone offline) are not auto-trialed.
 - (−) A login's newcomers wait a minute; with no officer online to answer, the catch-up uses the settings this client
   had.
+
+## ADR-0031 — One answer a window, one roster pass a window, and a meter that stays (#324)
+
+### Context
+An officer of a 700-member guild on WoW: Forever reported high CPU one morning, with no logs. Every REQUEST from any
+guildmate made every online client answer on GUILD at once: a member with its own data and three small messages, an
+officer with ~36 (25 roster-log events, alt links, eight guild settings, its own data: 41 chunks, 5.8 KB, ~6 ms of
+compression in LuaJIT without the JIT). A login sends three requests and every client one every ten minutes; the
+whole guild decodes every answer, and ChatThrottleLib's 800 B/s, shared by every addon of the client, takes ~7 s to
+send one officer answer, so a login wave kept the queue from ever draining. Every GUILD_ROSTER_UPDATE ran four
+passes over the whole roster and redrew the open window. Nothing kept how often either arrived.
+
+### Decision
+- `CommSystem:HandleRequest` answers at most once per `ANSWER_GAP` (120 s). A request inside the window is held, and
+  the window's end answers once for all of them: nothing asked goes unanswered, it waits two minutes at most. A
+  `/gos sync` asks with `NOW`, answered within `NOW_GAP` (15 s), so its 20-second report still counts who answered;
+  a NOW inside an ALL's window brings the held answer forward. A client before #324 reads NOW as ALL.
+- `GuildOS:Coalesce(name, gap, fn)` runs a call at once, holds what comes inside `gap`, and runs the last one at the
+  window's end. The roster passes, the chat class cache, the window title and the Now tab go through it with
+  `ROSTER_GAP` (5 s).
+- `GuildOS.Perf` counts and times, per label, the guild sync in and out by type and SyncService domain, the requests
+  answered and held, the roster events and passes and the window's redraws, and `/gos perf` (Audit > Sync) shows them
+  with the game's own addon meter when the client has one. It ships on, since a report of high CPU never comes with
+  a profile.
+
+### Consequences
+- (+) An officer answers once every two minutes whatever the guild's size, and the guild decodes one answer per
+  client per window instead of one per request.
+- (+) A burst of roster events costs two passes.
+- (+) The next report comes with numbers: `/gos perf` names where the time went.
+- (−) A guildmate who logs in right after somebody else's request waits up to two minutes for the data of those who
+  just answered; their own data still goes out every five minutes.
+- (−) Every officer still answers the same window; one answering for all would need them to agree, left out.
+- (−) A roster change shows on the open window up to five seconds late in a burst.
+- (−) Two clock reads per timed call, always on.
+
+## ADR-0032 — A journal entry is said again while its author is online, ahead of member data (#327)
+
+### Context
+Each client writes down its own clears and milestones and tells the guild once (`add`), then once more at its next
+login (`snap`, its last week). Member data is pushed every 5 minutes and pulled every 10, so a lost broadcast heals;
+nothing healed a journal entry. Filhos da Horda's officer file (2026-11-12) shows the cost: Chuleta Maximus's clear of
+Excavation Site was written by his client at 01:57 UTC, and the officer was online then (its own roster stamps at 01:51
+and 01:59) and stored his member data at 02:51 and again at 15:05 in a later session, without the clear; it arrived
+only after 16:57, fifteen hours and three of his sessions later. A groupmate's clear took a later session too. The same
+file shows why it could be lost while both were online: those clients' member data arrived 5 to 49 minutes after it
+was collected, where nearly the whole guild's arrives inside 5 seconds. GuildOS sends everything through one BULK pipe
+in ChatThrottleLib, first in, first out; an entry written at the end of a run waited behind that queue, and what is
+queued at a logout or a `/reload` never goes.
+
+### Decision
+- `journal` messages go at ChatThrottleLib's NORMAL priority. ChatThrottleLib shares its bandwidth between the
+  priorities that have something queued, so an entry (one or two messages, a few a day) leaves within a second however
+  deep the BULK pipe is.
+- `Journal:Snap()` runs every 10 minutes while online, as well as 30 seconds after login: an entry that went to nobody
+  who uploads, or was lost on the way, reaches every client that is online with its author for 10 minutes in that week.
+  Receivers already keep an entry once, by its id.
+- Still only from its subject: nobody relays another member's entries, so an officer who never shares 10 online minutes
+  with somebody in a week still misses that person's week.
+
+### Consequences
+- (+) A clear reaches the officers online with its author within 10 minutes, and the companion's upload with them.
+- (+) A priority and a ticker; no new message, and an old client reads the snapshots as it always did.
+- (−) Every member with an entry in the last week sends one small snapshot every 10 minutes (27 members had one in
+  Filhos da Horda's file; one to three messages each), next to member broadcasts of about ten messages every 5 minutes.
+- (−) The BULK backlog itself is not addressed: member data from those clients still arrives minutes late.
+
+---
+
+## ADR-0033 — Weekdays and months come from the translations, and a date's layout is translatable (#307)
+
+### Context
+The game's `date()` writes `%a %A %b %B` in English on every client: a frFR calendar said "Monday, 09 Nov 2026"
+under a grid whose weekdays were French (`L["Mon"]`). Twelve calls did it, in the calendar, the Dashboard, Now, the
+alliance screens, the guild chat and the Web panel.
+
+### Decision
+- `GuildOS:LocalDate(fmt, timestamp)` takes `date()`'s own format and fills those four conversions from `L` before
+  `date()` sees it. It lives in Core/Core.lua, so every harness that draws a date already has it.
+- A whole date's layout is an L key holding a `date()` format (`L["%A, %d %b %Y"]`): a language reorders it, puts the
+  year first (koKR, zhCN, zhTW) or names the month in full (`%B`, the month headers). Only `%a %A %b %B %d %H %M %Y
+  %m %y %%` are allowed in a translation, since an unknown conversion can raise inside `date()`.
+- `"May"` is one key, the short and the full month alike, so every language gives the full name, short enough for both.
+- `tools/date-names.lua` scans every file the TOC loads for a `date(` call whose string literals (an L key included)
+  name a day or a month, and fails naming the file and line.
+
+### Consequences
+- (+) English is exactly what `date()` wrote; every other language reads its own names and order.
+- (+) A new raw `date("%a")` fails in CI, not in a support channel.
+- (−) The scan follows literals inside the call only: a format kept in a variable first is not seen.
+- (−) Names are nominative: a language that declines a month after a day (ruRU) uses the short form, which does not.
+
+---
+
+## ADR-0034 — The kinds of event below the officers: the guild's, a separate guildcfg action, held both ways (#308)
+
+### Context
+Since #283 the guild chooses which ranks create calendar events, but not which kinds: whoever could set up a dungeon
+run could set up a raid.
+
+### Decision
+- `settings.eventKinds` (a list of `Calendar.KINDS`; nil = every kind, as before) and `settings.eventKindsAt`, an
+  officer's choice published on `guildcfg` as its own action, `eventkinds`, with `{ kinds }` and no `max`: a client
+  before this reads an unknown guildcfg action as the officer threshold, and one without `max` it ignores. Not folded
+  into `events`' payload, whose `max` every #283 client already reads, so neither setting can undo the other.
+- Newest stamp wins; two in one second settle on the fewer kinds, then on the list that, written in `KINDS` order and
+  joined by commas, sorts first as text (`DUNGEON` before `RAID`), so every client agrees whatever the order. Re-sent
+  with the ranks on the officers' sync and request answer.
+- An officer creates every kind. A kind is held only when an event is created or its kind changes: `Create` and
+  `CreateSeries` refuse a closed kind, `Update` refuses a switch to one. An event a member already made stays theirs
+  whatever the officers close later: edited, rescheduled, its series changed or ended, cancelled, deleted. On receipt
+  `OnSync` drops a non-officer's `create`/`update` of a closed kind unless this client already holds that event with
+  the same kind.
+- A Dungeon event offers the game's dungeons (`Calendar:DungeonChoices`: WoW: Forever's own with a boss, then the classic
+  ones guildos.me books, `ForeverDungeons.classic`) beside the title; the pick is the title, so nothing new travels.
+
+### Consequences
+- (+) An old client is unchanged: it never hears the choice and takes every kind, and an old officer never resets it.
+- (−) A member on an old client can still send a closed kind; clients on this version drop it, old ones keep it.
+- (−) A list names the kinds of its day: a kind added later is closed to members until an officer ticks it.
+- (−) An officer on a client before this tops up a member's series that this version dropped: its new dates come from
+  an officer, so they are taken.
+- (−) A kind this version does not know (one a later version adds) is read as RAID on receipt (`normalizeKind`), so a
+  member's event of it stands or falls with raids being open.
+
+## ADR-0035 — Groups: a listing is the leader's on the guild channel, a request is a whisper, and looking stays `LG` (#341)
+
+### Context
+Members asked for a group finder inside the guild. The addon had the availability board (#243): a role, a note and a
+duration on `LG`, drawn by a popup. It could not name an activity, and there was no group with open spots to ask into.
+
+### Decision
+- **Looking stays `LG`**, with two fields an older client never reads: `roles` (a subset of `THD`) and `acts` (up to six
+  activity ids). `role` still goes out, the single role or `ANY`, so a client before this shows the listing as it did.
+- **A group is a new message, `GF`**, on GUILD only, keyed by the sender, one a leader: `{ act, note, need, n, max, ttl,
+  age }` or `{ clear }`. Not folded into `LG`: an older client would list a group as one more player available. Not
+  `LP` either: that is the wishlist's loot prio, matched by its literal in `OnMessageReceived` (`tools/groups.lua`
+  holds that no code is used twice).
+- **A request for a spot is a whisper, `GJ`**, and is accepted only from somebody on the guild roster by their whole
+  name (a namesake on another realm is nobody, as #78), only by somebody leading a group, only for a role with a spot
+  open. `LG` is likewise heard on GUILD alone now. Its answer (`decline`, with `closed` when the group came down) is
+  a whisper back. Requests live for the session (`GuildOS.State.groups`), listings are saved.
+- **The spot closes by the party, not by a click**: when a queued player is in the leader's group their role's spot
+  closes; no spot left, or a full group, takes the listing down. The game's roles are not read: Classic has none.
+- **Activities are ids from a per-client catalogue** (`Data/GroupActivities.lua`). An id this client does not know is
+  kept and shown as "another activity". Names are the client's own by map id where it knows the instance.
+- **The game's art is drawn only when the client says it has the file** (`Compat.TextureExists`): the paths are the
+  LFG frame's backgrounds as Classic names them, unverified on WoW: Forever, and a missing path draws a green square.
+- The leader publishes at most once every 6 s and receivers take one listing a sender every 5 s; an asker sends one
+  request a leader every 3 s against the leader's 2 s. What only removes a matching entry (a `clear`, a `cancel`, a
+  `decline`) is never held to a cooldown: it happens once an entry, and the one dropped would leave a row that is no
+  longer true.
+- A request belongs to the listing it was made for: another activity or an expiry empties the leader's queue and the
+  asker's memory of it. Only whoever can invite (alone, leader, raid assistant) lists a group.
+- The window's tab label padding went from 20 to 18 px: with the Groups tab an officer's sixteen tabs no longer fit
+  the rule at 1000 px, which `tools/window-shell.lua` holds.
+
+### Consequences
+- (+) An older client is unchanged: it keeps the board it had and drops `GF` and `GJ` as unknown types.
+- (+) Nobody publishes, changes or takes down somebody else's listing, and nothing off the wire reaches a row unsanitised.
+- (−) A request needs the leader online, which a listing already does (a leader who logged off is not listed).
+- (−) A member invited by hand closes no role's spot: the open spots are only capped at the seats left, cut from the
+  last role back, until the leader says which.
+- (−) On WoW: Forever a queued player is matched by first name when the unit's name carries no surname (#48): a
+  guildmate who shares it would close the spot early.
+- (−) Groups do not cross to allied guilds; the alliance keeps seeing who is looking, without the activities.
+
+## ADR-0036 — The core's owner: the site in a linked guild, the game otherwise (guildos-web specs/085; #347, #339, #340)
+
+### Context
+A core lived in two places and was born in two: on Discord (`/core criar`) and in an officer's client. The site's
+decision (specs/085) is that in a guild linked to the site the site's database owns a core's existence, its people and
+its configuration, and the game owns only what happened in the raids; in a guild without the site the game owns
+everything. Until now cores reached the game only through the companion's `Inbox.lua`, and nothing went back.
+
+### Decision — a second way in, and a receipt out (#347)
+- **A pasted GOSCORE1 is the inbox's package.** The roster box (`ShowImportPopup`) takes a `GOSCORE1:` code too;
+  `CompanionImport:Load` sends it to `CoreManager:ImportPasted`, which checks the officer and hands it to
+  `ImportPackage`, the one path the inbox also takes: the same guild and realm check (`notOurs`, which now says which),
+  the same site clock (`db.discordAt`, newest `at` wins, an undated package is older than a dated one), the same
+  `ImportFromSite`, the same chat line. `CompanionImport.ReadCores` reads both strings: the companion's alphabet, a body
+  under 256 KB, the `fmt` and a `cores` list. The officer who pasted sends the lists at once (`SendDiscordChanges`):
+  the rank is known, unlike at login.
+- **`coreReceipt` in the upload**, within v16 as `why` was: one more absent field, behind the Raids module and its
+  own `optional()`. `linkedAt` is `db.coreLink.importedAt` (the last own import, inbox or pasted, that was not older);
+  each Discord core's `importedAt` is when this client last applied a Discord list to it (an import or another
+  officer's list). Figures are clamped integers, so the hand-written encoder never writes an exponent.
+
+### Decision — a linked guild creates no core in game (#339)
+- **Linked** is stored: `db.coreLink.since`, set by an own import with cores or a heard `discordList`, cleared by an
+  own empty package, by the last release heard (no core holds a tag) or by an officer's "create in game again". A
+  guild from before (a core holding a tag, no record) is linked at `Initialize`.
+- **Creating** goes through `Create`, which a linked guild refuses with where to create; the import and the
+  `discord`/`discordList` actions use the local `newCore`. `GetCore` no longer makes a core for an unknown name in a
+  linked guild: the raid's free tag, a sign-up and another officer's `update` roster make none (their points fall to
+  the guild's pool, as a raid outside a core). The panel's input becomes a sentence.
+- **The Discord's rename** follows on the next import, by `moveCore` (the body of `Rename`): the core is the tag's, and
+  its name follows only when it carried the Discord's previous name (`core.discordName`), so a core named by its tag or
+  linked by hand keeps its own; never onto a name another core has. `discordList` carries `discordName`, so an officer
+  without the companion renames too.
+- **The loot rule** of a Discord core is the site's while the roster in hand carries one (`LootRuleFromSite`): the
+  GOSROST1 names no core, so the rule the site sends counts for every Discord core of the guild.
+- **30 days quiet** (`seenAt`, the freshest package: the inbox's ack, a paste, another officer's `seenAt` on its
+  list): the officer hears it once and the panel offers "create cores in game again" (`CreateInGameAgain`). That
+  choice marks `releasedAt`, which makes every package up to it older (the same inbox at every login links nothing),
+  and goes to the officers online as releases with `off = true`.
+
+### Decision — a pug is a guest of the night (#340)
+- **`core.guests`**, apart from `core.members`: `GetComposition` and `OpenSlots` read the members alone; the night's raid
+  (`RaidRoster`, `CoreForGroup`) reads both. Attendance and loot candidates come from who is in the raid group, so a
+  guest in it counts there already.
+- **Who becomes one**: in a linked guild an officer's "add" on a Discord core (`AddToRoster`, the picker and a name
+  field for a pug outside the guild) and a sign-up accepted there; anywhere else "add" is a member, as always.
+  Migration: whoever is on a Discord core without `src = "discord"` becomes a guest marked to stay, so nobody
+  disappears; it runs at login, after an own import and after a heard list, which keeps a Discord core's members all
+  the Discord's.
+- **The night ends** with the raid session (`RaidTracker:EndSession`, a kept session only): its guests leave, but those
+  marked to stay.
+- **Sync** is a change, `core.roster`/`guests` `{ put, gone }`, never the whole list: an officer's guests are never taken
+  off by another's message. A client from before ignores it (no `members`).
+
+### Consequences
+- (+) A guild where no officer runs the companion can still receive its cores.
+- (+) An older site ignores the receipt; an older addon never had the paste.
+- (−) A Forever package pasted into an Anniversary client of a guild with the same name is not told apart: the GOSCORE1
+  carries no game, and the realm check is the inbox's (a Forever package has no realm).
+- (−) The decompressed size of a pasted code is not bounded by LibDeflate; the 256 KB on the encoded body bounds it to
+  what deflate can expand that to.
+- (+) A guild that never imported a GOSCORE1 sees no change.
+- (−) A client before this version in a linked guild still creates cores and sends their rosters; clients on this
+  version ignore a roster for a core they lack.
+- (−) A core renamed in game to the Discord's new name no longer reduces to its tag: the site counts its nights by the
+  core's name (`coreTags`), but anything on the site matching only by `slugOf(groupTag)` (the idle check) does not.
+- (−) The site's rule locks every Discord core's rule while the roster in hand carries one, not only the raid's core.
+- (−) Guests are heard only by the officers online when they change: an officer who was away keeps the guests they
+  had until the next change, as the Discord's lists before #138.
+- (−) The night ends on each officer's client with its own raid session: an officer who was not in the raid keeps the
+  night's guests until the officer who was sends who left.
+
+---
+
+## ADR-0037 — One dropdown, and one Loot window for the rule, the accounts, the lists and the history (#346)
+
+### Context
+- No control picked one of several values: the screens used a button that turned to the next value on each click (the
+  loot method, the threshold, the raid size, the role, the account shown, what an answer asks for, an exception's kind).
+  A player could not see the choices, nor land on one without passing the others.
+- Each loot setting was edited in two or three places: Settings > Loot (the active core's, or the guild's), the core's
+  Config tab (that core's), the rule's own window, the points window, the DKP tab and the Master Loot window
+  (`wishlistOnlyMode` in three). Each wrote the same keys by its own path, with its own checks.
+- The Loot tab was officer-only, so the Dashboard's "your loot" sent members to a tab they could not open.
+
+### Decision
+- **`UI:CreateDropdown`** in UI/Helpers.lua, the one factory: a `CreateButton` that shows the value, and one list the
+  addon shares, built on first use, anchored under the button that opened it, closed by a click outside it (a
+  transparent sheet under the list), by Escape (UISpecialFrames, as every popup of the addon) and by a choice; ten rows
+  then a scroll. Painted by `StylePopup` and `CreateButton`, so both interface styles draw it. Every control that
+  picks among more than two values on the loot and core screens is one; two values stay a pair of buttons.
+- **The Loot window** is one tab (`loot`, every member's) with sub-tabs Rule · Accounts · Lists · History. An officer
+  edits, a member reads. The Rule tab has a selector (the guild or a core) and is the only place the loot system,
+  the loot master's settings, the answers' editor (`BuildLootRuleEditor`, moved, not copied), the council and the
+  exceptions are edited; under them, "how players will read it" (`LootRule:Describe`). The Accounts tab is the points
+  window of before on the core picked (`Points:InCore`), with the award row and the points' own settings. Lists holds
+  the wishlists and the soft reserves; History the history and the equity.
+- **The old places point here**: Settings > Loot and the core's Config tab keep one line, "Loot: <rule> — Open
+  Loot" (`GuildOS:DrawLootPointer`). `/gos points`, `/gos dkp` and `ShowPointsFrame` open Accounts; `dkp` and
+  `wishlist` stay features (their Settings switches) without a tab of their own (`opens = { tab, sub }`).
+- **Writes go through the modules**: `LootMaster:SetLootSetting(key, value, scope)` (the same keys, checked as the
+  screens checked them, written where `CoreManager:SetLootConfigKey` writes) and `Points:SetConfigKey(key, value, core)`;
+  the award row is `Points:AwardRow`.
+
+### Consequences
+- (+) Each setting has one place, and one check; a guild that changes nothing keeps every stored key and behaviour.
+- (+) A raider reads the rule their raid plays and their own balance.
+- (−) The loot master's settings in Settings followed the raid's active core; the Rule tab opens on that core too,
+  but an officer now sees which one is being changed and may pick another.
+- (−) `wishlistOnlyMode` unchecked on a core is now stored `false` (it was `nil`, which fell back to the guild's).
+- (−) Escape closes an open list and, like every popup of the addon, the windows behind it.
+
+---
+
+## ADR-0038 — Bulk rank changes and removals: one member per click, through a secure button (#420)
+
+### Context
+- Officers asked to promote, demote or remove many members by rules (offline for days, rank, level, raid
+  attendance, without GuildOS), as other addons do from a button or a macro.
+- `GuildPromote`, `GuildDemote` and `GuildUninvite` are protected: an addon's call is `ADDON_ACTION_FORBIDDEN`,
+  from a click too (ADR-0010). The addon had no secure frame until now.
+- On WoW: Forever an addon-written `/ginvite` on a secure button was `MACRO_ACTION_BLOCKED` (#256).
+
+### Decision
+- **`Modules/BulkActions.lua`** picks the members (pure `Rules` / `Eligible` / `Meets` / `Match`) and keeps the
+  queue in `GuildOS.State.bulk` (session only). It never calls a protected function, never loops over the
+  queue and never acts from a timer or an event.
+- **The Next button** (`UI/BulkPanel.lua`) is a `SecureActionButtonTemplate` named `GuildOSBulkNext`, created at
+  the first moment out of combat after load (never in combat: its size and backdrop would be refused), so a
+  `/click GuildOSBulkNext` macro works before the tab is opened. Its PreClick asks `BulkActions:Arm`
+  for the line of this click only (the game's own `/gpromote`, `/gdemote` or `/gremove` for one member, written
+  by `Compat.GuildRankCommand`) and sets it with `Compat.SetSecureMacro`; the game runs it; PostClick marks the
+  member sent and clears the line. Before each click the member is read again from the roster, by the whole
+  name it gave (never a short-name match): who left, whose rank moved or who no longer meets the rules is
+  skipped. The removal's confirmation queues exactly the list it showed.
+- **Combat.** Attributes are set out of combat only. The button leaves the window on `PLAYER_REGEN_DISABLED`
+  (a window holding a protected frame cannot be hidden in combat) and comes back on `PLAYER_REGEN_ENABLED`.
+- **The key-down option.** Where `ActionButtonUseKeyDown` exists (retail, newer Classic templates) the template may
+  act on the press or the release by it: `Compat.SecureClicks` registers both, `Compat.SecureClickActs(down)` lets
+  exactly one arm the line, and `Compat.ClickMacro` gives the macro `/click GuildOSBulkNext LeftButton 1` while
+  the option is on (a bare /click arrives as a release).
+- **Typed fallback.** Where `Compat.SecureGuildMacro(action)` is false (since 2026-12-06 only `/ginvite` on WoW:
+  Forever; see ADR-0046), or after a blocked-action event for a
+  rank function of GuildOS raised while a click runs its line (between PreClick and PostClick), the line goes to
+  the copy box for the officer to copy and send (ADR-0046; it was printed in chat until then). The blocked click's member is never marked sent; a member
+  already sent is never put back. A surname goes with its space, as the roster spells it (amended 2026-12-06; it
+  went hyphenated as `/w` takes it until then, which the server ignores for the rank commands). `/gos bulk next` is addon
+  code, so it never runs the line: it says who is next, or prints the line where it is typed anyway.
+- **Permission** is the game's `Can*` (now `Compat.CanGuildPromote/Demote/Remove`, guarded by compat-guard), and
+  `Eligible` leaves out oneself, ranks at or above one's own, promotions to one's own rank and demotions below
+  the last. A removal starts only after a confirmation listing who.
+- **Sent, then done or not confirmed.** A sent member is done only when the roster shows the change; with no
+  change 15 s after the click it reads "not confirmed, check it" and is never sent again.
+- **The Roster Log** gets a change when the roster shows it (`GUILD_ROSTER_UPDATE`), unless the game's own guild
+  message already logged it; `RosterLog:_Insert` also folds the same officer change (action, member, author,
+  rank) seen twice within 30 s.
+
+### Consequences
+- (+) Bulk changes with one click (or one macro press) per member, inside what the game allows.
+- (+) The first secure frame of the addon is in one place, with the combat rules in Compat and the panel.
+- (−) Not verified in game yet on retail or Anniversary: the secure macro path is the one other addons use on the
+  Classic clients. **Amended 2026-12-06 (ADR-0046):** on WoW: Forever 1.60.1 the secure path was measured in game
+  and works for `/gpromote`, `/gdemote`, `/gremove` (a surname with its space, the line set in PreClick, two lines
+  in one press through an override key). "Forever = typed fallback" for rank changes and removals was wrong: it
+  generalised #256, which measured `/ginvite` only (a non-secure slash command there). Forever now uses the button,
+  batched; the typed copy box is the fallback after a blocked click.
+- (−) A rank changed by the click but not yet seen by the roster stays "sent" until the next roster update.
+
+## ADR-0039 — The member history: passages and ranks kept past the log, from merges that never double (#425)
+
+### Context
+- Officers asked to see "was a member from X to Y, N days" when they re-invite somebody (Discord; epic #423,
+  group C). The Roster Log forgets after 90 days / 1000 events, `firstSeen` is dropped when a member leaves
+  (DropDeparted) and no client has a guild join date.
+- What happened while the officer was offline reached the log only if another officer's client saw it.
+
+### Decision
+- **`Modules/MemberHistory.lua`** keeps `db.memberHistory[key] = { stints, ranks }`, apart from the log and its
+  pruning, on officers' clients only, with a ceiling (10 passages and 15 rank changes a member, 4000 keys, the
+  former members who left longest ago dropped first; bound ~7.6 MB, a 1000-member guild over three years ~1 MB).
+- **Sources:** every event the Roster Log takes (its line or an officer's, `RosterLog:_ToHistory`); a diff of the
+  whole roster against `db.memberHistoryBase` (`Scan`, from Core's roster pass through `Coalesce`, at most once a
+  minute, 45 s after login so the officers' audit backfill arrives first); the other officers' records.
+  A one-time migration takes the Roster Log's events, then an open passage for each present member from the
+  earlier of `firstSeen` and `foundingJoins` (marked as only "seen by GuildOS").
+- **Merges, not ids, make it converge:** an exact time beats a seen one (`joinEst` / `leftEst`), a kick (with its
+  officer) beats a leave beats "gone", two exact records of one change within 5 minutes are one. Applying a
+  record twice, or two officers' records of the same change, changes nothing.
+- **Sync:** append-only records with an id over the existing `audit` domain, act `hist` (older clients read only
+  `add`); receivers apply on an officer's client only. The last 25 records this client sent go again with the
+  Roster Log's login backfill. No full-history sync.
+- **The diff's own log lines** (level ups by milestone/all/off, public and officer note changes, back from
+  30+ days offline, "gone", a join seen at login) are local (`loc`): never published nor backfilled, since every
+  officer's client sees the same change and an officer note is not for the guild channel.
+- **A rejoin** stays a `join` event with `rejoin = true`: the event id, the near-dup fold and every older client
+  stay as they were.
+- The TrialTracker's baseline is not shared: it only grows and is about newcomers; this one mirrors the roster.
+
+### Consequences
+- (+) Invite, join and whisper tell the officer the past; the log exports; other features read
+  `MemberHistory:Stints/JoinedAt/TenureDays/Ranks/LastLeft/Describe`.
+- (−) Before the install, or while no officer's client saw the roster, dates are "seen by GuildOS" or unknown.
+- (−) A rename is a departure and a join (no GUID tracking yet); an officer who installs late gets only the
+  records others still send (the last 25 each) and the log's 90 days.
+
+
+## ADR-0040 — Alt links: one synced entry per alt, with tombstones; "AL" only merges (#424)
+
+### Context
+- Linked alts "kept getting unlinked automatically". The "AL" message carried the whole `altLinks` table and
+  the receiver replaced its own with it: no time, no merge, no tombstone. Every officer sent it on every sync
+  request and on `/gos sync`, so an officer with an old or empty table (a new install, one offline when another
+  linked, a database the game recreated) wiped everybody's links, other officers' included, and an unlink came
+  back when an old table was sent again. A member's claim (#353) was dropped when an old list lacked it.
+
+### Decision
+- **`Modules/AltSync.lua`**, officer domain `alt` on the SyncService, as the ban list: one entry per alt
+  `{ main, author, ts }` or `{ removed = true, author, ts }`, its revision in `db.altSync.rev`. A write takes
+  revision max(server time, last + 1), so the newer edit wins across officers and two officers linking different
+  alts at once both stand. A tie settles the same way everywhere (`Wins`). A tombstone is pruned after a year;
+  its revision is kept for good, so an older link for that alt (an old client's table included) is still refused.
+- **Backfill:** officers re-send every entry at its stored revision on a sync request (at most once per 10 minutes,
+  `BACKFILL_GAP`) and `/gos sync` (always), 40 per envelope, 2 s apart, one backfill at a time (#324). The safe list's
+  backfill (#429) is gated the same way in `CommSystem:_BackfillMarks`.
+- **The view:** `db.altLinks` stays what every reader reads; `AltSync:Rebuild` derives it, flat (no alt of an
+  alt; a loop settles on its lowest key), plus a member's own waiting claims (`AltAutoDetect:Overlay`).
+  Officer edits (`LinkAlt`, `UnlinkAlt`, `SetMain`, a member's claim applied) plan the new view and
+  `AltSync:Commit` writes every alt whose entry differs.
+- **Migration:** the old table becomes *unconfirmed* entries (revision 0, `legacy`, no author); any officer's
+  entry replaces them, and an officer linking one again (`LinkAlt`, a claim applied: `Commit(links, confirm)`)
+  confirms it. Each client's old table differs where an officer missed a change, and their union would bring back
+  every unlink one late officer missed: a client that had a table of its own never takes another's unconfirmed
+  link (backfilled at r = 0); only a client that had nothing (`fresh`, a new install) does, and any officer
+  tombstone beats it. A new install cannot tell those links from unlinked ones, nor can an officer whose old
+  table was empty because everything was unlinked: both take the unconfirmed links, until an officer unlinks.
+- **Old clients:** "AL" goes only while a client before #424 was heard within 30 minutes (a broadcast's version
+  ≤ 1.37.0, or an "AL" without the mark), so with only new clients nothing goes. It carries a second serialized
+  value (`{ v = 2 }`) old clients never read; new clients ignore an "AL" with it. It is `LegacyView`: the whole
+  view, an empty one included (the last unlink reaches old clients), never from a client that knows no entry.
+  Received from an old client it is only a merge: an alt never heard of at all is added unconfirmed (never one
+  with a known revision: a tombstone, even pruned); nothing is removed or changed; an empty table is nothing.
+  An unconfirmed link the old officer's newest table lacks is marked `legacyGone`: still on the new clients'
+  view (it can be a stale table, the original bug), but left out of what goes to old clients and of the
+  backfill, so an unlink made on an old client is not undone on old clients by a new one.
+- **A member's claim** goes only when the officers' links carry it, or when an officer's entry newer than the
+  claim unlinks one of its characters or links it elsewhere. Missing from a list is no answer. A member's own
+  unlink waits the same way (`altPending["unlink:<key>"]`, on the member's view through `Overlay`) until an
+  officer's tombstone, or a newer officer link of that character, answers it.
+- **Forever keys:** every key off the network and in the store goes through `LocalMemberKey`.
+
+### Consequences
+- (+) No officer's old or empty data can remove a link; an unlink stays unlinked.
+- (−) While officers on old clients remain, they still replace their own tables, and an unlink made on an old
+  client stays on new clients' views (only left out of what goes back to old ones); unlinking it again on a new
+  client settles it. A link made or changed on a new client and unlinked on an old one comes back on old clients.
+- (−) A client that had a table before #424 never gets a link only another client's old table has; an officer
+  links it again. Chosen over the union, which brought back unlinks.
+- (−) Each officer's backfill sends every alt entry (a few hundred in a big guild), at most once per 10 minutes.
+
+## ADR-0041 — A member with alts removed or gone: the addon only asks, and its answers go through what exists (#426)
+
+### Context
+- Officers asked (as in GRM) to be asked about the alts when they remove somebody, to ban the whole group with a term
+  and a note, and to hear when a main leaves while alts stay. GRM removes and promotes on its own; the request was to
+  ask. `GuildUninvite` is protected (ADR-0010, ADR-0038), and several officers online all see the same guild line.
+
+### Decision
+- **`Modules/AltDeparture.lua`**, fed only by RosterLog's detection (nothing while the login settles, `_ready`, nor
+  for a line in chat lockdown, `Compat.IsSecret`) and by a Bulk actions removal the roster confirmed. Session state.
+- **Removed:** asked only on the client whose character removed them (the line's author is this character), 2 s
+  after, or once a removal queue of Bulk actions is through (`BulkActions:Refresh` flushes). Each group once a
+  session. The answers: a removal queue (`BulkActions:StartList`, one per click of the secure button, never
+  replacing a running queue), or `BanList:AddGroup` (one ban per character, one term, one note, the mark
+  "(group of X)"), or nothing.
+- **Gone:** a main leaving with alts still in the guild asks each officer online once (by event id and by main).
+  "Set A as main" is `SetMain` (synced by AltSync, ADR-0040), "Unlink" `GuildOS:UnlinkGroup`, "Keep" nothing. An
+  answer checks the links first: when another officer already answered, it changes nothing ("settled").
+- **The ban's `note`** is a field of the entry beside `reason`, cleaned like the alliance's note, and it never
+  leaves the client of the officer who wrote it (`BanList.OnTheWire` strips it from every publish and backfill;
+  `_ApplyRemote` drops any that comes in and keeps the writer's own on a ban another officer edits). The ban domain
+  goes over GUILD, which reaches every member's client, and the addon has no channel only officers read (OfficerNotes
+  also goes over GUILD); so, as a warning's chat line (specs/116), it stays local. `group` travels; a client before
+  #426 keeps it unread.
+- **The dialogs** are GuildOS's own frames (`UI/AltDepartureDialog.lua`), never a StaticPopup (#315).
+
+### Consequences
+- (+) Nothing is removed, banned or relinked without the officer's click; no main is promoted on its own; nobody is
+  whispered.
+- (−) A removal the client never reads (a secret line on retail in an instance, the remover offline) is not asked
+  about; MemberHistory's roster diff does not ask.
+- (+) No member's client ever holds an officer's note about somebody.
+- (−) The note is only on its writer's client: other officers see the ban, the term and the group, not the note.
+
+## ADR-0043 — Birthdays: a member-owned entry per character, and the calendar's dates drawn, never stored (#428)
+
+### Context
+- Officers asked for members' birthdays and join anniversaries on the calendar and said on the day (epic #423,
+  group E). The calendar's yearly repeat (#358) makes real events, one per date: one series per member would
+  fill `db.events` and its sync with hundreds of entries nobody created.
+
+### Decision
+- **`Modules/Birthdays.lua`**, member domain `birthday` (GUILD only), modelled on `foundingSelf`: one entry per
+  character `{ d, m, at, by }` or a tombstone `{ off = true, at, by }`, newest server time wins, a tie to the
+  tombstone. A member writes for their own characters (their key or alt group), an officer for anybody. One
+  birthday per person is a READ rule: the newest entry of the alt group. Members re-send their own at login,
+  officers backfill all and answer an older entry once a session.
+- **Virtual dates**: the calendar asks `Birthdays:VirtualEvents(from, to)` while it draws and buckets them with the
+  day's events; `_Occurrences` "yearly" gives the dates (29/02 on the 28th). Nothing is stored or synced as an
+  event.
+- **Join anniversary**: the current passage's start (MemberHistory), else `firstSeen`; a date from the first look
+  at the guild is none.
+- **/g line**: an officer's own setting, off; claim, wait 5–8 s, lower name wins, `said` remembered by everyone.
+- **Privacy**: day and month only, no year; tombstone on removal; dropped when the member leaves.
+
+### Consequences
+- (+) No event sync grows with the guild; the filters cost nothing.
+- (+) The birthday follows the alt group as links change, with no rewrite.
+- (−) A late officer can still repeat a line when nobody online heard it said that day.
+- (−) Join anniversaries differ between officers (history) and members (`firstSeen`).
+
+## ADR-0042 — The member's officer sheet: one long text per member, synced per member, newest wins (#427)
+
+### Context
+- Officers wanted a long note per member kept in the addon (GRM's custom note), and the dated notes are
+  a list of short entries. The game's officer note is 31 letters and every officer's to overwrite.
+- 1000 letters per member through the existing "OA" (the whole notes table in one message) would make
+  that one message huge in a big guild, and it has no revision: the last one to arrive would win.
+
+### Decision
+- **`db.officerNotes[key].sheet = { text, author, ts, rev }`**, next to `notes` and `tags`, so the
+  Forever key migration (`MergeSheet`, #97) carries it (the higher revision stays).
+- **The OFFICER addon channel only** (`SyncService.OFFICER_CHANNEL_DOMAINS`, `CommSystem:SendToOfficers`,
+  `Compat.OfficerAddonChannel`): over GUILD a member's client gets the bytes even when it drops them, and any
+  addon or log there could read them. Published there, accepted only from there. Retail and TBC Anniversary;
+  off on WoW: Forever until checked in game (a sheet stays on its client there).
+- **Sync:** officer domain `osheet` on the SyncService, as the alt links (ADR-0040): a write takes revision
+  max(server time, last + 1), the higher revision wins, a tie settles by text then author on every client;
+  an emptied sheet is an empty text, so an older one never comes back. A member's client drops it.
+- **Backfill:** every sheet at its stored revision on the answer to a sync request, at most once per 10
+  minutes per officer, and on `/gos sync`; 2 per envelope, 3 s apart, one backfill at a time (#324).
+- **"OA" sends notes and tags only**, and takes nothing else in; "ON" is unchanged. (Both moved to OFFICER in #430,
+  ADR-0045.)
+- **The hover card** reads an index the roster builds once per refresh (`RosterCard.NewIndex/IndexRow`:
+  alt links both ways, each roster line's name, class and online), never the roster itself.
+
+### Consequences
+- (+) A clean text of 1000 letters reaches every officer whole; the newest edit wins; old clients keep
+  reading the notes as before.
+- (−) The game delivers OFFICER by the rank's officer-chat permission, not by Guild OS's officer threshold: an
+  officer whose rank cannot hear officer chat gets no sheet. On WoW: Forever, no sync until checked.
+- (−) One text per member, no history of edits; two officers editing at once: one edit is lost (the older).
+- (−) Every officer backfills every sheet: in a guild with hundreds of sheets, a few minutes of BULK traffic
+  per officer at most once per 10 minutes.
+
+
+## ADR-0044 — Officers' tools on the notes: dates written and read, the safe list, nicknames (#429)
+
+### Context
+- Epic #423 group F (what GRM does and GuildOS did not): write the join date (#425's history) into a public or
+  officer note, read dates already written there back, never put some members in a bulk removal (#420), tell the
+  officers who comes back after a long time offline, and a nickname per member.
+- Only TBC Anniversary lets an addon write a note (`Compat.CanEditPublicNote`, #5/#162); WoW: Forever and retail
+  forbid `C_GuildInfo.SetNote` to addons. Many writes in a row can draw `ERR_GENERIC_THROTTLE` (#392/#393).
+
+### Decision
+- **`Modules/NoteDates.lua`.** A note never loses text silently: an empty note gets the date, one with room gets it
+  after a space, one that says it is left alone; another date or no room only from a confirmation showing the old
+  and the new note, and a note that changed since the question is asked again. Nothing over 31 bytes is sent.
+  Officer note by default (only officers read it); dates GuildOS only saw are off by default (on a guild GuildOS met
+  today they are all today).
+- **How it writes:** `Compat.CanWriteNote` (Anniversary) → a run writes one note every 2 s, doubled on the throttle
+  (the last write re-read, so none goes twice), halved back after 5 calm writes. `ADDON_ACTION_BLOCKED` on a note
+  write → one per click of Next (a hardware event); `ADDON_ACTION_FORBIDDEN`, or a client where `CanWriteNote` is
+  false but the rank may edit the note (`Compat.RankEditsNote`) → "copy the text": each click shows the whole new
+  note selected in a box to paste into the game's roster.
+- **The import** reads the first date of the public note, else the officer note; a review lists every one (new,
+  earlier than GuildOS saw, same day, later: not taken, history has the exact day: kept); only new and earlier are
+  ticked and the officer unticks any. A day taken is kept as "seen" (`joinEst`, `joinSrc = "note"`) at its last
+  minute, so the game's own line from any officer still replaces it. This client's history only: the records sync
+  sends are diffs and audit lines.
+- **`Modules/MemberMarks.lua`**, officer domain `marks`: per member and kind (`safe`, `nick`) one entry
+  `{ v, at, by }`, the later `at` winning (ties settle the same everywhere), a cleared one a tombstone for 90 days.
+  Sent on a change and, at login and `/gos sync`, every entry in batches of 40, 2 s apart. Applied on officers'
+  clients only.
+- **The safe list in `BulkActions`:** `memberAt` reads both notes and sets `m.safe`; `Eligible` refuses a removal or
+  demotion for it. Preview and `Current` (each click) both go through `Eligible`, so a member tagged after the
+  preview is skipped at their click. A promotion still may.
+- **Back after N days offline:** the history's roster diff (#425) already logged it; its look now also prints one
+  line to the officer with every member back in it. The snapshot then holds them online, so a return is told once.
+  The threshold (`backAfterDays`, 30 by default, 0 = no line) also sets the log's "Back".
+- **Chat Tweaks** shows the nickname in the prefix, and, when asked, the prefix on guild members' whispers, party
+  and raid lines (always hooked, checked per line).
+
+### Consequences
+- (+) Nothing an officer wrote in a note is lost without them seeing the old and new text.
+- (+) On Forever and retail the same tool works as copy and paste, one member a click.
+- (+) The marks travel only over the OFFICER addon channel (`SyncService.OFFICER_CHANNEL_DOMAINS`, as the sheet of
+  #427): a member's client never gets the nicknames or the safe list. (−) On WoW: Forever, until that channel is
+  checked there, they stay on the client of the officer who wrote them.
+- (−) An imported day stays on the client that imported it; another officer imports it on their own.
+
+## ADR-0045 — The officers' dated notes ("ON"/"OA") over the OFFICER addon channel only (#430)
+
+### Context
+- The sheet (#427, ADR-0042) and the marks (#429, ADR-0044) already travel only over the game's OFFICER addon
+  channel. The older dated notes and tags still went over GUILD as CommSystem messages "ON" (one note) and "OA"
+  (all notes and tags): a member's client dropped them, but got the bytes, as any addon or log there could.
+- They are CommSystem message types, not SyncService domains, so `SyncService.OFFICER_CHANNEL_DOMAINS` does not
+  cover them.
+
+### Decision
+- **`CommSystem.OFFICER_TYPES = { ON, OA }`**, the same rule for message types: sent only by
+  `CommSystem:SendToOfficers`; `CommSystem:SendMessage` refuses them over GUILD or a whisper, whoever calls.
+- **No channel, or a rank that may not speak in officer chat:** nothing is sent, the note stays on this client,
+  and the officer is told once a session. The warning is `CommSystem:OfficerChannel()`, shared by the
+  SyncService's officer domains and these types: one warning a session, whatever wrote.
+- **Received:** over OFFICER, from an officer (`IsOfficerByName`), on an officer's client. Never over a whisper.
+- **Transition (`CommSystem.OFFICER_TYPES_LEGACY_GUILD = { ON }`):** "ON" over GUILD from an officer is still read,
+  so a note an officer on a client before #430 writes is not lost; this client never sends one there. Reading it
+  adds no exposure: the old client has already put the bytes on GUILD. "OA" over GUILD is not read: it is the
+  whole table, the largest message, and the bulk that should leave GUILD first; a new officer gets the bulk from
+  the other new officers over OFFICER. Remove the GUILD "ON" in the next version.
+
+### Consequences
+- (+) A member's client on a new version never gets a byte of a note from a new client.
+- (−) During the transition: a note a new client writes does not reach an officer still on an old client (it
+  reads GUILD only), and an old client's "OA" does not reach a new one (only its live "ON" notes do).
+- (−) On WoW: Forever, until the OFFICER channel is checked there, the notes stay on the client that wrote them
+  (they synced over GUILD before), as the sheet and the marks.
+
+## ADR-0046 — Bulk actions on WoW: Forever: the secure button batched with a key, the copy box as fallback, opt-in marks (amends ADR-0038)
+
+### Amendment, 2026-12-06: Forever runs the rank lines from the secure button
+Research (`guildos-web/pm/research-forever-guild-api.md`, Blizzard UI source branch `forever`, 1.60.1.71309):
+`/gpromote`, `/gdemote` and `/gremove` are registered there with `CheckAddSecureSlashCommand` (a private secure
+table the macro runner reads first); `/ginvite` is not (the global `SlashCmdList`, tainted by addons), which is
+what #256 measured. Daniel then ran three tests in game on Forever, **all passed**:
+1. A `SecureActionButtonTemplate` button, `type=macro`, `macrotext="/gdemote First Last"` (surname with a SPACE),
+   clicked: demoted.
+2. The macrotext set in PreClick (GuildOS's way): worked.
+3. Two `/gdemote` lines in one macrotext, `SetOverrideBindingClick(GP, true, "F8", "GP", "LeftButton")`, one F8
+   press: both demoted.
+
+Decision, replacing "Forever = typed" above:
+- `Compat.SecureGuildMacro(action)` is false only for `"invite"` on Forever; promote, demote and remove use the
+  Next button on every client. `/ginvite` stays on the typed path (the officer action queue's copy box).
+- **Batch** (`Compat.SecureGuildBatch()`, Forever only, the client where it was measured): `BulkActions:_Batch`
+  packs after Current's member the next pending members, each read again from the roster (`_Check`, Current's own
+  test), one line each joined by a line break, while the macrotext stays within `Compat.MACRO_TEXT_MAX` (255).
+  Never a member twice in one press, nor one with a step still "sent" (the game counts every line from the old
+  rank: one step per member per press; a group's next step is queued only when Confirm sees the first). PostClick
+  marks the whole press sent; Confirm moves each to done as the roster shows it. Other clients keep one a press.
+- **Blocked press**: a blocked-action event for a rank function during the press marks nobody of it sent and turns
+  the copy box on for the session (the fallback below, unchanged).
+- **Key for Next**: while a queue has a member waiting for a press, the button runs the line (not typed) and out
+  of combat, `UI/BulkPanel.lua` binds the chosen key (`bulkHotkey`: F8 by default, F6 to F12, or Off, a dropdown
+  in the Bulk panel) with `SetOverrideBindingClick(owner, true, key, "GuildOSBulkNext", "LeftButton")` on its own
+  frame (`Compat.SetOverrideClick`), and drops it with `ClearOverrideBindings(owner)` (`Compat.ClearOverrides`) on
+  stop, when nothing waits, when the copy box takes over, when turned off, and on `PLAYER_REGEN_DISABLED` (just
+  before the lockdown); never in combat; bound again on `PLAYER_REGEN_ENABLED`. Bindings.xml also lists
+  `CLICK GuildOSBulkNext:LeftButton` for a key of the player's own.
+- **Names**: `Compat.GuildRankCommand` sends the surname with its space, as the roster gives it; a chat spelling
+  (`First-Last`, `First Last-Realm`) is turned back with `GuildOS:SenderName`; more than one space writes no line.
+  `WhisperTarget` is unchanged for whispers.
+- A user macro `/click GuildOSBulkNext` stays offered, marked "not verified on this client" on Forever: Blizzard
+  said (WoWUIBugs #552) one macro may not /click a button that runs another since 11.0.2. Not removed.
+- The marks' opt-in is offered only where their rows exist (`BulkGuildMarks.Supported`): Forever's guild window is
+  Blizzard_Communities, whose rows are none of the names below. Not expanded.
+- (+) A 100-member purge on Forever is about 10 key presses instead of 100 copy-pastes.
+- (−) A press's members are all marked sent before the roster answers; one the server ignored reads "not confirmed"
+  after 15 s (Retry puts it back).
+- (−) The batch, the key and the surname spelling are measured on Forever only; retail and Anniversary keep one
+  member a press.
+
+### Context (the copy box, first version)
+- (Superseded by the amendment above: #256 measured `/ginvite` only.) On WoW: Forever the secure Next button was
+  taken not to run the rank line (MACRO_ACTION_BLOCKED, #256). The typed fallback
+  of ADR-0038 printed `/gpromote|/gdemote|/gremove Name` in chat for the officer to read and type, one chat line
+  per member: the owner found it useless for a queue of dozens.
+- Measured in game on Forever (2026-12-06), all dead ends:
+  - The addon pre-filling the chat box (`ChatFrame_OpenChat("/gdemote X")`, the officer presses Enter):
+    ADDON_ACTION_FORBIDDEN, Demote() called from a tainted path (ChatFrameEditBox ParseText → SlashCommands).
+  - Right-click on a player name in chat: the game's menu has no promote, demote or remove.
+  - `SetGuildRosterSelection(i)` from code, then the officer opens the game's guild panel: nothing selected.
+  - Calling the game's guild UI functions from addon code would taint its own Promote button.
+- What works: the officer typing (or pasting) the line himself, and clicking the game's own buttons in its guild panel.
+
+### Decision
+- **The copy box** (`UI/BulkCopyBox.lua`, primary). Wherever the line is typed (`BulkActions:Typed()`), a queue
+  that starts, Next, `/gos bulk next`, Retry and a blocked click open a small movable window instead of a chat line:
+  the member (class colour), the action, "n of N", their rank, and the exact line (`Compat.GuildRankCommand`, the
+  surname hyphenated as /w takes it) selected in an edit box, with the hint "Ctrl+C, Enter, Ctrl+V, Enter".
+  Ctrl+C lets go of the focus a frame later so the next Enter opens the game's chat box; Enter in the box only lets
+  go; typing in it puts the line back; a click on the window, Copy again, or the window shown again selects it again.
+  **The addon never sends the line and never writes into the chat box** (the measured taint above).
+- **Logic stays in `BulkActions`** (Rule 10): `_BoxPick` takes Current's member and marks it sent as the box shows
+  it (`state().box`); `Confirm` (GUILD_ROSTER_UPDATE) moving that member to done moves the box to the next member by
+  itself; the box's member never turns "not confirmed" while the box shows it (the officer may take a minute).
+  Skip skips the box's member, Stop (`StopBox`) and the end of the queue say the one summary line ("Bulk actions
+  done: ..."); there is no chat line per step. Closing the box by hand (`HideBox`) leaves the member sent, liable to
+  "not confirmed"; Next opens the box again on them. In combat the window hides and comes back on the same member.
+- **Marks on the game's guild panel** (`UI/BulkGuildMarks.lua`, fallback, opt-in "Mark the queue in the game's
+  guild panel", setting `bulkGuildMarks`, shown in the Bulk panel only where the line is typed). While the game's
+  panel is visible, a GuildOS label sits just past its right edge, level with each visible row whose member is
+  queued: the action, "sent", "done" with a tick, and the next one as ">> Action" in gold. Which row is which comes
+  from the row's `guildIndex` (roster names by index read on GUILD_ROSTER_UPDATE), else from its Name font string.
+  Rows looked for: `GuildFrameButtonN`, `GuildFrameGuildStatusButtonN` (the classic panel's two views) and
+  `GuildRosterContainerButtonN` (Blizzard_GuildUI); panels `GuildFrame`, `GuildRosterFrame`. None found: nothing drawn.
+- **Taint safety of the marks.** Only reads of the game's frames: `_G[name]` lookups, getters (IsVisible, GetRight,
+  GetText) and the `guildIndex` field. Never a Blizzard UI function, never SetScript/HookScript/hooksecurefunc on
+  them, never a write to a Blizzard global or a frame field, never a frame parented to them. Our labels are children
+  of our own holder on UIParent, mouse-off, and anchored TO the rows (an addon frame anchored to a Blizzard frame
+  makes ours depend on theirs, never theirs on ours). Redrawing is an OnUpdate on our OWN frame every 0.2 s, set only
+  while the option is on and a queue runs (cleared otherwise), with nothing drawn in combat; no hook on the panel's
+  update function was needed. `tools/bulk-actions.lua` runs it against read-only stand-ins of the game's frames.
+- The retail/Anniversary secure Next button path is unchanged.
+- The other typed lines already had a copy box: `/ginvite` (the officer action queue's, UI/ActionQueue.lua, which
+  the family send and join requests use on Forever) and the departure popup's `/gremove` lines (UI/DeparturePopup.lua).
+
+### Consequences
+- (+) A Forever queue is Ctrl+C, Enter, Ctrl+V, Enter per member, the box moving on by itself; one chat line per run.
+- (+) An officer who prefers the game's own buttons sees the queue on its panel.
+- (−) A member is marked sent as soon as the box shows them; one skipped after the officer did send the line reads
+  "skipped" though the roster changed.
+- (−) Not verified in game yet: the Ctrl+C focus release, and the native row names on Forever's guild panel (if it
+  names its rows otherwise, the marks draw nothing).
+
+## ADR-0047 — Calendar signups travel with the event's catch-up ("event.rsvps"), merged per player by stamp
+
+### Context
+- A signup was one live `event.rsvp` over GUILD, never sent again. The catch-up of 2.9.18 (#524: a member's `ask`, an
+  officer's or the creator's answer, the officer's start-up re-send) carried the event but not its answers, and an
+  update keeps the answers a client holds. A member offline while the guild signed up saw 0 or 1 of 17.
+
+### Decision
+- **Wire:** after each event's catch-up update, `SendRsvps` sends its answers as `event.rsvps`
+  `{ id, list = { { k = key, n?, s = status, r?, c?, t = stamp }, ... }, part, of }`, paced (`PublishPaced`), cut so a
+  list's estimated serialized size stays under `RSVPS_BYTES` (640: 2 to 3 wire chunks, measured with the real
+  LibSerialize and LibDeflate in `tools/calendar-catchup.lua`) and `RSVPS_ROWS` (12). Same answer, same dedup: it rides
+  the existing one-answer-per-ask rule and only for `Resendable` events (upcoming, not cancelled, no web or site event).
+- **Stamp:** every answer carries `ts` (`GetServerTime` when given) on `event.rsvp` too; one with none (a client before
+  this) is stamped when it came. A stamp ahead of now is held to now.
+- **Merge:** per player the newer stamp wins; an answer held with no stamp is the oldest. A received list breaks a tie in
+  favour of what the client holds (so the player's own answer is never replaced by an older or same-second copy); a live
+  `rsvp` takes a tie (one sender's answers arrive in order). Nobody missing from a list is taken out: there is no
+  withdrawal but the "no" status, which travels like any answer. Lists for an event not yet here wait with the held live
+  answers (`_HoldRsvp`) and are merged when the event arrives.
+- **Permission:** `rsvps` is in `RANKED_ACTIONS.event`: an officer for any event, a creator who is not one for their own
+  (`MayWriteRemote` in `OnSync`). A member may still send only `rsvp` and `ask`.
+
+### Consequences
+- (+) Anyone who logs in after the signups gets them with the event; no protocol bump.
+- (+) A client before this drops an officer's `rsvps` unread (no branch in its `OnSync`; no `event` or `status` field),
+  and a creator's at `Validate`; its old-format `rsvp` is still taken.
+- (−) An answer carries a few more envelopes per event; a 25-signup raid is about 3 more in an answer.
+- (−) Answers an old officer's client holds were stamped when they arrived there, not when given: close, not exact.
+
+## ADR-0048 — The Family tab: health read from what the addon knows, a ping kind older clients ignore, GM-only family settings
+
+### Context
+- Officers of a guild family (site spec 127) could not see whether the family worked: whether the other guilds' officers
+  are on the channel, whether a forward was taken, whether a guild is nearly full or on another key version. Every
+  failure looked like "no officer of that guild took it" (pm/research-family-channel.md).
+
+### Decision
+- **Where:** a tab feature `family` (the Salão's Family; `/gos family` alone opens it, its words stay), shown while a
+  family is in force or one ended (`FamilyHealth:Shown`: "ended at vN"). Logic in `Modules/FamilyHealth.lua` (pure parts
+  pinned by `tools/family-health.lua`), layout in `UI/FamilyPanel.lua`. Family.lua gets only `LINE_KINDS` and the
+  read-only `JoinError`; the log observes by wrapping `Family:Forward` / `Recruitment:FamilyInvite` and chaining the
+  "took" handler at start, never editing them.
+- **Honest health:** what only channel addon messages can tell (officers heard, versions, auto-invite, answers) reads
+  "can't tell on this client" where `Compat.ChannelAddonOK` is false (WoW: Forever without a measured probe), never
+  "none". The channel card shows `/gos family status`'s first facts: source (site/relay), key version, joined/refused,
+  "ended at vN", so a key-version split between guilds is visible.
+- **Test path (`ping`/`pong`):** only a family officer, from a click, one a 30 s. As a timer addon message where the
+  channel takes them, else as a `~` line from the click. A family officer answers by itself (no UI) from a timer, only
+  to a family officer, once a nonce, one answer every 5 s, never where its own channel takes no addon message (a line
+  needs a key press). The answer carries the addon version, auto-invite, members and the family key version. Only
+  clients on the same key hear it (the channel is the key's): a guild that never answers may hold another key.
+  **Older clients:** an addon message of an unknown kind has no handler; a line of a kind other than `fwd` is dropped
+  (`Family:_OnAddon`). Both proven in the test.
+- **Permission (PM):** family-wide settings may be changed only by a Guild Master (rank 0) of a family guild
+  (`FamilyHealth.CanEditFamily`); officers see them read-only. The routing (guild order, `full`, `recruitTo`,
+  `recruits`) is the site's (`Family.Read`), so in the addon it is read-only for everybody: a GM is told to change it on
+  guildos.me. No new sync was invented.
+- **Per character:** the auto-invite switch, the forward whisper and its text (Family's own, #532), and the alert
+  thresholds (`db.familyHealth.prefs`: nearly full 95%, no officer 3 days).
+- **Storage:** `db.familyHealth` = { log (50 entries, 14 days), seen (newest officer heard per guild), vers (20 per
+  guild), inv, mem, prefs, since }.
+
+### Consequences
+- (+) Officers can tell a dead path from a quiet one, and spot a key split, without a new protocol version.
+- (−) Versions and auto-invite are known only after somebody's test path; nothing on WoW: Forever without a probe.
+
+## ADR-0049 — The family's copy travels member to member; an end needs two blocks and is never sticky (spec 127)
+
+### Context
+- Only an officer whose companion is connected to the guild's code gets `GOSGILD1.family` from the site. Members learned
+  the family key only from such an officer's relay (`family` "site"), and only while both were online. Characters that
+  never overlapped with one never joined the family channel ("sometimes joins, sometimes not").
+- A site poll that failed to build the family sent the block without `family`. One read of it ended the family on that
+  officer's client and broadcast an end ("gone"). Every member online kept that end and refused the same key/version
+  for good, even after the site named it again.
+- A relay that arrived before the roster loaded was dropped by the officer check and never asked for again.
+
+### Decision
+- **Member hand-on:** `family` "have" `{ f, at, by }` is a member action (`SyncService.MEMBER_ACTIONS`). On an `ask`,
+  any client holding a copy newer than the asker's (`Family.Newer`) answers after `ANSWER_MAX + random * HAVE_MAX`
+  seconds, unless a copy was heard after the ask. An officer whose own block reads it still answers as "site". Only a
+  copy naming its officer (`by`: the officer whose own block it came from) goes out. The receiver takes it only when
+  `by` is an officer on its own roster (allylink's rule). An end is never handed on. An asker holding a newer copy is
+  asked back.
+- **Newest wins:** with another key, the copy from the newer block wins; in the same hour, the higher version (a key
+  turned within the hour no longer flip-flops).
+- **End:** a block without `family` ends the family only when a block of a later hour names none too
+  (`db.familyMissing`). The end carries its block's hour (`gone.at`). A copy from a newer block of the same key and
+  version brings the family back and clears a relayed end. An end from a client before this, which has no hour,
+  covers the copy it ended and older ones.
+- **Asked again:** while no family is held, the client asks every `ASK_EVERY` (600 s, from the watchdog
+  `Family:_Tick`), `ONLINE_ASK` seconds after an officer of ours comes online (`ERR_FRIEND_ONLINE_SS`), and at the
+  session's first roster. A copy whose officer cannot be checked yet waits (`Family:_Pend`, up to `PENDING_TTL`) and
+  is checked again on each roster update.
+
+### Consequences
+- (+) One officer relay reaches the whole guild over time. A member who never met an officer gets the key from any
+  member.
+- (+) A failed site poll no longer ends the family. An end that did spread is undone by the next good block.
+- (+) Wire-compatible. "have" travels over GUILD like the rest of SyncService, not over the family channel, so WoW:
+  Forever's channel rules (`Compat.ChannelAddonOK`, the `~` line) do not apply. A client before this drops a member's
+  "have" at `Validate`, and an officer's has no branch in its `OnSync`. "gone" gains an optional `at` that old clients
+  ignore.
+- (−) A legitimate end now takes two blocks, an hour apart, plus a reload.
+- (−) Copies held before this name no officer and are not handed on until an officer's relay or block refreshes them.
+
+---
+
+## ADR-0050 — A welcome is closed by what was actually sent, not only by the election's claim
+
+### Context
+v2.11.1 on WoW: Forever: an officer's "Welcome — X joined the guild" popup stayed open after another officer's
+welcome was already in /g. The only signal was `WELCOME_CLAIM`, sent at the election's timer (before the click on
+Forever) and honoured only from a sender this client ranks as officer (`officerMaxRank`) who sorts before it
+(`OnWelcomeClaim`). A claim lost, ignored (another rank view, sort order) or never sent (older client, welcome
+typed by hand) left the other popups up, and the click itself announced nothing.
+
+### Decision
+- `SendWelcomeText` sends `WELCOME_SENT` ("WS", GUILD, ALERT) with the welcomed names; receivers accept it from
+  any guildmate on the roster and close their popup unconditionally (`Recruitment:WelcomeHandled`).
+- Officers watch `CHAT_MSG_GUILD` for `WELCOME_WATCH` (300 s) after a join: a line from anyone but the joined
+  player that names them (whole name or first name, case/accents folded with `ModAlerts.Fold`, word bounded)
+  marks them welcomed and closes the popup, printing who did it. This covers old clients and typed welcomes.
+- Where the welcome waits for a click, the popup waits `ClickDelay(place)`: 2–8 s, by election place plus jitter,
+  so the first claim or /g line usually lands first; if handled meanwhile it never shows.
+- Nothing is ever sent on its own on Forever; the signals only close this client's popup.
+
+### Consequences
+- (+) Works with any client version and with welcomes typed by hand.
+- (+) Older clients ignore the unknown "WS" type.
+- (−) A /g line merely mentioning the newcomer's first name within 5 minutes also closes the popup (acceptable:
+  someone greeted them).
+
+## ADR-0051 — Our hidden channels are moved to the end with the game's own reorder (#537, amends #494)
+
+### Context
+- #494 holds every join of ours (`GuildOS:JoinChannelLate`) until the game's channels are listed. The gate opens once,
+  at the first of them, but the game joins others later: Trade and LocalDefense only in a city, General and
+  LookingForGroup after a loading screen. Each takes the lowest free number, after ours (`/gos family status` showed
+  the family channel on #2), and the player's /2 macros went to the wrong channel.
+- The probe joined with `JoinChannelByName` (saved by the client): a leave the game dropped left it to come back first
+  at the next login.
+- The game never renumbers a channel, and a leave + rejoin takes the same lowest free number back.
+
+### Decision
+- Once the gate is open, `CHANNEL_UI_UPDATE`, `CHAT_MSG_CHANNEL_NOTICE` (YOU_JOINED / YOU_CHANGED), loading screens
+  and the end of a fight are looked at `CHANNEL_REORDER_DELAY` seconds later. When a channel that is not ours sits
+  after one of ours, ours are moved after it with `Compat.SwapChannels`. That is
+  `C_ChatInfo.SwapChatChannelsByChannelIndex`, the call behind the chat settings' arrows, present on WoW: Forever
+  1.60.1 (wow-ui-source branch `forever`), or the old global `SwapChatChannelByLocalID`.
+- `GuildOS.PlanChannelOrder` (pure) moves the highest of ours to the first other channel after it, skipping only
+  empty numbers. The others keep their order among themselves, and so do ours.
+- "Ours": `GuildOS:IsOwnHiddenChannel`. That covers the channels the modules claim, the hidden-channel record, what
+  `JoinChannelLate` joined this session, and the probe's leftover (its saved name or the `GOSProbe####`/`GOSInv####`
+  shape).
+- Never in combat (the end of the fight looks again) or in a chat lockdown (retried). A plan is sent once: a swap
+  undoes itself, so the same plan is not sent again until a loading screen. There is a cap of `CHANNEL_REORDER_MAX`
+  swaps per session.
+- No swap API: nothing changes (the #494 gate only). The watch is not registered.
+- The probes join temporary channels. The automatic probe waits while a reorder is pending.
+
+### Consequences
+- (+) /1, /2... come back to the game's channels without a relog, and the player's channels keep their numbers
+  unless one of ours sat before them.
+- (−) The chat color of a CHANNELn follows the number, not the channel. Not swapped, which leaves Trade with the
+  color the player gave /2.
+- (−) A gap below the game's channels can still be taken for a moment by a join of ours before it moves.
+
+## ADR-0052 — Forever's T1 opens at 23:00 UTC; its keys ride the attunement table, read by item
+
+### Context
+- Blizzard's blue post (EU forums, 2026-12-03) says the raids unlock "on 9 December at 23:00 GMT globally": one
+  instant for every region. `Readiness.FOREVER_RAIDS` counted to 00:00 UTC, a placeholder (guildos.me #241).
+- The countdown's local keys were `hyjal`/`onyxia`, not guildos.me's `forever-hyjal`/`forever-onyxia`; `hyjal` is
+  also TBC's Hyjal in RaidTracker.
+- The attunement table labelled Onyxia `T2` (Classic's); Forever's is Tier 1. The endgame's dungeon keys and the
+  Barrow Deeps brooch were not tracked. Their Forever quest ids are unknown; their item ids are in Wowhead's Forever
+  database.
+
+### Decision
+- `opensAt = 1796857200` (2026-12-09 23:00 UTC) for the three raids; the keys are the site's.
+- Onyxia's `tier = "T1"`.
+- Five rows with `isKey = true`, `quests = {}` and a `keyItemId`, after Onyxia in `FOREVER_ATTUNEMENTS`: Brooch of
+  the Wardens 277136 (tier T1), Seal of Ascension 12344, Skeleton Key 13704, Crescent Key 18249, Shadowforge Key
+  11000 (tier "Key"). Held = the item in the bags, keyring or bank.
+- A key is a grid column (`GetGuildColumns(true)`), never a readiness target (`GetGuildColumns()`), and not counted
+  as an attunement by readiness or milestones (`CountsAsAttunement`). The member sheet says HAS KEY / NO KEY.
+- Anniversary and retail are unchanged (their tables have no `isKey` row).
+
+### Consequences
+- (+) Officers see who holds each key; the countdown ends at the real opening.
+- (−) A client from before this change ignores the key rows it receives (unknown shorts), but its milestone count
+  reads the raw list and may log a key as an attunement.
+- (−) The trial progress and the roster's "X/Y" summary include the keys.
+
+## ADR-0053 — Join, leave and alt popups: one switch per kind and per character, off means no window and no line (#539)
+
+### Context
+- Players on WoW: Forever complained about the popups that come with roster changes, and some disabled the addon over
+  them. Only the departure popup had a switch (`departurePopup`, the guild db's, so shared by every character of the
+  account in that guild); the welcome by click, the welcome back notice, the alt questions after a departure and the
+  login question about one's own alts had none.
+- The welcome on Forever is elected (#449, ADR-0050, #536): a client that claims it and then shows no popup would make
+  the other officers stand down and nobody welcomes.
+
+### Decision
+- Three kinds, `GuildOS.POPUP_KINDS` (Core/Utils.lua, next to the popup queue): `join` (welcome popup, welcome back
+  notice), `leave` (departure popup, main-left and orphan questions, alt-removed question), `alt` (AltAutoDetect's
+  login question). `GuildOS:PopupOn(kind)` / `GuildOS:SetPopupOn(kind, on)`, stored in
+  `db.settings.popups[playerKey][kind]` (false = off), on by default for officers and members alike. A character that
+  never chose reads the old `departurePopup == false` as `leave` off; `Departure:Enabled/SetEnabled` are now this.
+- Each module gates its own `ShowWhenClear` (and the queued fn re-checks for the alt question); `SetPopupOn(kind,
+  false)` drops that kind's queued items (`POPUP_KEYS`, ":" = prefix) and Departure's waiting list.
+- Off: no window and no chat line (the least noisy). Former members, the member sheet and `/gos myalts` still do it all.
+- Welcome off on a client that needs a click: `OnJoinWelcome` returns before the intent and the claim, and the timer
+  re-checks, so the client is out of the election and the other officers' `ClickDelay` timers claim and send as if it
+  were offline. `WELCOME_SENT` and /g mentions are still heard. Where the welcome goes out on its own, nothing changes.
+- UI: Settings › Profile › Popups (join and leave shown to officers only), the Officers' Room switch kept; `/gos popups
+  [join/leave/alt/all] [on/off]`. Test: tools/popup-toggles.lua.
+- Left out: the member recruit-ad popup (opt-in, its own Participate switch), join requests (applicants, retail), the
+  rename and note-date questions (officer actions, not roster noise).
+
+### Consequences
+- (+) A player can silence exactly the kind that bothers them without losing the addon; the welcome still goes out
+  from another officer.
+- (−) A guild whose only officer online turned `join` off on Forever gets no welcome for that join.
+- (−) The setting is per character: an account with several officers switches each one.
+
+## ADR-0054 — A guest is promoted where the core's people are decided (#340 follow-up; guildos-web core guests)
+
+### Context
+Officers add pugs to a core as guests of the night (ADR-0036). A guest who stays is often somebody the core wants
+for good, and the only way to make them a member was to remove them and add them again by hand, losing the record.
+In a guild linked to the site the Discord decides who is on a Discord core (specs/085): a member made in the game
+would be undone by the next import, or worse, look like one to this client only.
+
+### Decision
+- "Make member" on each guest (whoever may edit the core, `IsRaidLeader`), after a confirmation dialog.
+- A core the officers own (`not TakesGuests`): the guest becomes a member with the same name, class, role and note,
+  leaves the guests, and the change travels as both already do: a `guests` change (`gone`) and the whole roster
+  (`BroadcastRoster`).
+- A Discord core of a linked guild: nothing is faked here. The guest record gains `promoteAt`/`promoteBy` (kept
+  through `guestRecord`, so it travels to the other officers with the guest), and the companion's upload carries
+  it in the core receipt's new `guestInfo` (each guest's class, role, stay, when and by whom added, and the ask).
+  The site shows the core's guests and the ask on the core's page, and its officers promote them there through
+  the core's own invite (`/core invite`): accepted, they are on the Discord core and its role, and the next
+  Discord import makes them a member here and takes the guest off. Until then the row says "requested, applies
+  after sync", and the night's end keeps a guest whose promotion waits.
+- The dialog for a Discord core also offers the site's address, for a guild whose officers run no companion.
+
+### Consequences
+- (+) No membership exists in the game that the Discord does not have; the request reaches the site on the channel
+  that already carries the receipt, with no new file or queue.
+- (+) A request is shown on every officer's client and survives the night.
+- (−) `guestInfo` is a new key of the receipt: a site from before refuses the receipt whole, so the site's change
+  ships first.
+- (−) A guest whose character no Discord account claims cannot be promoted on the site: it says so, and the
+  request stays until an officer removes the guest.
+
+---
+
+## ADR-0055 — Allied /g is drawn where the player's chat addon reads it; perf tests hold the collector still (#540)
+
+### Context
+The allied and family /g lines (AllianceLink, Family) were replayed as CHAT_MSG_GUILD through each chat frame's own
+handler. Chat addons that draw their own window do not show that replay: Chattynator runs the game's chat events on
+its own frame and, of the game's frames, takes only DEFAULT_CHAT_FRAME:AddMessage calls that do not come from inside
+a chat frame's event handler; Ellesmere Chat mirrors AddMessage of the frames the game has opened only. Players with
+either saw no allied lines (gmtron, #540).
+
+Separately, `tools/perf-alloc.lua` read MemWho rows that are a heap-rise floor by design; a collection step landing
+inside a measured timer or ticker (where it lands depends on the heap's layout, run to run) read 30 KB as 0 KB, and
+the check failed most runs once #537 grew Core.lua.
+
+### Decision
+- One drawing path, `AllianceLink.DrawGuildLine`, for both channels. With the game's chat: the replay, the plain
+  line where a frame refuses it (unchanged). With a chat addon in `Link.CHAT_UIS` loaded: the plain line by
+  AddMessage, to DEFAULT_CHAT_FRAME for Chattynator, to the open frames that show /g for Ellesmere Chat (the default
+  frame when none does). Adding another chat addon is one entry.
+- A per-account choice of chat window, `alliancePrefs.chatFrame` (0 automatic, else 1..NUM_CHAT_WINDOWS):
+  Settings › Chat, `/gos ally gframe auto|N`. `/gos ally status` says where lines go and which chat addon was seen.
+- The perf test stops the collector for MemWho's window (collect, stop, restart after): rows are exact and the test
+  deterministic. MemWho itself is unchanged (a floor in game, where stopping the collector is not ours to do).
+
+### Consequences
+- (+) Allied lines show with Chattynator and Ellesmere Chat, and the default UI draws exactly as before.
+- (+) A player with an unusual setup can name the window instead of relying on detection.
+- (−) Under those addons the line is an addon print (Chattynator files it as ADDON, not GUILD): a tab that shows
+  only guild chat there does not get it; the main window does.
+
+## ADR-0056 — The calendar points to guildos.me for alliance raids instead of sharing them (#541)
+
+### Context
+Officers asked to share a calendar raid with an allied guild. By design nothing in the game does (specs/salao/audit.md
+B29; the editor's `share` stays false): alliance raids are opened on guildos.me and reach the allies through GOSALLY1
+under the leader's `raids` switch (site spec 123).
+
+### Decision
+- The event editor shows one line, "To share this raid with your allies, open it on guildos.me.", with a Copy button
+  that puts the address in the copy box (`GuildOS:ShowExportPopup`; the game opens no web link).
+- Only when `Calendar:ShowsAllyShareHint(kind)` holds: the kind is `RAID`, the player is an officer, and the alliance
+  is in force and sends raids (`AllianceLink:Active()`, `Shares("raids", "send")`). The editor grows by its row
+  only then and asks again on a change of kind.
+
+### Consequences
+- (+) The question is answered where it is asked, with no second share path to keep in step with the site's.
+- (−) A raid made here is not moved to the site: the officer opens it there again.
+
+---
+
+## ADR-0057 — The Plus One (+1) is a loot rule, kept in the counters that already sync
+
+### Context
+The guild asked for "+1" loot for WoW: Forever's T1: in main spec the lowest +1 wins and the roll breaks a tie, a
+contested main spec win adds one, off spec is a plain roll, and the +1 starts over weekly (or every N days, or decays
+by one a week). The loot rule (issue #333/#334) already had counter accounts, an `add` effect, an `account` criterion,
+per-core pools synced as `cdelta` entries, and an undo; the old "MS > OS +1" added on every main spec win and reset
+nightly.
+
+### Decision
+- No new decider: the Master Looter still clicks Award. The +1 is four small, additive pieces of the rule contract
+  (the site's `loot-rule.ts` holds the same): an account's `reset` gains `"days"` (with `every`, 1-60) and
+  `"decay"`; an account may be `shared` (a group's +1 kept in its elenco's pool); the `add` effect may be `contested`
+  (only a win over another candidate with the same answer adds); the `account` criterion may be `plus` (it orders
+  only answers that count; off spec ties on it and the roll decides).
+- A new ready-made system `plusone` ("Plus One (+1)") with those defaults; "MS > OS +1" stays as it was.
+- The entries name the reset (`rs`): `"d<N>"` for days, `"decay"` with each key's week of last move (`w`), so a
+  client from before refuses them instead of misreading them. A decaying figure is `max(0, v - weeks since)`.
+- An officer's adjustment and every award's +1 carry a reason; each client keeps the counter's history in
+  `pool.clog`, outside the snapshot.
+- A non-officer master looter's `WON` ends in `|C`/`|U` only for a rule whose add is `contested`.
+
+### Consequences
+- (+) The sync, the snapshot merge, the undo, the scope by core and the site's authoring all come for free.
+- (−) A rule with any of the new fields is refused whole by an addon from before; the guild updates first.
+
+---
+
+## ADR-0058 — A roll answer's number is the raider's own /roll
+
+### Context
+The addon drew each roll on the master looter's client (#334), which raiders could not see. The guild wants the
+game's /roll, which every raider sees.
+
+### Decision
+- The popup's roll button rolls `RandomRoll` (1-100 for the first answer, 1-99 for the second) in the click itself,
+  then sends `ANS`; in a chat lockdown it says so and sends nothing.
+- The master looter draws nothing: a roll answer waits for its /roll line, and the two meet in `KeepRoll` in either
+  order (the first number stands). When the time runs out with an answer still waiting, 3 seconds of grace for lines in
+  flight, taking no new answer. An answer whose line never came ranks last of its answer ("no roll seen").
+- The old way is the loot setting `mlDrawsRolls`; the loot master then sends `DRAW|sid` before `ASK` and the raiders'
+  clicks roll nothing. An answer past the second (no /roll range) is still drawn.
+
+### Consequences
+- (+) Everyone sees every roll; the +1 tie-break reads the recorded roll whatever its source.
+- (−) A raider on an addon from before answers with no /roll and ranks last unless they type /roll; on a client that
+  hides /roll lines the loot master turns `mlDrawsRolls` on.
+
+## ADR-0059 — Hotfix after v2.15.0: paced channel reorder, welcome fallback, saved inactivity days
+
+### Context
+A player on WoW: Forever reported an 842 ms hitch that StutterAlert put on GuildOS, the welcome popup not appearing,
+and the Inactivity screen's 90 days going back to 30 after every /reload.
+- The reorder (#537) sent its whole plan in one look: ours on /1 and /2 back at login with eight of the game's channels
+  after them was 16 `SwapChatChannelsByChannelIndex` calls in one frame, each one making the client redraw its channel
+  lists and fire `CHANNEL_UI_UPDATE` to every chat addon at once. The Lua side (tools/session-perf.lua) has no dispatch
+  near 50 ms: the cost is the client's, inside GuildOS's call.
+- The welcome's election (#449, #536) lets the first officer online claim the member when its popup opens; the others
+  stand down. An AFK first officer, or one who leaves the popup alone, meant nobody else ever saw one.
+- The Inactivity screen's threshold was a field of the panel, never saved; the digest and the Hall used the constant.
+
+### Decision
+- One swap a look, CHANNEL_REORDER_STEP (0.5 s) apart, each look planning again from the client's list; the session's
+  cap and the "same plan" strikes stay. tools/channel-order.lua fails on two swaps in one dispatch.
+- An officer the roster shows AFK/DND does not count in anyone's place; its own client (Compat.PlayerAway) waits
+  AWAY_DELAY (20 s) before it would claim. A claim heard with no welcome in /g (no WELCOME_SENT, no line naming the
+  member) for WELCOME_FALLBACK (45 s) brings the next officer's popup, CLICK_STEP apart by place; a newer claim (another
+  officer covering first) or the welcome itself stops it. WoW: Forever (NeedsClick) only.
+- `GuildManager:InactiveDays()` / `SetInactiveDays(n)` (db.settings.inactiveDays, 1 to 3650): the screen, the digest
+  and the Hall's count read it.
+
+### Consequences
+- (+) No frame carries more than one channel swap; a fix of n swaps takes about n/2 seconds.
+- (+) A new member is welcomed even when the first officer is away; one fallback popup at a time.
+- (−) If the first officer clicks after the fallback popup opened, two welcomes can go out (each closes the other's
+  popup once its welcome is in /g).
+
+## ADR-0060 — A core's "Invite all": the night from the core, a step a click, groups from Raid Tools or the site
+
+### Context
+For WoW: Forever's T1 opening the raid leader wanted the core screen (Raids › Cores, Roster) to build the night's
+raid itself: invite every online member and the night's guests, convert to a raid when needed and put people into the
+groups the raid leader set. The site's Start raid (RaidStart, #400) already walks a site roster through invite,
+convert, invite the rest and arrange, one click a step; Raid Tools' invite (InviteStep) sends one invite a click on
+Forever. Whether one click may send several invites there: Forever's `C_PartyInfo.InviteUnit` has no
+`HasRestrictions` and no `#hwevent` in its API documentation (branch `forever` of the game's UI source), the Start
+raid button has sent a party's worth from one click since #400, and what Forever drops is an invite from a timer or
+an event (Compat.NeedsClick, ADR-0010's "callable from clicks").
+
+### Decision
+- **`Modules/CoreInvite.lua`** (frame-free but for one event frame) decides; `UI/CorePanel.lua` shows an "Invite all"
+  card first in the roster's side column for raid leaders. Who: the core's members (starters by role, then the
+  night's guests, then reserves). Never me, nobody in the group, nobody the guild roster shows offline, nobody asked
+  less than a minute ago.
+- **A step a click**, decided from the group as it is: alone the first four; a party the night outgrows is converted
+  (only that, from the click); in a raid everyone left up to forty in one click. One click sends every invite the
+  group has room for. Should the game answer only the first of a click's invites (no "you have invited", refusal or
+  join for the others four seconds on), the session falls back to one invite a click and says so.
+- **The key**: the Bulk actions' Next key (F8 unless changed) is bound by override to a plain button of ours while an
+  invite night has a step to take and the bulk queue does not want it; out of combat only, dropped as combat starts.
+- **Groups**: the parties the raid leader touched on Raid Tools › Groups (`RaidTools:RememberGroups`, session only),
+  else the site's planned groups (`RaidTools:SitePlannedGroups`), else none: nobody is moved and the join order stays.
+  Applied with RaidTools.PlanMoves (a move where there is a seat, a swap where full) on each click in a raid and,
+  while the night is on (3 h after its last click), a second after each `GROUP_ROSTER_UPDATE`, out of combat, as
+  leader or assistant. `SetRaidSubgroup` / `SwapRaidSubgroup` carry no hardware-event restriction. Nobody is removed.
+- **Answers**: `CHAT_MSG_SYSTEM` against the game's `ERR_DECLINE_GROUP_S`, `ERR_ALREADY_IN_GROUP_S`,
+  `ERR_BAD_PLAYER_NAME_S` and `ERR_INVITE_PLAYER_S` (GuildOS:MatchFormat): declined, in another group and not found
+  are shown and left out of the clicks for five minutes.
+- On a client with surnames a raid line read whole never stands for somebody else sharing its first name; only a
+  line read without the surname falls back to the first name.
+
+### Consequences
+- (+) Two to four clicks build a 20/40-man night; the groups follow as people accept.
+- (+) If Forever turns out to take one invite a click, the button adapts on its own instead of losing invites.
+- (−) The Raid Tools groups are session only: a /reload forgets them until the leader touches the Groups part again.
+- (−) A system line in another language than the client's own formats is not read; those people simply stay "asked".
+
+## ADR-0061 — Hotfix after v2.15.1: the /reload's logout frame, the Raids tab's counts, /gos debug spikes
+
+### Context
+An officer of a guild of ~960 on WoW: Forever profiled 45 s around a /reload (Numy: Addon Profiler): GuildOS peak
+2,634 ms, two frames over 1 s, 5.6 s in all. tools/login-spike.lua now builds the SavedVariables of such a guild
+(LOGIN_RICH: every member's gear, 104 raid nights of 40, the loot history and journal at their caps, 60 events with
+40 answers) and times PLAYER_LOGOUT, the frame no handler can spread:
+- the companion export at logout: 868 ms of Lua 5.1. A quarter was RaidTracker:GetTotal25ManSessions walking every
+  session for every member's line; the rest the whole JSON written again, fingerprinted again, and every piece
+  changed since the warm-up compressed at level 9;
+- the Raids tab's first opening: 3.5 s (the same count inside its sort comparator, and GetMissedStreak sorting every
+  session for every member);
+- the export's warm-up: 9 s of CPU over 2,300 frames after login (level 9), its worst frame ~40 ms (64 member lines a
+  step, LibDeflate's block clean-up unpaced).
+
+### Decision
+- RaidTracker's two counts (and the recent nights GetMissedStreak reads) are kept for the frame (GetTime) they were
+  counted in, dropped by `RaidTracker:TotalsChanged()` wherever this file changes the sessions; the export passes its
+  own per-payload `totals` as the roster does.
+- The export at logout: a keyed list element (a member's line) equal to the last export's (compared against a private
+  copy) reuses its JSON; a piece of JSON already made this session reuses its fingerprint; what is compressed there
+  goes at `Companion.LOGOUT_LEVEL` (1). The warm-up compresses at `WARM_LEVEL` (5), a member line is 1/8 unit, and
+  LibDeflate's between-block clean-up calls `_pace`. The JSON encoder writes into one buffer.
+- `/gos debug spikes` (Core/Spikes.lua): off until typed; then every OnEvent/OnUpdate of a frame Guild OS made, every
+  Compat.After timer and Compat.NewTicker ticker is timed with debugprofilestop and the five slowest kept; typed again
+  it prints them with the boot rows and `GuildOSDB.__lastLogoutMs` (the logout's export, timed every logout).
+
+### Consequences
+- (+) Logout 868 → ~130 ms of Lua 5.1 (about 270 with the stub's collector), Raids tab 3.5 s → ~60 ms, warm-up 9 → 2 s.
+- (−) A logout that compresses much writes up to ~40% more bytes for those pieces until the data changes again; the
+  export keeps a copy of the last payload's member lines (a few MB for a guild of a thousand, officers with the
+  companion on only).
+- (−) Timers started by C_Timer directly are not in /gos debug spikes.
+
+## ADR-0062 — The logout builds no export: it writes the last finished warm-up's
+
+### Context
+On 2.15.1-perf1 the maintainer's /gos debug spikes said: "Last logout or /reload: the companion export took 2628 ms"
+(a guild of ~960). tools/login-spike.lua had measured that frame at ~130 ms of Lua 5.1, but only with a finished
+warm-up behind it (its JSON and fingerprints kept in memory). Built cold it is ~180 ms of Lua and allocates ~40 MB in
+one frame; on the real client the collector then walks the whole heap of every loaded addon, and the CPU is slower.
+The harness's heap is a few tens of MB and its machine fast: its ms are a floor, not the client's.
+
+### Decision
+- PLAYER_LOGOUT never builds, hashes or compresses the export: it writes the last string a warm-up finished this session
+  as it is, with its pieces list and the guild's copy ("reused"); with none, the last session's string stays ("kept"),
+  except a member's pack ("none"). The path and the ms are saved (__lastLogoutPath, __lastLogoutMs) and
+  /gos debug spikes says both.
+- The warm-up (paced, never in combat) looks every WARM_SOON (60 s) and runs for a change of the roster or journal
+  counts or of a signature of the raid nights, loot history, cores and events; for members' own data only WARM_EVERY
+  (900 s) after the last (each run makes its garbage: tools/inbox-perf.lua's budgets). `Companion:MarkChanged()`
+  for anything else.
+- tools/companion-logout.lua and tools/login-spike.lua (LOGIN_STRICT) hold the logout under 20 ms.
+
+### Consequences
+- (+) The /reload's logout frame is ~0.1 ms of Lua and ~270 KB, whatever the guild's size.
+- (−) What changed just before a logout (a minute for raids and loot, up to 15 for members' data) reaches the
+  site with the next session's logout; a session that ends before its first warm-up finishes writes nothing new.
+- (−) Warm-up strings at level 5 are up to ~15% larger than level 9.
+
+## ADR-0063 — The /reload's own frame: the recorder armed across loads, the heap at each step, `/gos debug svsize`
+
+**Context.** 2.16.0-perf2 on the maintainer's client (a guild of ~960, WoW: Forever): one GuildOS frame of ~2.5 s at a
+/reload in the addon profiler, while `/gos debug spikes` had every handler under 19 ms, "boot files" 178.5 ms, "boot
+SavedVariables" 45.2 ms, the logout's export 0 ms; the SavedVariables file 4.25 MB. Measured (`tools/sv-size.lua`, a
+guild of 1000 with months of data, written as the client writes it): 6.3 MB, ~34,000 tables, read back in ~50 ms
+(luajit) / ~64 ms (lua5.1). Reading the file is the 45 ms row, not the 2.5 s; the biggest keys are live data at their
+caps (members' gear 2.2 MB, raid nights 1.0 MB, points 0.8 MB, calendar 0.4 MB); the companion export is written once
+(__companion, and its guild's entry in __companionByGuild that the newer companion reads), its pieces 3 KB of
+fingerprints. The recorder, typed in the session before, was off again in the load it was meant to see, and timers
+started from C_Timer directly were never timed.
+
+**Decision.** `/gos debug spikes` stays armed across loads once typed (`GuildOSDB.__spikesArm`, cleared by `off`) and
+starts at ADDON_LOADED; the load's steps are marked with `collectgarbage("count")` (a drop is a collection, charged by
+the client to whoever allocated then) and a frame watcher notes the first drawn frame and frames over 250 ms for 60 s.
+Every GuildOS file takes `C_Timer` from `GuildOS.Timer` (the global is never replaced). Each timed call also notes what
+it allocated. `/gos debug svsize` measures the file a key a frame. No saved data is cut: nothing found is a rebuildable
+cache or a duplicate.
+
+**Consequences.** + The next profile of a /reload says how long the loading frame was, how much of it GuildOS's own
+timed work, and what the heap did. − While armed, every GuildOS call reads the clock and the heap twice. The other
+languages' locale files are still compiled at every load and dropped (~14 MB of garbage, ~27 ms under lua5.1 of the
+~148 ms of compiling every file): loading only the active one needs the TOC's `[TextLocale]` on every client, not
+verified here.
+
+
+### Addendum (2.16.1-perf4): the 2.6 s frame was the companion export's warm-up
+
+Daniel's armed recorder on 2.16.0-perf3: one call of 2,575 ms and 146 MB, "timer Core/Spikes", ~35 s after login. The
+recorder ran no timer of its own: the label was a tail call. `warmStep` reschedules itself with
+`return GuildOS.Compat.After(0, warmStep)`, Lua drops its frame, and the stack named the recorder's wrapper. So it was
+a step of the export's warm-up (first run WARM_DELAY = 30 s after login; there since 2.9.17, hence the same frame in
+2.15.1's profiles). Units are an estimate: a step only ended at a `work()` call, and big parts had none (everything
+after the members in BuildPayload, one JSON value written whole, the print encoding and fingerprint of a big piece).
+Now: a step also ends after `Companion.WARM_MS` (8 ms); `partAt(name)` between the export's parts; a unit per raid
+night; JSON writing, fingerprinting and print encoding (in 48 KiB chunks, the same string) let a step end as they go.
+Each step is noted in /gos debug spikes by the parts it made ("export warm-up step: loot book > JSON"), and a timer
+started by a tail call is named by the running timed call's file (`Spikes:Caller`). Left unpaced: each optional
+section's own builder (it runs under pcall, where Lua 5.1 cannot yield); the step's label names one if it is the next.
+
+## ADR-0064 — Guild OS's LibDeflate under its own name (the 2.6 s warm-up step)
+
+**Context.** 2.16.2 on the maintainer's client: about every 15–30 minutes, one companion warm-up step of ~2.6 s,
+labelled "export warm-up step: game calendar" (and one "timer Modules/CompanionExport" of 2.5 s). The calendar
+section is bounded (CalendarSnapshot keeps 40 events × 200 answers, ~1 ms to copy, no client call). The label had no
+"> next part": the step never reached `Wire`'s "JSON" mark, because `Wire` returned at once through
+`onTheWire`, the fallback for a LibDeflate without `CompressDeflateOpen`: the whole export encoded and compressed at
+level 9 in one go. Guild OS's patched LibDeflate (CompressDeflateOpen, the `_pace` hook) registered as
+"LibDeflate" minor 3, the official 1.0.2's own number: an addon that loads first with the official copy (WeakAuras,
+Details! and others embed it) kept the shared name, and Guild OS got the official one. The harnesses load no other
+addon, so they never saw it. The same held for the logout's export before 2.16.0 and for CommSystem's paced sends.
+
+**Decision.** The copy registers as "GuildOS-LibDeflate" (as "GuildOS-LibSerialize" did for #87), and every
+Guild OS file takes it by that name. `tools/sv-size.lua` loads another addon's "LibDeflate" minor 3 before Guild OS's
+and checks the export still uses Guild OS's copy, that no file asks for the shared name, and that a warm-up with the
+game's calendar at its caps has no step over 20 ms. The warm-up's part label is only written inside the warm-up (the
+Web panel's count no longer moves it).
+
+**Consequences.** + Every paced compression is Guild OS's own, whatever else is installed. − One more copy of
+LibDeflate in memory when another addon has the official one (~100 KB).
+
+## ADR-0065 — The game's password box never shows for a hidden channel of ours (#564)
+
+### Context
+A player on 2.16.2 got the game's "enter the channel's password" box for the first time. The client fires
+CHANNEL_PASSWORD_REQUEST when a join meets a password that is not the channel's, and its own handler
+(Blizzard_Game/Shared/EventImplementation.lua, `HandleChannelPasswordRequest`, on WoW: Forever as on retail) shows
+StaticPopup "CHAT_CHANNEL_PASSWORD"; its OK joins the channel with `JoinPermanentChannel`, saved for every login. Our
+hidden channels (the family's GOSF…, the alliance's GOSA…, a probe's) are joined with a password derived from a key
+that can be out of date here: a rotated family key, an officer's relay (#534) older than the channel, a changed
+alliance code, a name another player took with a password. The WRONG_PASSWORD notice was already a refusal (no join
+loop, said once), but the box still showed.
+
+### Decision
+- Core: `GuildOS:WatchChannelPasswords()` (from ArmChannelGate) listens for CHANNEL_PASSWORD_REQUEST. For a channel
+  of ours (`GuildOS:IsHiddenChannelName`: IsOwnHiddenChannel, or Family/AllianceLink `IsChannelShape`) the box is
+  closed at once and again a frame later (the game's handler may run before or after ours). A player's own
+  channel's box is never touched, nor any box for another channel.
+- The module whose channel in force it is takes it as WRONG_PASSWORD (`_Refuse`: said once, no rejoin until the key
+  changes or the player asks) and asks the guild for a fresh key (`Ask`, gap-limited).
+- Taint: `Compat.HideChannelPasswordBox(name)` only reads the box (`StaticPopup_Visible`, `.data`) and closes it with
+  the game's `StaticPopup_Hide(which, data)`; nothing of the shared popup frames or StaticPopupDialogs is written
+  (#315). The hide runs StaticPopup_OnHide in our context: CHAT_CHANNEL_PASSWORD has no OnHide, the edit box is
+  cleared through its C method, and the shown-dialogs list it trims is reallocated by the game's secure delegate once
+  empty (StaticPopup_CollapseTable, written by Blizzard for addon-closed dialogs). The password is never read or printed.
+- Joins stay temporary: every hidden channel goes through `Compat.JoinPrivateChannel` (JoinTemporaryChannel first),
+  never JoinPermanentChannel; tools/channel-password.lua checks the sources.
+
+### Consequences
+- (+) No password box for a channel the player cannot see; the refusal path explains and fetches a newer key.
+- (−) A player who named their own channel exactly like ours (GOSF + 12 base-36 with a digit) loses the box for it.
+- (−) `ChannelGateState().passwordBoxes` counts closes for /gos debug; nothing is shown to the player beyond the
+  module's one refusal line.
+
+## ADR-0066 — Several members a press only for the Bulk panel's confirmed queue (hotfix: an "OK" on a trial promoted 7, then 10)
+
+### Context
+A guild on WoW: Forever (232 members, 9 officers with the addon) reported that an officer's "OK" on a trial, then one
+press, promoted about 7 members at once, and again 10 others. Since ADR-0046 (#530) every queue packed as many
+/gpromote lines as fit in 255 characters into one press (`BulkActions:_Batch`), whatever started it: a popup's
+one-member queue, a preset's or a screen's list, an unconfirmed Start of the Bulk panel's promotion. The key for Next
+(F8, an override binding valid everywhere) was bound while any queue waited. The trial's "Queue promotion" (
+`TrialTracker:QueuePromotion` → `StartOneAndSay`) is refused while another queue still has a member to press; that
+earlier list stayed queued and keyed, and the next press of Next or F8 ran 7–10 of its members, never the trial.
+The screens that queue said "one click of Next each". Nothing told the officer, after the press, which names went.
+
+### Decision
+- A queue is `explicit` only when `BulkActions:Start` gets `confirmed` with the exact `shown` list: the Bulk panel's
+  confirmation, which lists who (UI/BulkPanel.lua now asks for every action, a promotion and a demotion too, and
+  says on Forever that one press acts on several). Only an explicit queue is batched (`_Batch`) and binds the key
+  (`HotkeyWanted`). Popups, presets, Suggestions, menus, alts, `/gos` commands: one member a press, no key.
+- `StartOneAndSay` refused as "busy" names the member and says it was not queued; it opens nothing, and the running
+  queue is neither replaced nor pressed.
+- After each press the chat lists the lines sent (each member) and, for a rank change, the lines that undo it
+  (`BulkActions.UndoLines`: /gdemote for a promotion, /gpromote for a demotion; a removal has none).
+- No dialog of ours binds a key or reaches the secure button: tools/bulk-actions.lua checks the sources.
+
+### Consequences
+- (+) A trial's or a popup's OK moves at most that one member, one press each, and no stray F8 runs a list.
+- (−) A preset's or a screen's list on Forever takes one press per member again (as its dialog always said); the
+  Bulk panel's confirmed queue keeps the batch.
+
+## ADR-0067 — A boss's drops kept on its kill and sent up with the night (the site's #1081)
+
+### Context
+WoW: Forever hides raid loot in the client until it drops, and Warcraft Logs records no loot, so nobody knows a
+boss's table. GuildOS clients see the boss's loot window. `LootMaster:ItemFacts` already knew the boss while that
+window was open (the last kill of the session, at most 600 s ago), but only for the loot rules: the award row
+(`db.lootHistory`) keeps no boss, and items nobody was awarded (sharded, left on the corpse) were never recorded.
+The night's encounters already go up to the site (`sessions[].encounters`: id, name, start, end, success).
+
+### Decision
+- RaidTracker owns it, beside the encounters: on LOOT_OPENED (not on retail, where the window is one's own personal
+  loot), `RaidTracker:OnLootOpened` reads the window when `RaidTracker:RecentKill()` names a kill of the session's
+  own raid within `BOSS_LOOT_WINDOW` (600 s), and keeps on that encounter `loot`: the sorted ids of every item of
+  Uncommon and up, awarded or not, at most 40. Reopened, it adds and never removes.
+- The first corpse looted after the kill names the source (`Compat.LootSourceGUID`, GetLootSourceInfo nil-guarded):
+  a later window of another creature (trash killed within the ten minutes) or of a bag's item adds nothing. A
+  client without the API reads the window it has. The GUID is runtime only, never saved.
+- `ItemFacts` names its boss with the same `RecentKill`. A merge of two copies of a kill keeps both lists.
+- Export: within payload 17, each encounter may carry `loot` (ids), absent when nothing was read. Items only:
+  nobody's name, nothing the officers' upload did not already carry (the night, its kills).
+
+### Consequences
+- (+) The site can count, across guilds, how often each item dropped per kill seen, and fill the loot table.
+- (+) Backward compatible: a reader from before ignores the field; a session from before has none.
+- (−) A trash corpse looted first after a kill is taken for the boss's (rare: the boss is looted at once); the site
+  trusts an item only once two guilds saw it.
+- (−) Only the clients that open the boss's window record it; on Forever the master looter always does.
+
+## ADR-0068 — One-click Promote, Demote and Remove on the Officers' Room's rows (amends ADR-0038's one-member path)
+
+### Context
+Members > Suggestions (promotion candidates, long in rank), Ranks (the arrows) and Inactivity (Remove) acted through
+`GuildManager:QueueRankAction`: a Bulk actions queue of one member, then the Bulk tab opened on its Next. Officers
+read "Promote" as "sends me to Bulk actions": two screens and two clicks for one member. `GuildPromote`, `GuildDemote`
+and `GuildUninvite` stay protected (ADR-0010); what the game takes is its own /gpromote, /gdemote, /gremove run by a
+secure action button the player clicks (ADR-0038, measured on WoW: Forever in ADR-0046).
+
+### Decision
+- **Each row's button is the secure button** (`UI/RankButtons.lua`): over the row's own button (its face, as drawn
+  before) lies a `SecureActionButtonTemplate` styled the same, `type=macro`, `macrotext` the game's line for that
+  member (`Compat.GuildRankCommand`, the same name form Bulk actions writes). Its attribute is set as the row is
+  filled, out of combat, and set again on every refresh (rows are reused); its PreClick writes the line of that click
+  only after the checks (`GuildManager:ArmRow`), its PostClick clears it.
+- **The checks are Bulk actions'**: `Compat.CanGuild*` (`BulkActions:Allowed`), `BulkActions.Eligible` (never oneself,
+  a rank at or above one's own, a promotion to one's own rank, a demotion below the last, a safe member demoted or
+  removed), the member read again by the whole name the roster gave, their rank still the row's, and never a second
+  click on a member the roster has not shown changed. Suggestions' "long in rank" card still shows only where the
+  rank may promote (`stuckOn`).
+- **After the click** the row reads "sent"; on `GUILD_ROSTER_UPDATE` the change is done and goes to the Roster Log as
+  Bulk actions logs it (`BulkActions:LogConfirmed`, now shared by its Confirm), and the row says "Promoted to <rank>"
+  ("Demoted to <rank>"; a removal says "Removed" in chat, the member being gone from the list) for 4 s, then the
+  member leaves the candidates for the session. No change 10 s after the click: "not confirmed, check it". The chat
+  gives the line that undoes it, as after a Bulk press (ADR-0066). A removal also asks about the member's alts
+  (AltDeparture), as the queue did.
+- **Remove keeps a confirmation**: the face's first click (insecure) turns it into the secure "Confirm" for 6 s; only
+  that click removes. No dialog of ours reaches a secure button (ADR-0066).
+- **Combat**: made, docked and given its line out of combat only. On `PLAYER_REGEN_DISABLED` every secure button leaves
+  its row (parented to UIParent, hidden), so the window and its rows stay free to move and hide in combat; the face
+  shows disabled, its tooltip saying the game locks it in combat. Back on `PLAYER_REGEN_ENABLED`.
+- **The old path stays** where a secure button cannot run the line: `Compat.SecureGuildMacro(action)` false, or a
+  blocked-action event for a rank function of GuildOS during a row's click. That member is then queued in Bulk
+  actions (`QueueRankAction`, its button or its copy box) and the rows do so for the rest of the session. Menus,
+  popups, presets, Discipline and `/gos` commands keep queueing; Bulk actions stays the way to act on many.
+- **Clients**: `Compat.SecureGuildMacro` is true for promote, demote and remove on TBC Anniversary, WoW: Forever and
+  retail, so every client gets the one-click rows. A click is the hardware event the template needs; no key is bound.
+  Measured in game on Forever only (ADR-0046); on Anniversary and retail it is the path Bulk actions' Next already
+  uses there, not yet measured in game (ADR-0038), with the blocked-click fallback above.
+
+### Consequences
+- (+) One click per member from the screen that suggested them, with the same checks and the same log as Bulk actions.
+- (+) A blocked client falls back by itself to the queue, for the session.
+- (−) A member the roster has not shown changed cannot be clicked again until it does (as in Bulk actions).
+- (−) Not measured in game on Anniversary and retail yet (same as Bulk actions' Next there).
+
+**Amended (#574 merged with #584, 15/12/2026): one secure button, not two.** The rows no longer make a secure twin of
+their own. Bulk actions' Next (`GuildOSBulkNext`, UI/BulkPanel.lua) is the only secure button that runs a rank line:
+a preset's queue borrows it on its row (`BulkNext.Borrow`), and a member row borrows it over its own button as the
+pointer comes on (`BulkNext.Lend`, with the row's own `arm`/`after`: `GuildManager:ArmRow` / `AfterRowClick`). One
+hardware click, one member, one change; never a batch. A queue that waits for its Next is never interrupted: the rows
+do not take the button and their faces say why. The loan ends as combat starts (BulkNext's own handler) and when the
+pointer leaves. A removal's first click lends it as "Confirm" at the face's right for 6 s. A member with a declared
+absence (Modules/Absences.lua, guildos-web#1400) is never demoted or removed from a row; promotion stays allowed.
+---
+
+## ADR-0069 — The stores get the addon on Mondays; a merge makes a beta (issue #600)
+
+### Context
+Daniel's rule (2026-12-15): the addon ships only on Mondays, unless it is an important hotfix. `release.yml`
+released on every push to `main`, so merging was releasing.
+
+### Decision
+- A push to `main` tags `vX.Y.Z-beta.N` (the next stable version, the next N) and dispatches on it `beta.yml`
+  (GitHub pre-release) and `publish.yml` (CurseForge's and Wago's beta channel; Daniel, 2026-12-15). For a beta
+  tag `publish.yml` stamps the beta's version and writes the notes since the last stable release; its GitHub
+  Release job skips the tag, so the companion never installs a beta. `beta.yml` takes `workflow_dispatch` because a tag pushed with the job token
+  starts no workflow; it builds only on a beta tag ref.
+- The stable release (bump, CHANGELOG, `vX.Y.Z`, `publish.yml`) runs on the Monday schedule (12:00 Brasília),
+  by dispatch on a Monday, by dispatch with `hotfix_reason` on any day, or on the merge of a PR labelled
+  `hotfix`. The reason is on the tag and the bump commit.
+- Versions (issue #622): the Monday release is the next minor (breaking: major), a hotfix the next patch, and the
+  betas are the next weekly's (`2.17.0-beta.N` after `2.16.14`; after `2.17.0` or `2.17.1`, `2.18.0-beta.N`).
+- `tools/release_plan.py` holds the decision and the version arithmetic; `tools/release_plan_test.py` tests it.
+
+### Consequences
+- (+) Merging is safe on any day; the rule no longer depends on who merges when.
+- (+) Every merge is installable as a beta, from GitHub or the stores' beta channel.
+- (−) Each merge is a public beta upload: a batch of merges makes a batch of beta files.
+- (−) A Monday without the schedule (GitHub skips or delays it) needs a manual dispatch.

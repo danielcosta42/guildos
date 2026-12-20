@@ -157,10 +157,14 @@ function GuildOS:IsOnGuildDB() return onGuildDB end
 -- The real audit: the export asks it which slot needs an enchant, as the member sheet does (issue #182).
 dofile(ADDON .. "/Modules/GearAudit.lua")
 
+-- The real roll-up of a night's snapshots (audit R5): the export reads presence through it.
+dofile(ADDON .. "/Modules/RaidTracker.lua")
+local realRT = GuildOS.RaidTracker
 GuildOS.RaidTracker = {
   GetAttendance25ManPercent = function(_, key)
     return ({ ["Chehul-Firemaw"] = 92, ["Fulano-Firemaw"] = 78 })[key] or 0
   end,
+  RollUp = realRT.RollUp, MergeRolls = realRT.MergeRolls,
 }
 
 GuildOS.AttunementTracker = {
@@ -219,6 +223,7 @@ GuildOS.LootTracker = {
 }
 
 dofile(ADDON .. "/Libs/LibDeflate.lua")
+dofile(ADDON .. "/Modules/AltRoster.lua")   -- which alt group runs GuildOS (addonOnAccount)
 dofile(ADDON .. "/Modules/CompanionExport.lua")
 
 -- The payload says which game the client is, so the site can build a Forever guild's
@@ -355,12 +360,77 @@ GuildOS.JoinRequests = { ForExport = function() error("boom") end }
 GuildOS.RecordError = function() end
 local survived = GuildOS.Companion:BuildPayload()
 GuildOS.RecordError = nil
-assert(survived.joinRequests == nil and survived.members and survived.v == 15, "a failing joinRequests is left out and the rest goes")
+assert(survived.joinRequests == nil and survived.members and survived.v == 18, "a failing joinRequests is left out and the rest goes")
 GuildOS.JoinRequests = nil
 
 -- v14 (issue #251, the site's #392): a linked alt carries `main`, its main's key exactly as altLinks holds it, the
 -- same form as its own `key`. A main and anybody nobody linked carry no `main` key at all: not false, not "".
-assert(anniversary.v >= 14, "the payload that carries main is v14")
+assert(anniversary.v == 18, "the payload is v18")
+
+-- v16 (issue #313, the site's #495): the guild's officer threshold rides the export with the officers' stamp,
+-- and only once somebody in the guild chose it. Without the stamp the client holds its own default, and
+-- saying it would put a guess over a real choice on the site.
+do
+  local s = GuildOS.db.settings
+  local max, at, NOW = s.officerMaxRank, s.officerMaxRankAt, GetServerTime()
+  s.officerMaxRank, s.officerMaxRankAt = 2, nil
+  assert(GuildOS.Companion:BuildPayload().officerRanks == nil, "no stamp, no officerRanks: the site keeps its default")
+  s.officerMaxRankAt = NOW - 60
+  local r = GuildOS.Companion:BuildPayload().officerRanks
+  assert(r and r.max == 2 and r.at == NOW - 60, "the chosen threshold goes with its stamp")
+  assert(GuildOS.Companion.EncodeJson(GuildOS.Companion:BuildPayload()):find('"officerRanks":{', 1, true), "and reaches the wire")
+  s.officerMaxRank = 12
+  assert(GuildOS.Companion:BuildPayload().officerRanks == nil, "a rank the game has not (0..9) is never sent")
+  s.officerMaxRank, s.officerMaxRankAt = max, at
+end
+
+-- v17 (issue #399): each slot's random suffix id and the member's talents, so the site can show the
+-- whole character. Both absent when unknown, never null or zero; what a reader from before gets is
+-- otherwise the same payload.
+do
+  local m = GuildOS.db.members["Chehul-Firemaw"]
+  local savedGear, savedTalents = m.gear, m.talents
+  m.gear = {
+    [1]  = { id = 28275, name = "Beast Lord Helm", quality = 4, ilvl = 115, enchantId = 2999 },
+    [15] = { id = 10148, name = "Mighty Cloak of the Monkey", quality = 2, ilvl = 52, suffix = 590 },
+    [16] = { id = 15216, name = "Rune Sword of Agility", quality = 2, ilvl = 50, suffix = -22 },
+  }
+  local function chehul()
+    for _, line in ipairs(GuildOS.Companion:BuildPayload().members) do
+      if line.key == "Chehul-Firemaw" then return line end
+    end
+  end
+  local before = chehul()
+  assert(before.talents == nil, "no talents read: no talents key")
+  local bySlot = {}
+  for _, g in ipairs(before.gear) do bySlot[g.slot] = g end
+  assert(bySlot[1].suffix == nil, "an item without a random suffix carries no suffix key")
+  assert(bySlot[15].suffix == 590 and bySlot[16].suffix == -22, "each slot's suffix, sign kept")
+  local json = GuildOS.Companion.EncodeJson(before.gear)
+  assert(json:find('"slot":15,"suffix":590}', 1, true) and not json:find('"suffix":0', 1, true)
+    and not json:find("null", 1, true), "the suffix on the wire: " .. json)
+  m.gear[15].suffix, m.gear[16].suffix = 0, 1.5
+  bySlot = {}
+  for _, g in ipairs(chehul().gear) do bySlot[g.slot] = g end
+  assert(bySlot[15].suffix == nil and bySlot[16].suffix == nil, "a zero or a fraction is no suffix")
+
+  m.talents = { { 135489, 3 }, { 135469, 5 } }
+  local t = chehul().talents
+  assert(GuildOS.Companion.EncodeJson(t) == "[[135469,5],[135489,3]]", "talents as [[definitionID, rank]], sorted by id")
+  m.talents = { { 135489, 3 }, { 135469, 0 } }
+  assert(chehul().talents == nil, "a tree with a pair that is not whole and positive goes as nothing, never half")
+  m.talents = { { 135489, "x" } }
+  assert(chehul().talents == nil, "a rank that is not a number: nothing")
+  m.talents = "30303213002"
+  assert(chehul().talents == nil, "talents that are not a list: nothing")
+  m.talents = {}
+  assert(chehul().talents == nil, "an empty list: absent, not []")
+  local many = {}
+  for i = 1, 201 do many[i] = { i, 1 } end
+  m.talents = many
+  assert(chehul().talents == nil, "more pairs than any tree has: nothing")
+  m.gear, m.talents = savedGear, savedTalents
+end
 do
   local function lines()
     local by, json = {}, {}
@@ -386,6 +456,32 @@ do
   by, json = lines()
   for key in pairs(by) do assert(noMain(by, json, key), "a link that links nobody sends no main for " .. key) end
   GuildOS.db.altLinks = nil
+
+  -- The addon on the account (Discord #general: alts read as "no addon"): `addonOnAccount` true on every character
+  -- of a group where one runs GuildOS; `lastUpdate` stays each character's own; absent for the rest.
+  local mem = GuildOS.db.members
+  local keepF, keepC = mem["Fulano-Firemaw"], mem["Chehul-Firemaw"]
+  mem["Fulano-Firemaw"] = nil
+  mem["Chehul-Firemaw"] = mem["Chehul-Firemaw"] or {}
+  local keepAt = mem["Chehul-Firemaw"].lastUpdate
+  mem["Chehul-Firemaw"].lastUpdate = 1700000000
+  GuildOS.db.altLinks = { ["Fulano-Firemaw"] = "Chehul-Firemaw" }
+  by, json = lines()
+  assert(by["Fulano-Firemaw"].addonOnAccount == true and by["Fulano-Firemaw"].lastUpdate == 0,
+    "an alt whose main runs GuildOS: the account has it, its own lastUpdate still 0")
+  assert(json["Fulano-Firemaw"]:find('"addonOnAccount":true', 1, true), "as a plain true on the wire")
+  assert(by["Chehul-Firemaw"].addonOnAccount == true, "the main itself too")
+  assert(by["Semdados-Firemaw"].addonOnAccount == false and json["Semdados-Firemaw"]:find('"addonOnAccount":false', 1, true),
+    "nobody in the group runs it: an explicit false, so the site can clear it")
+  mem["Chehul-Firemaw"].lastUpdate = nil
+  mem["Fulano-Firemaw"] = { lastUpdate = 1700000000 }
+  by = lines()
+  assert(by["Chehul-Firemaw"].addonOnAccount == true, "a main whose alt runs GuildOS: the account has it")
+  GuildOS.db.altLinks = nil
+  by = lines()
+  assert(by["Chehul-Firemaw"].addonOnAccount == false, "unlinked and not running it: false")
+  mem["Fulano-Firemaw"], mem["Chehul-Firemaw"] = keepF, keepC
+  if keepC then keepC.lastUpdate = keepAt end
 end
 -- v12 (issue #205) starts the WoW: Forever guild feed: no journal outside Forever (tools/journal.lua).
 assert(anniversary.journal == nil, "no journal on TBC Anniversary")
@@ -406,8 +502,8 @@ GetGuildRosterShowOffline = nil
 assert(anniversary.region == nil and anniversary.sessions[1].difficulty == nil and anniversary.realm == "Firemaw",
   "Anniversary sends no region and no difficulty, and its realm is the client's")
 
-assert(anniversary.v == 15, "the payload is v15")
--- v15 (issue #201): what a slot shows when it is not the item, a source id or hidden; nothing otherwise.
+assert(anniversary.v == 18, "the payload is v18")
+-- v18 (issue #201): what a slot shows when it is not the item, a source id or hidden; nothing otherwise.
 local keptGear = GuildOS.db.members["Chehul-Firemaw"].gear
 GuildOS.db.members["Chehul-Firemaw"].gear = {
   [1] = { id = 28224, name = "Helm", transmog = 7000 },
@@ -438,7 +534,7 @@ end
 -- officer's upload must never pick the pack.
 local packText
 do
-  local Companion, LD, WIRE = GuildOS.Companion, LibStub("LibDeflate"), "GOSCOMP1:"
+  local Companion, LD, WIRE = GuildOS.Companion, LibStub("GuildOS-LibDeflate"), "GOSCOMP1:"
   local PLAYER, NOW = "Chehul-Firemaw", 1754400000
 
   local function opened(text)
@@ -472,14 +568,14 @@ do
   assert(#files == 1 and files[1] == GuildOSDB.__companion, "switch off: one string, in __companion: " .. #files)
   assert(files[1] == files[1]:match("^GOSCOMP1:[a-zA-Z0-9()]+$"), "the app's regex lifts the whole string")
   local pack, json = opened(files[1])
-  assert(pack.self == true and pack.fmt == "GOSCOMP1" and pack.v == 15 and pack.count == 1, "it says it is the pack")
+  assert(pack.self == true and pack.fmt == "GOSCOMP1" and pack.v == 18 and pack.count == 1, "it says it is the pack")
   assert(pack.guildKey == "Raid Guild-Firemaw" and pack.guildName == "Raid Guild" and pack.realm == "Firemaw"
     and pack.game == "ANNIVERSARY", "it names the guild and the game, as the site's upload picks by them")
   assert(pack.exportedBy == PLAYER and pack.exportedAt == NOW and pack.addonVersion == GuildOS.VERSION, "and who, when, which addon")
   assert(#pack.members == 1 and pack.members[1].key == PLAYER and pack.members[1].lastUpdate == mine.lastUpdate,
     "one line, mine, with the stamp the site's guard reads")
   for _, field in ipairs({ "sessions", "deletedSessions", "attendanceRules", "journal", "tabard", "founding",
-                           "guildConfig", "rosterComplete", "region" }) do
+                           "guildConfig", "rosterComplete", "region", "officerRanks" }) do
     assert(pack[field] == nil and not json:find('"' .. field .. '"', 1, true), "the pack carries no " .. field)
   end
   -- `loot` is the one key it cannot leave out: the decoder (packages/goscomp's assertPayload) refuses a
@@ -494,6 +590,17 @@ do
     if m.key == PLAYER then line = Companion.EncodeJson(m) end
   end
   assert(line and json:find(line, 1, true), "the pack's line is the export's line")
+
+  -- guildos-web#1409: who the roster shows online, as positions in `members` counted from 0; never on the lines.
+  do
+    local p = Companion:BuildPayload()
+    local on = {}
+    for _, i in ipairs(p.online or {}) do on[p.members[i + 1].key] = true end
+    assert(on["Chehul-Firemaw"] and not on["Fulano-Firemaw"] and not on["Semdados-Firemaw"],
+      "the export lists who the roster shows online")
+    for _, m in ipairs(p.members) do assert(m.online == nil, "a member's line carries no online field") end
+    assert(pack.online == nil, "the pack of one says nothing of who is online")
+  end
 
   -- v14: whose alt somebody is stays the officers' to say. The export says it of me, my own pack never does.
   GuildOS.db.altLinks = { [PLAYER] = "Fulano-Firemaw" }
@@ -569,17 +676,57 @@ do
     and forever.members[1].name == "Chehul Costa" and forever.exportedBy == "Chehul Costa-Firemaw",
     "on Forever the line is the whole name's: " .. forever.members[1].key)
   assert(forever.founding == nil and forever.journal == nil and forever.tabard == nil, "and Forever's guild fields stay out")
+  -- Except my own dungeon clears (guildos.me #938): the site's "First group run" reads a member's from their pack.
+  local clearLine = { id = "Chehul Costa-Firemaw:3", subjectKey = "Chehul Costa-Firemaw", at = NOW - 60, type = "dungeon.clear",
+    data = { dungeonId = "blackmaw-hold", dungeonName = "Blackmaw Hold", bosses = 7, fullClear = true, runId = "2974:1" } }
+  local isOn, journalModule = GuildOS.IsFeatureEnabled, GuildOS.Journal
+  GuildOS.Journal = { OwnClears = function() return { clearLine } end }
+  GuildOS.IsFeatureEnabled = function(_, id) return id == "journal" end
+  logout()
+  local withClears = opened(GuildOSDB.__companion)
+  assert(withClears.self == true and #withClears.journal == 1 and withClears.journal[1].data.dungeonId == "blackmaw-hold"
+    and withClears.journal[1].subjectKey == "Chehul Costa-Firemaw", "the pack carries my own clears")
+  assert(withClears.founding == nil and withClears.tabard == nil and #withClears.loot == 0, "and still nothing of the guild's")
+  GuildOS.IsFeatureEnabled = function() return false end
+  logout()
+  assert(opened(GuildOSDB.__companion).journal == nil, "the journal switched off: none")
+  GuildOS.IsFeatureEnabled = function(_, id) return id == "journal" end
+  GuildOS.Journal = { OwnClears = function() error("broken") end }
+  assert(pcall(logout) and opened(GuildOSDB.__companion).self == true and opened(GuildOSDB.__companion).journal == nil,
+    "a journal that fails costs only itself")
+  GuildOS.Journal, GuildOS.IsFeatureEnabled = journalModule, isOn
   GuildOS.db.members["Chehul Costa-Firemaw"] = nil
   GuildOS.Client.isAnniversary, GuildOS.Client.has.surnames, UnitFullName = true, surnames, nil
 
-  -- On: the export replaces the pack, and the pack is gone.
+  -- On: the export replaces the pack, and the pack is gone. Since 2.15.2 the logout writes what a warm-up made.
   switch(true)
+  Companion._WarmNow()
   logout()
   files = onDisk(GuildOSDB)
   local whole = opened(files[1])
   assert(#files == 1 and whole.self == nil and #whole.members == #ROSTER and whole.rosterComplete == true,
     "switch on: the whole export and no pack")
   assert(GuildOSDB.__companionAt == NOW, "and it stamps when it was written, as it always has")
+  -- And one entry per guild beside it (the site's specs/126 §4.1): the payload without its prefix, so the old
+  -- companion's regex still finds only __companion; when, whether it is a pack, and the guild's name.
+  local byGuild = GuildOSDB.__companionByGuild
+  local entry = byGuild and byGuild["Raid Guild-Firemaw"]
+  assert(entry and entry.body and entry.body:sub(1, 9) ~= "GOSCOMP1:" and "GOSCOMP1:" .. entry.body == GuildOSDB.__companion,
+    "the guild's entry holds the export without its prefix")
+  assert(entry.at == NOW and entry.self == false and entry.guildName == "Raid Guild", "with when, not a pack, and the name")
+  -- Another guild's entry stays beside it, and one older than BY_GUILD_DAYS goes at the next write.
+  byGuild["Other Guild-Firemaw"] = { body = "x", at = NOW - 3600, self = true, guildName = "Other Guild" }
+  byGuild["Old Guild-Firemaw"] = { body = "y", at = NOW - (Companion.BY_GUILD_DAYS * 86400 + 1), self = false,
+    guildName = "Old Guild" }
+  logout()
+  assert(byGuild["Other Guild-Firemaw"] and not byGuild["Old Guild-Firemaw"], "other guilds kept, the stale one dropped")
+  assert(#onDisk(GuildOSDB) == 1, "still one prefixed string in the file for the old companion")
+  assert(not Companion.StoreByGuild(GuildOSDB, "notawire", { guildKey = "X" }, false), "no entry from a string that is no export")
+  -- The same guild under another key (Forever's realm spelling) is replaced, never kept beside.
+  byGuild["Raid Guild-OtherSpelling"] = { body = "z", at = NOW - 60, self = false, guildName = "Raid Guild" }
+  logout()
+  assert(not byGuild["Raid Guild-OtherSpelling"] and byGuild["Raid Guild-Firemaw"], "one entry a guild")
+  byGuild["Other Guild-Firemaw"] = nil
   -- Off again: the pack replaces the export.
   switch(false)
   logout()
@@ -591,10 +738,15 @@ do
   local build = Companion.Build
   local function boom() error("no such thing on this client") end
   switch(true)
+  Companion._ForgetPieces()   -- a new session: no warm-up finished yet
   Companion.Build = boom
   logout()
   assert(#onDisk(GuildOSDB) == 0, "switch on, no export: the pack does not stay")
+  for _, e in pairs(GuildOSDB.__companionByGuild or {}) do
+    assert(not (e.self and e.guildName == "Raid Guild"), "nor does its entry in the map")
+  end
   Companion.Build = build
+  Companion._WarmNow()
   logout()
   local good = GuildOSDB.__companion
   assert(opened(good).self == nil, "the export is back")
@@ -625,6 +777,260 @@ do
   packText = assert(Companion:BuildSelf())
   switch(saved)
   GuildOSDB = nil
+end
+
+-- v15 (issue #295): the loot book, each set behind its module and its own pcall.
+do
+  local on = {}
+  local recorded = {}
+  GuildOS.IsFeatureEnabled = function(_, id) return on[id] == true end
+  GuildOS.RecordError = function(_, msg) recorded[#recorded + 1] = msg end
+  assert(GuildOS.Companion:BuildPayload().lootBook == nil, "every loot module off: no book at all")
+  on = { dkp = true, wishlist = true, loot = true }
+
+  GuildOS.Points = { KeyOf = function(_, name) return GuildOS:GetPlayerKey(name, GetRealmName()) end }
+  GuildOS.Wishlist, GuildOS.SoftRes = {}, {}
+  GuildOS.db.points = { mode = "dkp", standings = {
+    ["Fulano-Firemaw"] = { name = "Fulano", class = "PRIEST", current = 40, earned = 90, spent = 50 },
+  }, log = { { ts = 1754300000 }, { ts = 1754390000 } } }
+  GuildOS.db.cores = {
+    ["Core 2"] = { name = "Core 2", discordTag = "site-core-2", points = { mode = "epgp", standings = {
+      ["Chehul-Firemaw"] = { name = "Chehul", class = "HUNTER", current = 12, earned = 12, spent = 0 } }, log = {} },
+      lootMaster = { tmbList = { { player = "Chehul", item = "Dragonspine Trophy", priority = 1 } } } },
+  }
+  GuildOS.db.wishlists = { ["Chehul-Firemaw"] = { { itemId = 28830, order = 2 }, { itemId = 29434, order = 1, isOffspec = true } } }
+  GuildOS.db.guildWishlists = {
+    fulano = { name = "Fulano", class = "PRIEST", wishlist = { { itemId = 28823, order = 1 } } },
+    -- heard of me from another client: my own list wins
+    chehul = { name = "Chehul", class = "HUNTER", wishlist = { { itemId = 1, order = 1 } } },
+  }
+  GuildOS.db.lootPrios = { [28830] = { { name = "Fulano", order = 2 }, { name = "Chehul", order = 1 } } }
+  GuildOS.db.softRes = { items = { [28830] = { { name = "Fulano", class = "PRIEST", note = "", plusOnes = 1 } },
+    [29434] = { { name = "Chehul", class = "", note = "bis", plusOnes = 0, hard = true } } },
+    meta = { importedAt = 1754395000, source = "gargul", listId = "abc" } }
+
+  local book = GuildOS.Companion:BuildPayload().lootBook
+  assert(book.points.complete == true and #book.points.pools == 2, "points: the guild's pool and each core's")
+  local guild, core2 = book.points.pools[1], book.points.pools[2]
+  assert(guild.core == "" and guild.tag == nil and guild.at == 1754390000, "the guild's pool, stamped with its newest entry")
+  assert(guild.standings[1].key == "Fulano-Firemaw" and guild.standings[1].current == 40 and guild.standings[1].spent == 50, "standings travel whole")
+  assert(core2.core == "Core 2" and core2.tag == "site-core-2" and core2.mode == "epgp" and core2.at == 0, "a site core carries its tag; no entries, no stamp")
+  assert(book.wishlists.complete == false, "wishlists: only what this client heard, never complete")
+  assert(#book.wishlists.lists == 2, "one list per character")
+  local mine = book.wishlists.lists[1]
+  assert(mine.key == "Chehul-Firemaw" and #mine.items == 2 and mine.items[1].itemId == 29434 and mine.items[1].offspec == true,
+    "my own list over the one I heard of me, in its order")
+  assert(book.wishlists.lists[2].key == "Fulano-Firemaw" and book.wishlists.lists[2].items[1].itemId == 28823, "a guildmate's, by key")
+  assert(book.prios.complete and book.prios.items[1].itemId == 28830 and book.prios.items[1].order[1] == "Chehul", "priorities in their order")
+  assert(book.reserves.complete and book.reserves.at == 1754395000 and book.reserves.source == "gargul" and #book.reserves.items == 2, "the reserve import, stamped")
+  assert(book.reserves.items[2].hard == true and book.reserves.items[2].note == "bis" and book.reserves.items[1].note == nil, "hard reserves and notes; empty notes absent")
+  assert(book.tmb.pools[1].core == "Core 2" and book.tmb.pools[1].entries[1].item == "Dragonspine Trophy", "TMB lists, by core")
+
+  -- A module off: its set is absent, not empty. One that fails: absent, recorded, and the rest goes up.
+  on.wishlist = false
+  book = GuildOS.Companion:BuildPayload().lootBook
+  assert(book.wishlists == nil and book.prios == nil and book.points ~= nil, "wishlist off: no wishlists, no priorities")
+  on.wishlist = true
+  local reserves = GuildOS.Companion.BookReserves
+  GuildOS.Companion.BookReserves = function() error("boom") end
+  local p = GuildOS.Companion:BuildPayload()
+  assert(p.lootBook.reserves == nil and p.lootBook.points and #p.members > 0, "a set that fails costs only itself")
+  assert(recorded[#recorded]:find("lootBook.reserves", 1, true), "and goes to /guildos errors")
+  GuildOS.Companion.BookReserves = reserves
+  GuildOS.db.softRes = { items = {}, meta = {} }
+  assert(#GuildOS.Companion:BuildPayload().lootBook.reserves.items == 0, "an emptied reserve list is empty, and complete")
+  GuildOS.db.softRes.items[29434] = { { name = "Chehul", class = "", note = "bis", plusOnes = 0, hard = true } }
+  -- The size a guild of 60 makes, every set full: well inside the 4 MB the site takes.
+  local saved = { GuildOS.db.points, GuildOS.db.cores, GuildOS.db.wishlists, GuildOS.db.guildWishlists, GuildOS.db.lootPrios, GuildOS.db.softRes }
+  local big = { mode = "dkp", standings = {}, log = {} }
+  GuildOS.db.cores, GuildOS.db.guildWishlists, GuildOS.db.lootPrios = {}, {}, {}
+  GuildOS.db.softRes = { items = {}, meta = { importedAt = 1754395000, source = "gargul", listId = "x" } }
+  for i = 1, 60 do
+    local name = "Raider" .. i
+    big.standings[name .. "-Firemaw"] = { name = name, class = "WARRIOR", current = i * 7, earned = i * 9, spent = i * 2 }
+    local wl = {}
+    for j = 1, 50 do wl[j] = { itemId = 28000 + i * 50 + j, order = j } end
+    GuildOS.db.guildWishlists[name:lower()] = { name = name, class = "WARRIOR", wishlist = wl }
+    GuildOS.db.softRes.items[30000 + i] = { { name = name, class = "WARRIOR", note = "", plusOnes = 0 } }
+  end
+  for c = 1, 3 do
+    local tmb = {}
+    for j = 1, 300 do tmb[j] = { player = "Raider" .. (j % 60 + 1), item = "Item number " .. j, priority = j % 5 + 1 } end
+    GuildOS.db.cores["Core " .. c] = { name = "Core " .. c, points = big, lootMaster = { tmbList = tmb } }
+  end
+  for j = 1, 400 do GuildOS.db.lootPrios[29000 + j] = { { name = "Raider1", order = 1 }, { name = "Raider2", order = 2 } } end
+  GuildOS.db.points = big
+  local bigText = assert(GuildOS.Companion:Build())
+  io.stderr:write(("loot book, a guild of 60 full: %d chars on the wire\n"):format(#bigText))
+  assert(#bigText < 1024 * 1024, "a full guild's book stays far under the 4 MB the site takes")
+  GuildOS.db.points, GuildOS.db.cores, GuildOS.db.wishlists, GuildOS.db.guildWishlists, GuildOS.db.lootPrios, GuildOS.db.softRes = unpack(saved)
+  GuildOS.db.wishlists = { ["Chehul-Firemaw"] = {} }
+  local emptied = GuildOS.Companion:BookWishlists().lists
+  assert(emptied[1].key == "Chehul-Firemaw" and #emptied[1].items == 0, "my own emptied list goes up empty, so the site clears it")
+  GuildOS.db.wishlists = { ["Chehul-Firemaw"] = { { itemId = 28830, order = 1 } } }
+  GuildOS.RecordError = nil
+  -- Kept on for the string below, so the site's fixture decodes a real book.
+end
+
+-- `why` on a loot entry (issue #336, the site's #517): additive within v16. An entry the history keeps
+-- a record for carries it, in the documented shape and nothing else; an entry without one, and every
+-- other field of the one with it, is exactly what a reader from before was sent.
+do
+  local history = GuildOS.LootTracker.GetHistory()
+  local plain = GuildOS.Companion:BuildPayload()
+  local plainJson = GuildOS.Companion.EncodeJson(plain.loot)
+  assert(not plainJson:find('"why"', 1, true), "no record kept: no `why` on any entry")
+  local kept = history[1]
+  local saved = GuildOS.LootTracker.GetHistory
+  GuildOS.LootTracker.GetHistory = function()
+    local out = {}
+    for i, e in ipairs(history) do out[i] = e end
+    local with = {}
+    for k, v in pairs(kept) do with[k] = v end
+    with.why = {
+      v = 1, rule = "softres", ruleAt = 1791000000, decidedBy = "council", exception = "Thunderfury",
+      candidates = {
+        { name = "Chehul", answer = "MS", roll = 41, bid = 0, values = { softres = 1, ["account:plus1"] = 0, attendance = 96 } },
+        { name = "Rias", answer = "MS", roll = 12, bid = 0, asked = "MS" },
+        { name = "Kawa", answer = "OS", asked = "MS", roll = 7, bid = 0 },
+      },
+      votes = { anon = false, quorum = 2, cast = { { by = "Kawa", ["for"] = "Chehul" } }, tally = { Chehul = 2, Rias = 1 } },
+      debug = { "never sent" },
+    }
+    out[1] = with
+    return out
+  end
+  local payload = GuildOS.Companion:BuildPayload()
+  local why = payload.loot[1].why
+  assert(payload.v == 17, "additive: the payload's version does not move")
+  assert(GuildOS.Companion.EncodeJson(why) == '{"candidates":[{"answer":"MS","bid":0,"name":"Chehul","roll":41,'
+    .. '"values":{"account:plus1":0,"attendance":96,"softres":1}},{"answer":"MS","bid":0,"name":"Rias","roll":12},'
+    .. '{"answer":"OS","asked":"MS","bid":0,"name":"Kawa","roll":7}],'
+    .. '"decidedBy":"council","exception":"Thunderfury","rule":"softres","ruleAt":1791000000,"v":1,'
+    .. '"votes":{"anon":false,"cast":[{"by":"Kawa","for":"Chehul"}],"quorum":2,"tally":{"Chehul":2,"Rias":1}}}',
+    "the entry carries `why` in the documented shape: " .. GuildOS.Companion.EncodeJson(why))
+  assert(why.debug == nil, "and nothing the shape does not name")
+  assert(why.candidates[2].asked == nil and why.candidates[3].asked == "MS",
+    "`asked` goes out only where it differs from `answer`")
+  local long = GuildOS.Companion.LootWhy({ v = 1, rule = "custom", decidedBy = "ml", candidates = {
+    { name = "Kawa", answer = "OS", asked = string.rep("a", 300) }, { name = "Rias", answer = "OS", asked = 7 } } })
+  assert(#long.candidates[1].asked == 48 and long.candidates[2].asked == nil, "cut to the 48 bytes of a key, and only when it is text")
+  for i = 2, #payload.loot do assert(payload.loot[i].why == nil, "an entry with no record carries none") end
+  -- A reader from before never looks at `why`: without it the list is the one it always got.
+  payload.loot[1].why = nil
+  assert(GuildOS.Companion.EncodeJson(payload.loot) == plainJson, "every other field of every entry is as before")
+  -- An anonymous council: who voted for whom never leaves.
+  local anon = GuildOS.Companion.LootWhy({ v = 1, rule = "council", decidedBy = "council", candidates = {},
+    votes = { anon = true, quorum = 2, cast = { { by = "Kawa", ["for"] = "Chehul" } }, tally = { Chehul = 2 } } })
+  assert(anon.votes.cast == nil and anon.votes.tally.Chehul == 2 and GuildOS.Companion.EncodeJson(anon.candidates) == "[]",
+    "anonymous: the tally alone")
+  -- What a saved file may hold is not trusted: a record that is no record is left out, a figure that is no number is 0.
+  assert(GuildOS.Companion.LootWhy("x") == nil, "a record that is no table is none")
+  local odd = GuildOS.Companion.LootWhy({ v = "1", rule = string.rep("r", 300), ruleAt = 0 / 0, candidates = { "x",
+    { name = 7, roll = "a", values = { softres = 1 / 0, [3] = 1 } } }, votes = { tally = {} } })
+  assert(odd.ruleAt == 0 and #odd.rule == 48 and #odd.candidates == 1 and odd.candidates[1].roll == 0
+    and odd.candidates[1].values == nil and odd.votes.tally == nil, "odd figures and texts are held to the shape")
+  local many = { v = 1, candidates = {} }
+  for i = 1, 30 do many.candidates[i] = { name = "P" .. i } end
+  assert(#GuildOS.Companion.LootWhy(many).candidates == 10, "ten candidates at most")
+  GuildOS.LootTracker.GetHistory = saved
+end
+
+-- `coreReceipt` (issue #347, the site's #519): additive within v16, behind the Raids module and its own
+-- pcall, in exactly the shape the site reads, every figure a plain integer.
+do
+  local on, recorded = { raids = true }, {}
+  local enabled = GuildOS.IsFeatureEnabled
+  GuildOS.IsFeatureEnabled = function(_, id) return on[id] == true end
+  GuildOS.RecordError = function(_, msg) recorded[#recorded + 1] = msg end
+  local savedCores, savedLink = GuildOS.db.cores, GuildOS.db.coreLink
+  GuildOS.db.cores = {
+    ["Núcleo Alfa"] = { name = "Núcleo Alfa", discordTag = "nucleo-alfa", raidSize = 20, importedAt = 1754390000.7,
+      members = { ["Ana-Firemaw"] = { name = "Ana", src = "discord" }, ["Bia-Firemaw"] = { name = "Bia", src = "discord" },
+                  ["Pug-Firemaw"] = { name = "Pug" } },
+      guests = { ["Zed-Firemaw"] = { name = "Pugzão", stay = false }, ["Yan-Firemaw"] = { name = "Yan", stay = true } } },
+    ["So no jogo"] = { name = "So no jogo", raidSize = 10, importedAt = 1754000000, members = { ["Ana-Firemaw"] = { name = "Ana" } } },
+  }
+  GuildOS.db.coreLink = { importedAt = 1754390000 }
+  local payload = GuildOS.Companion:BuildPayload()
+  local json = GuildOS.Companion.EncodeJson(payload.coreReceipt)
+  assert(json == '{"at":1754400000,"cores":[{"fromDiscord":2,"guestInfo":[{"at":0,"class":"WARRIOR","name":"Pugzão","role":"rdps",'
+    .. '"stay":false},{"at":0,"class":"WARRIOR","name":"Yan","role":"rdps","stay":true}],"guests":["Pugzão","Yan"],"importedAt":1754390000,"members":3,'
+    .. '"name":"Núcleo Alfa","size":20,"tag":"nucleo-alfa"},{"fromDiscord":0,"guests":[],"importedAt":0,"members":1,'
+    .. '"name":"So no jogo","size":10,"tag":""}],"linkedAt":1754390000}', "the receipt's documented shape: " .. json)
+  assert(payload.v == 17, "additive: the payload's version does not move")
+  -- A reader from before never looks at it: without it the payload is the one it always got.
+  local withJson = GuildOS.Companion.EncodeJson(payload)
+  payload.coreReceipt = nil
+  on.raids = false
+  local before = GuildOS.Companion:BuildPayload()
+  assert(before.coreReceipt == nil, "the Raids module off: no receipt at all")
+  assert(GuildOS.Companion.EncodeJson(before) == GuildOS.Companion.EncodeJson(payload), "every other field is as before")
+  assert(#withJson > #GuildOS.Companion.EncodeJson(before), "and the receipt is one more field beside them")
+  on.raids = true
+  -- Never linked: 0. Caps: 50 cores, 40 guests, names of 48 bytes cut on a character.
+  GuildOS.db.coreLink = nil
+  GuildOS.db.cores = {}
+  local long = string.rep("a", 47) .. "ã" .. "bbb"
+  for i = 1, 60 do
+    local guests = {}
+    for j = 1, 45 do guests["G" .. j .. "-Firemaw"] = { name = string.format("G%02d", j) } end
+    GuildOS.db.cores[string.format("Core %02d", i)] = { raidSize = 1 / 0, importedAt = 0 / 0, discordTag = "c" .. i,
+      members = {}, guests = guests }
+  end
+  GuildOS.db.cores[long] = { raidSize = 25, members = {}, guests = { ["X-Firemaw"] = { name = string.rep("é", 30) } } }
+  local r = GuildOS.Companion:BuildPayload().coreReceipt
+  assert(r.linkedAt == 0, "a client that never imported says 0")
+  assert(#r.cores == 50, "at most 50 cores")
+  assert(#r.cores[1].guests == 40 and r.cores[1].guests[40] == "G40", "at most 40 guests, in order")
+  -- Rewritten (review of #347): a size of 0 is one the site's door refuses whole (size is 1..40).
+  assert(r.cores[1].size == 1 and r.cores[1].importedAt == 0, "a figure that is no finite number is the least the site reads")
+  GuildOS.db.cores = { [long] = GuildOS.db.cores[long] }
+  r = GuildOS.Companion:BuildPayload().coreReceipt
+  assert(#r.cores[1].name == 47 and r.cores[1].name == string.rep("a", 47), "a name cut to 48 bytes, never inside a character")
+  assert(#r.cores[1].guests[1] == 48 and r.cores[1].guests[1] == string.rep("é", 24), "and a guest's")
+  GuildOS.db.cores = { Big = { raidSize = 25, importedAt = 1e300, discordTag = "big", members = {} } }
+  json = GuildOS.Companion.EncodeJson(GuildOS.Companion:BuildPayload().coreReceipt)
+  -- The cap is 2^32 - 1, the site's CLOCK_MAX (guildos-web lib/core-receipt.ts, site #519: past 2038).
+  assert(json:find('"importedAt":4294967295', 1, true) and not json:find("[eE][%+%-]?%d"), "plain integers, never an exponent: " .. json)
+  -- One that fails costs only itself, and goes to /guildos errors.
+  local receipt = GuildOS.Companion.CoreReceipt
+  GuildOS.Companion.CoreReceipt = function() error("boom") end
+  local p = GuildOS.Companion:BuildPayload()
+  assert(p.coreReceipt == nil and #p.members > 0 and p.loot, "a receipt that fails is left out; the roster still goes up")
+  assert(recorded[#recorded]:find("coreReceipt", 1, true), "and goes to /guildos errors")
+  GuildOS.Companion.CoreReceipt = receipt
+  GuildOS.db.cores, GuildOS.db.coreLink = savedCores, savedLink
+  GuildOS.RecordError = nil
+  GuildOS.IsFeatureEnabled = enabled   -- the loot book stays on for the string below
+end
+
+-- Within 17 (specs/game-calendar-export): the game's calendar's guild events and their answers, from what
+-- CalendarSnapshot kept; absent before the calendar was ever read, and never in the pack.
+do
+  dofile(ADDON .. "/Modules/CalendarSnapshot.lua")
+  assert(GuildOS.Companion:BuildPayload().gameCalendar == nil, "no calendar read: no gameCalendar")
+  GuildOS.db.gameCalendar = { at = 1754399000, events = {
+    ["e77"] = { key = "e77", eventId = "77", title = "Onyxia \"40\"", startsAt = 1754500000, calendarType = "GUILD_EVENT",
+      guildEvent = true, eventType = 0, description = "Bring fire resist\nguildos:abc123", creator = "Chehul",
+      invitedBy = "Chehul", detailsAt = 1754399500,
+      rsvps = { { name = "Chehul", status = "signedup", role = "TANK" }, { name = "Fulano", status = "declined" } },
+      where = { offset = 0, day = 3, index = 1 } },
+    ["t1754400000:Social"] = { key = "t1754400000:Social", title = "Social", startsAt = 1754400000,
+      calendarType = "GUILD_ANNOUNCEMENT", guildEvent = false },
+  } }
+  local gc = GuildOS.Companion:BuildPayload().gameCalendar
+  assert(gc and gc.at == 1754399000 and #gc.events == 2, "the calendar goes up with its events")
+  assert(gc.events[1].key == "t1754400000:Social" and gc.events[1].guildEvent == false and gc.events[1].rsvps == nil,
+    "soonest first; an announcement, its details not read yet, carries no rsvps")
+  local ony = gc.events[2]
+  assert(ony.eventId == "77" and ony.creator == "Chehul" and ony.guildEvent == true and #ony.rsvps == 2
+    and ony.rsvps[1].role == "TANK" and ony.rsvps[2].role == nil and ony.where == nil, "an event with its answers, and never where the game keeps it")
+  local json = GuildOS.Companion.EncodeJson(gc)
+  assert(json:find('"title":"Onyxia \\"40\\""', 1, true) and json:find('"description":"Bring fire resist\\nguildos:abc123"', 1, true)
+    and json:find('"status":"declined"', 1, true), "and it encodes as JSON the site reads: " .. json)
+  GuildOS.db.gameCalendar = nil
+  GuildOS.CalendarSnapshot = nil
 end
 
 -- The string printed below carries one alt (v14), so the site's fixture decodes a real `main`.

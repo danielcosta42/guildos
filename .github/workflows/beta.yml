@@ -1,13 +1,18 @@
 name: Beta build
 
-# A vX.Y.Z-beta.N tag becomes a GitHub pre-release and nothing else (issue #11,
+# A vX.Y.Z-beta.N tag becomes a GitHub pre-release here (issue #11; the stores' beta channel is publish.yml, #603/#676,
 # ADR-0017). The stores keep shipping the Anniversary TOC through release.yml and
 # publish.yml: this job never runs them, never pushes to main, and only edits the
 # TOC and the version constant inside its own checkout.
+#
+# Every push to main cuts one now (issue #600): release.yml tags it and dispatches this workflow on
+# the tag, since a tag pushed with the job token starts no workflow by itself. A tag pushed by hand
+# still starts it the old way.
 on:
   push:
     tags:
       - 'v*.*.*-beta.*'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -15,6 +20,8 @@ permissions:
 jobs:
   beta:
     name: Package the beta pre-release
+    # A dispatch on anything but a beta tag (main, a stable tag) builds nothing.
+    if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-beta.')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -32,7 +39,7 @@ jobs:
           # no out-of-date warning on it, retail's after Forever's (#168). A TOC that lost
           # Forever's would ship a zip the beta client will not load, so it fails here instead.
           grep -qE '^## Interface: [0-9]+, 16001(, [0-9]+)*$' GuildOS.toc
-          sed -i "s/^## Version: .*/## Version: ${VERSION}/" GuildOS.toc
+          sed -i "s/^## Version: .*/## Version: ${VERSION}/" GuildOS.toc GuildOSLite.toc
           sed -i -E "s/^(GuildOS\.VERSION[[:space:]]*=[[:space:]]*)\"[^\"]*\"/\1\"${VERSION}\"/" Core/Config.lua
           grep -E '^## (Interface|Version):' GuildOS.toc
           grep -E '^GuildOS\.VERSION' Core/Config.lua
@@ -49,4 +56,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" .release/GuildOS-*.zip \
             --prerelease \
             --title "GuildOS ${GITHUB_REF_NAME} (WoW: Forever beta)" \
-            --notes "Beta build for testing on the WoW: Forever beta. Not published to CurseForge or Wago. Install and test steps: README, \"Testing on the Forever beta\"."
+            --notes "Beta build for testing on the WoW: Forever beta. Also on the beta channel of CurseForge and Wago. Install and test steps: README, \"Testing on the Forever beta\"."

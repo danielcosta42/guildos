@@ -17,6 +17,7 @@
 --   local L = GuildOS.L
 ----------------------------------------------------------------------
 
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 GuildOS.L = setmetatable({}, {
     __index = function(_, key)
         -- Untranslated → show the English key verbatim (never nil).

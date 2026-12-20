@@ -3,6 +3,9 @@
 -- Collects talent spec data for the local player and, for group
 -- members, via the Inspect API (NotifyInspect + INSPECT_READY).
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
+local C_Timer = GuildOS.Timer or C_Timer   -- timed by /gos debug spikes (Core/Core.lua)
+local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local SpecChecker = {}  -- luacheck: ignore 111
 GuildOS.SpecChecker = SpecChecker
 local L = GuildOS.L
@@ -12,6 +15,9 @@ local INSPECT_DELAY = 1.5
 -- Seconds after PLAYER_SPECIALIZATION_CHANGED before my spec is read: the client settles the
 -- talents and the loadout's gear a moment after the event (issue #184).
 local SPEC_SETTLE = 1
+-- Seconds an inspect may go unanswered before the scan moves on (audit R12): the server drops an
+-- inspect now and then, and the queue otherwise waits for INSPECT_READY for good.
+local INSPECT_TIMEOUT = 3
 
 -- Internal state
 local inspectQueue   = {}
@@ -71,6 +77,17 @@ local function CollectTabTalents(tabIndex, isInspect)
         }
     end
     return talents
+end
+
+-- A classic reading with no point spent (issue #651): a points table that sums to 0. It names no
+-- tree — BuildSpecRecord would call it the first one, Elemental for a shaman — so it is never kept,
+-- sent or seated by. False for a retail record (it has a specID) and for one with no points table.
+function SpecChecker.IsEmptyReading(spec)
+    if type(spec) ~= "table" or spec.specID or type(spec.points) ~= "table" then return false end
+    for _, pts in pairs(spec.points) do
+        if (tonumber(pts) or 0) > 0 then return false end
+    end
+    return true
 end
 
 -- Keep the local player's spec on their own member row.
@@ -159,6 +176,33 @@ function SpecChecker:RetailSpec(unit)
     return { tree = name or L["Unknown"], specID = id, role = role, scannedAt = GetServerTime() }
 end
 
+-- The talents of a WoW: Forever character, as { {definitionID, rank}, ... } (issue #399), so the
+-- companion and the site can show the whole character. Only Forever: its tree is the trait tree,
+-- read by talent id. Nil and why everywhere else ("no-api") and while there is nothing to read.
+local function isForever()
+    return not (GuildOS.Client.isRetail or GuildOS.Client.isAnniversary)
+end
+
+function SpecChecker:CollectOwnTalents()
+    if not isForever() then return nil, "no-api" end
+    return GuildOS.Compat.TraitTalents()
+end
+
+-- Talents read by an inspect, kept on the member's record unless their own Guild OS sent its
+-- reading at least as new (the same rule as the item level below). Forever only, and only when the
+-- client lets the trait API read the inspected tree.
+function SpecChecker:InspectedTalents()
+    if not isForever() then return nil end
+    local configID = GuildOS.Compat.InspectTraitConfigID()
+    if not configID then return nil end
+    return (GuildOS.Compat.TraitTalents(configID))
+end
+
+function SpecChecker:KeepInspectedTalents(rec, talents)
+    if (tonumber(rec.lastUpdate) or 0) >= time() then return end
+    rec.talents = talents
+end
+
 ----------------------------------------------------------------------
 -- Collect the local player's own spec from their talent tabs.
 -- Stores result in Guild OS.db.members[key].spec and returns it.
@@ -185,6 +229,13 @@ function SpecChecker:CollectOwnSpec()
     end
 
     local spec = self:BuildSpecRecord(points, names)
+    if SpecChecker.IsEmptyReading(spec) then
+        -- Empty tabs (issue #651): where the client also has a trait tree, the talents are there;
+        -- elsewhere no point is spent yet, which is no spec rather than the first tree.
+        local traitSpec, why2 = self:CollectOwnTraitSpec()
+        if traitSpec or why2 ~= "no-api" then return traitSpec, why2 end
+        return nil, "no-points"
+    end
     local talentsPerTab = {}
     for i = 1, numTabs do
         talentsPerTab[i] = CollectTabTalents(i, false)
@@ -220,7 +271,7 @@ end
 -- A spec record's name as the reader says it: on retail by its id, in this client's language, since
 -- the stored name is the sender's (issue #177); the stored tree name everywhere else.
 function SpecChecker:SpecName(spec)
-    if type(spec) ~= "table" then return nil end
+    if type(spec) ~= "table" or SpecChecker.IsEmptyReading(spec) then return nil end   -- no point: no tree (#651)
     return spec.specID and GuildOS.Compat.SpecName(spec.specID) or spec.tree
 end
 
@@ -234,6 +285,7 @@ function SpecChecker:GetSpecLabel(memberKey)
     if not data or not data.spec then return nil end
 
     local s   = data.spec
+    if SpecChecker.IsEmptyReading(s) then return nil end   -- no point spent names no tree (issue #651)
     if s.specID then return self:SpecName(s) end   -- retail: the spec's name, no trees to count
     local pts = s.points or {}
     local dist = table.concat(pts, "/")
@@ -258,7 +310,7 @@ function SpecChecker:ScanGroup()
     for i = 1, numMembers do
         local unit = isRaid and ("raid" .. i) or ("party" .. i)
         if UnitExists(unit) and UnitIsConnected(unit) then
-            local name, realm = GuildOS.Compat.UnitIdentity(unit)
+            local name, realm = GuildOS.Compat.UnitWholeName(unit)
             if name then
                 realm = (realm and realm ~= "") and realm or GetRealmName()
                 local key = GuildOS:GetPlayerKey(name, realm)
@@ -289,10 +341,28 @@ function SpecChecker:ProcessNextInspect()
     if UnitExists(entry.unit) and CanInspect(entry.unit) then
         inspectPending = entry
         NotifyInspect(entry.unit)
+        C_Timer.After(INSPECT_TIMEOUT, function() SpecChecker:OnInspectTimeout(entry) end)
     else
         -- Unit out of range or offline — skip and continue
         C_Timer.After(0.1, function() SpecChecker:ProcessNextInspect() end)
     end
+end
+
+-- An inspect that never answered (audit R12): give up on it and go on with the queue. A late answer
+-- finds another inspect pending, or none, and is not stored as this one's.
+function SpecChecker:OnInspectTimeout(entry)
+    if inspectPending ~= entry then return end
+    inspectPending = nil
+    self:ProcessNextInspect()
+end
+
+-- The saved record an inspect may write to: a guild member's only (audit R2). Inspecting a pug in
+-- the group must not file them as a member, or a pug raid could count for attendance.
+function SpecChecker:InspectedMemberRecord(entry)
+    local members = GuildOS.db.members
+    if not (entry and entry.key and GuildOS:IsGuildmate(entry.key)) then return nil end
+    members[entry.key] = members[entry.key] or { name = entry.name }
+    return members[entry.key]
 end
 
 -- An inspected average item level kept on the member's record (retail, issue #184), unless their
@@ -307,25 +377,39 @@ end
 -- Called when INSPECT_READY fires. Reads talent tabs for the
 -- currently pending inspect and stores the result.
 ----------------------------------------------------------------------
-function SpecChecker:OnInspectReady()
+function SpecChecker:OnInspectReady(guid)
     if not inspectPending then return end
+    -- INSPECT_READY also fires for an inspect somebody else asked for (the inspect window, another
+    -- addon). Its data is not the pending member's: store nothing and move on, so the queue never stalls.
+    local pendingGuid = guid and inspectPending.unit and UnitGUID and UnitGUID(inspectPending.unit)
+    if pendingGuid and guid ~= pendingGuid then
+        inspectPending = nil
+        C_Timer.After(INSPECT_DELAY, function() SpecChecker:ProcessNextInspect() end)
+        return
+    end
 
     if GuildOS.Client.isRetail then
         local spec = self:RetailSpec(inspectPending.unit)
         local ilvl = GuildOS.Compat.InspectItemLevel(inspectPending.unit)
-        if spec or ilvl then
-            local key = inspectPending.key
-            GuildOS.db.members[key] = GuildOS.db.members[key] or { name = inspectPending.name }
-            if spec then GuildOS.db.members[key].spec = spec end
-            if ilvl then self:KeepInspectedItemLevel(GuildOS.db.members[key], ilvl) end
+        local rec = (spec or ilvl) and self:InspectedMemberRecord(inspectPending)
+        if rec then
+            if spec then rec.spec = spec end
+            if ilvl then self:KeepInspectedItemLevel(rec, ilvl) end
         end
         inspectPending = nil
         C_Timer.After(INSPECT_DELAY, function() SpecChecker:ProcessNextInspect() end)
         return
     end
 
-    local numTabs = GuildOS.Compat.GetNumTalentTabs(true)   -- true = isInspect
+    local member = self:InspectedMemberRecord(inspectPending)
+    local talents = member and self:InspectedTalents()
+    if talents then
+        self:KeepInspectedTalents(member, talents)
+    end
+
+    local numTabs = member and GuildOS.Compat.GetNumTalentTabs(true)   -- true = isInspect
     if not numTabs or numTabs == 0 then
+        inspectPending = nil
         C_Timer.After(INSPECT_DELAY, function() SpecChecker:ProcessNextInspect() end)
         return
     end
@@ -341,16 +425,15 @@ function SpecChecker:OnInspectReady()
     end
 
     local spec = self:BuildSpecRecord(points, names)
-    local talentsPerTab = {}
-    for i = 1, numTabs do
-        talentsPerTab[i] = CollectTabTalents(i, true)
+    -- An inspect that read no point (issue #651) says nothing: the member keeps what they had.
+    if not SpecChecker.IsEmptyReading(spec) then
+        local talentsPerTab = {}
+        for i = 1, numTabs do
+            talentsPerTab[i] = CollectTabTalents(i, true)
+        end
+        spec.talents = talentsPerTab
+        member.spec = spec
     end
-    spec.talents = talentsPerTab
-
-    if not GuildOS.db.members[inspectPending.key] then
-        GuildOS.db.members[inspectPending.key] = { name = inspectPending.name }
-    end
-    GuildOS.db.members[inspectPending.key].spec = spec
 
     inspectPending = nil
 
@@ -379,7 +462,7 @@ function SpecChecker:Initialize()
     if GuildOS.Client.isRetail then GuildOS.Compat.RegisterEvent(frame, "PLAYER_SPECIALIZATION_CHANGED") end
     frame:SetScript("OnEvent", function(_, event, unit)
         if event == "INSPECT_READY" then
-            SpecChecker:OnInspectReady()
+            SpecChecker:OnInspectReady(unit)   -- INSPECT_READY's argument is the inspected GUID
         elseif event == "PLAYER_SPECIALIZATION_CHANGED" then
             SpecChecker:OnSpecChanged(unit)
         end

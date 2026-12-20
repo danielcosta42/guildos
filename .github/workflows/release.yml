@@ -1,5 +1,11 @@
 name: Lint, Version & Release
 
+# The addon reaches the stores on Mondays only, unless it is an important hotfix (Daniel's rule,
+# issue #600). A push to main cuts a vX.Y.Z-beta.N: a GitHub pre-release (beta.yml) and a beta file
+# on CurseForge and Wago (publish.yml), never the companion. The stable release (bump, CHANGELOG, vX.Y.Z, publish.yml) runs on
+# the Monday schedule, or by dispatch: on a Monday, or on any day with a hotfix reason. Merging a pull
+# request labelled `hotfix` releases at once. tools/release_plan.py decides which; its test is
+# tools/release_plan_test.py.
 on:
   push:
     branches:
@@ -7,6 +13,16 @@ on:
   pull_request:
     branches:
       - main
+  schedule:
+    # Mondays 15:00 UTC, 12:00 in Brasília.
+    - cron: '0 15 * * 1'
+  workflow_dispatch:
+    inputs:
+      hotfix_reason:
+        description: 'Hotfix reason. Required outside Monday (Brasília); recorded on the tag and the version commit.'
+        required: false
+        type: string
+
 
 jobs:
   lint:
@@ -18,7 +34,10 @@ jobs:
 
       - name: Install Luacheck
         run: |
-          sudo apt-get update -qq
+          # A third-party source of the runner image (packages.microsoft.com) can answer 403 and fail the
+          # whole update; Ubuntu's own sources are all this job needs.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo apt-get update -qq || true
           sudo apt-get install -y -qq lua5.1 luarocks > /dev/null
           sudo luarocks install luacheck > /dev/null
 
@@ -27,11 +46,9 @@ jobs:
 
       - name: No hard-coded client font
         # The Forever skin sets every font through GuildOS:ApplyFont (Core/Data.lua),
-        # which is what keeps serif at 14px and up and mono at 10px and up.
-        # ChehulNet.lua is shared verbatim with other Chehul addons and cannot call
-        # into GuildOS, so it keeps the client font.
+        # which is what keeps sans at 11px and up and mono at 10px and up.
         run: |
-          if grep -rn 'FRIZQT__' --include='*.lua' --exclude='ChehulNet.lua' Core Modules UI; then
+          if grep -rn 'FRIZQT__' --include='*.lua' Core Modules UI; then
             echo "Hard-coded client font found; use GuildOS:ApplyFont." >&2
             exit 1
           fi
@@ -48,7 +65,7 @@ jobs:
         # since ae991c2 and no one found out for a month.
         run: |
           sudo apt-get install -y -qq luajit > /dev/null
-          python3 -m pip install --quiet pyyaml
+          python3 -m pip install --quiet pyyaml pillow numpy
           for f in tools/*.lua; do
             luajit -e 'ADDON="."' "$f" > /dev/null || { echo "$f failed" >&2; exit 1; }
             echo "ok $f"
@@ -60,10 +77,97 @@ jobs:
             echo "ok $f"
           done
 
+  plan:
+    name: Beta or stable
+    needs: lint
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      channel: ${{ steps.decide.outputs.channel }}
+      kind: ${{ steps.decide.outputs.kind }}
+      reason: ${{ steps.decide.outputs.reason }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Hotfix label on the merged pull request
+        id: hotfix
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PR=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/pulls" \
+            --jq '[.[] | select(.merged_at != null) | select(any(.labels[]; .name == "hotfix"))][0] // empty | "#\(.number): \(.title)"')
+          echo "pr=$(printf '%s' "$PR" | tr '\r\n' '  ')" >> "$GITHUB_OUTPUT"
+
+      - name: Decide
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          HOTFIX_REASON: ${{ inputs.hotfix_reason }}
+          HOTFIX_PR: ${{ steps.hotfix.outputs.pr }}
+        run: |
+          # Not through a pipe: the default shell has no pipefail, and a refused dispatch must fail here.
+          python3 tools/release_plan.py decide > plan.txt
+          cat plan.txt >> "$GITHUB_OUTPUT"
+          sed 's/^/- /' plan.txt >> "$GITHUB_STEP_SUMMARY"
+
+  beta:
+    name: Beta pre-release
+    needs: plan
+    if: needs.plan.outputs.channel == 'beta'
+    # One beta at a time, so two merges do not cut the same beta number. A run still waiting is
+    # replaced by a newer one, whose beta holds both merges.
+    concurrency: addon-beta
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Tag the beta
+        id: tag
+        run: |
+          TAG=$(python3 tools/release_plan.py beta)
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "Beta $TAG"
+          git push origin "$TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Beta $TAG: GitHub pre-release and the stores' beta channel. Stable on Monday." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Trigger the beta workflows
+        # A tag pushed with the job token starts no workflow, so both are dispatched on it: beta.yml
+        # makes the GitHub pre-release, publish.yml uploads to CurseForge's and Wago's beta channel
+        # (Daniel, 2026-12-15). publish.yml's GitHub Release job skips a beta tag, so the companion
+        # never sees it.
+        uses: actions/github-script@v7
+        with:
+          script: |
+            for (const workflow_id of ['beta.yml', 'publish.yml']) {
+              await github.rest.actions.createWorkflowDispatch({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                workflow_id,
+                ref: '${{ steps.tag.outputs.tag }}',
+              });
+            }
+
   release:
     name: Version & Release
-    needs: lint
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: plan
+    if: needs.plan.outputs.channel == 'stable'
+    # One stable release at a time; a waiting one replaced by a newer one releases the same main.
+    concurrency: addon-stable
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -76,36 +180,19 @@ jobs:
 
       - name: Compute next version
         id: version
+        # From the latest stable tag, beta tags skipped (issue #622): the Monday release is the next minor
+        # (a breaking change, the next major), a hotfix the next patch.
+        env:
+          KIND: ${{ needs.plan.outputs.kind }}
         run: |
-          # Get latest semver tag, default to 0.0.0 if none
-          LATEST=$(git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
-          if [ -z "$LATEST" ]; then
-            LATEST="v0.0.0"
-          fi
-          echo "Latest tag: $LATEST"
-
-          # Strip 'v' prefix and split
-          CURRENT="${LATEST#v}"
-          IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT"
-
-          # Determine bump from commit messages since last tag
-          COMMITS=$(git log "$LATEST"..HEAD --pretty=format:"%s" 2>/dev/null || git log --pretty=format:"%s")
-
-          if echo "$COMMITS" | grep -qiE "^(feat|feature)(\(.+\))?!:|BREAKING CHANGE"; then
-            MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0
-          elif echo "$COMMITS" | grep -qiE "^(feat|feature)(\(.+\))?:"; then
-            MINOR=$((MINOR + 1)); PATCH=0
-          else
-            PATCH=$((PATCH + 1))
-          fi
-
-          NEXT="${MAJOR}.${MINOR}.${PATCH}"
+          NEXT=$(python3 tools/release_plan.py version "$KIND")
           echo "Next version: $NEXT"
           echo "next=$NEXT" >> "$GITHUB_OUTPUT"
 
       - name: Update TOC version
         run: |
-          sed -i "s/^## Version: .*/## Version: ${{ steps.version.outputs.next }}/" GuildOS.toc
+          # GuildOS Lite's TOC too (issue #480): one tag, both packages, the same version.
+          sed -i "s/^## Version: .*/## Version: ${{ steps.version.outputs.next }}/" GuildOS.toc GuildOSLite.toc
 
       - name: Update in-game version constant
         run: |
@@ -114,76 +201,49 @@ jobs:
       - name: Generate changelog entry
         run: |
           VERSION="${{ steps.version.outputs.next }}"
-          DATE=$(date +%Y-%m-%d)
           LATEST=$(git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
 
-          # Collect commits since last tag, grouped by type
-          if [ -n "$LATEST" ]; then
-            COMMITS=$(git log "$LATEST"..HEAD --pretty=format:"%s" 2>/dev/null)
-          else
-            COMMITS=$(git log --pretty=format:"%s")
-          fi
+          # The entry in English (#272): each commit's `Changelog:` trailer, else its subject.
+          # tools/changelog_entry.py, tested by tools/changelog_entry_test.py.
+          ENTRY=$(python3 tools/changelog_entry.py "$VERSION" "$LATEST")
 
-          ADDED=""
-          FIXED=""
-          CHANGED=""
-          OTHER=""
+          # What CurseForge and Wago show (.pkgmeta's manual-changelog): this release alone.
+          printf "%s\n" "$ENTRY" > RELEASE_NOTES.md
 
-          while IFS= read -r msg; do
-            [ -z "$msg" ] && continue
-            # Skip CI commits
-            echo "$msg" | grep -qE "^\s*(chore: bump version|Merge)" && continue
-
-            # Categorise by conventional commit prefix
-            if echo "$msg" | grep -qiE "^feat(\(.+\))?[!]?:"; then
-              line=$(echo "$msg" | sed -E 's/^[Ff]eat(\([^)]*\))?[!]?:\s*//')
-              ADDED="${ADDED}\n- ${line}"
-            elif echo "$msg" | grep -qiE "^fix(\(.+\))?:"; then
-              line=$(echo "$msg" | sed -E 's/^[Ff]ix(\([^)]*\))?:\s*//')
-              FIXED="${FIXED}\n- ${line}"
-            elif echo "$msg" | grep -qiE "^(refactor|perf|style)(\(.+\))?:"; then
-              line=$(echo "$msg" | sed -E 's/^[A-Za-z]+(\([^)]*\))?:\s*//')
-              CHANGED="${CHANGED}\n- ${line}"
-            else
-              # Include non-chore/ci/docs commits as other changes
-              echo "$msg" | grep -qiE "^(chore|ci|docs|test)(\(.+\))?:" && continue
-              OTHER="${OTHER}\n- ${msg}"
-            fi
-          done <<< "$COMMITS"
-
-          # Build the entry
-          ENTRY="## [${VERSION}] - ${DATE}"
-          [ -n "$ADDED" ]   && ENTRY="${ENTRY}\n\n### Added${ADDED}"
-          [ -n "$FIXED" ]   && ENTRY="${ENTRY}\n\n### Fixed${FIXED}"
-          [ -n "$CHANGED" ] && ENTRY="${ENTRY}\n\n### Changed${CHANGED}"
-          [ -n "$OTHER" ]   && ENTRY="${ENTRY}\n\n### Other${OTHER}"
+          # What the game's What's new opens with at the first login with this release.
+          printf "%s\n" "$ENTRY" | python3 tools/release_notes_lua.py "$VERSION"
 
           # Prepend to CHANGELOG.md (after the header line)
           if [ -f CHANGELOG.md ]; then
             # Insert after the first two lines (title + blank line)
             head -n 3 CHANGELOG.md > CHANGELOG.tmp
             echo "" >> CHANGELOG.tmp
-            echo -e "$ENTRY" >> CHANGELOG.tmp
+            printf '%s\n' "$ENTRY" >> CHANGELOG.tmp
             echo "" >> CHANGELOG.tmp
             tail -n +4 CHANGELOG.md >> CHANGELOG.tmp
             mv CHANGELOG.tmp CHANGELOG.md
           else
-            echo -e "# Guild OS Changelog\n\nAll notable changes to this project will be documented in this file.\n\n${ENTRY}" > CHANGELOG.md
+            printf '# Guild OS Changelog\n\nAll notable changes to this project will be documented in this file.\n\n%s\n' "$ENTRY" > CHANGELOG.md
           fi
 
       - name: Commit version bump
+        env:
+          REASON: ${{ needs.plan.outputs.reason }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add GuildOS.toc Core/Config.lua CHANGELOG.md
+          git add GuildOS.toc GuildOSLite.toc Core/Config.lua CHANGELOG.md RELEASE_NOTES.md Data/ReleaseNotes.lua
           git diff --cached --quiet && echo "No changes" && exit 0
-          git commit -m "chore: bump version to ${{ steps.version.outputs.next }} [skip ci]"
+          git commit -m "chore: bump version to ${{ steps.version.outputs.next }} [skip ci]" -m "Release: $REASON"
           git push origin main
 
       - name: Create and push tag
+        env:
+          REASON: ${{ needs.plan.outputs.reason }}
         run: |
-          git tag -a "v${{ steps.version.outputs.next }}" -m "Release v${{ steps.version.outputs.next }}"
+          git tag -a "v${{ steps.version.outputs.next }}" -m "Release v${{ steps.version.outputs.next }}" -m "$REASON"
           git push origin "v${{ steps.version.outputs.next }}"
+          echo "Stable v${{ steps.version.outputs.next }} ($REASON): CurseForge, Wago and the companion." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Trigger publish workflow
         uses: actions/github-script@v7

@@ -6,6 +6,7 @@
 -- iLvl + spec read-only when that player DOES run the addon.
 -- Backed by GuildOS.RaiderRoster (officer-synced).
 ----------------------------------------------------------------------
+local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local UI = GuildOS.UI
 local C  = GuildOS.Colors
 local L  = GuildOS.L
@@ -13,17 +14,7 @@ local WHITE = "Interface\\Buttons\\WHITE8x8"
 
 local function RR() return GuildOS.RaiderRoster end
 
-local ROLE_COL = {
-    TANK   = { r = 0.42, g = 0.62, b = 0.96 },
-    HEALER = { r = 0.40, g = 0.85, b = 0.50 },
-    DPS    = { r = 0.92, g = 0.46, b = 0.46 },
-}
 local ROLE_LETTER = { TANK = "T", HEALER = "H", DPS = "D" }
-local GEAR_COL = {
-    ready   = { r = 0.40, g = 0.85, b = 0.50 },
-    gearing = { r = 0.92, g = 0.72, b = 0.35 },
-    missing = { r = 0.90, g = 0.42, b = 0.42 },
-}
 local function gearLabel(g)
     if g == "ready"   then return L["Ready"]   end
     if g == "gearing" then return L["Gearing"] end
@@ -32,11 +23,21 @@ local function gearLabel(g)
 end
 
 -- Column x-offsets inside the scroll child.
-local NAME_X, ROLE_X, GEAR_X, ILVL_X, SPEC_X, NOTE_X = 6, 160, 276, 360, 414, 524
-local ROW_H = 26
+local NAME_X, ROLE_X, GEAR_X, ILVL_X, SPEC_X, NOTE_X = 6, 150, 268, 380, 410, 540
+local ROW_H = 34
+-- The screen's margins (#371): flush with the sub-tab bar's left edge, GAP under it, the content ending
+-- GAP short of the right edge.
+local GAP = UI.GAP
+local HEAD_H = 22   -- the table's header row (UI:CreateTableHeader)
 
--- Officer note editor (shared StaticPopup; data = playerKey).
-StaticPopupDialogs["GUILDOS_RAIDER_NOTE"] = {
+-- A button's label in a status colour that survives the hover: the resting colour, repainted.
+local function statusLabel(btn, col)
+    btn.baseLabelColor = { col.r, col.g, col.b }
+    UI:SetSelected(btn, false)
+end
+
+-- Officer note editor (data = playerKey).
+GuildOS.Dialogs["GUILDOS_RAIDER_NOTE"] = {
     text = L["Officer note for %s"],
     button1 = L["Save"], button2 = CANCEL,
     hasEditBox = true, maxLetters = 120,
@@ -74,18 +75,10 @@ function GuildOS:CreateRolePicker(parent)
     local pick = CreateFrame("Frame", nil, parent)
     pick:SetSize(200, 24)
     local btns = {}
+    -- A role the player plays: the shared selection mark, not a fill tinted in the role's colour (#371).
     local function refresh()
         local roles = GuildOS:GetMyRoles()
-        for _, b in ipairs(btns) do
-            local rc = ROLE_COL[b.role]
-            if roles[b.role] then
-                b:SetBaseColor(rc.r * 0.40, rc.g * 0.40, rc.b * 0.40, 0.95)
-                b.label:SetTextColor(rc.r, rc.g, rc.b)
-            else
-                b:SetBaseColor(C.bg1.r, C.bg1.g, C.bg1.b, 0.6)
-                b.label:SetTextColor(C.textDim.r, C.textDim.g, C.textDim.b)
-            end
-        end
+        for _, b in ipairs(btns) do UI:SetSelected(b, roles[b.role]) end
     end
     local x = 0
     for i, role in ipairs(ROLE_ORDER) do
@@ -108,45 +101,94 @@ end
 
 ----------------------------------------------------------------------
 -- Build the raiders panel; return its refresh fn.
+-- The mockup's raides-raiders: the coverage as dark KPI tiles on the wood, then the pool on a parchment
+-- card: a raider in their class's colour, the roles as round letters (the ones they play filled in the
+-- title's red), the gear as a pill, the item level, the spec and the officer's note as a link.
 ----------------------------------------------------------------------
+local PAD = type(UI.CARD_PAD) == "number" and UI.CARD_PAD or 14
+local CARD_TOP = type(UI.CARD_TOP) == "number" and UI.CARD_TOP or 36
+-- The paper's shades of a gear state, and a class's colour as the paper prints it (the mockup's .card .c-*).
+local PAPER_GEAR = { ready = GuildOS:PaperInk("2f6e33", C.ok), gearing = GuildOS:PaperInk("a0560f", C.warn),
+    missing = GuildOS:PaperInk("8f1b0b", C.danger) }
+local function paperClass(class)
+    return GuildOS.UI:InkFor("paper", "class", class)   -- the paper's class inks (UI/Helpers.lua, #449)
+end
+
+-- A role as a round letter (the mockup's T C D): cream with a tan ring at rest, the title's red filled when
+-- the raider plays it. toggle:SetOn(on).
+local function roleToggle(parent, letter)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(22, 22)
+    local disc = GuildOS.Style:Texture(b, "circle", "ARTWORK", 0)
+    disc:SetAllPoints()
+    local ring = GuildOS.Style:Texture(b, "ring", "ARTWORK", 1)
+    ring:SetAllPoints()
+    b.disc, b.ring = disc, ring
+    b.label = UI:CreateText(b, letter, 11, C.paperInk.r, C.paperInk.g, C.paperInk.b)
+    GuildOS:ApplyFont(b.label, 11, "button")
+    b.label:SetPoint("CENTER", 0, 0)
+    function b:SetOn(on)
+        self.on = on and true or false
+        local fill = on and C.paperTitle or C.quiet
+        disc:SetVertexColor(fill.r, fill.g, fill.b, 1)
+        local edge = on and C.paperTitle or C.paperEdge
+        ring:SetVertexColor(edge.r, edge.g, edge.b, 1)
+        local ink = on and C.quiet or C.quietInk
+        self.label:SetTextColor(ink.r, ink.g, ink.b)
+    end
+    b:SetOn(false)
+    return b
+end
+
 function GuildOS:CreateRaiderPanel(panel, _mainFrame)
     local f = CreateFrame("Frame", nil, panel)
     f:SetAllPoints(panel)
 
-    -- KPI band (same card style as the Roster tab): raid coverage at a glance.
-    -- Values filled + cards positioned responsively in Refresh.
+    -- KPI band: raid coverage at a glance, as the mockup's dark tiles. Positioned in Refresh.
     local KPI_H = 66
     local band = CreateFrame("Frame", nil, f)
     band:SetPoint("TOPLEFT", 0, 0); band:SetPoint("TOPRIGHT", 0, 0); band:SetHeight(KPI_H)
 
-    local KPI_DEFS = {
-        { label = L["RAIDERS"], col = C.gold },
-        { label = L["ONLINE"],  col = C.online },
-        { label = L["TANKS"],   col = ROLE_COL.TANK },
-        { label = L["HEALERS"], col = ROLE_COL.HEALER },
-        { label = L["DPS"],     col = ROLE_COL.DPS },
-        { label = L["READY"],   col = GEAR_COL.ready },
-    }
+    local KPI_DEFS = { L["Raiders"], L["Online"], L["Tanks"], L["Healers"], L["DPS"], L["Ready"] }
     f.kpi = {}
-    for i, k in ipairs(KPI_DEFS) do
-        local card = UI:CreatePanel(band)
+    for i, label in ipairs(KPI_DEFS) do
+        local card = UI:CreateMetricChip(band, "—", label)
         card:SetFrameLevel((band:GetFrameLevel() or 1) + 1)
-        card:SetBackdropColor(C.bg2.r, C.bg2.g, C.bg2.b, 0.95)
-        local val = UI:CreateText(card, "—", 20, k.col.r, k.col.g, k.col.b)
-        val:SetPoint("TOPLEFT", 12, -7)
-        local lbl = UI:CreateText(card, k.label, 9, C.textDim.r, C.textDim.g, C.textDim.b)
-        lbl:SetPoint("BOTTOMLEFT", 12, 8)
-        f.kpi[i] = { card = card, val = val }
+        f.kpi[i] = { card = card, val = card.value }
     end
     f.KPI_H = KPI_H
 
-    local bandLine = UI:CreateSeparator(f)
-    bandLine:SetPoint("TOPLEFT", 0, -KPI_H); bandLine:SetPoint("TOPRIGHT", 0, -KPI_H)
+    -- The pool on a parchment card under the band.
+    local card = UI:CreateCard(f, L["The guild's raiders"])
+    card:SetPoint("TOPLEFT", 0, -KPI_H - 4)
+    card:SetPoint("BOTTOMRIGHT", -GAP, GAP)
+    f.card = card
 
-    -- Column headers (below the band)
+    -- Which ranks count as raiders: an officer's menu of the guild's ranks, each ticked or not.
+    local rankBtn = UI:SetButtonVariant(UI:CreateButton(card, L["Ranks: all"], 130, 22), "ghost")
+    rankBtn:SetPoint("TOPRIGHT", -PAD, -8)
+    f.rankBtn = rankBtn
+    -- Compat.ShowMenu: the game's Menu where the client has it, never the shared UIDropDownMenu lists then (#538).
+    local function rankMenu(add)
+        add({ text = L["Ranks that count as raiders"], title = true })
+        for _, r in ipairs(RR():Ranks()) do
+            local rn = r.name
+            add({ text = rn, keepOpen = true, checked = function() return RR():RankCounts(rn) end,
+                  func = function() RR():SetRankCounts(rn, not RR():RankCounts(rn)) end })
+        end
+    end
+    f.rankMenu = rankMenu
+    rankBtn:SetScript("OnClick", function(self)
+        GuildOS.Compat.ShowMenu("GuildOSRaiderRankMenu", self, rankMenu)
+    end)
+
+    -- The table's header row: the shared one, the paper's red Cinzel and a 1px rule under it (#371).
+    local header = UI:CreateTableHeader(card, HEAD_H)
+    header:SetPoint("TOPLEFT", PAD, -CARD_TOP + 2)
+    header:SetPoint("TOPRIGHT", -PAD, -CARD_TOP + 2)
     local function head(text, x)
-        local h = UI:CreateHeaderText(f, text, 10)
-        h:SetPoint("TOPLEFT", x + 8, -(KPI_H + 8))
+        local h = UI:CreateHeaderText(header, text, UI.SP.META)
+        h:SetPoint("LEFT", x, 0)
         return h
     end
     head(L["Raider"],  NAME_X)
@@ -156,48 +198,61 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
     head(L["Spec"],    SPEC_X)
     head(L["Note"],    NOTE_X)
 
-    local sep = UI:CreateSeparator(f)
-    sep:SetPoint("TOPLEFT", 8, -(KPI_H + 24)); sep:SetPoint("TOPRIGHT", -8, -(KPI_H + 24))
-
-    -- Scrollable list
-    local holder = CreateFrame("Frame", nil, f)
-    holder:SetPoint("TOPLEFT", 8, -(KPI_H + 28))
-    holder:SetPoint("BOTTOMRIGHT", -8, 8)
+    -- Scrollable list: its child keeps the frame's width less the gutter, so the rows end where the
+    -- header does and nothing runs under the bar (#371).
+    local holder = CreateFrame("Frame", nil, card)
+    holder:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, 0)
+    holder:SetPoint("BOTTOMRIGHT", -PAD + UI.SCROLL_GUTTER - 4, 10)
     f.holder = holder
     local scroll, child = UI:CreateScrollFrame(holder, "GuildOSRaiderScroll")
-    scroll:SetAllPoints()   -- else the viewport is 0x0 and clips everything
+    scroll:SetPoint("TOPLEFT", 0, 0)   -- else the viewport is 0x0 and clips everything
+    scroll:SetPoint("BOTTOMRIGHT", 0, 0)
+    UI:BindScrollChildWidth(scroll, child)
     f.child = child
 
     -- Row pool (reused across refreshes so editing doesn't leak frames).
     f.rows = {}
     local function buildRow()
-        local row = CreateFrame("Frame", nil, child, "BackdropTemplate")
-        row:SetSize(child:GetWidth(), ROW_H)
-        row:SetBackdrop({ bgFile = WHITE })
+        local row = CreateFrame("Frame", nil, child)
+        row:SetHeight(ROW_H)
+        local rule = row:CreateTexture(nil, "BACKGROUND")
+        rule:SetTexture(WHITE)
+        rule:SetHeight(1)
+        rule:SetPoint("BOTTOMLEFT"); rule:SetPoint("BOTTOMRIGHT")
+        rule:SetVertexColor(C.paperLine.r, C.paperLine.g, C.paperLine.b, 1)
 
-        row.nameFS = UI:CreateText(row, "", 11, 1, 1, 1)
+        row.nameFS = UI:CreateText(row, "", 12, C.paperInk.r, C.paperInk.g, C.paperInk.b)
+        GuildOS:ApplyFont(row.nameFS, 12, "button")
         row.nameFS:SetPoint("LEFT", NAME_X, 0); row.nameFS:SetWidth(ROLE_X - NAME_X - 6); row.nameFS:SetJustifyH("LEFT")
 
         row.roleBtns = {}
         for ri, role in ipairs(RR().ROLES) do
-            local b = UI:CreateButton(row, ROLE_LETTER[role], 24, 18)
-            b:SetPoint("LEFT", ROLE_X + (ri - 1) * 28, 0)
+            local b = roleToggle(row, ROLE_LETTER[role])
+            b:SetPoint("LEFT", ROLE_X + (ri - 1) * 26, 0)
             b.role = role
             row.roleBtns[ri] = b
         end
 
-        row.gearBtn = UI:CreateButton(row, "", 74, 18)
+        row.gearBtn = UI:SetButtonVariant(UI:CreateButton(row, "", 74, 20), "chip")
         row.gearBtn:SetPoint("LEFT", GEAR_X, 0)
 
-        row.ilvlFS = UI:CreateText(row, "", 10, C.silver.r, C.silver.g, C.silver.b)
-        row.ilvlFS:SetPoint("LEFT", ILVL_X, 0)
-        row.specFS = UI:CreateText(row, "", 10, C.silver.r, C.silver.g, C.silver.b)
+        row.ilvlFS = UI:CreateText(row, "", 12, C.paperInk.r, C.paperInk.g, C.paperInk.b)
+        row.ilvlFS:SetPoint("RIGHT", row, "LEFT", SPEC_X - 14, 0); row.ilvlFS:SetJustifyH("RIGHT")
+        row.specFS = UI:CreateText(row, "", 12, C.paperInk.r, C.paperInk.g, C.paperInk.b)
         row.specFS:SetPoint("LEFT", SPEC_X, 0); row.specFS:SetWidth(NOTE_X - SPEC_X - 6); row.specFS:SetJustifyH("LEFT")
 
+        -- The note as the paper's link: underlined, the officer clicks it to write one.
         row.noteBtn = CreateFrame("Button", nil, row)
         row.noteBtn:SetPoint("LEFT", NOTE_X, 0); row.noteBtn:SetPoint("RIGHT", -6, 0); row.noteBtn:SetHeight(ROW_H)
-        row.noteFS = UI:CreateText(row.noteBtn, "", 10, C.text.r, C.text.g, C.text.b)
-        row.noteFS:SetPoint("LEFT", 0, 0); row.noteFS:SetPoint("RIGHT", 0, 0); row.noteFS:SetJustifyH("LEFT")
+        row.noteFS = UI:CreateText(row.noteBtn, "", 12, C.paperLink.r, C.paperLink.g, C.paperLink.b)
+        row.noteFS:SetPoint("LEFT", 0, 0); row.noteFS:SetJustifyH("LEFT")
+        if row.noteFS.SetWordWrap then row.noteFS:SetWordWrap(false) end
+        row.noteLine = row.noteBtn:CreateTexture(nil, "ARTWORK")
+        row.noteLine:SetTexture(WHITE)
+        row.noteLine:SetHeight(1)
+        row.noteLine:SetPoint("TOPLEFT", row.noteFS, "BOTTOMLEFT", 0, -1)
+        row.noteLine:SetPoint("TOPRIGHT", row.noteFS, "BOTTOMRIGHT", 0, -1)
+        row.noteLine:SetVertexColor(C.paperLink.r, C.paperLink.g, C.paperLink.b, 1)
         return row
     end
 
@@ -205,14 +260,14 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
     function f.Refresh()
         local isOfficer = GuildOS:IsOfficer()
         local child2 = f.child
-        child2:SetWidth(f.holder:GetWidth())
 
-        -- Gather the guild's members at the level cap (offline included; issue #53).
+        -- Gather the guild's members at the level cap (offline included; issue #53), of the ranks that count
+        -- as raiders (an officer's filter: social ranks are not raiders by their level alone).
         local list = {}
         local n = GetNumGuildMembers() or 0
         for i = 1, n do
-            local name, _, _, level, _, _, _, _, online, _, classFile = GetGuildRosterInfo(i)
-            if name and (level or 0) >= GuildOS.Client.maxLevel then
+            local name, rankName, _, level, _, _, _, _, online, _, classFile = GetGuildRosterInfo(i)
+            if name and RR():InPool(level, rankName) then
                 local short = name:match("^([^-]+)") or name
                 local realm = name:match("-(.+)$") or GetRealmName()
                 list[#list + 1] = { name = short, key = GuildOS:GetPlayerKey(short, realm), class = classFile, online = online }
@@ -226,10 +281,10 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
         for idx, m in ipairs(list) do
             local row = f.rows[idx]
             if not row then row = buildRow(); f.rows[idx] = row end
+            -- Hung by both top corners: a width read at refresh time is 0 on a hidden tab (#371).
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", 0, -(idx - 1) * ROW_H)
-            row:SetSize(child2:GetWidth(), ROW_H)
-            row:SetBackdropColor(0.08, 0.08, 0.10, (idx % 2 == 0) and 0.5 or 0.0)
+            row:SetPoint("TOPRIGHT", 0, -(idx - 1) * ROW_H)
             row:Show()
 
             local rec = RR():Get(m.key) or {}
@@ -244,22 +299,14 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
             if eff.DPS    then rD = rD + 1 end
             if (rec.gear or "") == "ready" then gReady = gReady + 1 end
 
-            -- Name (class-colored; dim when offline)
-            local cr, cg, cb = GuildOS:GetClassColor(m.class)
-            if not m.online then cr, cg, cb = cr * 0.55, cg * 0.55, cb * 0.55 end
-            row.nameFS:SetText(m.name); row.nameFS:SetTextColor(cr, cg, cb)
+            -- Name (the class's colour on the paper; faded when offline)
+            local cr, cg, cb = paperClass(m.class)
+            row.nameFS:SetText(m.name); row.nameFS:SetTextColor(cr, cg, cb, m.online and 1 or 0.6)
+            row.nameFS:SetAlpha(m.online and 1 or 0.6)
 
-            -- Roles (multi-toggle; shows the effective set)
+            -- Roles (multi-toggle; shows the effective set).
             for _, b in ipairs(row.roleBtns) do
-                local on = eff[b.role]
-                local rc = ROLE_COL[b.role]
-                if on then
-                    b:SetBaseColor(rc.r * 0.40, rc.g * 0.40, rc.b * 0.40, 0.95)
-                    b.label:SetTextColor(rc.r, rc.g, rc.b)
-                else
-                    b:SetBaseColor(C.bg1.r, C.bg1.g, C.bg1.b, 0.6)
-                    b.label:SetTextColor(C.textDim.r, C.textDim.g, C.textDim.b)
-                end
+                b:SetOn(eff[b.role])
                 if isOfficer then
                     local key, role = m.key, b.role
                     b:EnableMouse(true)
@@ -269,13 +316,10 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
                 end
             end
 
-            -- Gear status
+            -- Gear status: a pill, its label in the state's colour.
             local g = rec.gear or ""
-            local gc = GEAR_COL[g] or C.textDim
             row.gearBtn.label:SetText(gearLabel(g))
-            row.gearBtn.label:SetTextColor(gc.r, gc.g, gc.b)
-            if g ~= "" then row.gearBtn:SetBaseColor(gc.r * 0.32, gc.g * 0.32, gc.b * 0.32, 0.95)
-            else row.gearBtn:SetBaseColor(C.bg1.r, C.bg1.g, C.bg1.b, 0.6) end
+            statusLabel(row.gearBtn, PAPER_GEAR[g] or C.paperSoft)
             if isOfficer then
                 local key = m.key
                 row.gearBtn:EnableMouse(true)
@@ -294,15 +338,15 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
             local note = isOfficer and rec.note or ""
             local hasNote = note ~= ""
             row.noteFS:SetText(hasNote and note or (isOfficer and L["+ add note"] or "—"))
-            row.noteFS:SetTextColor(hasNote and C.text.r or C.textDim.r,
-                                    hasNote and C.text.g or C.textDim.g,
-                                    hasNote and C.text.b or C.textDim.b)
+            local nc = (hasNote or isOfficer) and C.paperLink or C.paperSoft
+            row.noteFS:SetTextColor(nc.r, nc.g, nc.b)
+            row.noteLine:SetShown(isOfficer)
             if isOfficer then
                 local key, nm = m.key, m.name
                 row.noteBtn:EnableMouse(true)
                 row.noteBtn:SetScript("OnClick", function()
                     -- 4th arg → dialog.data, delivered to OnShow/OnAccept.
-                    local dlg = StaticPopup_Show("GUILDOS_RAIDER_NOTE", nm, nil, key)
+                    local dlg = GuildOS:ShowDialog("GUILDOS_RAIDER_NOTE", nm, nil, key)
                     if dlg then dlg.data = key end
                 end)
             else
@@ -313,14 +357,18 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
         -- Hide any leftover pooled rows.
         for i = #list + 1, #f.rows do f.rows[i]:Hide() end
 
-        -- KPI band: position cards responsively (like the roster band) + fill.
+        -- KPI band: tiles across the width, GAP apart, ending GAP short of the right (#371).
         local W = f:GetWidth(); if not W or W < 200 then W = 1000 end
-        local M, G, N = 12, 8, #f.kpi
-        local cw = math.floor((W - M * 2 - G * (N - 1)) / N)
+        local G, N = GAP, #f.kpi
+        local cw = math.floor((W - GAP - G * (N - 1)) / N)
         for i, c in ipairs(f.kpi) do
             c.card:ClearAllPoints()
-            c.card:SetPoint("TOPLEFT", M + (i - 1) * (cw + G), -8)
-            c.card:SetSize(cw, f.KPI_H - 16)
+            c.card:SetPoint("TOPLEFT", (i - 1) * (cw + G), -GAP)
+            c.card:SetSize(cw, f.KPI_H - GAP - 6)
+        end
+        if f.rankBtn then
+            f.rankBtn.label:SetText(RR():RankFilterText())
+            f.rankBtn:SetShown(isOfficer and true or false)
         end
         f.kpi[1].val:SetText(tostring(#list))
         f.kpi[2].val:SetText(tostring(online))
@@ -333,8 +381,8 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
 
         if #list == 0 then
             if not f.emptyFS then
-                f.emptyFS = UI:CreateText(child2, string.format(L["No level-%d members found."], GuildOS.Client.maxLevel), 11, C.silver.r, C.silver.g, C.silver.b)
-                f.emptyFS:SetPoint("TOPLEFT", 6, -6)
+                f.emptyFS = UI:CreateText(child2, string.format(L["No level-%d members found."], GuildOS.Client.maxLevel), 12, C.paperSoft.r, C.paperSoft.g, C.paperSoft.b)
+                f.emptyFS:SetPoint("TOPLEFT", 6, -8)
             end
             f.emptyFS:Show()
         elseif f.emptyFS then
@@ -343,7 +391,8 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
     end
 
     -- Live refresh on synced edits + when the tab is shown.
-    if RR() then RR().uiRefresh = function() if panel:IsShown() then f.Refresh() end end end
+    -- IsVisible: the tab stays shown under a closed window (memory audit); OnShow refreshes it.
+    if RR() then RR().uiRefresh = function() if panel:IsVisible() then f.Refresh() end end end
     panel:HookScript("OnShow", function() GuildOS:SafeCall(f.Refresh) end)
 
     return f.Refresh

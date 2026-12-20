@@ -60,8 +60,8 @@ LibStub = setmetatable({ NewLibrary = function(_, k) registry[k] = registry[k] o
   { __call = function(_, k) registry[k] = registry[k] or {}; return registry[k] end })
 LibStub("GuildOS-LibSerialize").Serialize = function(_, t) n = n + 1; store["s" .. n] = t; return "s" .. n end
 LibStub("GuildOS-LibSerialize").Deserialize = function(_, s) if store[s] then return true, store[s] end return false end
-LibStub("LibDeflate").DecodeForWoWAddonChannel = function(_, s) return s end
-LibStub("LibDeflate").DecompressDeflate = function(_, s) return s end
+LibStub("GuildOS-LibDeflate").DecodeForWoWAddonChannel = function(_, s) return s end
+LibStub("GuildOS-LibDeflate").DecompressDeflate = function(_, s) return s end
 
 GuildOS = { L = setmetatable({}, { __index = function(_, k) return k end }), VERSION = "test" }
 dofile(ADDON .. "/Core/Core.lua")
@@ -69,6 +69,7 @@ dofile(ADDON .. "/Core/Compat.lua")
 dofile(ADDON .. "/Core/Utils.lua")
 dofile(ADDON .. "/Modules/CommSystem.lua")
 dofile(ADDON .. "/Modules/SyncService.lua")
+dofile(ADDON .. "/Modules/AltSync.lua")
 local CS, SS = GuildOS.CommSystem, GuildOS.SyncService
 CS.pendingMessages = CS.pendingMessages or {}
 local sent = {}
@@ -221,14 +222,32 @@ check(applied == 0, "an officer SyncService write over a whisper or a battlegrou
 store[env] = { v = 2, id = "abe", dom = "bulletin", act = "snapshot", data = {} }
 deliver({ t = "SV", data = env }, "Off")
 check(applied == 1, "and applied over GUILD")
+-- A copy of an envelope already taken ends before Validate, whose officer check reads the roster (#473); a copy
+-- that asks for an ACK still goes through it, and is answered; one refused is not marked seen.
+local validates, realValidate = 0, SS.Validate
+SS.Validate = function(...) validates = validates + 1; return realValidate(...) end
+deliver({ t = "SV", data = env }, "Off")
+deliver({ t = "SV", data = env }, "Off")
+check(applied == 1 and validates == 0, "a duplicate envelope skips Validate and its handler (" .. validates .. ")")
+store[env] = { v = 2, id = "abe", dom = "bulletin", act = "snapshot", data = {}, ack = true }
+sent = {}
+deliver({ t = "SV", data = env }, "Off")
+check(applied == 1 and validates == 1 and #sent == 1 and sent[1].target == "Off",
+  "a duplicate that asks for an ACK is validated and acknowledged again")
+store[env] = { v = 2, id = "abf", dom = "bulletin", act = "snapshot", data = {} }
+deliver({ t = "SV", data = env }, "Stranger")
+check(applied == 1 and validates == 2, "an officer write from somebody off the roster is refused")
+deliver({ t = "SV", data = env }, "Off")
+check(applied == 2 and validates == 3, "and its id is not taken: the officer's own copy is applied")
+SS.Validate = realValidate
 store[env] = { v = 2, id = "def", dom = "event", act = "rsvp", data = {} }
 local rsvps = 0
 SS:On("event", function() rsvps = rsvps + 1 end)
 deliver({ t = "SV", data = env }, "Alt")      -- another member (my own lines are skipped)
 check(rsvps == 1, "a member-level action inside an officer domain is not held to the officer's rule")
 
--- The two domains whose handlers check the officer themselves: GUILD too.
-for _, dom in ipairs({ "alliance", "core.roster" }) do
+-- A domain whose handler checks the officer itself: GUILD too.
+for _, dom in ipairs({ "core.roster" }) do
   local hits = 0
   SS:On(dom, function() hits = hits + 1 end)
   store[env] = { v = 2, id = dom .. "1", dom = dom, act = "snap", data = {} }

@@ -5,6 +5,7 @@
 -- enchants, item level, and (when checked in raid) consumables.
 -- No new sync, no persistence. Business logic only (Rule 2 / Rule 10).
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local Readiness = {}
 GuildOS.Readiness = Readiness
 
@@ -12,16 +13,22 @@ GuildOS.Readiness = Readiness
 local STATUS_RANK = { notready = 0, warn = 1, ready = 2, nodata = 3 }
 
 -- WoW: Forever's door to a raid is level 60 (issue #206, guildos.me #238). Onyxia's also asks for the
--- Drakefire Amulet, which nothing here reads: a 40 counts who is at the cap, not who holds it.
+-- Drakefire Amulet: the attunement tracker reads it (Ricki), and a report aimed at Onyxia ("Ony") holds a
+-- 60 whose own client says they are not attuned as not ready. The count of who is at the cap stays the cap's.
 local FOREVER = not GuildOS.Client.isAnniversary and not GuildOS.Client.isRetail
 local MIN_ILVL_MAX = 1000
+local CONSUMES_MAX_AGE = 12 * 3600   -- seconds a consumables check counts for readiness (audit B15)
 local STAMP_FUTURE_SLACK = 300   -- seconds an officer's stamp may run ahead of this clock, as the rank's
 
--- The raids that open on 9 December 2026, 00:00 UTC until the hour is known (guildos.me #241).
+-- The raids that open on 9 December 2026 at 23:00 UTC, one instant in every region: Blizzard's blue post
+-- "on 9 December at 23:00 GMT globally" (EU forums, 2026-12-03, https://eu.forums.blizzard.com/en/wow/t/647961/1;
+-- 15:00 PST). It was 00:00 UTC until the hour was known (guildos.me #241). The keys are guildos.me's own
+-- (packages/wow/src/forever.ts), so a key never means TBC's Hyjal.
+local T1_OPENS = 1796857200   -- 2026-12-09 23:00:00 UTC
 Readiness.FOREVER_RAIDS = {
-    { key = "barrow-deeps", name = "Barrow Deeps", size = 10, opensAt = 1796774400 },
-    { key = "hyjal", name = "Hyjal Summit", size = 20, opensAt = 1796774400 },
-    { key = "onyxia", name = "Onyxia's Lair", size = 40, opensAt = 1796774400 },
+    { key = "barrow-deeps", name = "Barrow Deeps", size = 10, opensAt = T1_OPENS },
+    { key = "forever-hyjal", name = "Hyjal Summit", size = 20, opensAt = T1_OPENS },
+    { key = "forever-onyxia", name = "Onyxia's Lair", size = 40, opensAt = T1_OPENS },
 }
 
 local SHOWN_AFTER_OPEN = 7 * 86400   -- "the raids are open" stays a week, then the card goes
@@ -52,7 +59,7 @@ end
 -- The countdown to the raids on WoW: Forever (issue #207), from a report's rows: how many days, how
 -- many of each core are at the cap (its titulars; up to three cores, largest first), how many of the
 -- guild, and me. Nil off Forever, and a week after the raids opened.
--- Business logic only: UI/Dashboard.lua draws it.
+-- Business logic only: UI/Salao.lua draws it (#445).
 ----------------------------------------------------------------------
 function Readiness:Countdown(rows, now)
     if not FOREVER then return nil end
@@ -160,7 +167,7 @@ function Readiness:Composition(rows, coreName)
             end
         end
     end
-    local want = CM:RaidTargets(CM:GetRaidSize(coreName))
+    local want = CM:RaidTargets(coreName)
     return {
         core = coreName, tanks = tanks, healers = healers, dps = dps,
         wantTanks = want.tank, wantHealers = want.healer, wantDps = want.mdps + want.rdps,
@@ -281,8 +288,11 @@ function Readiness:GetReport(targetShort)
 
     -- Index the last consumable check by player key, and by lowercase short name (live, in-raid).
     -- On retail by the key alone: two namesakes on connected realms are two raiders (issue #187).
+    -- A check older than CONSUMES_MAX_AGE, or of an unknown age, is not tonight's: it is ignored (audit B15).
     local consumeByName, consumeByKey = {}, {}
-    if GuildOS.ConsumableChecker then
+    local CC = GuildOS.ConsumableChecker
+    local checkedAt = CC and CC.LastCheckAt and CC:LastCheckAt()
+    if CC and checkedAt and GetServerTime() - checkedAt <= CONSUMES_MAX_AGE then
         for key, res in pairs(GuildOS.ConsumableChecker:GetLastResults() or {}) do
             local short = (res.name or ""):match("^([^-]+)") or res.name
             if short and short ~= "" then consumeByName[short:lower()] = res end
@@ -304,10 +314,14 @@ function Readiness:GetReport(targetShort)
             -- Attunement progress (account-wide effective).
             local attDone, attTotal, targetOk = 0, 0, nil
             if GuildOS.AttunementTracker then
-                local atts = GuildOS.AttunementTracker:GetEffectiveAttunements(key)
-                attTotal = #atts
+                local AT = GuildOS.AttunementTracker
+                local atts = AT:GetEffectiveAttunements(key)
                 for _, a in ipairs(atts) do
-                    if a.complete then attDone = attDone + 1 end
+                    -- Forever's keys are tracked beside the attunements, but are not one (no readiness gate).
+                    if AT.CountsAsAttunement(a) then
+                        attTotal = attTotal + 1
+                        if a.complete then attDone = attDone + 1 end
+                    end
                     if targetShort and a.short == targetShort then
                         targetOk = a.complete and true or false
                     end
@@ -332,6 +346,11 @@ function Readiness:GetReport(targetShort)
             if FOREVER then
                 status, reason, levelOnly = Readiness.ForeverStatus(
                     { level = level, hasGear = hasGear, ilvl = ilvl, missEnch = missEnch }, minIlvl, cap)
+                -- Aimed at an attunement raid: a 60 whose own client read no attunement is not ready. Who never
+                -- published has no answer (targetOk nil) and keeps the rule above, as guildos.me has it.
+                if targetShort and targetOk == false and status ~= "notready" then
+                    status, reason, levelOnly = "notready", "attune", false
+                end
             elseif targetShort and targetOk == false then
                 status = "notready"
             elseif (missEnch > 0) or (missCons and missCons > 0) then
@@ -359,6 +378,29 @@ function Readiness:GetReport(targetShort)
         if FOREVER and a.level ~= b.level then return a.level > b.level end
         return a.name:lower() < b.name:lower()
     end)
+    return rows
+end
+
+----------------------------------------------------------------------
+-- The roster's keys and levels alone, { name, key, level } a member, all the countdown reads (Countdown). The
+-- Hall asks for it every minute: the full report decodes every member's gear (memory audit, memoria.md).
+-- `into`: the caller's list, filled again with its own entry tables.
+----------------------------------------------------------------------
+function Readiness:LevelRows(into)
+    local rows, count = into or {}, 0
+    local n = GetNumGuildMembers() or 0
+    for i = 1, n do
+        local name, _, _, level = GetGuildRosterInfo(i)
+        if name then
+            local short = name:match("^([^-]+)") or name
+            local realm = name:match("-(.+)$") or GetRealmName()
+            count = count + 1
+            local r = rows[count]
+            if not r then r = {}; rows[count] = r end
+            r.name, r.key, r.level = short, GuildOS:GetPlayerKey(short, realm), level or 0
+        end
+    end
+    for i = #rows, count + 1, -1 do rows[i] = nil end
     return rows
 end
 

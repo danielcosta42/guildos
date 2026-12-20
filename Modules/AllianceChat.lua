@@ -1,34 +1,31 @@
 ----------------------------------------------------------------------
--- Guild OS - Alliance chat channel
+-- Guild OS - The alliance room
 --
--- The social half of the alliance: every member auto-joins one custom game
--- channel derived from the pact tag ("GOSBRCORE"), and Guild OS prefixes each
--- line with the speaker's guild so a 7-guild channel stays readable.
+-- The social half of the alliance code (Modules/AllianceLink.lua): the room is
+-- the hidden, passworded channel the code names (AllianceLink.ChannelNameFor), whose lines
+-- AllianceLink decodes and hands here, each with the speaker's guild. This
+-- module keeps the player in the channel (a watchdog), keeps the feed the
+-- Salão shows, and the player's switches, the shared /g among them.
 --
--- WHY A REAL GAME CHANNEL: it is cross-guild, cross-zone and cross-layer, it
--- costs the addon nothing, and it works for people who do not run Guild OS at
--- all. Automated posting is NOT possible (SendChatMessage to a channel needs a
--- hardware event), but a human pressing Enter IS one, which is all this needs.
+-- Sending is only ever inside a key press (a button click, an EditBox Enter):
+-- the game lets an addon speak on a channel at no other moment.
 --
--- SCOPE DECISION: the channel carries human chat only. It is deliberately NOT
--- used as a presence source: GetChannelRosterInfo only populates when the UI
--- lists the channel, and Alliance:PeerTarget already answers "who of guild X is
--- online" from the presence mesh. Using it would add a flaky dependency for
--- nothing.
---
--- HONEST LIMIT, surfaced in the UI: a custom channel is public. Anyone who
--- guesses the name can join. Nothing sensitive belongs here.
+-- HONEST LIMIT, surfaced in the UI: the key is readable by every member of
+-- every guild in the alliance. Nothing sensitive belongs here.
 ----------------------------------------------------------------------
+local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local AllianceChat = {}
 GuildOS.AllianceChat = AllianceChat
 local L = GuildOS.L
 
 AllianceChat.DEFAULTS = {
     chat        = true,   -- auto-join the channel
-    tags        = true,   -- guild tag prefix on each line
+    tags        = true,   -- the allied guild's tag on a whisper from one of its members
     history     = true,   -- keep a rolling log in SavedVariables
-    hideDefault = false,  -- suppress the channel from the default chat frame
     system      = true,   -- alliance events in the feed, not just conversation
+    guildBridge = true,   -- the shared /g: the allied guilds' /g in our guild chat (issue #344)
+    chatFrame   = 0,      -- the chat window it is drawn in: 0 every one that shows /g, else that window (#540)
+    guildTag    = "full", -- the guild's name in front of an allied or family /g line: "full", "short" or "off" (#589)
 }
 
 -- Capped on purpose: this is plain text on the player's disk, and an
@@ -58,12 +55,8 @@ end
 -- Channel membership
 ----------------------------------------------------------------------
 function AllianceChat:ChannelName()
-    local ally = GuildOS.Alliance
-    local pact = ally and ally:Get()
-    if not pact then
-        return nil
-    end
-    return GuildOS.Alliance.ChannelName(pact.tag)
+    local link = GuildOS.AllianceLink
+    return (link and link:Active()) and link:ChannelName() or nil
 end
 
 function AllianceChat:IsConnected()
@@ -72,6 +65,19 @@ function AllianceChat:IsConnected()
         return false
     end
     return (GetChannelName(name) or 0) > 0
+end
+
+-- Where the room stands, for the screens (#449): "none" (no alliance), "off" (the player turned the room off),
+-- "joined", "failed" (the server refused the channel, or never answered: the second value is AllianceLink's
+-- { name, reason }), or "joining".
+function AllianceChat:State()
+    local link = GuildOS.AllianceLink
+    if not (link and link:Active()) then return "none" end
+    if not self:Prefs().chat then return "off" end
+    if self:IsConnected() then return "joined" end
+    local err = link:JoinError()
+    if err then return "failed", err end
+    return "joining"
 end
 
 function AllianceChat:Prefs()
@@ -84,37 +90,310 @@ function AllianceChat:Prefs()
     return GuildOS.db.alliancePrefs
 end
 
+-- The guild's name in front of an allied or family /g line (#589): the whole name, a short code or nothing.
+AllianceChat.GUILD_TAGS = { "full", "short", "off" }
+
+-- Pure. A guild's short code (Alliance.ShortTag, shared with GuildOS Lite's chat tag).
+function AllianceChat.ShortTag(name) return GuildOS.Alliance.ShortTag(name) end
+
+-- The guild's tag as the player chose to see it; nil when they chose none.
+function AllianceChat:TagFor(guild)
+    local style = self:Prefs().guildTag
+    if style == "off" then return nil end
+    guild = tostring(guild or "")
+    if style == "short" then
+        local short = AllianceChat.ShortTag(guild)
+        return short ~= "" and short or guild
+    end
+    return guild
+end
+
+-- The next choice after the one in force: full, short, off, full again.
+function AllianceChat:NextGuildTag()
+    local cur = self:Prefs().guildTag
+    local nextOne = "full"
+    for i, v in ipairs(self.GUILD_TAGS) do
+        if v == cur then nextOne = self.GUILD_TAGS[i % #self.GUILD_TAGS + 1] end
+    end
+    self:Prefs().guildTag = nextOne
+    return nextOne
+end
+
+-- What the choice reads as on its button.
+function AllianceChat:GuildTagLabel()
+    local style = self:Prefs().guildTag
+    if style == "short" then return L["Guild name on allied /g: short code"] end
+    if style == "off" then return L["Guild name on allied /g: hidden"] end
+    return L["Guild name on allied /g: full name"]
+end
+
+----------------------------------------------------------------------
+-- Where each chat shows, per character (issue #618, decided by the maintainer on 2026-12-15)
+--
+-- Two chats: the family's ("family") and the alliance's ("alliance"). By default both show with /g, each line tagged
+-- with the guild as the player chose (#589), the alliance's behind its tag ([Family] if the guild is hidden). Each player
+-- sends each chat to another chat window (one of theirs, or a new one) or hides it. Local to the player and to the
+-- character: GuildOSDB.chatRoutes[character] = { family = route, alliance = route }, a route being "guild", "off"
+-- or a chat window's number (with Chattynator, its window's).
+-- What a character had before is kept: the alliance's /g hidden (prefs.guildBridge) or the family's
+-- (Family:Bridge) reads "off", a window picked for both (prefs.chatFrame) that window.
+----------------------------------------------------------------------
+AllianceChat.CHATS = { "family", "alliance" }
+
+local function charKey()
+    return GuildOS:GetPlayerKey(GuildOS.Compat.PlayerName() or "?", GetRealmName and GetRealmName())
+end
+
+-- Pure. A route as kept, held to its shape: "guild", "off" or a whole window number from 1 to `max`; nil otherwise.
+function AllianceChat.ReadRoute(v, max)
+    if v == "guild" or v == "off" then return v end
+    local n = tonumber(v)
+    if n and n == math.floor(n) and n >= 1 and n <= (max or 10) then return n end
+    return nil
+end
+
+function AllianceChat:_Routes()
+    local r, k
+    if type(GuildOSDB) == "table" then
+        GuildOSDB.chatRoutes = type(GuildOSDB.chatRoutes) == "table" and GuildOSDB.chatRoutes or {}
+        k = charKey()
+        r = GuildOSDB.chatRoutes[k]
+        if type(r) ~= "table" then r = self._looseRoutes end
+    else
+        -- No account table yet (the first instant of a login, a test): kept here until there is one.
+        r = self._looseRoutes
+    end
+    if type(r) ~= "table" then
+        -- First read on this character: what it chose before #618 stands.
+        r = {}
+        local p = GuildOS.db and GuildOS.db.alliancePrefs
+        local old = p and tonumber(p.chatFrame) or 0
+        local picked = old >= 1 and old or nil
+        r.alliance = (p and p.guildBridge == false) and "off" or picked or "guild"
+        local fp = GuildOS.db and GuildOS.db.familyPrefs
+        r.family = (type(fp) == "table" and fp.bridge == false) and "off" or picked or "guild"
+    end
+    if k then
+        GuildOSDB.chatRoutes[k] = r
+        self._looseRoutes = nil
+    else
+        self._looseRoutes = r
+    end
+    return r
+end
+
+-- Where `chat` ("family" or "alliance") shows for this character: "guild", "off" or a window's number.
+function AllianceChat:Route(chat)
+    local r = self:_Routes()
+    return (r and AllianceChat.ReadRoute(r[chat], AllianceChat.MaxWindows())) or "guild"
+end
+
+function AllianceChat:SetRoute(chat, v)
+    local r = self:_Routes()
+    if not r or (chat ~= "family" and chat ~= "alliance") then return nil end
+    r[chat] = AllianceChat.ReadRoute(v, AllianceChat.MaxWindows()) or "guild"
+    -- The pre-#618 switch kept in step, for a character that reads it before its route exists.
+    if chat == "alliance" and GuildOS.db then self:Prefs().guildBridge = r[chat] ~= "off" end
+    return r[chat]
+end
+
+-- The windows a route may name: Chattynator's when it draws the chat, the game's otherwise.
+function AllianceChat.MaxWindows()
+    local Link = GuildOS.AllianceLink
+    local ui = Link and Link.ChatUI and Link.ChatUI()
+    if ui and ui.only == "default" then
+        local w = Link.ChattyWindows()
+        if type(w) == "table" and #w > 0 then return #w end
+    end
+    return NUM_CHAT_WINDOWS or 10
+end
+
+-- The game's chat windows a route may pick in turn: the open ones (the first is always open). Chattynator's all.
+function AllianceChat.Windows()
+    local out = {}
+    local Link = GuildOS.AllianceLink
+    local ui = Link and Link.ChatUI and Link.ChatUI()
+    for i = 1, AllianceChat.MaxWindows() do
+        local open = true
+        if not (ui and ui.only == "default") and i > 1 and type(FCF_IsChatWindowIndexActive) == "function" then
+            local ok, yes = pcall(FCF_IsChatWindowIndexActive, i)
+            open = not ok or (yes and true or false)
+        end
+        if open then out[#out + 1] = i end
+    end
+    return out
+end
+
+-- The next route after the one in force: with /g, each open window in turn, hidden, with /g again. `back`: the one
+-- before (the button's right click).
+function AllianceChat:NextRoute(chat, back)
+    local cur = self:Route(chat)
+    local order = { "guild" }
+    for _, i in ipairs(AllianceChat.Windows()) do order[#order + 1] = i end
+    order[#order + 1] = "off"
+    local nextOne = back and "off" or "guild"
+    for i, v in ipairs(order) do
+        if v == cur then nextOne = order[back and ((i - 2) % #order + 1) or (i % #order + 1)] end
+    end
+    return self:SetRoute(chat, nextOne)
+end
+
+-- A route button (Salão › Alliance › Manage, Settings › Chat): a click moves on, a right click goes back, its tooltip
+-- says the order. `after` runs once the route changed.
+function AllianceChat.WireRouteButton(btn, chat, after)
+    if btn.RegisterForClicks then btn:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+    btn:SetScript("OnClick", function(_, mouse)
+        AllianceChat:NextRoute(chat, mouse == "RightButton")
+        if after then after() end
+    end)
+    local UI = GuildOS.UI
+    if UI and UI.AddTooltip then
+        UI:AddTooltip(btn, chat == "family" and L["Family chat"] or L["Alliance chat"],
+            { L["Click: with /g, then each open chat window, then hidden. Right-click goes back."] })
+    end
+end
+
+-- A window's name as the player sees it ("General", "Guild", one they named), or nil.
+function AllianceChat.WindowName(n)
+    local Link = GuildOS.AllianceLink
+    local ui = Link and Link.ChatUI and Link.ChatUI()
+    if ui and ui.only == "default" then return nil end
+    if type(GetChatWindowInfo) ~= "function" then return nil end
+    local ok, name = pcall(GetChatWindowInfo, n)
+    if ok and type(name) == "string" and name ~= "" and not GuildOS.Compat.IsSecret(name) then return name end
+    return nil
+end
+
+-- What a route reads as on its button and in /gos ally status.
+function AllianceChat:RouteLabel(chat)
+    local route = self:Route(chat)
+    local head = chat == "family" and L["Family chat"] or L["Alliance chat"]
+    local where
+    if route == "off" then
+        where = L["hidden"]
+    elseif route == "guild" then
+        where = L["with /g"]
+    else
+        local name = AllianceChat.WindowName(route)
+        where = name and string.format(L["chat window %d (%s)"], route, name) or string.format(L["chat window %d"], route)
+    end
+    return head .. ": " .. where
+end
+
+-- A new chat window of the game, named for `chat`, and `chat` sent to it. The window's number, or nil and why (in
+-- combat, a chat addon that draws its own windows, or no room for another window).
+function AllianceChat:NewWindowFor(chat)
+    local Link = GuildOS.AllianceLink
+    local ui = Link and Link.ChatUI and Link.ChatUI()
+    if ui then return nil, string.format(L["Create the tab in %s, then pick it here."], ui.name) end
+    if GuildOS.Compat.InCombat and GuildOS.Compat.InCombat() then return nil, L["Not in combat."] end
+    if type(FCF_OpenNewWindow) ~= "function" then return nil, L["This client cannot open a chat window from an addon."] end
+    local name = chat == "family" and L["Family"] or L["Alliance"]
+    local ok, frame = pcall(FCF_OpenNewWindow, name)
+    local id = ok and type(frame) == "table" and frame.GetID and frame:GetID() or nil
+    if not id then
+        -- Older clients return nothing: the window just opened is the one with that name.
+        for i = 1, NUM_CHAT_WINDOWS or 10 do
+            if AllianceChat.WindowName(i) == name then id = i end
+        end
+    end
+    if not id then return nil, L["No room for another chat window."] end
+    self:SetRoute(chat, id)
+    return id
+end
+
+-- Shown or hidden, keeping the window it goes to (the room's button and /gos ally gchat).
+function AllianceChat:SetShown(chat, on)
+    local cur = self:Route(chat)
+    if not on then return self:SetRoute(chat, "off") end
+    return self:SetRoute(chat, cur == "off" and "guild" or cur)
+end
+
+-- The chat window the allied and family /g is drawn in (#540, AllianceLink.DrawGuildLine): 0 automatic, else 1 to
+-- NUM_CHAT_WINDOWS. Set to `n`; anything else (nil, "auto", out of range) is automatic.
+function AllianceChat:SetChatFrame(n)
+    n = tonumber(n)
+    if not n or n < 1 or n > (NUM_CHAT_WINDOWS or 10) or n ~= math.floor(n) then n = 0 end
+    self:Prefs().chatFrame = n
+    -- Since #618 each chat has its own route: /gos ally gframe sends both to the window (or back to /g).
+    for _, chat in ipairs(AllianceChat.CHATS) do
+        if self:Route(chat) ~= "off" then self:SetRoute(chat, n >= 1 and n or "guild") end
+    end
+    return n
+end
+
+-- The next choice after the one in force: automatic, then each window in turn, then automatic again.
+function AllianceChat:NextChatFrame()
+    local n = tonumber(self:Prefs().chatFrame) or 0
+    return self:SetChatFrame(n + 1)
+end
+
+-- What the choice reads as on a button and in /gos ally gframe.
+function AllianceChat:ChatFrameLabel()
+    local n = tonumber(self:Prefs().chatFrame) or 0
+    if n < 1 then return L["Allied /g window: automatic"] end
+    return string.format(L["Allied /g window: chat %d"], n)
+end
+
 -- Seconds between watchdog checks. GetChannelName is a trivial call, so this
 -- is cheap enough to run forever.
 AllianceChat.JOIN_RETRY = 20
+AllianceChat.UI_GAP = 5   -- seconds between two looks from CHANNEL_UI_UPDATE
 
 -- Idempotent, and the ONLY thing that joins. Being out of the alliance channel
 -- is never an acceptable resting state: the chat system is not ready for a
--- while after a reload, and a fixed pair of attempts could land entirely
--- inside that window and leave the player silently outside until next login.
--- So this keeps running instead of giving up.
---
--- It stops for exactly one reason: the player turned the channel off. A kick
--- WILL be undone by this, deliberately, since a kick is a warning and a ban is
--- what actually removes somebody (the server refuses the rejoin).
+-- while after a reload, so this keeps running instead of giving up. It stops
+-- joining when the player turned the room off, and while the server refuses
+-- the channel (AllianceLink:Refused: a wrong key, a ban, a bad name, too many
+-- channels) until the code changes or the player types /gos ally join. A try
+-- is at most one every AllianceLink.JOIN_GAP.
 function AllianceChat:EnsureJoined()
     if not GuildOS.db or not GuildOS.db.alliancePrefs then
         return false
     end
+    self:_LeaveLegacy()
+    local link = GuildOS.AllianceLink
+    if link then
+        link:SyncSite()
+        link:LeaveStale()   -- a channel of an alliance that ended, or of an old key, goes even with the room off
+        link:LeaveUnhashed()   -- and the channel as 1.27 to 1.43 named it (GOSA .. TAG), once per character
+        -- The old key's channel (specs/156 §4) goes too with no alliance or the room off.
+        if not (link:Active() and self:Prefs().chat) then link.KeepListening("allianceLinkPrevJoined", nil) end
+    end
     if not self:Prefs().chat then
         return false
     end
-    local name = self:ChannelName()
-    if not name then
-        return false   -- no pact, nothing to join
+    if link and link:Active() then
+        return link:EnsureJoined()
     end
-    if self:IsConnected() then
-        return true
+    return false
+end
+
+-- The old pact's public channel (GOS<TAG>) is the client's saved channel, and
+-- nothing reads it any more (audit #448). Its name was kept when the pact's data
+-- was cleared (Core/Core.lua ResolveGuildDB) and stays: the guild's db is shared by
+-- the account's characters and each one is in the channel on its own, so each
+-- leaves it once (allianceLeftBy, per character). Never the hidden channel in
+-- force: an old pact's name can meet the code's (GOS .. "A..." against GOSA .. TAG .. hash).
+function AllianceChat:_LeaveLegacy()
+    local db = GuildOS.db
+    local old = db and db.allianceLeaveChannel
+    if type(old) ~= "string" or not GetChannelName then
+        return
     end
-    if JoinChannelByName then
-        JoinChannelByName(name)
+    local link = GuildOS.AllianceLink
+    if old:lower() == ((link and link:ChannelName()) or ""):lower() then
+        return
     end
-    return self:IsConnected()
+    local me = GuildOS:GetPlayerKey(GuildOS.Compat.PlayerName() or "?", GetRealmName())
+    db.allianceLeftBy = type(db.allianceLeftBy) == "table" and db.allianceLeftBy or {}
+    if db.allianceLeftBy[me] then
+        return
+    end
+    if (GetChannelName(old) or 0) > 0 then
+        GuildOS.Compat.LeaveChannel(old)
+        db.allianceLeftBy[me] = true
+    end
 end
 
 function AllianceChat:Join()
@@ -123,6 +402,8 @@ end
 
 function AllianceChat:Leave()
     local name = self:ChannelName()
+    -- A join still held for the game's channels (#494) does not come after the player turned the room off.
+    if GuildOS.CancelChannelJoin then GuildOS:CancelChannelJoin(name, "alliance") end
     if name and LeaveChannelByName then
         LeaveChannelByName(name)
     end
@@ -131,157 +412,13 @@ end
 function AllianceChat:SetEnabled(on)
     self:Prefs().chat = on and true or false
     if on then
+        -- The player's own switch is a fresh ask: past a refusal and the wait between two joins.
+        local link = GuildOS.AllianceLink
+        if link and link.Rejoin then link:Rejoin() end
         self:Join()
     else
         self:Leave()
     end
-end
-
-----------------------------------------------------------------------
--- Channel moderation.
---
--- This is the ONLY real moderation available. A custom channel message is
--- delivered by the server to everyone in the channel and cannot be retracted:
--- once it is printed it is printed, in the default chat frame and in our feed.
--- What CAN be done is stop the person continuing, which is kick and ban.
---
--- Ownership is the catch. WoW hands a custom channel to whoever joined it
--- first, which for an alliance channel is very often a regular member rather
--- than an ambassador, so the people who need to moderate usually cannot. That
--- is why PromoteAmbassadors exists: the owner hands moderator to the pact's
--- ambassadors in one action.
-----------------------------------------------------------------------
-
--- Best effort. The channel roster is only populated while the client is
--- tracking it, so "unknown" is a real answer here and callers must treat it as
--- "try and let the server decide" rather than as a refusal.
-function AllianceChat:ModeratorState()
-    local name = self:ChannelName()
-    local id = name and GetChannelName and GetChannelName(name)
-    if not id or id == 0 or not GetChannelRosterInfo then
-        return "unknown"
-    end
-    local me = GuildOS.Compat.PlayerName()
-    for i = 1, 400 do
-        local ok, who, owner, moderator = pcall(GetChannelRosterInfo, id, i)
-        if not ok or not who then
-            break
-        end
-        if who == me then
-            if owner then return "owner" end
-            if moderator then return "moderator" end
-            return "member"
-        end
-    end
-    return "unknown"
-end
-
-function AllianceChat:CanModerate()
-    local state = self:ModeratorState()
-    return state == "owner" or state == "moderator" or state == "unknown"
-end
-
-local function channelName()
-    return GuildOS.AllianceChat:ChannelName()
-end
-
-function AllianceChat:Kick(playerName)
-    local ch = channelName()
-    if not ch or not playerName or playerName == "" or not ChannelKick then
-        return false
-    end
-    ChannelKick(ch, playerName)
-    return true
-end
-
-function AllianceChat:Ban(playerName)
-    local ch = channelName()
-    if not ch or not playerName or playerName == "" or not ChannelBan then
-        return false
-    end
-    ChannelBan(ch, playerName)
-    return true
-end
-
--- Names currently in the channel, lowercased. Empty when the roster is not
--- populated, which the callers treat as "cannot tell" rather than "nobody".
-function AllianceChat:_ChannelNames()
-    local out = {}
-    local name = self:ChannelName()
-    local id = name and GetChannelName and GetChannelName(name)
-    if not id or id == 0 or not GetChannelRosterInfo then
-        return out
-    end
-    for i = 1, 400 do
-        local ok, who = pcall(GetChannelRosterInfo, id, i)
-        if not ok or not who then
-            break
-        end
-        out[who:lower()] = who
-    end
-    return out
-end
-
--- If WE own the channel and are NOT an ambassador, hand ownership to one.
---
--- WoW gives a custom channel to whoever joined first, which is usually a
--- regular member, so moderation lands on the wrong person by default. This
--- runs on the OWNER's client, which is the only client allowed to transfer,
--- and does nothing anywhere else. If the owner does not run Guild OS there is
--- nothing any of us can do about it, and the Manage tab says so.
-function AllianceChat:EnsureAmbassadorOwnership()
-    local ally = GuildOS.Alliance
-    local pact = ally and ally:Get()
-    if not pact or not SetChannelOwner then
-        return false
-    end
-    if self:ModeratorState() ~= "owner" then
-        return false   -- only the owner can pass it on
-    end
-    local me = GuildOS.Compat.PlayerName()
-    if GuildOS.Alliance.IsAmbassadorAnywhere(pact, me) then
-        return false   -- already in the right hands
-    end
-
-    -- Prefer somebody actually in the channel: transferring to an absent
-    -- character is silently ignored by the server.
-    local present = self:_ChannelNames()
-    local ch = self:ChannelName()
-    for _, entry in pairs(pact.guilds) do
-        for _, amb in ipairs(entry.ambassadors or {}) do
-            if present[tostring(amb):lower()] then
-                SetChannelOwner(ch, amb)
-                GuildOS.Logger.Debug("Alliance: handed channel ownership to " .. amb)
-                self:PromoteAmbassadors()
-                return true
-            end
-        end
-    end
-    return false
-end
-
--- Hand channel moderator to every ambassador in the pact. Only the owner can
--- do this, and it is an explicit action rather than something that happens on
--- login: silently changing other people's channel permissions is not the kind
--- of thing an addon should decide on its own.
-function AllianceChat:PromoteAmbassadors()
-    local ch = channelName()
-    local ally = GuildOS.Alliance
-    local pact = ally and ally:Get()
-    if not ch or not pact or not ChannelModerator then
-        return 0
-    end
-    if self:ModeratorState() ~= "owner" then
-        return 0
-    end
-    local n = 0
-    for _, entry in pairs(pact.guilds) do
-        for _, amb in ipairs(entry.ambassadors or {}) do
-            ChannelModerator(ch, amb)
-            n = n + 1
-        end
-    end
-    return n
 end
 
 ----------------------------------------------------------------------
@@ -340,10 +477,9 @@ end
 ----------------------------------------------------------------------
 -- Hiding a message.
 --
--- Honest about what this is: the message was already delivered by the server
--- and already printed in the default chat frame, and people without the addon
--- still see it. This removes it from the Guild OS feed, alliance-wide, after
--- the fact. Ban is the tool that actually stops somebody.
+-- Honest about what this is: the message was already delivered by the server.
+-- This removes it from the Guild OS feed of this guild's members, after the
+-- fact: an officer's hide reaches the guild over SyncService ("allyhide").
 --
 -- Matched on speaker plus text rather than an id, because there is no id: each
 -- client stamps its own arrival time, so any hash including the timestamp
@@ -379,28 +515,17 @@ function AllianceChat.HiddenKey(name, text)
     return tostring(name or ""):lower() .. "\0" .. tostring(text or "")
 end
 
--- Every hide anyone in the alliance published, ours included.
+-- Every line this guild's officers hid.
 function AllianceChat:HiddenSet()
-    local lists = { self:HiddenStore() }
-    local sync = GuildOS.AllianceSync
-    local store = (GuildOS.db and GuildOS.db.allianceData) or {}
-    if sync then
-        for _, domains in pairs(store) do
-            local entry = domains.hidden
-            if entry and type(entry.data) == "table" then
-                lists[#lists + 1] = entry.data
-            end
-        end
-    end
-    return AllianceChat.BuildHiddenSet(lists)
+    return AllianceChat.BuildHiddenSet({ self:HiddenStore() })
 end
 
 function AllianceChat:HideMessage(name, text)
     local ally = GuildOS.Alliance
     if not ally or not ally:CanAdminister() then
-        return false, GuildOS.L["Only an alliance ambassador can do that."]
+        return false, L["Only officers can do that."]
     end
-    local clean = GuildOS:SanitizeUserText(text, 240)
+    local clean = GuildOS:SanitizeChatLine(text, 255)
     if clean == "" or not name then
         return false
     end
@@ -417,9 +542,6 @@ function AllianceChat:HideMessage(name, text)
     if GuildOS.SyncService then
         GuildOS.SyncService:Publish("allyhide", "add", { n = name, m = clean })
     end
-    if GuildOS.AllianceSync then
-        GuildOS.AllianceSync:RefreshLocal("hidden")
-    end
     self:_Notify()
     return true
 end
@@ -435,12 +557,9 @@ function AllianceChat:OnHideSync(env)
             return
         end
     end
-    store[#store + 1] = { n = d.n, m = GuildOS:SanitizeUserText(d.m, 240), ts = GetServerTime() }
+    store[#store + 1] = { n = d.n, m = GuildOS:SanitizeChatLine(d.m, 255), ts = GetServerTime() }
     while #store > self.MAX_HIDDEN do
         table.remove(store, 1)
-    end
-    if GuildOS.AllianceSync then
-        GuildOS.AllianceSync:RefreshLocal("hidden")
     end
     self:_Notify()
 end
@@ -498,69 +617,32 @@ end
 -- EditBox Enter, which ARE hardware events, so the CHANNEL restriction noted
 -- in Modules/RecruitmentSystem.lua does not apply here.
 function AllianceChat:Send(text)
-    local clean = GuildOS:SanitizeUserText(text, 240)
+    -- An item link goes through whole, as /g takes it (#449).
+    local clean = GuildOS:SanitizeChatLine(text, 240)
     if clean == "" then
         return false
     end
-    local name = self:ChannelName()
-    local index = name and GetChannelName and GetChannelName(name)
-    if not index or index == 0 then
+    -- On the hidden channel the room's lines are framed like /g's (issue #348),
+    -- and nothing prints them but the feed, so ours goes in here.
+    local link = GuildOS.AllianceLink
+    if not (link and link:Active()) or not link:Say("A", clean) then
         return false
     end
-    SendChatMessage(clean, "CHANNEL", nil, index)
+    local ally = GuildOS.Alliance
+    self:PushLine(GuildOS.Compat.PlayerName(), ally and ally:MyGuildName(), clean)
     return true
 end
 
-function AllianceChat:_OnChannelMessage(msg, author, chanBaseName)
-    local mine = self:ChannelName()
-    if not mine or not chanBaseName or chanBaseName:lower() ~= mine:lower() then
-        return
-    end
-    -- The channel's name is never secret; its line and sender are, in lockdown.
-    if GuildOS.Compat.IsSecret(msg, author) then return end
-    local ally = GuildOS.Alliance
-    local short = (Ambiguate and Ambiguate(author or "", "short")) or author
-    self:Push({
-        t = GetServerTime(),
-        n = short,
-        g = (ally and ally:GuildOfMember(author)) or (ally and ally:MyGuildName()) or nil,
-        m = GuildOS:SanitizeUserText(msg, 240),
-    })
+-- A line of the room, already decoded (Modules/AllianceLink.lua, issue #348).
+function AllianceChat:PushLine(name, guild, text)
+    self:Push({ t = GetServerTime(), n = name, g = guild, m = GuildOS:SanitizeChatLine(text, 255) })
 end
 
 ----------------------------------------------------------------------
--- Message decoration. A chat filter, exactly like ChatTweaks, so the author
--- link is never rewritten (only a prefix is added).
+-- A whisper from a member of an allied guild carries its tag: knowing a
+-- stranger is from an allied guild is exactly the moment you need it. A chat
+-- filter, so the author link is never rewritten (only a prefix is added).
 ----------------------------------------------------------------------
-function AllianceChat:_MakeFilter()
-    return function(_, _, msg, author, lang, channelString, target, flags,
-                    zoneID, chanIndex, chanBaseName, ...)
-        if not GuildOS.db or not GuildOS.db.alliancePrefs then
-            return false
-        end
-        if not GuildOS.db.alliancePrefs.tags then
-            return false
-        end
-        local mine = AllianceChat:ChannelName()
-        if not mine or not chanBaseName or chanBaseName:lower() ~= mine:lower() then
-            return false
-        end
-        -- Reading it in our own feed AND in the default frame means reading it
-        -- twice. Off by default: hiding a channel the player joined is the kind
-        -- of thing that must be asked for, never assumed.
-        if GuildOS.db.alliancePrefs.hideDefault then
-            return true
-        end
-        local ally = GuildOS.Alliance
-        local guild = ally and ally:GuildOfMember(author)
-        if not guild then
-            return false   -- unknown speaker: leave the line untouched
-        end
-        return false, AllianceChat.Decorate(msg, author, guild), author, lang,
-            channelString, target, flags, zoneID, chanIndex, chanBaseName, ...
-    end
-end
-
 function AllianceChat:_MakeWhisperFilter()
     return function(_, _, msg, author, ...)
         if not GuildOS.db or not GuildOS.db.alliancePrefs or not GuildOS.db.alliancePrefs.tags then
@@ -585,73 +667,37 @@ function AllianceChat:Initialize()
     if GuildOS.SyncService then
         GuildOS.SyncService:On("allyhide", function(env) AllianceChat:OnHideSync(env) end)
     end
-    if GuildOS.AllianceSync then
-        GuildOS.AllianceSync:Register("hidden", {
-            priority = "NORMAL",
-            cap = AllianceChat.MAX_HIDDEN,
-            build = function()
-                local out = {}
-                for _, h in ipairs(AllianceChat:HiddenStore()) do
-                    out[#out + 1] = { n = h.n, m = h.m }
-                end
-                table.sort(out, function(a, b)
-                    return (tostring(a.n) .. tostring(a.m)) < (tostring(b.n) .. tostring(b.m))
-                end)
-                return out
-            end,
-        })
-    end
-
     if ChatFrame_AddMessageEventFilter then
-        ChatFrame_AddMessageEventFilter("CHAT_MSG_CHANNEL", self:_MakeFilter())
-        -- Same tag on an incoming whisper: knowing a stranger is from an allied
-        -- guild is exactly the moment you need it, and it costs no extra sync.
         ChatFrame_AddMessageEventFilter("CHAT_MSG_WHISPER", self:_MakeWhisperFilter())
     end
 
     -- Channels are not available the instant the world loads, so join on a
-    -- delay and retry once. Joining is idempotent (IsConnected short-circuits).
-    -- CHAT_MSG_CHANNEL is captured HERE rather than in the display filter, so
-    -- the feed logs each line exactly once no matter how many chat tabs show
-    -- the channel.
+    -- delay, staggered; the watchdog below is what actually guarantees it.
     local f = CreateFrame("Frame")
     GuildOS.Compat.RegisterEvent(f, "PLAYER_ENTERING_WORLD")
-    GuildOS.Compat.RegisterEvent(f, "CHAT_MSG_CHANNEL")
     -- Fires whenever the channel list changes, which after a reload is exactly
     -- the moment joining starts working.
     GuildOS.Compat.RegisterEvent(f, "CHANNEL_UI_UPDATE")
-    f:SetScript("OnEvent", function(_, event, msg, author, _, _, _, _, _, _, chanBaseName)
-        if event == "CHAT_MSG_CHANNEL" then
-            GuildOS:SafeCall(function()
-                AllianceChat:_OnChannelMessage(msg, author, chanBaseName)
-            end)
-            return
-        end
+    f:SetScript("OnEvent", function(_, event)
         if event == "CHANNEL_UI_UPDATE" then
-            AllianceChat:EnsureJoined()
+            -- It fires in bursts (every join, leave and number change): one look every UI_GAP.
+            if GuildOS.Coalesce then
+                GuildOS:Coalesce("allychat.join", AllianceChat.UI_GAP, function()
+                    GuildOS:SafeCall(AllianceChat.EnsureJoined, AllianceChat)
+                end)
+            else
+                AllianceChat:EnsureJoined()
+            end
             return
         end
-        -- Staggered because the chat system comes up at an unpredictable time
-        -- after a reload. The watchdog below is what actually guarantees it;
-        -- these just make the common case fast.
         for _, delay in ipairs({ 3, 8, 15, 30 }) do
             GuildOS.Compat.After(delay, function() AllianceChat:EnsureJoined() end)
         end
-        -- Late, so the channel roster has had time to populate: the transfer
-        -- needs a target that is actually in the channel.
-        GuildOS.Compat.After(75, function() AllianceChat:EnsureAmbassadorOwnership() end)
     end)
 
     if GuildOS.Compat and GuildOS.Compat.NewTicker then
-        -- The watchdog. Never stops, because being outside the channel is not
-        -- a state the player should ever be left sitting in.
         GuildOS.Compat.NewTicker(self.JOIN_RETRY, function()
             AllianceChat:EnsureJoined()
-        end)
-        -- Ownership can land on us at any time: WoW passes it on when the
-        -- previous owner leaves.
-        GuildOS.Compat.NewTicker(300, function()
-            AllianceChat:EnsureAmbassadorOwnership()
         end)
     end
 end

@@ -3,6 +3,7 @@
 -- Active recruiting: /who-scan unguilded candidates, mass-whisper a
 -- template, capture replies. Officer-gated, OFF by default, fail-safe.
 ----------------------------------------------------------------------
+local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local RecruitScanner = {}
 GuildOS.RecruitScanner = RecruitScanner
 local L = GuildOS.L
@@ -24,6 +25,7 @@ function RecruitScanner:Initialize()
         end
     end
     GuildOS.db.recruitScanner.inbox = GuildOS.db.recruitScanner.inbox or {}
+    self:_ExpireInbox()     -- replies from weeks ago are not applicants waiting (issue #311)
     self._results = {}
     self._contactCd = {}
     self._RegisterEvents = self._RegisterEvents or function() end
@@ -70,62 +72,462 @@ function RecruitScanner:_CandidateOK(cand, filters, isBannedFn)
 end
 
 ----------------------------------------------------------------------
--- /who scan (fail-safe)
+-- /who sweep (fail-safe, #467)
+--
+-- One /who answers about 50 players, so one query for the whole level range missed most of a busy realm. The scan
+-- is a sweep of slices instead, as Ultimate Guild Invite does: the first is the whole range, as before; when the
+-- server cut it short (full), the level seeds follow, every one asked once, and a full slice under a seed is split
+-- deepest first, by level, then class, then race, then the zones earlier answers named; one still full at the end
+-- is truncated. Each /who needs a click (C_FriendList.SendWho is a hardware event on every client), so Scan sends
+-- the first slice and the button then reads "Next slice (k/N)"; no timer ever sends one. The server's "You are
+-- doing that too fast" is never risked: one /who out at a time (the recruitment's own check waits for it), the next
+-- only after an answer or the timeout and at least `gap` after the last /who anyone sent, and ERR_GENERIC_THROTTLE
+-- doubles the gap and asks the same slice again. On WoW: Forever the quiet window (Compat.SetWhoToUI) is open only
+-- while a /who is out. Closing the panel pauses the sweep; Scan again (New scan) or a changed filter starts over.
 ----------------------------------------------------------------------
-function RecruitScanner:Scan(onDone)
-    if not GuildOS:IsOfficer() then return end
-    if self._scanBusy then return end
-    self._scanBusy = true
-    self._results = {}
-    self._whisperQueue = nil    -- a new scan drops a Forever batch left half sent (issue #61)
-    local cfg = GuildOS.db.recruitScanner
-    if not self._whoFrame then
-        self._whoFrame = CreateFrame("Frame")
-        self._whoFrame:SetScript("OnEvent", function() RecruitScanner:_OnWhoResult() end)
+RecruitScanner.SWEEP = {
+    gap             = 6,     -- seconds between two /who
+    maxGap          = 30,    -- the gap doubles on the server's "too fast", up to this; halves back on each answer
+    timeout         = 6,     -- a /who unanswered this long is given up
+    fullAt          = 49,    -- an answer this long is the server's cut, not everyone
+    maxQueries      = 60,    -- the sweep stops at this many /who,
+    maxSeconds      = 600,   -- or after this long on screen,
+    targetUnguilded = 200,   -- or once it has this many candidates
+}
+
+local function clock() return (GetTime and GetTime()) or 0 end
+
+-- The seed bands for a level range on a game capped at `cap`, the top first: the decades 1-9, 10-19, ... up to the
+-- cap's own, which is cut finer (for 60: 50-54, 55-58, 59, 60), each clipped to the scanner's min and max levels.
+function RecruitScanner:_SeedSlices(lo, hi, cap, class)
+    cap = cap or GuildOS.Client.maxLevel
+    lo = math.max(1, lo or 1)
+    hi = math.min(cap, hi or cap)
+    local top = math.max(10, math.floor((cap - 1) / 10) * 10)
+    local bands = { { 1, 9 } }
+    for s = 10, top - 10, 10 do bands[#bands + 1] = { s, s + 9 } end
+    for _, b in ipairs({ { top, top + 4 }, { top + 5, cap - 2 }, { cap - 1, cap - 1 }, { cap, cap } }) do
+        local last = bands[#bands]
+        local a = math.max(b[1], last[2] + 1)
+        if a <= b[2] then bands[#bands + 1] = { a, b[2] } end
     end
-    GuildOS.Compat.RegisterEvent(self._whoFrame, "WHO_LIST_UPDATE")
-    self._onScanDone = onDone
-    GuildOS.Compat.SetWhoToUI(true)
-    -- level-range query; Blizzard caps results (~50). classes filtered post-hoc.
-    -- Capped at the game's top: a Forever client saved 70 here before it knew its cap (issue #53).
-    local cap = GuildOS.Client.maxLevel
-    local q = string.format("%d-%d", (cfg.minLevel or 1) > 0 and cfg.minLevel or 1, math.min(cfg.maxLevel or cap, cap))
-    GuildOS.Compat.SendWho(q)
-    GuildOS.Compat.After(6, function()
-        if RecruitScanner._scanBusy then RecruitScanner:_FinishScan() end
-    end)
+    local out = {}
+    for i = #bands, 1, -1 do
+        local a, b = math.max(lo, bands[i][1]), math.min(hi, bands[i][2])
+        if a <= b then out[#out + 1] = { lmin = a, lmax = b, class = class, seed = true } end
+    end
+    return out
 end
 
-function RecruitScanner:_OnWhoResult()
-    local cfg = GuildOS.db.recruitScanner
-    local isBanned = function(n) return GuildOS.BanList and GuildOS.BanList:IsBanned(n) end
-    local out = {}
-    if C_FriendList and C_FriendList.GetNumWhoResults then
-        local n = C_FriendList.GetNumWhoResults() or 0
+-- Whether an answer was cut short by the server: about 50 back, or fewer than matched.
+function RecruitScanner:_SliceFull(n, total)
+    n = tonumber(n) or 0
+    return n >= self.SWEEP.fullAt or (tonumber(total) or 0) > n
+end
+
+local function sliceChild(slice, k, v)
+    local c = { lmin = slice.lmin, lmax = slice.lmax, class = slice.class, race = slice.race, zone = slice.zone }
+    if k then c[k] = v end
+    return c
+end
+
+-- A full slice's children, to be asked in order: the whole range's seeds; else its level range halved, down to a
+-- level; then by class (ctx.classes), then race (ctx.races), then zone (ctx.zones, seen in earlier answers). nil
+-- when nothing is left to split it by: the slice is truncated.
+function RecruitScanner:_SplitSlice(slice, ctx)
+    ctx = ctx or {}
+    if slice.root then
+        local seeds = self:_SeedSlices(slice.lmin, slice.lmax, ctx.cap, slice.class)
+        if #seeds > 1 then return seeds end
+    end
+    if slice.lmax > slice.lmin then
+        local mid = math.floor((slice.lmin + slice.lmax) / 2)
+        local a, b = sliceChild(slice), sliceChild(slice)
+        a.lmin, a.lmax, b.lmin, b.lmax = mid + 1, slice.lmax, slice.lmin, mid   -- the higher half first
+        return { a, b }
+    end
+    for _, step in ipairs({ { "class", ctx.classes }, { "race", ctx.races }, { "zone", ctx.zones } }) do
+        local key, list = step[1], step[2]
+        if not slice[key] then
+            local out = {}
+            for _, v in ipairs(list or {}) do out[#out + 1] = sliceChild(slice, key, v) end
+            if #out > 0 then return out end
+        end
+    end
+    return nil
+end
+
+-- Where a full slice's children go: a seed's and the whole range's at the back, so every seed is asked once before
+-- any goes deeper; any other's at the front, so a seed is finished depth first. `queue` is changed in place.
+function RecruitScanner:_Enqueue(queue, slice, kids)
+    if slice.root or slice.seed then
+        for _, k in ipairs(kids) do queue[#queue + 1] = k end
+    else
+        for i = #kids, 1, -1 do table.insert(queue, 1, kids[i]) end
+    end
+end
+
+-- Adds an answer's candidates to `into`, once each by contactKey (a player in two slices is one), those the
+-- scanner's filters take. Returns how many were new.
+function RecruitScanner:_Merge(into, index, cands, filters, isBannedFn)
+    local added = 0
+    for _, cand in ipairs(cands or {}) do
+        local key = cand.name and contactKey(cand.full or cand.name)
+        if key and not index[key] and self:_CandidateOK(cand, filters, isBannedFn) then
+            index[key] = true
+            into[#into + 1] = cand
+            added = added + 1
+        end
+    end
+    return added
+end
+
+-- What the last /who answered, every entry (guilded too), as candidates.
+function RecruitScanner:_ReadWho()
+    local n, total = GuildOS.Compat.NumWhoResults()
+    local list = {}
+    if C_FriendList and C_FriendList.GetWhoInfo then
         for i = 1, n do
             local w = C_FriendList.GetWhoInfo(i)
             if w and w.fullName then
-                local short = w.fullName:match("^([^-]+)") or w.fullName
-                local cand = {
-                    name = short, full = w.fullName, level = w.level, class = w.filename,
-                    zone = w.area, guilded = (w.fullGuildName ~= nil and w.fullGuildName ~= ""),
+                list[#list + 1] = {
+                    name = w.fullName:match("^([^-]+)") or w.fullName, full = w.fullName, level = w.level,
+                    class = w.filename, zone = w.area, race = w.raceStr,
+                    guilded = (w.fullGuildName ~= nil and w.fullGuildName ~= ""),
                 }
-                if self:_CandidateOK(cand, cfg, isBanned) then out[#out + 1] = cand end
             end
         end
     end
-    self._results = out
-    self:_FinishScan()
+    return list, n, total
 end
 
-function RecruitScanner:_FinishScan()
-    if self._whoFrame then self._whoFrame:UnregisterEvent("WHO_LIST_UPDATE") end
+-- /who matches a race or a zone by a part of it, in any case ("Orc" finds a Mag'har Orc).
+local function contains(have, want)
+    if type(have) ~= "string" or have == "" then return true end   -- nothing to tell by
+    return have:lower():find(want:lower(), 1, true) ~= nil
+end
+
+-- An answer that is not the slice's: the player's own /who, or another addon's, came back while ours was out.
+function RecruitScanner:_IsStray(list, slice)
+    for _, c in ipairs(list) do
+        local lv = tonumber(c.level)
+        if lv and (lv < slice.lmin or lv > slice.lmax) then return true end
+        if slice.class and c.class and c.class ~= slice.class then return true end
+        if slice.race and not contains(c.race, slice.race) then return true end
+        if slice.zone and not contains(c.zone, slice.zone) then return true end
+    end
+    return false
+end
+
+local function isBanned(n) return GuildOS.BanList and GuildOS.BanList:IsBanned(n) end
+
+-- The scanner's own class, when one is picked: every slice asks for it.
+local function pickedClass(cfg)
+    local cls = next(cfg.classes or {})
+    if cls and next(cfg.classes, cls) == nil then return cls end
+    return nil
+end
+
+-- The filters a sweep was started with: a change starts the next click over.
+local function filterKey(cfg)
+    return tostring(cfg.minLevel or 0) .. ":" .. tostring(cfg.maxLevel or "") .. ":" .. tostring(pickedClass(cfg) or
+        (next(cfg.classes or {}) and "many" or ""))
+end
+
+function RecruitScanner:_NewSweep()
+    local cfg = GuildOS.db.recruitScanner
+    -- Capped at the game's top: a Forever client saved 70 here before it knew its cap (issue #53).
+    local cap = GuildOS.Client.maxLevel
+    local lo = (cfg.minLevel or 1) > 0 and cfg.minLevel or 1
+    local hi = math.max(lo, math.min(cfg.maxLevel or cap, cap))
+    local sw = {
+        queue = { { lmin = lo, lmax = hi, class = pickedClass(cfg), root = true } },
+        index = {}, zones = {}, zoneSeen = {}, races = {}, raceSeen = {},
+        sent = 0, answered = 0, truncated = 0, token = 0,
+        started = clock(), filters = filterKey(cfg),
+    }
+    self._sweep = sw
+    self._results = {}
+    self._whoRaw, self._scanDone = nil, nil   -- what the /who answered, before any filter (audit B13)
+    self._whisperQueue = nil    -- a new scan drops a Forever batch left half sent (issue #61)
+    self._selected = {}
+    self._whoGap = self.SWEEP.gap
+    return sw
+end
+
+local function sweepActive(sw) return sw ~= nil and not sw.done end
+
+-- Seconds before the next /who may go: 0 when it may. The gap runs from the last /who anyone sent (Compat counts
+-- the player's and other addons' too); a doubled gap holds only within its sweep.
+function RecruitScanner:SweepWait()
+    local _, anyAt = GuildOS.Compat.WhoSeq()
+    local last = math.max(self._lastWhoAt or -math.huge, anyAt or -math.huge)
+    if last == -math.huge then return 0 end
+    local gap = sweepActive(self._sweep) and (self._whoGap or self.SWEEP.gap) or self.SWEEP.gap
+    return math.max(0, last + gap - clock())
+end
+
+-- The time the sweep has run on screen: a pause does not count.
+local function activeTime(sw)
+    local paused = sw.pausedAt and (clock() - sw.pausedAt) or 0
+    return clock() - sw.started - paused
+end
+
+-- Why the sweep stops now, or nil while it goes on.
+function RecruitScanner:_SweepOver(sw)
+    local P = self.SWEEP
+    if sw.stopped then return sw.stopped end
+    if #(self._results or {}) >= P.targetUnguilded then return "target" end
+    if sw.sent >= P.maxQueries then return "queries" end
+    if activeTime(sw) >= P.maxSeconds then return "time" end
+    if #sw.queue == 0 then return "done" end
+    return nil
+end
+
+-- The sweep's state for the panel: nil before any scan; else { k, n, found, truncated, inFlight, wait, done,
+-- paused, notAsked }.
+function RecruitScanner:SweepStatus()
+    local sw = self._sweep
+    if not sw then return nil end
+    local left = math.max(0, self.SWEEP.maxQueries - sw.sent)
+    return {
+        k = sw.answered + 1, n = sw.answered + math.min(#sw.queue, left), found = #(self._results or {}),
+        truncated = sw.truncated, inFlight = sw.inFlight ~= nil, wait = self:SweepWait(), done = sw.done or false,
+        paused = sw.pausedAt ~= nil, notAsked = sw.done and #sw.queue or 0,
+    }
+end
+
+-- The panel closed: the sweep waits, its time stopped, and the next click goes on with it.
+function RecruitScanner:PauseSweep()
+    local sw = self._sweep
+    if sweepActive(sw) and not sw.pausedAt then sw.pausedAt = clock() end
+end
+
+local function resume(sw)
+    if sw.pausedAt then
+        sw.started = sw.started + (clock() - sw.pausedAt)
+        sw.pausedAt = nil
+    end
+end
+
+-- The panel open again: its time runs again, and the button counts down what is left of the gap.
+function RecruitScanner:ResumeSweep()
+    local sw = self._sweep
+    if not sweepActive(sw) then return end
+    resume(sw)
+    self:_StartTick(sw)
+end
+
+-- Ends the sweep (a new scan asked for, a filter changed): no slice more; one out still gets its answer or timeout.
+function RecruitScanner:StopSweep(reason)
+    local sw = self._sweep
+    if not sweepActive(sw) then return end
+    sw.stopped = reason or "stopped"
+    if not sw.inFlight then self:_EndSweep(sw, sw.stopped) end
+end
+
+-- A filter box or the class changed: the sweep it was for is over.
+function RecruitScanner:FiltersChanged()
+    local sw = self._sweep
+    if sweepActive(sw) and sw.filters ~= filterKey(GuildOS.db.recruitScanner) then self:StopSweep("filters") end
+end
+
+-- New scan: the sweep there was ends, and this click starts the next.
+function RecruitScanner:NewScan(onDone)
+    self:StopSweep("restart")
+    return self:Scan(onDone)
+end
+
+-- The click: the first slice of a new sweep, or the next one of this. false and why when nothing went
+-- ("officer", "busy" while a /who is out, "gap" while the gap runs, or the reason the sweep ended).
+function RecruitScanner:Scan(onDone)
+    if not GuildOS:IsOfficer() then return false, "officer" end
+    if onDone then self._onScanDone = onDone end
+    local sw = self._sweep
+    if sw and sw.inFlight then return false, "busy" end
+    local R = GuildOS.Recruitment
+    if R and R._whoBusy then return false, "busy" end    -- the recruitment's own /who is out: one at a time
+    if sweepActive(sw) and sw.filters ~= filterKey(GuildOS.db.recruitScanner) then self:StopSweep("filters") end
+    if self:SweepWait() > 0 then return false, "gap" end
+    if not sweepActive(sw) then sw = self:_NewSweep() end
+    resume(sw)
+    local over = self:_SweepOver(sw)
+    if over then
+        self:_EndSweep(sw, over)
+        return false, over
+    end
+    self:_SendSlice(sw, table.remove(sw.queue, 1))
+    return true
+end
+
+function RecruitScanner:_SendSlice(sw, slice)
+    if not self._whoFrame then
+        self._whoFrame = CreateFrame("Frame")
+        self._whoFrame:SetScript("OnEvent", function(_, event, ...)
+            if event == "UI_ERROR_MESSAGE" then RecruitScanner:_OnWhoError(...) else RecruitScanner:_OnWhoEvent() end
+        end)
+    end
+    sw.token = sw.token + 1
+    sw.inFlight = slice
+    sw.sent = sw.sent + 1
+    self._lastWhoAt = clock()
+    self._scanBusy = true
+    -- The timeout first: whatever happens below, the slice ends and _scanBusy clears (the recruitment's
+    -- own /who check yields to it, so a stuck flag would silently stop auto-invite checks).
+    local token = sw.token
+    GuildOS.Compat.After(self.SWEEP.timeout, function()
+        if RecruitScanner._sweep == sw and sw.inFlight and sw.token == token then RecruitScanner:_SliceAnswered(sw, nil) end
+    end)
+    local ok = pcall(function()
+        GuildOS.Compat.RegisterEvent(self._whoFrame, "WHO_LIST_UPDATE")
+        GuildOS.Compat.RegisterEvent(self._whoFrame, "UI_ERROR_MESSAGE")
+        GuildOS.Compat.SetWhoToUI(true)      -- the quiet window, right before the /who (Forever)
+        GuildOS.Compat.SendWho(GuildOS.Compat.WhoFilter(slice))
+    end)
+    sw.seq = GuildOS.Compat.WhoSeq()         -- ours: another /who after it makes the answer ambiguous
+    if not ok then self:_Requeue(sw) end
+end
+
+-- The /who that was out is over (answered, timed out or refused): its events off, the quiet window shut.
+function RecruitScanner:_CloseQuery(sw)
+    if self._whoFrame then
+        self._whoFrame:UnregisterEvent("WHO_LIST_UPDATE")
+        self._whoFrame:UnregisterEvent("UI_ERROR_MESSAGE")
+    end
     GuildOS.Compat.SetWhoToUI(false)
+    local slice = sw.inFlight
+    sw.inFlight = nil
     self._scanBusy = nil
+    return slice
+end
+
+-- The slice that was out goes back to the front of the queue, unanswered, to be asked again on the next click.
+function RecruitScanner:_Requeue(sw)
+    local slice = self:_CloseQuery(sw)
+    table.insert(sw.queue, 1, slice)
+    self._lastWhoAt = clock()
+end
+
+-- WHO_LIST_UPDATE: ours only while a slice is out, only when no other /who went after ours, and only when the
+-- answer fits the slice.
+function RecruitScanner:_OnWhoEvent()
+    local sw = self._sweep
+    if not (sw and sw.inFlight) then return end
+    if GuildOS.Compat.WhoSeq() > (sw.seq or 0) then
+        -- Another /who went while ours was out (the player's own, the Who list's, the roster's Who, another addon's):
+        -- which answer this is, nobody can tell.
+        self:_Requeue(sw)
+        self:_AfterSlice(sw)
+        return
+    end
+    local list, n, total = self:_ReadWho()
+    if self:_IsStray(list, sw.inFlight) then return end
+    self:_SliceAnswered(sw, list, n, total)
+end
+
+-- UI_ERROR_MESSAGE: the server's "too fast" while ours was out doubles the gap and keeps the slice for the next click.
+function RecruitScanner:_OnWhoError(...)
+    local sw = self._sweep
+    if not (sw and sw.inFlight) then return end
+    local WQ = GuildOS.WhisperQueue
+    local throttled
+    if WQ and WQ.IsThrottle then throttled = WQ.IsThrottle(...)
+    else
+        for i = 1, select("#", ...) do
+            if _G.ERR_GENERIC_THROTTLE and select(i, ...) == _G.ERR_GENERIC_THROTTLE then throttled = true end
+        end
+    end
+    if not throttled then return end
+    self:_Requeue(sw)
+    self._whoGap = math.min(self.SWEEP.maxGap, (self._whoGap or self.SWEEP.gap) * 2)
+    GuildOS:Print(string.format(L["The server says too fast: the next slice waits %ds."], self._whoGap))
+    self:_AfterSlice(sw)
+end
+
+-- The split's lists: the classes this client and faction have, the races seen in answers (in the client's own
+-- words) and then the client's own names for the rest, and the zones seen.
+function RecruitScanner:_SplitContext(sw)
+    local races, seen = {}, {}
+    for _, r in ipairs(sw.races) do races[#races + 1] = r; seen[r:lower()] = true end
+    for _, r in ipairs(GuildOS.Compat.WhoRaces()) do
+        if not seen[r:lower()] then races[#races + 1] = r; seen[r:lower()] = true end
+    end
+    return { cap = GuildOS.Client.maxLevel, zones = sw.zones, classes = GuildOS.Compat.WhoClasses(), races = races }
+end
+
+local function remember(list, set, v)
+    if type(v) == "string" and v ~= "" and not set[v] then
+        set[v] = true
+        list[#list + 1] = v
+    end
+end
+
+-- A slice's answer (list nil: the timeout): merged, split when full, the sweep ended when its budget is spent.
+function RecruitScanner:_SliceAnswered(sw, list, n, total)
+    local slice = self:_CloseQuery(sw)
+    sw.answered = sw.answered + 1
+    self._scanDone = true
+    self._whoRaw = (self._whoRaw or 0) + (list and (n or #list) or 0)
+    if list and slice then
+        self._whoGap = math.max(self.SWEEP.gap, (self._whoGap or self.SWEEP.gap) / 2)
+        for _, c in ipairs(list) do
+            remember(sw.zones, sw.zoneSeen, c.zone)
+            remember(sw.races, sw.raceSeen, c.race)
+        end
+        self:_Merge(self._results, sw.index, list, GuildOS.db.recruitScanner, isBanned)
+        if self:_SliceFull(n or #list, total) then
+            local kids = self:_SplitSlice(slice, self:_SplitContext(sw))
+            if kids then self:_Enqueue(sw.queue, slice, kids) else sw.truncated = sw.truncated + 1 end
+        end
+    end
+    self:_AfterSlice(sw)
+end
+
+function RecruitScanner:_EndSweep(sw, reason)
+    if sw.done then return end
+    sw.done = reason
+    sw.pausedAt = nil
+    self._whoGap = self.SWEEP.gap
+    local notAsked = #sw.queue
+    if notAsked > 0 then
+        GuildOS:Print(string.format(L["Scan finished: %d found in %d queries, %d slices not asked."],
+            #(self._results or {}), sw.sent, notAsked))
+    else
+        GuildOS:Print(string.format(L["Scan finished: %d found in %d queries."], #(self._results or {}), sw.sent))
+    end
+end
+
+-- After a slice: end the sweep if its budget is spent, repaint, and count the gap down on the button. The timer
+-- only repaints: the next /who is the player's click.
+function RecruitScanner:_AfterSlice(sw)
+    if not sw.done then
+        local over = self:_SweepOver(sw)
+        if over then self:_EndSweep(sw, over) end
+    end
     if self._onScanDone then GuildOS:SafeCall(self._onScanDone) end
+    self:_StartTick(sw)
+end
+
+-- The button's countdown: a repaint a second while the gap runs, on screen only.
+function RecruitScanner:_StartTick(sw)
+    if not sw or sw.done or sw.ticking or sw.pausedAt or not self._onScanDone then return end
+    sw.ticking = true
+    local function tick()
+        if RecruitScanner._sweep ~= sw or sw.done or sw.inFlight or sw.pausedAt then sw.ticking = nil; return end
+        if RecruitScanner._onScanDone then GuildOS:SafeCall(RecruitScanner._onScanDone) end
+        if RecruitScanner:SweepWait() > 0 then GuildOS.Compat.After(1, tick) else sw.ticking = nil end
+    end
+    GuildOS.Compat.After(1, tick)
 end
 
 function RecruitScanner:GetResults() return self._results or {} end
+
+-- Whether the last scan's /who came back with nobody at all on WoW: Forever (audit B13, issue #45): there the client
+-- may block a /who an addon sends, so an empty list would read as "nobody is online". Never elsewhere.
+function RecruitScanner:WhoMaybeBlocked()
+    if GuildOS:RealmBound() then return false end
+    return self._scanDone == true and (self._whoRaw or 0) == 0
+end
 
 ----------------------------------------------------------------------
 -- Mass-whisper (throttled, cooldown, batch-capped)
@@ -148,11 +550,21 @@ function RecruitScanner:WhisperSelected(names)
         end
     end
     if #plan == 0 then return end
-    if GuildOS.Compat.NeedsClick() then
+    if GuildOS.Compat.NeedsHardware("whisper") then
         -- WoW: Forever drops a whisper sent from a timer (issue #61): the first goes out in
-        -- this click, the rest one per click on "Whisper next".
+        -- this click, the rest one per click on "Whisper next", or one per key press of the
+        -- officer action queue's binding or click of its toast (#449).
         self._whisperQueue = plan
         self:WhisperNext()
+        local AQ = GuildOS.ActionQueue
+        if AQ then
+            for _, w in ipairs(plan) do
+                local name = w.name
+                AQ:Add({ kind = "whisper", key = "scan:" .. name, name = name,
+                         valid = function() return self:_Waiting(name) end,
+                         run = function() return self:_WhisperOne(name) end })
+            end
+        end
         if #plan > 0 then
             GuildOS:Print(string.format(GuildOS.L["%d more: click Whisper next to send each one."], #plan))
         end
@@ -172,12 +584,36 @@ function RecruitScanner:PendingWhispers()
     return self._whisperQueue and #self._whisperQueue or 0
 end
 
+-- Whether `name`'s whisper still waits (a new scan drops the batch).
+function RecruitScanner:_Waiting(name)
+    for _, w in ipairs(self._whisperQueue or {}) do
+        if w.name == name then return true end
+    end
+    return false
+end
+
+-- One whisper waiting, by name, taken off the list: the officer action queue's key press (#449). Whether it went.
+function RecruitScanner:_WhisperOne(name)
+    local q = self._whisperQueue or {}
+    for i, w in ipairs(q) do
+        if w.name == name then
+            table.insert(q, 1, table.remove(q, i))
+            self:WhisperNext()
+            return true
+        end
+    end
+    return false
+end
+
 -- The click: send the next whisper waiting. Returns how many are left.
 function RecruitScanner:WhisperNext()
     local q = self._whisperQueue
     local w = q and table.remove(q, 1)
+    if w and GuildOS.ActionQueue then GuildOS.ActionQueue:Remove("scan:" .. w.name) end
     if w then
-        SendChatMessage(w.msg, "WHISPER", nil, w.name)
+        -- The click sends it, and the WhisperQueue counts it against WoW: Forever's limit (issue #393).
+        local queue = GuildOS.WhisperQueue
+        if queue then queue:SendNow(w.name, w.msg) else SendChatMessage(w.msg, "WHISPER", nil, w.name) end
         self._contactCd[contactKey(w.name)] = GetServerTime() + ((GuildOS.db.recruitScanner or {}).cooldownSec or 1800)
     end
     return self:PendingWhispers()
@@ -200,15 +636,47 @@ function RecruitScanner:_RegisterEvents()
     end)
 end
 
-function RecruitScanner:GetInbox() return (GuildOS.db.recruitScanner and GuildOS.db.recruitScanner.inbox) or {} end
+-- A reply stays in the inbox two weeks: kept forever, the Now tab's "applicants waiting" counted
+-- every whisper ever received and never went away (issue #311).
+RecruitScanner.INBOX_KEEP_SEC = 14 * 86400
+
+function RecruitScanner:_ExpireInbox()
+    local cfg = GuildOS.db and GuildOS.db.recruitScanner
+    local inbox = cfg and cfg.inbox
+    if type(inbox) ~= "table" then return end
+    local cutoff = GetServerTime() - self.INBOX_KEEP_SEC
+    for i = #inbox, 1, -1 do
+        local e = inbox[i]
+        if type(e) ~= "table" or (tonumber(e.ts) or 0) < cutoff then table.remove(inbox, i) end
+    end
+end
+
+function RecruitScanner:GetInbox()
+    self:_ExpireInbox()
+    return (GuildOS.db.recruitScanner and GuildOS.db.recruitScanner.inbox) or {}
+end
+
+-- Opening the inbox view reads it: only replies newer than this count as waiting (issue #311).
+function RecruitScanner:MarkInboxRead()
+    local cfg = GuildOS.db and GuildOS.db.recruitScanner
+    if cfg then cfg.inboxReadAt = GetServerTime() end
+end
+
+-- The inbox view's Clear button (issue #311).
+function RecruitScanner:ClearInbox()
+    local cfg = GuildOS.db and GuildOS.db.recruitScanner
+    if not cfg then return end
+    cfg.inbox = {}
+    cfg.inboxReadAt = GetServerTime()
+end
 
 ----------------------------------------------------------------------
 -- Whisper-selected confirmation (standard Blizzard popup; avoids an
 -- accidental mass-whisper). Registered once at file load — same pattern
 -- as UI/CalendarPanel.lua's GUILDOS_CALENDAR_DELETE.
 ----------------------------------------------------------------------
-if not StaticPopupDialogs["GUILDOS_SCOUT_WHISPER_CONFIRM"] then
-    StaticPopupDialogs["GUILDOS_SCOUT_WHISPER_CONFIRM"] = {
+if not GuildOS.Dialogs["GUILDOS_SCOUT_WHISPER_CONFIRM"] then
+    GuildOS.Dialogs["GUILDOS_SCOUT_WHISPER_CONFIRM"] = {
         text = L["Whisper %d players?"],
         button1 = YES, button2 = NO,
         OnAccept = function(dlg, data, data2)
@@ -239,6 +707,37 @@ end
 ----------------------------------------------------------------------
 local ROW_HEIGHT = 20
 
+-- Widgets reused across redraws (memory audit): a frame, texture or text the client makes is never freed,
+-- so a redraw takes the ones the last one made, by the part each plays (`key`), makes only what is missing
+-- and hides what is left over. Take returns the widget and whether it was reused. Kept local to the file:
+-- the tools load screens one at a time, under a stubbed UI.
+local function NewPool()
+    local made, used, pool = {}, {}, {}
+    function pool.Begin() for k in pairs(used) do used[k] = 0 end end
+    function pool.Take(key, make)
+        local n = (used[key] or 0) + 1
+        used[key] = n
+        local list = made[key]
+        if not list then list = {}; made[key] = list end
+        local w = list[n]
+        if w then
+            w:ClearAllPoints()
+            w:Show()
+            return w, true
+        end
+        w = make()
+        list[n] = w
+        return w, false
+    end
+    function pool.End()
+        for key, list in pairs(made) do
+            for i = (used[key] or 0) + 1, #list do list[i]:Hide() end
+        end
+    end
+    return pool
+end
+
+
 ----------------------------------------------------------------------
 -- Build all scanner controls (filters, Scan button, Results/Inbox tabs,
 -- results list, template box, Whisper button) as children of `container`.
@@ -250,9 +749,21 @@ function RecruitScanner:BuildInto(container)
     if not container then return end
     if container._scannerBuilt then return container._scannerRefresh end
     container._scannerBuilt = true
+    local pool = NewPool()   -- this container's list rows (memory audit)
 
     local UI = GuildOS.UI
-    local C = GuildOS.Colors
+    -- Embedded in the Officers' Room it sits on a parchment card: the paper's inks and parts (UI/Kit.lua).
+    local Kit = rawget(GuildOS, "Kit")
+    -- Its card is parchment wherever it is built (the Officers' Room's area or the popup's body).
+    local onPaper = Kit and true or false
+    local C = onPaper and Kit.PAPER or GuildOS.Colors
+    local function checkbox(parent, text, size)
+        if onPaper then return Kit:Checkbox(parent, text, size) end
+        return UI:CreateCheckbox(parent, text, size)
+    end
+    -- UI.GAP (#371), read the way Layout.lua reads UI.SCROLL_GUTTER: a stubbed UI in the tools
+    -- answers something else for it.
+    local GAP = type(UI.GAP) == "number" and UI.GAP or 8
     local f = container
     -- Forward-declared: the button handlers below close over this LOCAL
     -- (not a shared self.uiRefresh) so each container's controls always
@@ -265,8 +776,9 @@ function RecruitScanner:BuildInto(container)
     -- controls are ever created for them.
     f.isOfficer = GuildOS:IsOfficer()
     if not f.isOfficer then
-        local notice = UI:CreateText(f, L["Officers only."], 12, C.silver.r, C.silver.g, C.silver.b)
-        notice:SetPoint("TOPLEFT", 16, -50)
+        local W = GuildOS.Colors.textSoft
+        local notice = UI:CreateText(f, L["Officers only."], 12, W.r, W.g, W.b)
+        notice:SetPoint("TOPLEFT", 0, -GAP)
     else
         self._selected = self._selected or {}
         self._view = self._view or "results"
@@ -274,130 +786,112 @@ function RecruitScanner:BuildInto(container)
         cfg.classes = cfg.classes or {}
 
         ------------------------------------------------------------
-        -- Row 1 — filters bar: Min level / Max level / Class / Scan,
-        -- with a right-aligned "N found" count.
+        -- One card on a board (UI/Forms.lua, the mockup's "Scanner of players without a guild"): the filters
+        -- as fields above their boxes and Scan beside them, Results and Inbox as pills, the table, then the
+        -- message's template and Whisper at the card's bottom right.
         ------------------------------------------------------------
-        local minLbl = UI:CreateText(f, L["Min level"], 11, C.textDim.r, C.textDim.g, C.textDim.b)
-        minLbl:SetPoint("TOPLEFT", 12, -12)
-        local minBox = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
-        minBox:SetSize(32, 20)
-        minBox:SetPoint("LEFT", minLbl, "RIGHT", 6, 0)
-        minBox:SetAutoFocus(false)
-        minBox:SetNumeric(true)
-        minBox:SetMaxLetters(2)
+        local Forms = GuildOS.Forms
+        local board = UI:CreateBoard(f, { name = "GuildOSRecruitScannerBoard" })
+        local card = board:Card(L["Scanner of players without a guild"], { fill = true })
+        f.board = board
+        local BTN_H = 24
+
+        local minBox = UI:CreateInput(card, 60, BTN_H, { numeric = true, max = 2, justify = "CENTER" })
         minBox:SetText(tostring(cfg.minLevel or 0))
-        minBox:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
         local function commitMin(s)
             cfg.minLevel = math.max(0, math.min(GuildOS.Client.maxLevel, tonumber(s:GetText()) or 0))
             s:SetText(tostring(cfg.minLevel))
             s:ClearFocus()
+            RecruitScanner:FiltersChanged()   -- another range: the next click starts over (#467)
+            GuildOS:SafeCall(refresh)
         end
         minBox:SetScript("OnEnterPressed", commitMin)
-        minBox:SetScript("OnEditFocusLost", commitMin)
+        minBox:HookScript("OnEditFocusLost", commitMin)
 
-        local maxLbl = UI:CreateText(f, L["Max level"], 11, C.textDim.r, C.textDim.g, C.textDim.b)
-        maxLbl:SetPoint("LEFT", minBox, "RIGHT", 14, 0)
-        local maxBox = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
-        maxBox:SetSize(32, 20)
-        maxBox:SetPoint("LEFT", maxLbl, "RIGHT", 6, 0)
-        maxBox:SetAutoFocus(false)
-        maxBox:SetNumeric(true)
-        maxBox:SetMaxLetters(2)
+        local maxBox = UI:CreateInput(card, 60, BTN_H, { numeric = true, max = 2, justify = "CENTER" })
         local cap = GuildOS.Client.maxLevel
         maxBox:SetText(tostring(math.min(cfg.maxLevel or cap, cap)))
-        maxBox:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
         local function commitMax(s)
             cfg.maxLevel = math.max(0, math.min(cap, tonumber(s:GetText()) or cap))
             s:SetText(tostring(cfg.maxLevel))
             s:ClearFocus()
+            RecruitScanner:FiltersChanged()
+            GuildOS:SafeCall(refresh)
         end
         maxBox:SetScript("OnEnterPressed", commitMax)
-        maxBox:SetScript("OnEditFocusLost", commitMax)
+        maxBox:HookScript("OnEditFocusLost", commitMax)
 
-        -- Class cycle button: Any -> the 9 TBC classes -> Any. Reuses the
-        -- class order already defined for the recruitment beacon instead
-        -- of duplicating the list here.
-        local classBtn = UI:CreateButton(f, "", 132, 24)
-        classBtn:SetPoint("LEFT", maxBox, "RIGHT", 14, 0)
+        -- The class: any, or one of the classes the recruitment beacon lists (a select, not a button that cycles).
+        local classBtn = UI:CreateDropdown(card, 150, BTN_H)
         local function currentClass()
             return next(cfg.classes)
         end
         local function classNameFor(cls)
             return cls and (LOCALIZED_CLASS_NAMES_MALE[cls] or cls) or L["Any"]
         end
-        local function paintClassBtn()
-            classBtn.label:SetText(string.format(L["Class: %s"], classNameFor(currentClass())))
+        local classOpts = { { value = "any", text = L["Any"] } }
+        for _, cls in ipairs((GuildOS.Recruitment and GuildOS.Recruitment.CLASSES) or {}) do
+            classOpts[#classOpts + 1] = { value = cls, text = classNameFor(cls) }
         end
-        classBtn:SetScript("OnClick", function()
-            local order = (GuildOS.Recruitment and GuildOS.Recruitment.CLASSES) or {}
-            local cur = currentClass()
-            local nextCls
-            if cur then
-                for i, cls in ipairs(order) do
-                    if cls == cur then nextCls = order[i + 1]; break end
-                end
-            else
-                nextCls = order[1]
-            end
-            cfg.classes = nextCls and { [nextCls] = true } or {}
+        classBtn:SetOptions(classOpts)
+        local function paintClassBtn() classBtn:SetValue(currentClass() or "any") end
+        classBtn.onSelect = function(_, v)
+            cfg.classes = (v and v ~= "any") and { [v] = true } or {}
             paintClassBtn()
-        end)
+            RecruitScanner:FiltersChanged()
+            GuildOS:SafeCall(refresh)
+        end
         paintClassBtn()
         f.classBtn = classBtn
 
-        local scanBtn = UI:CreateButton(f, L["Scan"], 90, 24)
-        scanBtn:SetPoint("LEFT", classBtn, "RIGHT", 14, 0)
+        -- Scan, then "Next slice (k/N)": every /who of the sweep is one click (#467). A click while one is out or
+        -- the gap runs does nothing; the button is off and counts the gap down meanwhile.
+        local scanBtn = UI:CreateButton(card, L["Scan"], 140, BTN_H)
+        UI:SetButtonVariant(scanBtn, "primary")
         scanBtn:SetScript("OnClick", function()
             RecruitScanner:Scan(function()
-                self._selected = {}
                 GuildOS:SafeCall(refresh)
             end)
             GuildOS:SafeCall(refresh) -- immediate busy-state repaint
         end)
         f.scanBtn = scanBtn
-
-        local foundText = UI:CreateText(f, string.format(L["%d found"], 0), 11, C.silver.r, C.silver.g, C.silver.b)
-        foundText:SetPoint("TOPRIGHT", -16, -14)
+        -- While a sweep goes on: end it and start another with this click.
+        local newScanBtn = Forms:SmallButton(card, L["New scan"])
+        newScanBtn:SetScript("OnClick", function()
+            RecruitScanner:NewScan(function() GuildOS:SafeCall(refresh) end)
+            GuildOS:SafeCall(refresh)
+        end)
+        f.newScanBtn = newScanBtn
+        local foundText = UI:CreateText(card, string.format(L["%d found"], 0), 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
+        foundText:SetSize(170, BTN_H)
+        foundText:SetJustifyH("LEFT")
         f.foundText = foundText
+        local minF = Forms:MakeField(card, L["Min level"], minBox); minF.fw = 90
+        local maxF = Forms:MakeField(card, L["Max level"], maxBox); maxF.fw = 90
+        local classF = Forms:MakeField(card, L["Class"], classBtn); classF.fw = 170
+        card:Inline({ minF, maxF, classF, scanBtn, newScanBtn, foundText })
 
-        ------------------------------------------------------------
-        -- Separator under the filters bar.
-        ------------------------------------------------------------
-        local sep1 = UI:CreateSeparator(f)
-        sep1:SetPoint("TOPLEFT", 12, -46)
-        sep1:SetPoint("TOPRIGHT", -12, -46)
-
-        ------------------------------------------------------------
-        -- Row 2 — view toggle: Results / Inbox tabs (left) and a
-        -- Select-all checkbox + "N selected" count (right).
-        ------------------------------------------------------------
-        local resultsTab = UI:CreateTab(f, L["Results"], 90)
-        resultsTab:SetPoint("TOPLEFT", 12, -54)
+        -- Results / Inbox as pills; Clear on the inbox; select all and the count at the right.
+        local resultsTab = Forms:Pill(card, L["Results"])
         resultsTab:SetScript("OnClick", function()
             self._view = "results"
             GuildOS:SafeCall(refresh)
         end)
-        local inboxTab = UI:CreateTab(f, L["Inbox"], 90)
-        inboxTab:SetPoint("LEFT", resultsTab, "RIGHT", 4, 0)
+        local inboxTab = Forms:Pill(card, L["Inbox"])
         inboxTab:SetScript("OnClick", function()
             self._view = "inbox"
             GuildOS:SafeCall(refresh)
         end)
         f.tabs = { results = resultsTab, inbox = inboxTab }
-
-        local selectedText = UI:CreateText(f, string.format(L["%d selected"], 0), 11,
-            C.textDim.r, C.textDim.g, C.textDim.b)
-        selectedText:SetPoint("TOPRIGHT", -16, -60)
-        f.selectedText = selectedText
-
-        local selectAllCb = UI:CreateCheckbox(f, L["Select all"], 16)
-        -- CreateCheckbox pads its frame out to size+200 (room for long
-        -- labels elsewhere in the app); shrink it to its visible content
-        -- so it can be anchored snugly against selectedText instead of
-        -- floating 200px past the label, per the ScrollFrame-gotcha-style
-        -- lesson of not trusting a helper's default frame bounds.
+        -- Inbox view only: empties it, so old replies stop reading as applicants (issue #311).
+        local clearBtn = Forms:SmallButton(card, L["Clear"])
+        clearBtn:SetScript("OnClick", function()
+            RecruitScanner:ClearInbox()
+            GuildOS:SafeCall(refresh)
+        end)
+        f.clearBtn = clearBtn
+        local selectAllCb = checkbox(card, L["Select all"], 16)
         selectAllCb:SetWidth(16 + 6 + (selectAllCb.label:GetStringWidth() or 50) + 4)
-        selectAllCb:SetPoint("TOPRIGHT", selectedText, "TOPLEFT", -14, 0)
         selectAllCb.checkbox.onChanged = function(_, checked)
             local results = RecruitScanner:GetResults()
             for _, cand in ipairs(results) do
@@ -407,51 +901,52 @@ function RecruitScanner:BuildInto(container)
             GuildOS:SafeCall(refresh)
         end
         f.selectAllCb = selectAllCb
+        local selectedText = UI:CreateText(card, string.format(L["%d selected"], 0), 11,
+            C.textSoft.r, C.textSoft.g, C.textSoft.b)
+        selectedText:SetJustifyH("RIGHT")
+        selectedText:SetWordWrap(false)
+        f.selectedText = selectedText
+        local viewRow = CreateFrame("Frame", nil, card)
+        viewRow:SetSize(1, 22)
+        for _, w in ipairs({ resultsTab, inboxTab, clearBtn, selectAllCb, selectedText }) do w:SetParent(viewRow) end
+        card:Add(viewRow, { gap = 12, place = function(_, w)
+            resultsTab:ClearAllPoints(); resultsTab:SetPoint("LEFT", viewRow, "LEFT", 0, 0)
+            inboxTab:ClearAllPoints(); inboxTab:SetPoint("LEFT", resultsTab, "RIGHT", 6, 0)
+            clearBtn:ClearAllPoints(); clearBtn:SetPoint("LEFT", inboxTab, "RIGHT", 10, 0)
+            selectedText:ClearAllPoints(); selectedText:SetPoint("RIGHT", viewRow, "RIGHT", 0, 0)
+            selectedText:SetWidth(100)
+            selectAllCb:ClearAllPoints(); selectAllCb:SetPoint("RIGHT", selectedText, "LEFT", -10, 0)
+            local leftW = (resultsTab:GetWidth() or 60) + 6 + (inboxTab:GetWidth() or 60) + 10 + (clearBtn:GetWidth() or 50)
+            local fits = leftW + 20 + (selectAllCb:GetWidth() or 80) + 110 <= w
+            selectAllCb:SetShown(fits or self._view ~= "results")
+            viewRow:SetSize(math.max(1, w), 22)
+            return 22
+        end })
 
-        ------------------------------------------------------------
-        -- Row 3 — column header (Results view only) + separator. X
-        -- offsets are HDR (the holder's 12px inset; the scroll child is
-        -- flush with the holder, no extra inset) plus the matching row
-        -- column offset used below, so headers line up with the data.
-        ------------------------------------------------------------
-        local HDR = 12
-        local hName = UI:CreateText(f, L["PLAYER"], 10, C.textDim.r, C.textDim.g, C.textDim.b)
-        hName:SetPoint("TOPLEFT", HDR + 30, -92)
-        local hLvl = UI:CreateText(f, L["LVL"], 10, C.textDim.r, C.textDim.g, C.textDim.b)
-        hLvl:SetPoint("TOPLEFT", HDR + 240, -92)
-        local hClass = UI:CreateText(f, L["CLASS"], 10, C.textDim.r, C.textDim.g, C.textDim.b)
-        hClass:SetPoint("TOPLEFT", HDR + 290, -92)
-        local hZone = UI:CreateText(f, L["ZONE"], 10, C.textDim.r, C.textDim.g, C.textDim.b)
-        hZone:SetPoint("TOPLEFT", HDR + 410, -92)
-        local sep2 = UI:CreateSeparator(f)
-        sep2:SetPoint("TOPLEFT", 12, -110)
-        sep2:SetPoint("TOPRIGHT", -12, -110)
-        f.colHeader = { hName, hLvl, hClass, hZone, sep2 }
-
-        ------------------------------------------------------------
-        -- Row 4 (THE HERO) — scroll list. Anchored TOPLEFT/TOPRIGHT just
-        -- below the column header and BOTTOMLEFT/BOTTOMRIGHT just above
-        -- the footer, so it fills the middle and grows with the window.
-        -- ScrollFrame gotcha: CreateScrollFrame does NOT anchor the
-        -- scroll frame itself — SetAllPoints() here, or content is
-        -- clipped to 0x0.
-        ------------------------------------------------------------
-        local holder = CreateFrame("Frame", nil, f)
-        holder:SetPoint("TOPLEFT", 12, -118)
-        holder:SetPoint("TOPRIGHT", -12, -118)
-        holder:SetPoint("BOTTOMLEFT", 12, 100)
-        holder:SetPoint("BOTTOMRIGHT", -12, 100)
+        -- The table: its header (Results view only), then the list, filling the card.
+        local colHeader = Forms:TableHeader(card, { { L["Player"], 30 }, { L["Lvl"], 240 }, { L["Class"], 290 },
+            { L["Zone"], 410 } })
+        card:Add(colHeader, { h = 20, wide = true, gap = 8 })
+        f.colHeader = { colHeader }
+        local holder = card:Body(ROW_HEIGHT * 4, { gap = 2 })
         local scroll, child = UI:CreateScrollFrame(holder, "GuildOSRecruitScannerScroll")
         scroll:SetAllPoints()
+        UI:BindScrollChildWidth(scroll, child)
         f.child = child
         f.holder = holder
 
-        ------------------------------------------------------------
-        -- Footer — fixed at the container bottom: template label/hint,
-        -- full-width template box, Whisper-selected button.
-        ------------------------------------------------------------
-        local whisperBtn = UI:CreateButton(f, string.format(L["Whisper selected (%d)"], 0), 190, 28)
-        whisperBtn:SetPoint("BOTTOMRIGHT", -16, 12)
+        -- The message the whisper says, the tokens it takes under it, and Whisper at the card's bottom right.
+        local tmplBox = UI:CreateInput(card, 200, BTN_H, { max = 255 })
+        tmplBox:SetText(cfg.template or "")
+        local function commitTemplate(s)
+            cfg.template = s:GetText()
+            s:ClearFocus()
+        end
+        tmplBox:SetScript("OnEnterPressed", commitTemplate)
+        tmplBox:HookScript("OnEditFocusLost", commitTemplate)
+        card:Field(L["Message template"], tmplBox, { hint = L["Tokens: [player] [class] [level]"], gap = 12 })
+        local whisperBtn = UI:CreateButton(card, string.format(L["Whisper selected (%d)"], 0), 190, 26)
+        UI:SetButtonVariant(whisperBtn, "primary")
         whisperBtn:SetScript("OnClick", function()
             -- WoW: Forever: the last batch's whispers go out one per click (issue #61).
             if RecruitScanner:PendingWhispers() > 0 then
@@ -462,48 +957,40 @@ function RecruitScanner:BuildInto(container)
             local names = {}
             for name in pairs(self._selected) do names[#names + 1] = name end
             if #names == 0 then return end
-            local dlg = StaticPopup_Show("GUILDOS_SCOUT_WHISPER_CONFIRM", #names, nil, names)
+            local dlg = GuildOS:ShowDialog("GUILDOS_SCOUT_WHISPER_CONFIRM", #names, nil, names)
             if dlg then dlg.data, dlg.data2 = names, refresh end
         end)
         f.whisperBtn = whisperBtn
-
-        local tmplBox = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
-        tmplBox:SetHeight(24)
-        tmplBox:SetPoint("BOTTOMLEFT", 12, 48)
-        tmplBox:SetPoint("BOTTOMRIGHT", -12, 48)
-        tmplBox:SetAutoFocus(false)
-        tmplBox:SetMaxLetters(255)
-        tmplBox:SetText(cfg.template or "")
-        tmplBox:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
-        local function commitTemplate(s)
-            cfg.template = s:GetText()
-            s:ClearFocus()
-        end
-        tmplBox:SetScript("OnEnterPressed", commitTemplate)
-        tmplBox:SetScript("OnEditFocusLost", commitTemplate)
-
-        local tmplLbl = UI:CreateText(f, L["Message template"], 11, C.textDim.r, C.textDim.g, C.textDim.b)
-        tmplLbl:SetPoint("BOTTOMLEFT", tmplBox, "TOPLEFT", 0, 6)
-        local dot = UI:CreateText(f, "·", 10, C.textDim.r, C.textDim.g, C.textDim.b)
-        dot:SetPoint("LEFT", tmplLbl, "RIGHT", 6, 0)
-        local hint = UI:CreateText(f, L["Tokens: [player] [class] [level]"], 9, C.silver.r, C.silver.g, C.silver.b)
-        hint:SetPoint("LEFT", dot, "RIGHT", 6, 0)
+        card:Actions({ whisperBtn })
     end
 
     refresh = function()
-        if not f:IsShown() or not f.isOfficer then return end
+        -- Off screen nothing is drawn: OnShow draws it (memory audit; IsShown is true under a hidden window).
+        if not f:IsVisible() or not f.isOfficer then return end
 
+        local sweep = RecruitScanner:SweepStatus()
+        local wait = math.ceil(RecruitScanner:SweepWait())
         if RecruitScanner._scanBusy then
             f.scanBtn:Disable()
             f.scanBtn.label:SetText(L["Scanning…"])
+        elseif wait > 0 then
+            f.scanBtn:Disable()
+            f.scanBtn.label:SetText(string.format(L["Wait %ds"], wait))
+        elseif sweep and not sweep.done then
+            f.scanBtn:Enable()
+            f.scanBtn.label:SetText(string.format(L["Next slice (%d/%d)"], sweep.k, math.max(sweep.k, sweep.n)))
         else
             f.scanBtn:Enable()
             f.scanBtn.label:SetText(L["Scan"])
         end
-        for view, tab in pairs(f.tabs) do tab:SetActive(view == self._view) end
+        for view, tab in pairs(f.tabs) do GuildOS.Forms:SetOn(tab, view == self._view) end
 
+        f.newScanBtn:SetShown(sweep ~= nil and not sweep.done)
+        if RecruitScanner._scanBusy or wait > 0 then f.newScanBtn:Disable() else f.newScanBtn:Enable() end
         local results = RecruitScanner:GetResults()
-        f.foundText:SetText(string.format(L["%d found"], #results))
+        local found = string.format(L["%d found"], #results)
+        if sweep and sweep.truncated > 0 then found = found .. " · " .. string.format(L["%d truncated"], sweep.truncated) end
+        f.foundText:SetText(found)
 
         local selCount = 0
         for _ in pairs(self._selected) do selCount = selCount + 1 end
@@ -514,6 +1001,12 @@ function RecruitScanner:BuildInto(container)
 
         local isResults = (self._view == "results")
         for _, hdr in ipairs(f.colHeader) do hdr:SetShown(isResults) end
+        f.clearBtn:SetShown(not isResults)
+        if f.board then f.board:Layout() end
+        -- Seeing the inbox is reading it: the Now tab stops counting these replies (issue #311).
+        -- Only on screen: the view is shared by both containers, and building the hidden one
+        -- would otherwise mark replies read that nobody saw.
+        if not isResults and f:IsVisible() then RecruitScanner:MarkInboxRead() end
 
         if isResults then
             local allSelected = #results > 0
@@ -527,16 +1020,18 @@ function RecruitScanner:BuildInto(container)
             f.selectAllCb.checkbox:Disable()
         end
 
-        -- Reset ALL row state before repaint (regions and any child frames).
+        -- The rows are the last repaint's, refilled (memory audit): every tick of a box repaints the list, and
+        -- each repaint made all its rows again.
         local child = f.child
-        for _, c in pairs({ child:GetChildren() }) do c:Hide() end
-        for _, r in pairs({ child:GetRegions() }) do r:Hide() end
-        child:SetWidth(f.holder:GetWidth() - 12)
+        pool.Begin()
+        local function text(key, size, col)
+            return pool.Take(key, function() return UI:CreateText(child, "", size, col.r, col.g, col.b) end)
+        end
 
         local y = 0
         if isResults then
             for _, cand in ipairs(results) do
-                local sel = UI:CreateCheckbox(child, "", 16)
+                local sel = pool.Take("select", function() return checkbox(child, "", 16) end)
                 sel:SetPoint("TOPLEFT", 4, -y)
                 local who = RecruitScanner:Addr(cand)   -- realm and all on retail (#184)
                 sel.checkbox:SetChecked(self._selected[who] and true or false)
@@ -553,66 +1048,90 @@ function RecruitScanner:BuildInto(container)
                 -- (e.g. a row element vs. the whole scroll child) — explicit
                 -- -y on every column sidesteps that entirely. Offsets mirror
                 -- the column header row above (HDR + this offset).
-                local nameFS = UI:CreateText(child, who or "?", 11, C.text.r, C.text.g, C.text.b)
+                local nameFS, reused = text("name", 11, C.text)
+                if not reused then nameFS:SetWidth(200); nameFS:SetJustifyH("LEFT") end
+                nameFS:SetText(who or "?")
                 nameFS:SetPoint("TOPLEFT", 30, -y)
-                nameFS:SetWidth(200)
-                nameFS:SetJustifyH("LEFT")
 
-                local lvlFS = UI:CreateText(child, tostring(cand.level or "?"), 11, C.textDim.r, C.textDim.g, C.textDim.b)
+                local lvlFS
+                lvlFS, reused = text("level", 11, C.textDim)
+                if not reused then lvlFS:SetWidth(40) end
+                lvlFS:SetText(tostring(cand.level or "?"))
                 lvlFS:SetPoint("TOPLEFT", 240, -y)
-                lvlFS:SetWidth(40)
 
                 local classLabel = LOCALIZED_CLASS_NAMES_MALE[cand.class] or cand.class or "?"
                 local cc = RAID_CLASS_COLORS[cand.class]
-                local classFS = UI:CreateText(child, classLabel, 11,
-                    cc and cc.r or C.textDim.r, cc and cc.g or C.textDim.g, cc and cc.b or C.textDim.b)
+                if onPaper and cc then
+                    local r, g, b = Kit:ClassInk(cand.class)
+                    cc = { r = r, g = g, b = b }
+                end
+                local classFS
+                classFS, reused = text("class", 11, C.textDim)
+                if not reused then classFS:SetWidth(110); classFS:SetJustifyH("LEFT") end
+                classFS:SetText(classLabel)
+                classFS:SetTextColor(cc and cc.r or C.textDim.r, cc and cc.g or C.textDim.g, cc and cc.b or C.textDim.b)
                 classFS:SetPoint("TOPLEFT", 290, -y)
-                classFS:SetWidth(110)
-                classFS:SetJustifyH("LEFT")
 
-                local zoneFS = UI:CreateText(child, cand.zone or "", 10, C.silver.r, C.silver.g, C.silver.b)
+                local zoneFS
+                zoneFS, reused = text("zone", 10, C.silver)
+                if not reused then zoneFS:SetWidth(300); zoneFS:SetJustifyH("LEFT") end
+                zoneFS:SetText(cand.zone or "")
                 zoneFS:SetPoint("TOPLEFT", 410, -y)
-                zoneFS:SetWidth(300)
-                zoneFS:SetJustifyH("LEFT")
 
                 y = y + ROW_HEIGHT
             end
             if #results == 0 then
-                local empty = UI:CreateText(child, L["No candidates."], 11, C.silver.r, C.silver.g, C.silver.b)
+                local none = RecruitScanner:WhoMaybeBlocked()
+                    and L["No candidates. The /who came back empty: on WoW: Forever it may be blocked on this client."]
+                    or L["No candidates."]
+                local empty, reused = text("noneFound", 11, C.silver)
+                if not reused then empty:SetJustifyH("LEFT"); empty:SetWordWrap(true) end
+                empty:SetText(none)
                 empty:SetPoint("TOPLEFT", 4, -4)
-                y = 20
+                empty:SetPoint("RIGHT", child, "RIGHT", -4, 0)
+                y = math.max(20, math.ceil(empty:GetStringHeight() or 0) + 8)
             end
         else -- inbox
             local inbox = RecruitScanner:GetInbox()
             for _, entry in ipairs(inbox) do
-                local nameFS = UI:CreateText(child, entry.name or "?", 11, C.gold.r, C.gold.g, C.gold.b)
+                -- A name in the text colour: gold is the selection's (#371).
+                local nameFS, reused = text("replyName", 11, C.text)
+                if not reused then nameFS:SetWidth(88); nameFS:SetJustifyH("LEFT") end
+                nameFS:SetText(entry.name or "?")
                 nameFS:SetPoint("TOPLEFT", 4, -y)
-                nameFS:SetWidth(88)
-                nameFS:SetJustifyH("LEFT")
 
-                local msgFS = UI:CreateText(child, entry.msg or "", 10, C.text.r, C.text.g, C.text.b)
+                local msgFS
+                msgFS, reused = text("replyMsg", 10, C.text)
+                if not reused then msgFS:SetJustifyH("LEFT"); msgFS:SetWordWrap(false) end
+                msgFS:SetText(entry.msg or "")
                 msgFS:SetPoint("TOPLEFT", 98, -y)
                 msgFS:SetPoint("TOPRIGHT", child, "TOPRIGHT", -54, -y)
-                msgFS:SetJustifyH("LEFT")
-                msgFS:SetWordWrap(false)
 
-                local tsFS = UI:CreateText(child, date("%H:%M", entry.ts or 0), 9, C.silver.r, C.silver.g, C.silver.b)
+                local tsFS = text("replyTime", 9, C.silver)
+                tsFS:SetText(date("%H:%M", entry.ts or 0))
                 tsFS:SetPoint("TOPRIGHT", child, "TOPRIGHT", -4, -y)
 
                 local rowH = math.max(nameFS:GetStringHeight() or 14, msgFS:GetStringHeight() or 14)
                 y = y + rowH + 6
             end
             if #inbox == 0 then
-                local empty = UI:CreateText(child, L["No replies yet."], 11, C.silver.r, C.silver.g, C.silver.b)
+                local empty = text("noReplies", 11, C.silver)
+                empty:SetText(L["No replies yet."])
                 empty:SetPoint("TOPLEFT", 4, -4)
                 y = 20
             end
         end
+        pool.End()
         child:SetHeight(math.max(1, y))
     end
 
     container._scannerRefresh = refresh
-    f:SetScript("OnShow", refresh)
+    f:SetScript("OnShow", function()
+        RecruitScanner:ResumeSweep()
+        refresh()
+    end)
+    -- The panel closed: the sweep waits for it to open again (#467).
+    if f.HookScript then f:HookScript("OnHide", function() RecruitScanner:PauseSweep() end) end
     refresh()
     return refresh
 end
@@ -636,7 +1155,7 @@ function RecruitScanner:Show()
         -- a usable height.
         f:SetSize(760, 520)
         f:SetPoint("CENTER")
-        f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+        f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = GuildOS.UI:Edge(f) })
         f:SetBackdropColor(0.058, 0.058, 0.075, 0.98)
         f:SetBackdropBorderColor(C.border.r, C.border.g, C.border.b, C.border.a)
         UI:StylePopup(f)
@@ -653,15 +1172,14 @@ function RecruitScanner:Show()
         close:SetPoint("TOPRIGHT", -8, -8)
         close:SetScript("OnClick", function() f:Hide() end)
 
-        -- BuildInto()'s filters bar starts at a fixed TOPLEFT(12,-12) of
-        -- whatever container it's given, which is correct for the
-        -- title-less RosterFrame sub-tab it was designed for but would
-        -- run straight under this popup's title text if handed `f`
-        -- directly. Give it its own body frame below the title/close row
-        -- instead — same idiom as RosterFrame's bar+sub-panel split.
+        -- BuildInto() lays its rows flush with the container's left edge, UI.GAP under its top
+        -- and UI.GAP short of its right and bottom (#371), which is right for the RosterFrame
+        -- sub-tab it was designed for but would run straight into this popup's edges and under
+        -- its title if handed `f` directly. Give it its own body frame below the title/close row,
+        -- inset like the title, the same idiom as RosterFrame's bar+sub-panel split.
         local body = CreateFrame("Frame", nil, f)
-        body:SetPoint("TOPLEFT", 0, -36)
-        body:SetPoint("BOTTOMRIGHT", 0, 0)
+        body:SetPoint("TOPLEFT", 16, -36)
+        body:SetPoint("BOTTOMRIGHT", -8, 8)
         self.frame = f
         self.body = body
     end

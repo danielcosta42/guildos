@@ -45,7 +45,8 @@ function CreateFrame()
   return f
 end
 function GetServerTime() return 1757800000 end
-function GetTime() return 1000 end
+local clock = 1000
+function GetTime() return clock end
 function time() return 1757800000 end
 function IsInGuild() return true end
 function IsInRaid() return true end
@@ -81,7 +82,7 @@ function strsplit(sep, s)
   return unpack(out)
 end
 tinsert, strlower = table.insert, string.lower
-C_Timer = { After = function(d, fn) timers[#timers + 1] = { d, fn } end }
+C_Timer = { After = function(d, fn) timers[#timers + 1] = { d, fn, GetTime() } end }
 -- Read once when Compat.lua loads. Codes other than the fallbacks, so the names are proven to be read.
 Enum = { SendAddonMessageResult = { Success = 0, AddonMessageThrottle = 13, ChannelThrottle = 18, GeneralError = 9,
                                     AddOnMessageLockdown = 21 } }
@@ -256,7 +257,7 @@ Compat.SendAddonMessage("GuildOS", "d", "GUILD")
 check(#sent == 4 and #Compat._held == 1, "already in lockdown: held without trying")
 LOCK = false
 flusher.scripts.OnEvent(flusher, "ZONE_CHANGED_NEW_AREA")
-check(#sent == 5 and last().text == "d", "and sent on a zone change")
+check(#sent == 5 and last().text == "d", "and sent on a zone change (no loading screen before it: no settle window)")
 last().cb(nil, true, 0)
 
 runPolls()
@@ -290,6 +291,143 @@ timers[2][2]()
 check(#Compat._held == 0 and polls() == 2 and last().text == "s5", "once it lifts, all five go out and the poll stops")
 for i = #sent - 4, #sent do sent[i].cb(nil, true, 0) end
 
+-- ── 2b. A loading screen's settle window (#478) ───────────────────────
+-- WoW: Forever answered GUILD lines sent during and just after the Deeprun Tram -> Ironforge load with
+-- GeneralError (9) and "You are doing that too fast": for ZONE_SETTLE seconds after one, nothing goes.
+do
+  check(Compat.ZONE_SETTLE == 8 and Compat.SETTLE_MAX == 15 and Compat.SETTLE_PEW == 3,
+    "the settle window is 8 seconds, at most 15 in all, and a zone change counts within 3 s of a loading screen")
+  local function fire()   -- the one armed timer, run and removed when it is due
+    check(#timers == 1, "exactly one flush is armed (" .. #timers .. ")")
+    local t = table.remove(timers, 1)
+    clock = t[3] + t[1]
+    t[2]()
+  end
+  local function ok(from) for i = from, #sent do if sent[i].cb then sent[i].cb(nil, true, 0) end end end
+  local function pew(login, reload) flusher.scripts.OnEvent(flusher, "PLAYER_ENTERING_WORLD", login, reload) end
+  local function zone() flusher.scripts.OnEvent(flusher, "ZONE_CHANGED_NEW_AREA") end
+  timers, clock = {}, 2000
+  local base = #sent
+
+  -- The login order: a zone change before the first PLAYER_ENTERING_WORLD, then the login itself: no window.
+  zone()
+  Compat.SendAddonMessage("GuildOS", "early", "GUILD")
+  pew(true, false)
+  clock = clock + 1
+  zone()
+  Compat.SendAddonMessage("GuildOS", "login", "GUILD")
+  check(#sent == base + 2 and last().text == "login" and #Compat._held == 0 and #timers == 0,
+    "a zone change before the login's PLAYER_ENTERING_WORLD, the login, and a zone change 1 s after it: sent at once")
+  ok(base + 1)
+
+  -- Border crossings: zone changes with no loading screen before them open nothing.
+  clock, base = 2100, #sent
+  for i = 1, 5 do zone(); Compat.SendAddonMessage("GuildOS", "walk" .. i, "GUILD"); clock = clock + 2 end
+  check(#sent == base + 5 and #Compat._held == 0 and #timers == 0 and not Compat.Settling(),
+    "repeated zone changes without a loading screen: no window, every line goes")
+  ok(base + 1)
+
+  -- A loading screen (the tram), its zone change 2 s later: one window, held lines go after it.
+  clock, base = 2200, #sent
+  pew(false, false)
+  clock = 2202
+  zone()
+  local kinds = { "GUILD", "PARTY", "RAID", "CHANNEL", "WHISPER" }
+  for i = 1, 10 do Compat.SendAddonMessage("GuildOS", "z" .. i, kinds[(i - 1) % #kinds + 1], i % 5 == 0 and "Bob" or nil) end
+  check(#sent == base and #Compat._held == 10, "after a loading screen: GUILD, PARTY, RAID, CHANNEL and WHISPER all held")
+  check(#timers == 1 and timers[1][1] > Compat.ZONE_SETTLE and timers[1][1] < Compat.ZONE_SETTLE + 1,
+    "and one flush armed for the end of the window (the zone change 2 s on extends it)")
+  check(Compat.Settling(2209.9) and not Compat.Settling(2210), "the window runs ZONE_SETTLE from the zone change")
+  clock = clock + 4
+  flusher.scripts.OnEvent(flusher, "PLAYER_REGEN_ENABLED")
+  check(#sent == base and #Compat._held == 10, "combat ending inside the window sends nothing either")
+  fire()
+  check(#sent == base + Compat.HELD_BATCH and sent[base + 1].text == "z1" and last().text == "z" .. Compat.HELD_BATCH,
+    "after the window, the first HELD_BATCH go, in order")
+  check(#timers == 1 and timers[1][1] == Compat.HELD_PACE, "the rest wait HELD_PACE")
+  Compat.SendAddonMessage("GuildOS", "late", "GUILD")
+  check(#sent == base + Compat.HELD_BATCH and Compat._held[#Compat._held].text == "late",
+    "a line sent while the held ones drain waits behind them")
+  sent[base + 1].cb(nil, false, 9)
+  check(Compat._held[1].text == "z1" and #Compat._held == 8, "a result 9 just after the window: back at the front, nothing evicted")
+  fire()
+  check(#sent == base + 2 * Compat.HELD_BATCH and sent[base + 5].text == "z1" and last().text == "z7",
+    "one second later the next batch, the retried line first")
+  fire()
+  check(#sent == base + 12 and last().text == "late" and #Compat._held == 0 and #timers == 0,
+    "and the last, then the flush stops")
+  ok(base + 1)
+
+  -- Loading screens one after the other extend the window, never past SETTLE_MAX from its start.
+  clock = 2300
+  pew(false, false); clock = 2302; zone(); clock = 2306; pew(false, false); clock = 2308; zone()
+  clock = 2312; pew(false, false); clock = 2314; zone()
+  check(Compat.Settling(2314.9) and not Compat.Settling(2315), "the extended window ends SETTLE_MAX after it opened")
+  check(not Compat.Settling(2316) and #timers == 0, "and nothing reopens it on its own")
+
+  -- Time-sensitive lines (ALERT, sent now: loot, councils) jump the held sync.
+  clock, base = 2400, #sent
+  local direct = {}
+  C_ChatInfo.SendAddonMessage = function(_, text) direct[#direct + 1] = text; return true end
+  pew(false, false)
+  for i = 1, 6 do Compat.SendAddonMessage("GuildOS", "b" .. i, "GUILD") end
+  Compat.SendAddonMessage("GuildOS", "alert", "RAID", nil, "ALERT")
+  Compat.SendAddonMessageNow("GuildOSLM", "award", "RAID")
+  check(#sent == base and #direct == 0 and #Compat._held == 8 and Compat._held[1].text == "alert"
+    and Compat._held[2].text == "award", "inside the window an ALERT and a sent-now line are held ahead of the BULK ones")
+  fire()
+  check(sent[base + 1].text == "alert" and direct[1] == "award" and #sent == base + 1 + Compat.HELD_BATCH,
+    "after it they go first, outside the HELD_BATCH budget")
+  local mark = #sent
+  Compat.SendAddonMessage("GuildOS", "alert2", "RAID", nil, "ALERT")
+  check(#sent == mark and #Compat._held == 3 and Compat._held[1].text == "alert2",
+    "an ALERT sent while BULK lines drain waits at the front")
+  fire()
+  check(sent[mark + 1].text == "alert2" and #Compat._held == 0 and #timers == 0 and last().text == "b6",
+    "and goes first at the next flush, then the BULK ones finish")
+  C_ChatInfo.SendAddonMessage = nil
+  ok(base + 1)
+
+  -- A /reload closes the window.
+  clock, base = 2500, #sent
+  pew(false, false)
+  Compat.SendAddonMessage("GuildOS", "pre", "GUILD")
+  pew(false, true)
+  check(not Compat.Settling() and #sent == base + 1 and last().text == "pre", "a reload clears the window and flushes")
+  Compat.SendAddonMessage("GuildOS", "reload", "GUILD")
+  check(#sent == base + 2 and last().text == "reload", "and lines after it go at once")
+  check(#timers == 1, "the poll armed for the closed window")
+  fire()
+  check(#timers == 0 and #Compat._held == 0, "finds nothing left")
+  ok(base + 1)
+
+  -- Outside any window a GeneralError on GUILD is still recorded once and dropped.
+  local errBase = #errors
+  clock = clock + Compat.ZONE_SETTLE + Compat.SETTLE_GRACE + 1
+  Compat.SendAddonMessage("GuildOS", "out", "GUILD")
+  last().cb(nil, false, 9)
+  check(#errors == errBase + 1 and errors[#errors]:find("result 9", 1, true) and #Compat._held == 0 and #timers == 0,
+    "outside the window, result 9 is recorded once, not retried")
+  Compat._reported = {}
+
+  -- Inside it, a GeneralError (a line ChatThrottleLib still had queued from before the load) is tried once more after it.
+  base = #sent
+  Compat.SendAddonMessage("GuildOS", "q", "GUILD")
+  clock = clock + 0.5
+  pew(false, false)
+  sent[base + 1].cb(nil, false, 9)
+  check(#errors == errBase + 1 and #Compat._held == 1 and Compat._held[1].text == "q",
+    "inside the window, result 9 on GUILD is held, not recorded")
+  fire()
+  check(#sent == base + 2 and last().text == "q", "and retried after the window")
+  last().cb(nil, false, 9)
+  check(#errors == errBase + 2 and errors[#errors]:find("result 9", 1, true) and #Compat._held == 0 and #timers == 0,
+    "a second result 9 on the retry is recorded: retried once, not forever")
+
+  for i = #errors, errBase + 1, -1 do errors[i] = nil end
+  timers, clock, Compat._settleUntil, Compat._reported = {}, 1000, nil, {}
+end
+
 timers = {}
 Compat.SendAddonMessage("GuildOS", "e", "GUILD")
 for attempt, delay in ipairs({ 1, 2, 4, 8 }) do
@@ -300,6 +438,47 @@ for attempt, delay in ipairs({ 1, 2, 4, 8 }) do
 end
 last().cb(nil, false, 18)
 check(#timers == 4 and #errors == 1 and errors[1]:find("result 18", 1, true), "after four retries it is recorded and dropped")
+-- #466: a BULK message on a custom channel (the alliance map, the family's hello) is never retried: the next tick says
+-- it again, and each retry is one more line the server holds against the player.
+Compat.SendAddonMessage("GuildOSAM", "pos", "CHANNEL", 5, "BULK")
+check(last().chattype == "CHANNEL" and last().prio == "BULK", "a BULK channel message goes through ChatThrottleLib")
+last().cb(nil, false, 18)
+check(#timers == 4 and #errors == 1, "a channel throttle on it: dropped, no retry (recorded once, as result 18 is)")
+local nSent = #sent
+Compat.SendAddonMessage("GuildOSAM", "pos", "CHANNEL", 5, "NORMAL")
+last().cb(nil, false, 18)
+check(#timers == 5 and timers[5][1] == 1, "a NORMAL one on a channel is still retried")
+timers[5][2]()
+check(#sent == nSent + 2 and last().text == "pos", "and resent")
+last().cb(nil, true, 0)
+table.remove(timers, 5)
+-- The send's own trace (Compat.NoteChannelSend, #466) starts when the message really goes, at ChatThrottleLib's callback.
+local wentAt = 0
+Compat.SendAddonMessage("GuildOSAM", "pos", "CHANNEL", 5, "BULK", nil, function() wentAt = wentAt + 1 end)
+check(wentAt == 0, "queued in ChatThrottleLib: not out yet")
+last().cb(nil, true, 0)
+check(wentAt == 1, "out: onSent runs once")
+-- Whether a timer's addon message may go on a custom channel: on WoW: Forever only the probe's measured success.
+do
+  local c, keepA, keepR, keepDB = GuildOS.Client, GuildOS.Client.isAnniversary, GuildOS.Client.isRetail, GuildOSDB
+  local function ok(anniv, retail, timer, heard, build)
+    c.isAnniversary, c.isRetail = anniv, retail
+    GuildOSDB = timer ~= "none" and { probeChannel = { timer = timer, heard = { timer = heard ~= false },
+      build = build or c.build } } or nil
+    return Compat.ChannelAddonOK()
+  end
+  check(ok(false, false, "none") == false and ok(false, false, nil) == false and ok(false, false, false) == false
+    and ok(false, false, true) == true, "WoW: Forever: a channel addon message from a timer only once the probe measured one through")
+  check(ok(false, false, true, false) == false,
+    "WoW: Forever: the client took the probe's timer message but it never came back (the server refused it): still off")
+  check(ok(false, false, true, true, "not-" .. tostring(c.build)) == false,
+    "WoW: Forever: a probe measured on another build: still off")
+  GuildOSDB = { probeChannel = { timer = true, heard = { timer = true } } }
+  check(Compat.ChannelAddonOK() == false, "WoW: Forever: a probe from before builds were kept: still off")
+  check(ok(true, false, "none") and ok(true, false, nil) and not ok(true, false, false) and ok(true, false, true)
+    and ok(false, true, "none") and not ok(false, true, false), "Anniversary and retail: unless the probe measured one refused")
+  c.isAnniversary, c.isRetail, GuildOSDB = keepA, keepR, keepDB
+end
 
 Compat.SendAddonMessage("GuildOS", "f", "GUILD"); last().cb(nil, false, 9)
 Compat.SendAddonMessage("GuildOS", "g", "GUILD"); last().cb(nil, false, 9)
@@ -440,7 +619,7 @@ end
 
 talents(true); skills(true)
 local d = DC:CollectMyData()
-check(d.spec and d.spec.treeIndex == 2 and d.professions and #d.professions == 1 and d.gear[1].name == "Hood",
+check(d.spec and d.spec.treeIndex == 2 and d.professions and #d.professions == 1 and GuildOS:MemberGear(d)[1].name == "Hood",
       "with every API: spec, professions and gear are collected")
 check(#bagReads == 10 and bagReads[10] == "4:2", "the resistance scan reads every slot of the five bags through Compat")
 local b = DC:GetBroadcastData()
@@ -449,14 +628,14 @@ check(type(b.professions) == "table" and #b.professions == 1 and b.absent == nil
 
 skills(false)
 d = DC:CollectMyData()
-check(d.professions == nil and d.spec and d.gear[1].name == "Hood", "no skill-line API: professions absent, the rest collected")
+check(d.professions == nil and d.spec and GuildOS:MemberGear(d)[1].name == "Hood", "no skill-line API: professions absent, the rest collected")
 b = DC:GetBroadcastData()
 check(b.professions == nil and b.gear ~= nil and b.absent and b.absent.professions and not b.absent.spec,
       "the broadcast leaves the professions field out and names it as absent")
 
 talents(false)
 d = DC:CollectMyData()
-check(d.spec == nil and not DC._snapshotIncomplete and d.gear[1].name == "Hood" and d.absent.spec and d.absent.professions,
+check(d.spec == nil and not DC._snapshotIncomplete and GuildOS:MemberGear(d)[1].name == "Hood" and d.absent.spec and d.absent.professions,
       "no talent API: the saved spec is removed, no re-collect is waited for, gear still collected, both named absent")
 
 GetNumTalentTabs = function() return 0 end   -- the API is there; the talents have not loaded yet
@@ -495,9 +674,18 @@ check(GuildOS.db.members[bobKey].spec == nil and GuildOS.db.members[bobKey].prof
 DC:StoreReceivedData(bobKey, { name = "Bob", class = "PRIEST", lastUpdate = 3, spec = { tree = "Shadow" }, professions = {} })
 check(GuildOS.db.members[bobKey].spec.tree == "Shadow" and type(GuildOS.db.members[bobKey].professions) == "table"
       and GuildOS.db.members[bobKey].absent == nil, "a later broadcast with both fields restores them and clears the marker")
+-- Stats the sender's game hid this time (secret on WoW: Forever) keep the last values heard (#449).
+DC:StoreReceivedData(bobKey, { name = "Bob", class = "PRIEST", lastUpdate = 4, stats = { health = 900, mana = 1000, strength = 40, spirit = 90 } })
+DC:StoreReceivedData(bobKey, { name = "Bob", class = "PRIEST", lastUpdate = 5, stats = { health = 950, mana = 1100 } })
+local bs = GuildOS.db.members[bobKey].stats
+check(bs.health == 950 and bs.mana == 1100 and bs.strength == 40 and bs.spirit == 90,
+      "a sync without the attributes keeps the ones heard before, and takes the new health and mana")
 
 local SC = GuildOS.SpecChecker
 local tabInspect
+-- Only a guildmate's record takes an inspect (audit R2): Bob is on the roster.
+function GetNumGuildMembers() return 1 end
+function GetGuildRosterInfo(i) if i == 1 then return bobKey end end
 GetNumTalentTabs = function(inspect) tabInspect = inspect; return 3 end
 GetNumTalents = function() return 2 end
 GetTalentInfo = function(tab, i, inspect)
@@ -508,6 +696,16 @@ SC:OnInspectReady()
 check(tabInspect == true and GuildOS.db.members[bobKey].spec.treeIndex == 3,
       "an inspected raider's talents are read with the inspect flag: their tree 3, not the inspector's tree 1")
 check(DC:CollectMyData().spec.treeIndex == 1, "and my own spec still reads my own talents")
+-- An INSPECT_READY for somebody else's inspect (the inspect window, another addon) stores nothing.
+GetTalentInfo = function(tab, i, inspect)
+  return "T" .. i, "icon", 1, i, ((inspect and tab == 2) or (not inspect and tab == 1)) and 5 or 0, 5
+end
+UnitGUID = function(unit) return "Player-1-" .. tostring(unit) end
+SC:ScanGroup()
+SC:OnInspectReady("Player-1-somebody-else")
+check(GuildOS.db.members[bobKey].spec.treeIndex == 3,
+      "an inspect somebody else asked for is not stored on the pending member")
+UnitGUID = nil
 talents(true)
 
 -- ── 5. The export: absent, not empty ────────────────────────────────────
@@ -654,8 +852,8 @@ local hits = G.run(ADDON)
 check(#hits == 0, "no version-sensitive call is left outside Core/Compat.lua: " .. table.concat(hits, "; "))
 local exempt = 0
 for _ in pairs(G.EXEMPT) do exempt = exempt + 1 end
-check(exempt == 3 and G.EXEMPT["Core/Compat.lua"] and G.EXEMPT["Core/Probe.lua"] and G.EXEMPT["Modules/ChehulNet.lua"],
-      "exempt: Compat, Probe (API names as strings) and ChehulNet (shared verbatim), nothing else")
+check(exempt == 2 and G.EXEMPT["Core/Compat.lua"] and G.EXEMPT["Core/Probe.lua"],
+      "exempt: Compat and Probe (API names as strings), nothing else")
 local TREE = {
   ["root/GuildOS.toc"] = "## Title: x\nCore\\A.lua\nModules\\B.lua\nUI\\C.lua\nLibs\\D.lua\nCore\\Missing.lua\nCore\\Compat.lua\n",
   ["root/Core/A.lua"] = "GetItemInfo(1)\n",

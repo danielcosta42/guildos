@@ -75,6 +75,7 @@ local function load(game)
   GuildOS.CommSystem = { SendMessage = function(_, _, payload) sent[#sent + 1] = store[tonumber(payload)] end,
     BroadcastMyData = function() end }
   GuildOS.db = { members = {}, settings = {}, profile = {}, myData = { name = "Chehul Costa", level = 40 } }
+  GuildOS.IsOnGuildDB = function() return GuildOS._onGuildDB ~= false end
   GuildOS.SyncService:Initialize()
   if GuildOS.Journal then GuildOS.Journal:Initialize() end
   return GuildOS
@@ -166,11 +167,19 @@ G.db.journal.entries[#G.db.journal.entries + 1] = entry(MIRA, MIRA .. ":20")
 sent = {}
 J:Snap()
 check(#sent == 1 and sent[1].act == "snap" and #sent[1].data.entries == 1, "a snapshot carries only my own")
+sent, G._onGuildDB = {}, false
+J:Snap()
+check(#sent == 0, "a snapshot from another guild's db, after a guild change mid-session, says nothing")
+G._onGuildDB, G.db.settings.modules = nil, { journal = false }
+J:Snap()
+check(#sent == 0, "a snapshot with the journal switched off says nothing")
+G.db.settings.modules = nil
 local out = J:ForExport()
 check(#out == 2 and out[1].type and out[1].subjectKey and out[1].id and out[1].at and out[1].data, "the export carries the whole journal")
 
 -- ── Not named on Discord ────────────────────────────────────────────────
 check(G.DataCollector:GetBroadcastData().feedOptOut == false, "the broadcast always says, so turning it off clears it")
+check(G.DataCollector:GetBroadcastData().beacon == nil, "the broadcast carries no recruit beacon switch: the beacon is gone")
 J:SetOptedOut(true)
 check(J:IsOptedOut() and G.db.members[me].feedOptOut == true, "opting out marks my own row")
 check(G.DataCollector:GetBroadcastData().feedOptOut == true, "and the broadcast says so")
@@ -198,6 +207,9 @@ check(firsts[2].name == "Ruins of Lordaeron", "named by the catalogue, not by wh
 check(#firsts[2].who == 2, "with everyone who cleared it within two minutes: " .. table.concat(firsts[2].who, ","))
 local mine = J:Mine()
 check(#mine == 2 and mine[1].id == "c2", "my own entries, newest first")
+local own = J:OwnClears()
+check(own and #own == 1 and own[1].id == "c1" and own[1].type == "dungeon.clear" and own[1].data.runId == "r",
+  "the pack's clears: mine alone, and no level (guildos.me #938)")
 local week = J:ThisWeek(NOW)
 check(week.clears == 1 and week.milestones == 2 and week.members == 2, "the week: two clients, one run, as guildos.me counts it; two milestones by two members")
 check(J:IsFirstClear(G.db.journal.entries[2]), "my group's clear is the first")
@@ -224,7 +236,7 @@ put(me, "c3", NOW - 70, "dungeon.clear", clear(RUINS, 7))
 for i = 1, 5 do put("E" .. i .. "-" .. REALM, "e" .. i, NOW - 60, "member.level", { level = 20 }) end
 M:Check(A, { name = "A", level = 41 }, 38, 0, true)
 M:Check("D-" .. REALM, { name = "D", level = 60 }, 58, 0, true)
-check(#G.db.milestones.events == 1, "the fifty events keep only the ding: the ten-level ones are the journal's")
+check(#G.db.milestones.events == 0, "the fifty events keep no level here: the ten-level ones and the cap are the journal's (audit B24)")
 local lines = table.concat(M:GetDigestLines(0), "|")
 check(lines:find("Level 40 reached by A, B", 1, true), "a milestone line names a few, each once: " .. lines)
 check(lines:find("D reached level 60!", 1, true) and not lines:find("Level 60", 1, true), "the cap is the ding, said once")

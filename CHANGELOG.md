@@ -2,6 +2,1075 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.16.14] - 2026-12-15
+
+### Fixed
+- The Hall's Notice board shows each notice as a pinned note, like the Notices tab: who posted it and when, and no more text cut at the bottom.
+
+
+## [2.16.13] - 2026-12-15
+
+### Fixed
+- Officers' Room › Presets: Apply now runs the preset right on the Presets screen (Next, progress, Stop) instead of taking you to Bulk actions.
+
+
+## [2.16.12] - 2026-12-14
+
+### Other
+- The Audit › Readiness list no longer draws two columns on top of each other.
+
+
+## [2.16.11] - 2026-12-14
+
+### Other
+- On WoW Forever, Upper Blackrock Spire now shows as its own 10-player entry (UBRS).
+
+
+## [2.16.10] - 2026-12-14
+
+### Other
+- The roster's GuildOS version column no longer shows ? for your own character.
+
+
+## [2.16.9] - 2026-12-14
+
+### Other
+- The GuildOS line on item tooltips now shows while you hold Shift (change it in Settings if you prefer it always on).
+- New installs keep the default guild button; you can turn on the GuildOS guild panel in Settings or onboarding.
+
+
+## [2.16.8] - 2026-12-14
+
+### Other
+- The "Left the guild" window no longer cuts off the days field in longer languages such as German.
+
+
+## [2.16.7] - 2026-12-14
+
+### Other
+- Raid signups no longer show someone twice when they appear on both the website list and an allied list.
+- New option keeps the recruitment popup quiet inside dungeons, raids and battlegrounds (on by default).
+- Addon-only events no longer list a player twice when officers' clients sync with different realm names; existing duplicates are cleaned up.
+
+
+## [2.16.6] - 2026-12-10
+
+### Other
+- Forever boss kills now record which items dropped, so the GuildOS site can show drop rates on each boss page.
+
+
+## [2.16.5] - 2026-12-10
+
+### Fixed
+- WoW: Forever: an OK on a trial, a preset or another popup no longer promotes several members with one press of Next or F8; only a queue you confirm in Bulk actions, with its list of names, acts on several at once.
+- After each press of Next the chat lists who was promoted or demoted and the /gdemote or /gpromote lines that undo it.
+
+
+## [2.16.4] - 2026-12-10
+
+### Fixed
+- The game no longer asks for a channel password when Guild OS's hidden family or alliance channel has an outdated key; Guild OS asks the guild for the current key instead.
+
+
+## [2.16.3] - 2026-12-10
+
+### Fixed
+- Fixed a freeze of about 2.5 seconds every 15–30 minutes in big guilds with the web companion on, when another addon (WeakAuras, Details!...) also ships LibDeflate.
+
+
+## [2.16.2] - 2026-12-09
+
+### Changed
+- The web companion's background export no longer freezes the game for seconds about half a minute after login in big guilds.
+- /gos debug spikes, once typed, also records the next /reload's load: each step with its memory, long frames, timers and the calls that allocated most.
+- New /gos debug svsize: how big each part of Guild OS's saved data is.
+
+
+## [2.16.1] - 2026-12-09
+
+### Changed
+- /reload and logout no longer freeze in big guilds: the companion export is prepared in the background and the logout only saves it
+- /gos debug spikes also says how the last logout saved the companion export (reused, kept)
+
+
+## [2.16.0] - 2026-12-09
+
+### Added
+- Cores: an "Invite all" button on a core's roster invites its online members and the night's guests, converts to a raid and puts everyone into the groups set in Raid Tools (or the site's plan)
+
+
+## [2.15.2] - 2026-12-09
+
+### Changed
+- /reload and logout no longer freeze for most of a second in big guilds (the companion export at logout is up to 6x faster)
+- The Raids tab opens without a multi-second freeze in guilds with many raid nights
+- New /gos debug spikes: records GuildOS's 5 slowest calls this session, to tell us exactly what stutters
+
+
+## [2.15.1] - 2026-12-09
+
+### Fixed
+- With Chattynator, allied guild chat now goes to the tabs that show guild chat, in the chat window you pick (Settings > Chat or /gos ally gframe)
+- Messages posted in your guild's linked Discord now show in the Guild OS chat (a Discord tab next to Guild, and the Hall's chat card)
+- Your own companion upload now includes your dungeon clears, so they count on the site even when the guild export is off.
+- Fixed a long freeze (up to about a second) when GuildOS moved its hidden channels after the game's channels: it now moves one channel at a time.
+- WoW: Forever: the welcome popup now reaches another officer when the first officer is AFK or leaves the popup open without sending.
+- The Inactivity screen keeps the number of days you set after a /reload; the digest and the Hall use it too.
+
+
+## [2.15.0] - 2026-12-08
+
+### Added
+- New loot system Plus One (+1): lowest +1 wins main spec, only contested wins add +1, weekly reset (or every N days / -1 per week), officers can adjust with a log
+- Loot rolls now use your own /roll when you click MS or OS, so the whole raid sees every number (the old addon-drawn roll is a loot setting)
+
+
+## [2.14.0] - 2026-12-07
+
+### Added
+- Officers whose alliance shares raids now see, when creating or editing a raid, a hint to open it on guildos.me to share it with their allies.
+
+
+## [2.13.2] - 2026-12-07
+
+### Fixed
+- GuildOS's right-click and filter menus use the game's own menu system where the client has it, so they no longer taint the shared drop-down lists other addons and the game use.
+- Chat Tweaks and the main window's title read the whole guild roster far less often in big guilds (fewer frames over 1 ms).
+- Allied and family guild chat lines show again with Chattynator and Ellesmere Chat.
+- New setting to choose the chat window for allied guild chat (Settings > Chat, /gos ally gframe).
+
+### Changed
+- /reload and logging out no longer freeze for ~2 seconds in big guilds: the companion export is compressed over several frames.
+
+
+## [2.13.1] - 2026-12-07
+
+### Changed
+- Logging in no longer freezes for a moment in big guilds: big addon messages are prepared over several frames.
+
+
+## [2.13.0] - 2026-12-07
+
+### Added
+- Officers can promote a core's guest to member; on a Discord-linked core the request goes to the site and applies after the next sync
+
+
+## [2.12.0] - 2026-12-07
+
+### Added
+- You can turn off the join, leave and alt popups per character in Settings > Profile > Popups or with /gos popups (#539)
+
+
+## [2.11.5] - 2026-12-07
+
+### Fixed
+- WoW: Forever: the raid countdown now ends at the real opening, 9 December at 23:00 UTC (the same moment in every region).
+- WoW: Forever: Onyxia's attunement is labelled Tier 1.
+- WoW: Forever: the attunement tracker also shows who holds the Brooch of the Wardens (Barrow Deeps), the Seal of Ascension (UBRS), the Skeleton Key (Scholomance), the Crescent Key (Dire Maul) and the Shadowforge Key (BRD).
+
+
+## [2.11.4] - 2026-12-07
+
+### Fixed
+- GuildOS's hidden channels no longer take /2 or /3 from Trade, LocalDefense or General after entering a city or a loading screen; they are moved after the game's channels automatically.
+- The channel probe no longer leaves a saved channel behind that could come back first at the next login.
+
+
+## [2.11.3] - 2026-12-07
+
+### Fixed
+- The welcome popup now closes when another officer's welcome appears in guild chat, typed or sent by the addon, on any client version.
+- On WoW: Forever the welcome popup waits a few seconds and does not appear if someone already welcomed the new member.
+
+
+## [2.11.2] - 2026-12-07
+
+### Fixed
+- Family and alliance channels on WoW: Forever: Guild OS checks by itself, once per game version, whether background messages can go, so officers no longer need to type a debug command to send their hello and invite requests.
+- /gos family status and the Family tab show the hidden channel check as on, pending or off, with the reason.
+
+
+## [2.11.1] - 2026-12-06
+
+### Fixed
+- Family chat channel: members now pass the family's channel on to each other, so a character joins it without an officer with the companion online.
+- Family chat channel: a brief site hiccup no longer makes everyone leave the channel, and characters that were stuck outside it rejoin.
+- Family chat channel: with no family known, Guild OS asks the guild again every 10 minutes and when an officer comes online.
+
+
+## [2.11.0] - 2026-12-06
+
+### Added
+- New Family tab: each family guild's members, officers, versions and alerts, at a glance.
+- Family tab: see the family channel status and rejoin it, and test which officers answer.
+- Family tab: log of forwarded recruits (sent, taken, invited, lost).
+
+
+## [2.10.2] - 2026-12-06
+
+### Fixed
+- Guild family: a player sent to another family guild now reaches its officers on WoW: Forever even when the sender's channel probe passed, when their auto-invite is off, or when the sender is a main officer below the default rank
+- Guild family: officers can whisper the player where they are sent (a checkbox at Send, in the right-click menu, or /gos family send -w), with their own text in Settings › Chat
+
+
+## [2.10.1] - 2026-12-06
+
+### Fixed
+- Calendar: players who were offline when others signed up now receive those signups when the event catches up at login.
+
+
+## [2.10.0] - 2026-12-06
+
+### Added
+- WoW: Forever bulk actions: Next (or F8) now promotes, demotes or removes several members per press
+- Bulk actions: choose the key for Next (F6 to F12, or off) in the Bulk actions panel
+- Bulk actions: if the game blocks a press, a copy box shows each member's line to copy and moves on by itself
+
+
+## [2.9.21] - 2026-12-06
+
+### Fixed
+- WoW: Forever: family officers can send a player to another guild of the family again (right-click, join requests' Send, /gos family send); the send now always goes from a timer, with a hidden-channel fallback where the channel takes no addon messages
+- Family send: failure messages say the real reason, and a successful send no longer claims no officer is online when the addon cannot know
+
+
+## [2.9.20] - 2026-12-05
+
+### Other
+- Fixed: the loot table's "Your roll" now shows a button for every answer of a custom loot rule, by its label, and a player under the minimum EP shows "PR —" instead of a huge negative number.
+
+
+## [2.9.19] - 2026-12-05
+
+### Other
+- Guild family: an officer can now send any player to another guild of the family, full main or not, from the right-click menu on their name (where the game client allows it), the Send button on a join request, or /gos family send <name> [guild]; that guild's officers get the invite to accept, and the officer is told whether any of them is online.
+
+
+## [2.9.18] - 2026-12-02
+
+### Other
+- Fixed: a calendar event now reaches guild members who were offline when it was created, the next time they log in.
+
+
+## [2.9.17] - 2026-12-02
+
+### Other
+- Winter Veil: guild members without the companion app now see the Secret Santa tab with its dates and status, shared by an officer's Guild OS, and can join from the game; wrapping and opening point to guildos.me.
+
+
+## [2.9.16] - 2026-12-02
+
+### Other
+- Guild OS does less work in the background, especially in raids with its window closed: fewer roster reads on group and guild roster updates, no per-frame work for the minimap dots while they are off, and lighter Winter Veil snow.
+- Big guilds no longer stutter on roster updates: the guild roster is read once per update instead of up to nine times, and the work after it is spread over several frames.
+- Fixed: a points snapshot from an officer who missed some awards (after changing a setting, an item price or pressing Send to guild) no longer erases other officers' awards and charges.
+- Fixed: a raid's loot rule set on guildos.me no longer applies while the raid group is in another raid or still in a city.
+- Fixed: officers no longer record a second copy of each item the master looter gives, so the website shows each item once.
+- Fixed: an item that reaches its winner more than 5 seconds after being given is now recorded instead of being lost.
+- Fixed: when the master looter is not an officer, the officers in the raid now charge the item's points, and the master looter is told who charges them.
+- Fixed: on WoW: Forever, the "delivered" and "charged" lines of an award are no longer lost silently.
+- Fixed: a points snapshot from an officer who missed an award days ago, before a busy raid night, no longer erases that award.
+- Fixed: on WoW: Forever, loot is given, recorded and charged under the winner's full name, so two raiders who share a first name are never mixed up.
+- Fixed: when the master looter is not an officer, a lost message no longer skips the item's charge, and undoing the award gives the points back.
+- Fixed: changing a points setting, an item price or a named reason no longer sends anyone's standings, so it can never erase points another officer awarded.
+- Fixed: on WoW: Forever, a loot list that names a raider by first name only no longer matches them when another guildmate shares that first name, and records the full name when it does match.
+- Fixed: an officer or member who missed points entries, even after several raid nights, now catches up from the other officers at login or on the next Send to guild.
+- Fixed: an officer whose item prices or named reasons were out of date no longer reverts another officer's newer changes.
+- Changed: receiving points updates from other officers no longer makes the game stutter while the points window is open.
+- Fixed: two officers who each missed some of the other's points entries from the same few minutes no longer erase them when one presses Send to guild.
+- Fixed: the on-time, stayed and raid-attended points given at a raid's end can no longer be erased by another officer's points snapshot.
+- Fixed: a raid-end points award can no longer be paid twice to a player when its message arrives again much later.
+- WoW: Forever: raid attendance is recorded with each raider's full name (first name and surname), so guild raids are no longer judged "less than 50% guild" and skipped.
+- WoW: Forever: raid nights are named as the game names the instance, in your client's language.
+- A short visit to a raid by a few guildmates no longer counts as a progression night, so it no longer lowers everyone's attendance. A night needs at least 10 people, or half the raid size, at its busiest.
+- Turning the Raid tracker off no longer causes Lua errors when another officer's raid data arrives.
+- Officers send raid attendance data to each other only when it has changed, instead of every five minutes.
+- WoW: Forever: the raid tools and the group inspector show raiders by their full name instead of the first name alone.
+
+
+## [2.9.15] - 2026-12-01
+
+### Other
+- Cores that showed their tag (like "momdwacht4") now show their Discord name, and a core renamed on guildos.me is renamed in game too, keeping its attendance, nights and points.
+- Cores now use their own tank, healer and DPS targets set on guildos.me, instead of the size's default.
+- Fixed: GuildOS no longer takes your /1 and /2: its chat channels now join after General and Trade. If it took them before, they come back on your next login.
+- Changed: GuildOS's artwork now ships as compressed BLP textures, so the download is about half the size (11 MB to about 6 MB) and the art takes less video memory.
+- Fixed: custom attendance penalties set by officers now sync to the other officers and are no longer reset on the website by an officer with default settings.
+
+
+## [2.9.14] - 2026-12-01
+
+### Other
+- EPGP officers can now take back EP or GP given by mistake: in the Accounts tab, pick Take back EP or Take back GP under "Charge as" and click Charge, or type /gos points correct. EP never goes below 0, and GP never below the base GP.
+
+
+## [2.9.13] - 2026-12-01
+
+### Other
+- Winter Veil looks cleaner: the still snow painted over the window's wood is gone; only the falling flakes remain.
+
+
+## [2.9.12] - 2026-12-01
+
+### Other
+- The raid event GuildOS puts in the game's calendar now says to sign up in Discord or on guildos.me, since answers in the game calendar don't count yet.
+
+
+## [2.9.11] - 2026-12-01
+
+### Other
+- Fewer stutters: profession, broadcast and audit sync now wait out combat and run in small pieces; the roster no longer redraws on every update.
+- New /gos debug mem who shows which parts of GuildOS create the most memory churn.
+
+
+## [2.9.10] - 2026-12-01
+
+### Other
+- Faster tabs and less memory: the window builds each screen the first time you open it.
+
+
+## [2.9.9] - 2026-12-01
+
+### Other
+- Fewer stutters: guild bank, map and audit sync no longer do heavy work in the frame a message arrives.
+
+
+## [2.9.8] - 2026-11-30
+
+### Other
+- Removed: GuildOS's cross-guild network (ChehulNet) for now; features that relied on it are gone until it returns in a reworked form: the recruitment beacon, guild ads heard in the game, the realm-wide crafter search, sending join requests by whisper, and announcing your own campfires.
+- Changed: with no guild, the guild finder shows the site's list of guilds as a link to copy (https://guildos.me/guilds) until the companion brings the list into the game; join requests made in the game reach the guild through the companion.
+
+
+## [2.9.7] - 2026-11-30
+
+### Other
+- Fixed: a big guild's login no longer freezes for a moment while GuildOS reads the website's raids: they are read a little at a time right after you log in.
+- Fixed: the member history now stays within its limit of 1500 members at all times, instead of growing past it until the next roster check.
+- Added: if your account still has an older copy of your guild's GuildOS data (for example from before a realm name change), GuildOS tells you once in chat and points you to Settings › Data and support to merge it.
+- Added: /gos debug perf now shows where the time went while GuildOS loaded, under "Since load", even after resetting the counters.
+
+
+## [2.9.6] - 2026-11-30
+
+### Other
+- Fixed: on WoW: Forever, professions, recipes, raid core sign-ups, journal entries, founding dates, LFG listings, groups, birthdays, event RSVPs, poll votes, craft orders and Winter Veil sign-ups from characters with a surname are now filed under the right member instead of being lost or mixed up with a guildmate of the same first name.
+- Fixed: on WoW: Forever, an officer with a surname can undo a loot award and their awards are recorded in the loot history.
+- Fixed: on WoW: Forever, the guild bank keeps each member's requests apart from a guildmate of the same first name, and crafter lookups no longer answer your own search or merge two crafters who share a first name.
+- Known issue: on WoW: Forever, entries saved before this update under a first name alone (an old poll vote or event sign-up, for example) may stay behind as orphans; new ones go to the right member.
+
+
+## [2.9.5] - 2026-11-30
+
+### Other
+- Fixed: the game no longer freezes for a moment about 45 seconds after an officer logs in. The member history scan is spread over frames, and sync replies and backfills go out paced instead of all at once.
+- Fixed: trials sync only what changed, so officers online together stop resending the same trials to each other, and a decision still reaches an officer who missed it.
+- Fixed: /gos commands now print their error instead of failing silently, and /gos debug mem warns before collecting garbage.
+- Fixed: on WoW: Forever, guild messages from characters named First-Surname are matched to the right member.
+
+
+## [2.9.4] - 2026-11-29
+
+### Other
+- Fixed: on WoW: Forever, "You are doing that too fast" after a loading screen (like the Deeprun Tram into Ironforge). GuildOS now waits a few seconds after each loading screen before sending its guild sync, and loot messages still go first.
+
+
+## [2.9.3] - 2026-11-29
+
+### Other
+- Fixed: whispering the invite keyword twice in a row no longer sends two /who back to back ("You are doing that too fast"). GuildOS now waits 6 seconds after any /who, yours, another addon's or its own.
+
+
+## [2.9.2] - 2026-11-29
+
+### Other
+- Fixed: stutter in big guilds. Checking whether a guild sync message comes from an officer no longer reads the whole roster for every message.
+- Fixed: fewer roster reads while idle. With nothing on the group board, the roster is refreshed every 5 minutes instead of every minute.
+
+
+## [2.9.1] - 2026-11-29
+
+### Other
+- Fixed: a member who leaves for another guild no longer brings that guild into your alliance or family chat. Their client stops using the old keys as soon as the guild changes, and leaves the old channels.
+- Fixed: guilds that joined the alliance after the site's list was last read are still heard.
+- New: /gos family status shows the family channel, key and link state, to diagnose a family chat that does not connect.
+
+
+## [2.9.0] - 2026-11-29
+
+### Added
+- The recruit scanner finds many more players without a guild: after the first Scan, the button becomes "Next slice (k/N)" and each click asks the server for a narrower slice of levels, classes, races and zones, merging everyone found into one list (thanks Justice).
+- The scanner never triggers "You are doing that too fast": it waits at least 6 seconds between searches, counts the wait down on the button, and waits longer if the server still complains (thanks Justice).
+- Closing the recruit scanner pauses its sweep: open it again and "Next slice" carries on, while New scan or a changed level or class starts over; every level band is searched once before the scanner goes deeper, and it tells you how many slices it did not get to (thanks Justice).
+- The scanner shows how many players it found and how many slices were too crowded to list in full, and stops after 60 searches, 10 minutes or 200 candidates (thanks Justice).
+- The recruit scanner and the automatic /who check of a whispering recruit no longer run at the same time: the check waits for the scanner's search to finish, so neither misreads the other's results (thanks Justice).
+
+
+## [2.8.1] - 2026-11-29
+
+### Fixed
+- WoW: Forever: chat no longer fills with "That operation is not permitted in this channel." and "The number of messages that can be sent to this channel is limited" from GuildOS's hidden alliance and family channels: the alliance map and the family's background messages stay off those channels unless /gos debug probe channel measured them working (thanks Veni).
+- When the server refuses or throttles one of GuildOS's hidden channels, its background messages pause for a minute, then longer each time it happens again (up to 15 minutes), and those server notices are hidden from chat; your own typed lines are never affected (thanks Veni).
+- WoW: Forever: /gos family status, /gos ally status and the alliance screen say that background messages on the hidden channels are off, and that /gos debug probe channel turns them on when its timer message comes back on your current game build (thanks Veni).
+
+
+## [2.8.0] - 2026-11-29
+
+### Added
+- Officers are now the ranks the game lets read officer chat, until an officer chooses the ranks by hand in Settings › Guild rules, which shows what the game says and can go back to it.
+- The Web tab tells non-officers why their rank isn't an officer's and who can change it (thanks Brakk).
+- The addon is now spelled GuildOS everywhere in the game: chat, windows, Settings, tooltips, onboarding and help.
+- The recruitment "Post to channel" popup shows a short channel list ("Trade, General, LFG +3 more") on at most two lines, with every channel on hover, so it never covers the ad (thanks Ley).
+
+
+## [2.7.0] - 2026-11-29
+
+### Added
+- WoW: Forever: an older copy of your guild's data left under an empty realm name is labelled "Older copy of this guild" and can be merged safely: only what the data in use lacks is added (members, history, trials, raid nights), nothing in use is changed or removed, and only a merged copy can be deleted; Erase now names exactly what it erases (thanks 71CK70CK).
+- Only one officer sends the welcome to a new member; members never do, and the other officers' popup goes away (thanks Daniel).
+- Each officer can keep their own welcome messages; the guild's list stays the default and only the Guild Master or the recruitment ranks edit it (thanks Ley).
+- What's new opens on its own only for a new major or minor version, and "Show What's new after updates" in Settings › Interface turns it off (thanks Xinta).
+- Join dates take the earliest evidence, and the founding Guild Master's is the founding day (thanks chioku_k).
+- "Edit public note" in the roster menu, for ranks that may edit notes (thanks chioku_k).
+- Raiders: choose which ranks count as raiders; cores show guests and reserves beside the count (thanks Yazrakh).
+- Raids from guildos.me show on everyone's calendar, read-only, and the Web tab says why non-officers don't add them to the guild calendar (thanks Brakk).
+- WoW: Forever: Guild OS's own /who lookups no longer open the Who or LFG window (thanks Justice).
+- The bulk remove "Next" button shows reliably (thanks Wasabi).
+- The Post to channel popup wraps a long channel list instead of covering the ad (thanks Ley).
+- The compact bar can be moved on its own, apart from the window (thanks Max).
+- Dates can be shown as dd/mm/yyyy (thanks S4ro), and the UI scale goes up to 150% with the window kept on screen (thanks Einstorm).
+
+
+## [2.6.0] - 2026-11-28
+
+### Added
+- Guild families: a guild that overflows the game's member cap into branch guilds (set up on guildos.me) works as one community. Guild chat is shared between the family's guilds, and when the main guild is full, newcomers are routed to the branch that takes them, invited by a branch officer with a click.
+- The Members tile shows your guild's family, and a member's card lists their characters in the other family guilds.
+- A new privacy switch, "Tell the family which characters are mine", is off by default.
+- /gos family shows the family channel's status; /gos family gchat on|off shows or hides the family's shared chat.
+
+
+## [2.5.0] - 2026-11-28
+
+### Added
+- With characters in more than one guild on the same account, the companion now publishes each guild's own data instead of only the last character's (Companion 2.9.0).
+- Allied guildmates' names in your guild chat are in their class colours again (default chat and Chattynator).
+- The tabs of a core (Roster, Requests, Rule, Config) no longer show over each other.
+- The cores list no longer draws a core's details over its name.
+
+
+## [2.4.0] - 2026-11-28
+
+### Added
+- Guild OS now comes in two looks: the Hall (wood and parchment, as before) and the Gizmo, the goblins' vault, flat, in graphite and polished copper with an emerald button. Choose in Settings > Interface > Look, or on the "Which look?" card; it applies after you reload the interface.
+- Dark mode works in both looks: ebony and dark parchment in the Hall, dark graphite in the Gizmo.
+- /gos style lists the looks; /gos style gizmo (or engenhoca, or salao) switches and offers the reload.
+
+
+## [2.3.0] - 2026-11-28
+
+### Added
+- The alliance follows the switches its leader sets on guildos.me: the shared /g, the alliance room, the directory, crafters and open raids flow only where they are turned on.
+- The Alliance screens say what your guild sends to and receives from the alliance.
+- Allied guildmates in your zone show on the world map when the alliance shares the map, in their guild's colour with its initials.
+- Sharing your position with allied guilds is its own switch, off by default (Settings › Privacy › "Share my position with allied guilds"); sharing with your own guild is unchanged.
+- The Hall shows the guild's open groups under By the fire: how many are open and who is looking, the ones that fit you first, and a Find a group button.
+- The compact bar has a Groups button, and the minimap menu lists Groups near its top.
+- You get a small notice when a guildmate opens a group that needs your role or is for a quest in your log, once per group and never in combat or an instance; turn it off in Settings.
+- Allied guilds' lines in your guild chat are in the guild chat's colour again, not white.
+- The "Since your last login" window shows its text again at login, and long lists of names wrap instead of being cut.
+
+
+## [2.2.2] - 2026-11-28
+
+### Fixed
+- Fixed a stutter every time you entered or left combat after opening the Web tab with publishing on: the website export was rebuilt at every combat edge (up to two seconds in a big guild); it now only is when the tab opens or the switch changes.
+
+
+## [2.2.1] - 2026-11-28
+
+### Fixed
+- Fixed lag spikes for guilds whose officers publish to guildos.me: the alliance directory the Companion brings is read a few milliseconds at a time after login and never in combat, and the roster is no longer re-read on every addon message (opening the Hall went from about 470 ms to 20 ms).
+
+
+## [2.2.0] - 2026-11-27
+
+### Added
+- The first cards of the welcome and What's new now ask light or dark, with the dark mode switch right there.
+- Guildmates no longer show on the minimap unless you turn it on (Settings › Interface); they stay on the world map.
+
+
+## [2.1.0] - 2026-11-27
+
+### Added
+- Dark mode in Settings › Interface: ebony wood and darker parchment cards with light ink, the same gold (applies after a reload).
+- The button that opens the game's own guild window is back, in the title bar.
+- You can now turn off seeing guildmates on your map (Settings › Privacy), as you could already stop sharing your own position.
+
+
+## [2.0.0] - 2026-11-27
+
+### Added
+- Guild OS 2.0, the Hall: Guild OS redrawn from top to bottom in a look of its own, closer to WoW: Forever, with the Hall, rooms and a parchment-and-wood style on every screen, a game-wide search and a compact bar.
+- A welcome to 2.0: What's new, a guided tour for members, raid leaders, officers and the Guild Master on the real screens, and a Help hub under "?" and in Settings; `/gos tour` and `/gos whatsnew` bring them back at any time.
+- What's new opens by itself at the first login with every new version, with that version's notes.
+- The Officers' Room, redesigned: recruitment that posts to every channel in one click, roster maintenance (Data audit, time in rank, alt-aware inactivity, note search, Former members), moderation with a plain-language rule helper, bans, an audit log backfilled from the game's guild event log, and detection of renamed members.
+- Members, redesigned: full-width figures, filters on the side, class crests, Guild OS and founder marks with a legend; the member window with clear equipment, history and alts.
+- Raids: Raid Tools for raid leaders (invite the site's list, announce in /raid, fight assignments, a minimal combat HUD you can hide), and Groups with activity cards and the people who fit.
+- The guild's group finder has a "My quests" category: look for or form a group for quests in your quest log, and see who else is on the same quest.
+- The guild map shows guildmates live, works alongside OpenMap, and shows the guild's campfires on WoW: Forever.
+- The guild bank, redrawn: the bar, the Cleanup drawer, the ledger and the vendor window that sells only what came out of the bank, laid out so every language fits (thanks to the German players who reported the overlaps).
+- Settings: two-column cards, a Credits page with the Chehul family, and the game's font back as an option.
+- Lighter: no frame leaks, far less garbage per minute, compact saved data, and `/gos debug mem` to see it.
+- The Hall's Notice board shows the three newest bulletin notices again, as 1.39.0 promised (thanks Ley, Max Hammerschlag (Tarok)).
+- Closed the loot table by mistake? `/gos lm` reopens it while an item is still to give, and the chat line that says the loot window closed carries a link that reopens it (thanks Baz).
+- "Use the game's font" is back in Settings › Interface: every Guild OS text in the game's own font after a reload (thanks Gedeon).
+- DKP: "Back to whoever loses (%)" sits right under "Cost to enter a roll", says it only works with an entry cost, and is greyed out while that cost is 0 (thanks Devuthios).
+- The Hall's "By the fire" card says how many guildmates are online now, and its title explains the card on hover (thanks Ley).
+- The search finds settings and screens by what they do: "flood" or "spam" finds the anti-flood card of Alert rules, "welcome", "invite", "whisper", "font", "backup" and more find their place (thanks Talex).
+- Add alt lists up to six guild characters that start with what you type, in their class colours: Up and Down to choose, Tab, Enter or a click to take one (thanks Blendomino).
+- An alt whose main (or another alt) runs Guild OS counts as having it on the account: it leaves Officers' Room › Without GuildOS and its reminder (a setting there turns this off), the member window says "GuildOS on <character>", and the companion export marks it for the site (thanks Max Hammerschlag (Tarok)).
+- Officers' Room › Former members, and filters for the audit log, to see who left and why (thanks Savagegirli).
+- A popup when a member leaves or is removed, with the note, the ban and their alts in one place, and a "welcome back" note when a former member returns (thanks DamnDude).
+- Several welcome messages, one drawn at random for each newcomer (thanks Ley).
+- A legend and filters for the Members screen (thanks Ley).
+- WoW: Forever: every dungeon is known by its instance and its bosses, the five new ones added since launch and the classic ones, so their clears reach the guild's journal; `/gos debug probe` shows a report of the dungeons and bosses the game sent, to paste in Discord, so the ones still unconfirmed get confirmed (thanks Einstorm).
+- WoW: Forever: Onyxia's attunement, from the Horde and Alliance quest chains or the Drakefire Amulet in bags or bank, in Readiness, the Members screen, the member window, Raid Tools and the companion export (thanks Ricki).
+- Guild bank tax: the Guild Master can set a share of each item withdrawn that the member owes the guild until they deposit gold; the ledger shows each withdrawal's tax and who owes what, and the member is told gently what they owe. Off by default (thanks Ley).
+- Points for bank donations: an officer can have deposits to the guild bank earn points under one of the guild's named reasons and its weekly cap, granted once by a single officer's client, each grant naming its ledger line (thanks Snuchyboochy).
+- WoW: Forever: the guild's events in the game's calendar, and who answered each, go to guildos.me with the companion export (thanks Excsuze, Volo, Paisley).
+- The alt link prompt no longer asks again and again about the same characters (thanks Volo, Nachoman).
+- Guild OS no longer makes the server answer "You are doing that too fast", and stops its own chat spam (thanks S4ro).
+- WoW: Forever: the game lets no addon invite to the guild, so Guild OS hands the officer the /ginvite line to copy and send, the only way the game allows (thanks firehead94).
+- The first login with this version keeps the previous version's saved data for 7 days before converting it to the compact format, and says so once; `/gos backup` shows it, copies it for an older version, or deletes it now.
+- Settings › Data and support never offers to delete this guild's data, including a copy of it saved under another realm name on WoW: Forever, and the login digest never counts those as old databases.
+- Older changelog entries are now in English.
+
+
+## [1.43.5] - 2026-11-25
+
+### Other
+- The Winter Veil tab was redesigned (animated chimney, gift boxes, one-click opening, collection shelf), and the addon now gets the event from the companion alone, without the old pair relay.
+
+
+## [1.43.4] - 2026-11-25
+
+### Other
+- Winter Veil quests done in the game now count toward the guild's Chimney, and the Winter Veil tab shows whether yours was registered.
+
+
+## [1.43.3] - 2026-11-25
+
+### Other
+- Shortened the Winter Veil teaser tooltip to a single line.
+
+
+## [1.43.2] - 2026-11-25
+
+### Other
+- Added falling snow to the Guild OS window for Winter Veil (a teaser corner before December 1st, then the whole window), with a setting to turn it off.
+
+
+## [1.43.1] - 2026-11-25
+
+### Other
+- Fixed the Winter Veil tab sending players to the wrong page of guildos.me and a Lua error when a globe was wrapped with an empty note.
+
+
+## [1.43.0] - 2026-11-25
+
+### Added
+- Winter Veil Secret Santa: wrap a collectible snow globe (a scene and a short note) for whoever you drew, open the one you received, and browse your Collection in a new tab shown while guildos.me runs the guild's event.
+
+
+## [1.42.0] - 2026-11-24
+
+### Added
+- WoW: Forever: 10-player raids (Barrow Deeps) now count toward progression attendance, like the 20s and the 40.
+
+### Fixed
+- Members who log in after an officer now see the guild's cores from Discord/guildos.me.
+- No more channel password box at login when someone locks the shared ChehulNet channel: the addon closes it and moves to a new channel (outside gamepad mode, where you cancel it once).
+
+
+## [1.41.0] - 2026-11-24
+
+### Added
+- The SR+ loot rule can count its bonus per item: each raid you reserve an item without winning it adds to that item, and winning it or a raid without reserving it empties it (#433)
+
+### Fixed
+- SR+ per item ignores the sheet of an earlier raid on the same night (#433)
+- SR+ per item survives a sync and reads only that night's sheet (#433)
+
+
+## [1.40.0] - 2026-11-23
+
+### Added
+- The alliance code is now short (GOS=TAG:key) and lists no guilds: the allied guilds find each other by themselves.
+- The alliance code now lives in the guild master's public note where the game allows it, and every member hands it on at login, so nobody has to be online or paste anything.
+
+### Fixed
+- Every line of allied chat now crosses: a stale roster no longer drops lines, your own guildmates' lines in the alliance room now show, and a long line is no longer cut off.
+- The alliance code is now also written in the guild info, so every member gets it at login with no officer, or anybody, online.
+
+
+## [1.39.0] - 2026-11-23
+
+### Added
+- Social, PvP, meetup and other events planned on guildos.me now show on the GuildOS calendar as events of their type, with the place and how many are going, nobody to invite, and leave it when cancelled on the site.
+- Officers can write each member's join date into their public or officer note, one member or the whole guild, never losing what the note said without asking (#429)
+- Officers can read join dates already written in notes into the member history, after reviewing them (#429)
+- A safe list (marked by hand or with [safe] in a note) keeps members out of bulk removals and demotions (#429)
+- Officers are told once when a member comes back after a long time offline (#429)
+- Officers can give members a nickname, shown on the roster tooltip and in chat (#429)
+- Members can share their birthday (day and month only) with /gos birthday or in Settings > Profile; it shows on all their alts and can be removed at any time (#428)
+- The calendar shows members' birthdays and guild join anniversaries, with a filter for each, and the login digest mentions them on the day (#428)
+- Officers can announce birthdays in guild chat (off by default, once a day per member) and, on WoW: Forever, put the month's birthdays in the game's calendar (#428)
+- New Birthday column in the roster (#428)
+- Officers can keep a long sheet on each member (up to 1000 characters, several lines), synced between officers only; the newest edit wins (#427)
+- The roster's hover card shows a member's alts and main in class colours with who is online, the Mythic+ rating, and for officers the join date and days in the guild, the sheet, the last two notes and the game's officer note; Shift-click keeps it open, Esc closes it (#427)
+- New Joined column in the roster for officers (#427)
+- Removing a member with alts asks whether to remove their alts too (one per click in Bulk actions) or ban the whole group, with a term and a note for officers (#426)
+- When a main leaves the guild while their alts stay, officers are asked once whether to set one of the alts as the new main, unlink them or keep the group (#426)
+- The Ban list shows the banned players still in the guild, with a button that queues them all for removal in Bulk actions (#426)
+- Leadership > Without GuildOS also lists who has not linked Discord on guildos.me (as the site tells officers), with a filter and its own reminder text (#422)
+- Officers see when a former member was in the guild, for how long and how they left, when inviting, at the join and in a whisper (#425)
+- Login tells officers who joined, left or changed rank since their last login (#425)
+- The audit log gains rejoins, level ups, note changes and returns from inactivity, with a search box, and exports as "log" and "former" (#425)
+- Officers get Leadership > Without GuildOS: who has no GuildOS yet, and a polite reminder whispered to one member per click, at most once every few days each (#422)
+- Leadership > Bulk actions promotes, demotes or removes the members your rules pick (offline days, rank, level, raid attendance, without GuildOS), one member per click of Next or of a /click GuildOSBulkNext macro, skipping who left or changed rank, and logging each change (#420)
+- Guild bulletin notices now show on the Now tab, and each active notice is shown once at login (in the login digest, or a chat line).
+- Officers choose how long a bulletin notice lasts when posting it: some days, or until they remove it.
+- Officers can write several welcome messages; each newcomer gets one drawn at random, never the same one twice in a row.
+
+### Fixed
+- Officers' dated notes and tags now travel only over the officer addon channel, so members' clients never receive them; without that channel (or rank permission) they stay on your client.
+- The Roster Log keeps joins and kicks even after many level-ups or note changes, and the login backfill again re-sends the latest real events.
+- Banning someone again without a note no longer erases the note you wrote on their ban (#426)
+- An alt unlinked by an officer on an older version no longer comes back on that officer's guildmates, and new versions stop sending the old link table when nobody needs it (#424)
+- Officers re-send alt links and the safe list at most every 10 minutes when answering a sync, instead of on every request (#424)
+- A member unlinking their own alt now stays unlinked on their screen until an officer applies it (#424)
+- An officer whose rank cannot speak in officer chat is told once that their officer sheets stay on their client, instead of the sync failing silently (#427)
+- Long sync whispers on WoW: Forever no longer get lost when they take more than 30 seconds to arrive or the whisper queue is full.
+- Birthday announcements in guild chat are no longer repeated or silenced by non-officers, and a birthday and a join anniversary on the same day are both announced.
+- The "Birthdays to the game's calendar" button skips birthdays whose time has passed and never gets stuck on one the game refused.
+- Officers' nicknames and safe list now travel only to other officers, never to members' clients (#429)
+- Chat nicknames no longer show on a player from another realm who shares a guildmate's name (#429)
+- Gossip peers that were heard at the same moment are now taken in a stable order.
+- WoW: Forever: GuildOS no longer whispers fast enough to trigger "You are doing that too fast"; its whispers wait in one paced queue and slow down when the game complains.
+- Linked alts no longer get unlinked when an officer with an old or empty list syncs; each link now syncs on its own, and an unlink stays unlinked (#424)
+- Officers can promote or demote a member's alts to the main's rank from the member's sheet or /gos altgroup, one click per alt (#424)
+- /gos altlimit N lists the alt groups with more than N alts (#424)
+- Join requests: hover a request to read the whole note, or click it to unfold the note in the list.
+- Activity lists the bulletin notices again, the migration marks the board as seen, and a notice without an id is no longer repeated (#418)
+- The guild bank ledger cleanup of "?" lines runs once, so a deposit whose member name never loaded is never removed later.
+- The names in a recipe's block are never laid out with a zero or negative width (#415)
+- Alt-clicking a bag item no longer opens the Crafts tab while the auction house, mail, trade, a vendor or the guild bank is open, so Auctionator's Alt-click to sell works again.
+- New setting (Interface): turn off Alt-click opening an item's recipe in Crafts.
+- The order box of an opened recipe no longer has the crafters' "Ask them" buttons drawn over it in a narrow window: it moves under the materials and crafters.
+- The master looter's Loot table and the raiders' roll popup have a solid background again instead of showing the world through them.
+- In the Loot table, "Your roll" and its MS/OS buttons moved to the item's line, so they no longer overlap "Enter answer", and the window can no longer be resized narrower than its controls.
+- The guild bank ledger no longer lists each gold deposit twice, once under the member's name and once under "?"; ledgers that already have these pairs are cleaned when you log in.
+- The guild calendar tells you when a day is too far ahead for raids planned on the website to have reached the game yet (they arrive four weeks before), instead of showing it as empty.
+
+
+## [1.38.0] - 2026-11-23
+
+### Added
+- Chat alerts now catch up on what was said in guild chat while the officer was offline (WoW: Forever and retail).
+
+### Fixed
+- Chat alerts: the panel keeps its 50-alert limit again.
+- Chat alerts: the catch-up after login no longer loses lines on a reload or a long lockdown, and never mixes old lines with live ones.
+
+
+## [1.37.0] - 2026-11-23
+
+### Added
+- Raid owners get a prompt shortly before their raid with a Start raid button that invites in party-sized steps, converts to a raid, invites the rest and arranges the groups from the site's plan, one click per step.
+- The Start raid button is also on the Now and Web tabs and behind /gos raid start; it skips offline guildmates, waits a minute before asking anyone again, swaps people into full groups and works for raid assistants.
+- The website's raids are used only for the guild you are logged into; a character of another guild is told whose raids they are, and a pasted raid of another guild loads with a note.
+
+
+## [1.36.0] - 2026-11-23
+
+### Added
+- Alliance shared bans: officers can share a ban with their alliance, and see the alliance's bans as an alert when a banned player joins, whispers, is moused over or is about to be invited — never as an automatic ban.
+- The guild's rules in the game: officers write them, every member reads them with /gos rules or on Guild > Rules, the welcome can point to them and a warning can name one.
+- Chat alerts: stricter filters on newcomers in their first days (any link alerts, half the flood limits), with a "newcomer (day X of N)" badge for the officers.
+- Anti-flood for officers: too many lines, repeats, capitals or links in guild chat become one flagged alert per person.
+- Chat alerts for officers: the guild's list of words flags a line of guild chat once, with its context and a Warn button.
+- Warn a member with one click: the whisper leaves on the click, the warning is filed, and the guild's next step is only suggested.
+- Disciplinary record: every warning a member received, on their sheet, synced between officers only.
+
+### Fixed
+- Alliance bans: a share is no longer lost when an officer on an older version lifts the ban.
+- Guild rules and newcomers: small fixes to warning templates and the newcomer period.
+- Chat alerts: a slow pattern is refused instead of freezing the game, and Cyrillic, Chinese and Korean lines are read correctly.
+
+
+## [1.35.0] - 2026-11-22
+
+### Added
+- Talents and each item's random suffix are sent to the companion (#399)
+
+### Fixed
+- Luacheck knows Constants, and someone else's inspect no longer writes anything to the queued member (#399)
+
+
+## [1.34.3] - 2026-11-22
+
+### Fixed
+- The Guild Finder names the RP-PvP ruleset (danielcosta42/guildos-web#568)
+
+
+## [1.34.2] - 2026-11-22
+
+### Fixed
+- Crafts on WoW: Forever no longer lists Season of Discovery's leftover recipes nobody in the guild knows (a second "Enchant Bracer - Agility" with the wrong skill and materials), nor counts them as gaps (#396)
+- Crafts: an item two recipes make (a bar smelted or transmuted) shows the materials of the recipe clicked, or of the crafter's own; WoW: Forever's recipe catalog follows build 1.60.1.71037 (skill levels and reagent counts) (#396)
+
+
+## [1.34.1] - 2026-11-22
+
+### Fixed
+- WoW: Forever: the realm the client stopped reporting in the November 21 patch no longer opens an empty Guild OS: each character goes back to the realm it had, and the settings, members and data from before reappear (#394)
+
+
+## [1.34.0] - 2026-11-19
+
+### Added
+- Item tooltips list at most three crafters (online first) and count the rest; Alt-click an item to order it (#389)
+- One Crafts tab for the guild's professions and craft orders: the recipes beside the order queue, a recipe opened in place with its materials, crafters and the order; deliver by trade or mail in one click (#389)
+- Wishlist: a delivered item shows the game's ready mark instead of an empty box (#391)
+- When the site holds your wishlist or the guild's priorities, edit them on the site; the game shows them read-only.
+- During a raid from the site, loot uses the site's reserves, priorities and wishlists; your own lists stay as they were.
+- The roster from the site can carry the raid's soft reserves, priorities and wishlists.
+
+
+## [1.34.0] - 2026-11-19
+
+### Added
+- When the site holds your wishlist or the guild's priorities, edit them on the site; the game shows them read-only.
+- During a raid from the site, loot uses the site's reserves, priorities and wishlists; your own lists stay as they were.
+- The roster from the site can carry the raid's soft reserves, priorities and wishlists.
+
+
+## [1.33.0] - 2026-11-18
+
+### Added
+- The guild bank cleanup now happens entirely in a drawer beside the game's bank, opened by the bar's Cleanup button: mark, take out and put the gold back without opening Guild OS (#384)
+
+
+## [1.32.1] - 2026-11-18
+
+### Fixed
+- The guild bank ledger no longer repeats lines: each read is aligned by position, a cached log read again is ignored, and a ledger saved before starts over once, without the cleanup selling what the guild uses (#383)
+
+
+## [1.32.0] - 2026-11-18
+
+### Added
+- Groups: your group is now a leader's panel with its seats, how full it is and the time left, and buttons for +30 min, post in chat now, ready check, change and take down (#378)
+- Groups: the leader sees who is looking and fits the group, and invites them in the role they fit with one click (#378)
+- Groups: a group can start now or in 15, 30 or 60 minutes, shown on its card and in the guild line (#378)
+- Groups: Active opens on how many groups are forming, how many are looking and how many fit you, with filters by dungeon, raid, other and your level; groups for you come first (#378)
+- Groups: five minutes before your group or your listing ends, a notice offers 30 minutes more (#378)
+- Groups: with "Invite whoever asks" on, each request for a spot is an invite at once, and guildmates without the addon whisper the leader "inv" to get one; raid-sized groups turn the party into a raid by themselves (#378)
+- Groups: a guildmate's new group for your level shows as a small notice that offers a spot in your role and goes away by itself (#378)
+- Groups: a group posted in guild chat repeats its line every 10 minutes with how full it is, until it fills or comes down (#378)
+
+
+## [1.31.0] - 2026-11-18
+
+### Added
+- Guild bank cleanup for officers: what to sell or keep and why, with its value; marked items come out at the bank, sell at a vendor and the gold goes back in (#380)
+- Settings switch the guild bank's tooltip line and its bar under the game's bank (#380)
+- A Bank tab shows the guild bank from anywhere, organizes tabs at the bank, keeps the full ledger, and tracks stock targets and item requests (#380)
+
+
+## [1.30.0] - 2026-11-18
+
+### Added
+- The Now tab loses its boxes, with the big count and six equal cards; the footer keeps only links and the version, with Search and Sync in the title bar, Invite in Members and Core Sign-up in Raids; and the Members table gets 24px rows and a gold border on the selected one (#377)
+- The addon says in chat when a guildmate uses a newer version of Guild OS, always the newest it has seen (#377)
+
+### Fixed
+- WoW: Forever: saving the message of the day opens the game's guild panel, the only one that can change it (#377)
+
+
+## [1.29.0] - 2026-11-18
+
+### Added
+- o onboarding pergunta primeiro o estilo, GuildOS ou WoW: Forever, e o reload que a escolha pede só acontece ao concluir (#375)
+- Conquistas vira a primeira subaba da Guilda e onde ela abre, e cada conquista mostra um tooltip com o que pede, quando e por quem saiu, ou quanto falta (#373)
+- Diário e Conquistas ganham destaques, cartões e coleção, Grupos vira cartões de atividade e Recrutamento um painel com prévia do anúncio (#373)
+- Guilda, Recrutamento, Raides, Loot, Grupos, Aliança, Liderança, Web e Profissões passam a usar os mesmos títulos, campos, tabelas e seleção, sem ouro de enfeite e com uma margem só (#371)
+- a barra de rolagem some quando nada rola e o conteúdo não passa mais por baixo dela; título de seção, campo, cabeçalho de tabela e seleção ganham um componente único (#371)
+- o Configurações se reorganiza em seis subabas, montadas uma vez, com uma faixa única para recarregar (#367)
+- Trials vira subaba de Recrutamento, Diário e Conquistas viram subabas de Guilda, e o Conselho de Loot ganha botão na janela de Loot (#367)
+- nas telas de raide, wishlist, configurações e membros o ouro sai do texto e fica só na seleção, e os números das tabelas vão para a Plex Mono (#363)
+- o estilo GuildOS ganha a identidade Swiss 2.0, com IBM Plex Sans, contraste AA e o ouro só onde marca (#361)
+
+### Fixed
+- concluir o onboarding recarrega antes de fechar a janela, porque no WoW: Forever o clique que escondia o assistente primeiro não podia mais recarregar (#375)
+- concluir o onboarding em combate não tenta mais recarregar, o que o jogo bloqueia; o reload do estilo é oferecido assim que o combate acaba (#375)
+- a lista aberta dos menus de seleção ganha fundo e borda, e as opções não flutuam mais sobre o que está atrás (#371)
+- as caixas de várias linhas (opções da enquete, MOTD e informações da guilda) mantêm a altura, e Loot > Listas mostra "My Wishlist" uma vez só (#371)
+- Liderança > Ranks e Inatividade desenham só as linhas que cabem, e a lista de 943 membros aparece (#371)
+- Liderança > Ranks volta a listar os membros, e as listas de Liderança não somem mais quando a aba é montada escondida (#371)
+- a borda das caixas de seleção não perde mais os lados direito e de baixo em escalas menores (#369)
+- as bordas e linhas de 1px não somem mais quando a interface está em escala menor, e voltam ao pixel certo quando a escala muda (#369)
+
+
+## [1.28.0] - 2026-11-17
+
+### Added
+- The calendar can now repeat an event every year, for birthdays and anniversaries; the next date is always on the calendar.
+
+
+## [1.27.0] - 2026-11-16
+
+### Added
+- Raids > Cores lists each roster's groups under it, and a group's header names its roster and whether its points go to the roster's pool.
+- Raid groups split from a larger roster on guildos.me (e.g. Karazhan groups of a 25) now get their own raid nights in game, and a group set to use the roster's pool earns and spends points there.
+
+
+## [1.26.1] - 2026-11-16
+
+### Fixed
+- The Web tab no longer says a current companion is out of date, and says when site raids only reach the calendar from an officer's client; the event editor says events made in game do not post to Discord.
+- Members now see the New Event button as soon as the officers' event ranks reach them, and a client from 1.12 or older can no longer turn the event ranks into officer ranks.
+- The prompt to link your own characters as alts no longer comes back at every login for characters that are already linked, and Link now really links them, also when no officer is online.
+
+
+## [1.26.0] - 2026-11-16
+
+### Added
+- The core sign-up window shows one card per core with its schedule, leader, loot rule and your request state, and Cancel request is always visible.
+- Raid Cores: the list shows each core's size, fill and origin (Discord or this game only); a core opens on Roster, Requests, Rule and Config, with role meters, the role picked from a list, the night's guests, and fields that say when they are saved.
+- The loot popup now shows what you wear in that slot, where you stand in the loot rule (reserve, wishlist place, +1, points and entry cost) and which rule is being played.
+- The master looter now works from one loot table: the boss's items and their state, the candidates in the rule's order with why each is there, the decision spelled out, and the Award button names the winner.
+- Loot is now one window for every member, with Rule, Accounts, Lists and History tabs; officers edit the loot rule and points there, and every loot setting lives in that one place.
+- A dropdown list now picks among several values where a button used to cycle through them, and Save buttons say when what is in the box was saved.
+- Raid Cores: in a guild linked to guildos.me, a player added to a Discord core in the game is a guest of the night: kept apart from the core's members and its composition, gone when the raid session ends unless marked to stay, and shared with the other officers.
+- Raid Cores: in a guild linked to guildos.me, cores are created on Discord (/core criar) and no longer in the game; a core renamed on Discord is renamed in the game on the next import, nights and points included; after 30 days with no cores from the site, officers can choose to create cores in the game again.
+- Raid Cores: officers can paste the cores code from guildos.me into the website roster box (/gos roster) to receive the guild's Discord cores without the web companion; the upload now tells guildos.me which cores the game has.
+
+### Fixed
+- Undoing an award after its core was renamed now gives the points back to that core instead of the guild's own pool.
+- A core can no longer be created or renamed with a | or a control character in its name, a name longer than 48 bytes, or the names constructor, prototype or __proto__.
+- The Loot window's rule editor and award row now wrap at narrow window widths instead of running past the edge.
+
+
+## [1.25.0] - 2026-11-15
+
+### Added
+- Alliances are now set up the GreenWall way: an officer of each guild pastes the same alliance code once in Alliance > Setup, and Guild OS hands it to every member of the guild. No ambassadors, and nobody in particular has to be online.
+- Allied guild chat now travels on a hidden, password-protected channel: each player's own line of /g is carried as they send it and shows in the other guilds' guild chat exactly like a line of guild chat, tagged with the guild it came from.
+- Allied guilds now keep syncing rosters, calendars and crafters without depending on ambassadors.
+
+
+## [1.24.0] - 2026-11-15
+
+### Added
+- Alliances: every guild's /g now shows in the other guilds' guild chat, in the guild chat colour, tagged with the guild it came from and with a clickable name. Turn it off on the Alliance chat panel (Allied /g) or with `/gos ally gchat off`.
+- Alliances: guilds now keep syncing rosters, calendars and signups when the members carrying the sync are not ambassadors.
+
+
+## [1.23.0] - 2026-11-15
+
+### Added
+- Loot rules: every loot system is now built from the same blocks (who may ask, how to ask, the order between candidates, who decides, what an award costs, per-item exceptions), for the guild or for each raid core (Raid Cores > Config), which can also just follow the guild's.
+- The Master Loot window now lists rollers in exactly the order the winner is picked, and the winner line says what decided (officer priority, fewer items received, attendance) when it was not the roll.
+- Loot rolls can now be answered by a button in the roll popup, with the roll drawn by the loot master's addon, so WoW: Forever raids no longer depend on /roll lines in chat. The loot master can type in the answer of a raider without the addon.
+- Officers can edit the roll popup's answers in Settings > Loot: rename the buttons, add or remove answers, choose whether each asks for a roll or a bid, what share of the item's price it pays, and how long raiders have to answer.
+- New loot systems: MS > OS +1 with a counter that resets each raid night, DKP bidding (open, or sealed at second price), Suicide Kings, Karma, SR+, zero-sum DKP, a weighted score, and a loot council that votes in a GuildOS window, by guild rank or by name, optionally anonymous.
+- DKP gets a points cap, named reasons to earn with weekly caps, decay rounding and a cost to enter a roll with a partial refund for whoever loses. Awards for being on time, staying to the end and attending the raid are paid once an officer switches them on in Settings > Loot.
+- EPGP is now a loot system of its own, with GP per item by slot and item level, EP/GP priority, minimum EP and decay on both sides.
+- Loot rules can have per-item exceptions: send recipes, mounts, bind-on-equip items or unclaimed items straight to a bank character or the disenchanter, or give specific items, bosses or raids their own order.
+- A raid's loot rule set on guildos.me applies in game for that raid night.
+- Every award now records why the winner got the item (the candidates in order, what decided, the council's votes), and the record goes to the site with the loot history.
+- A raider's first roll for an item now stands: rolling again no longer changes the number.
+- The disenchant button no longer charges points to anyone.
+- Fixed a freeze when the addon read data from the website containing a very small number.
+
+
+## [1.22.0] - 2026-11-14
+
+### Added
+- New Groups tab: your guild's own group finder. Browse the game's dungeons, raids and other activities as tiles, list yourself as looking for one or several of them with the roles you play, or form a group with its open spots by role.
+- Guildmates ask a group for a spot with one click; the leader invites or declines from the queue, the spot closes when the player joins, and the listing comes down by itself when the group is complete. `/gos avail` opens the tab.
+
+
+## [1.21.5] - 2026-11-12
+
+### Fixed
+- Weekday and month names in dates (calendar, Dashboard, Now, alliance and guild chat) now follow your game's language instead of always showing in English.
+- Officers can choose which event types (Raid, Dungeon, PvP, Farm, Social, Other) members below officer rank may create, next to "Who creates events"; officers can always create every type. Older versions of the addon don't know the setting and still accept every type.
+- On WoW: Forever, a Dungeon event offers a list of the game's dungeons to pick from, or "Other" to type a name.
+
+
+## [1.21.4] - 2026-11-12
+
+### Fixed
+- Dungeon clears and level milestones now reach the guild's Journal and guildos.me even when the moment they happened was missed (#327)
+
+
+## [1.21.3] - 2026-11-12
+
+### Fixed
+- Guild OS no longer fills the chat with "No player named ... is currently playing" when an allied guild's member it was syncing with has just logged off (#326)
+
+
+## [1.21.2] - 2026-11-12
+
+### Fixed
+- Fixed "action blocked" errors in Blizzard's gamepad mode on WoW: Forever: Guild OS confirmation dialogs no longer use the game's shared popup frames
+
+
+## [1.21.1] - 2026-11-12
+
+### Fixed
+- Each client now answers the guild's data requests at most once every two minutes (a /gos sync within 15 seconds) instead of every officer re-sending everything on every request, the heaviest traffic Guild OS made in a big guild.
+- A burst of guild roster updates now costs one pass every five seconds instead of four passes per update.
+- New /gos perf (also Audit > Sync) shows where Guild OS spends its time since login, with the game's own addon CPU meter where the client has one; /gos perf reset zeroes it.
+
+
+## [1.21.0] - 2026-11-12
+
+### Added
+- lib ChehulNet v1.4.0, o GuildOS repassa os acampamentos do Warmth (#316)
+
+
+## [1.20.1] - 2026-11-10
+
+### Fixed
+- The recruiter inbox no longer keeps saying applicants are waiting: opening it marks replies as read, a Clear button empties it and replies older than 14 days go away.
+- /gos sync now tells you, a few seconds later, how many guildmates sent their data and how many have Guild OS, and Audit > Sync counts the messages received, stored and dropped.
+- The export to guildos.me now carries the guild's officer ranks, so the site treats the same ranks as officers.
+
+
+## [1.20.0] - 2026-11-10
+
+### Added
+- lib ChehulNet v1.3.0, menos chance de bloqueio do diretório (#305)
+
+
+## [1.19.0] - 2026-11-09
+
+### Added
+- The raid plan from guildos.me (boss notes, your tasks and the loot rules) now shows in game, and a raid leader can say a boss's note in raid chat with one click.
+
+
+## [1.18.0] - 2026-11-09
+
+### Added
+- The companion export now carries points, wishlists, loot priorities, soft reserves and TMB lists to guildos.me.
+- An emptied wishlist now reaches guildos.me as cleared.
+
+
+## [1.17.0] - 2026-11-09
+
+### Added
+- "Fit to plan" (Web panel and /gos roster trim) removes from the raid whoever is not in the roster planned on guildos.me, after asking and naming them; the leader and the bench stay.
+
+
+## [1.16.0] - 2026-11-09
+
+### Added
+- A core that comes from guildos.me can no longer be deleted or renamed in game; the core panel says where those are changed. A core created in game says it exists only on this client.
+
+
+## [1.15.0] - 2026-11-09
+
+### Added
+- lib ChehulNet v1.2.0, repasse com deduplicação e alcance medido (#299)
+
+
+## [1.14.1] - 2026-11-09
+
+### Fixed
+- In DKP, the winner announced is now the one with the most DKP, as the Master Loot window shows.
+- The last loot award can be undone, from the Master Loot window or with /gos lm undo: the item leaves the loot history and the points it cost are given back.
+- A new core's points start from the guild's settings, and switching the Loot Tracker off now stops recording loot.
+
+
+## [1.14.0] - 2026-11-09
+
+### Added
+- On WoW: Forever, an Onyxia's Lair night is now linked to the raid planned on guildos.me, and no Forever night is ever mistaken for TBC's Hyjal Summit.
+
+
+## [1.13.2] - 2026-11-09
+
+### Fixed
+- The founding letter and the journal are now on by default on WoW: Forever, so the guild's founding and its dungeons reach guildos.me and its founding achievements can be earned. Whoever switched them off keeps them off.
+
+
+## [1.13.1] - 2026-11-09
+
+### Fixed
+- The network reaches other guilds again: the server began refusing the hidden channel the addons used to find each other, and they now find each other through the players they already hear. Nothing shows in chat.
+
+
+## [1.13.0] - 2026-11-08
+
+### Added
+- Dungeon events in the calendar now offer a 5-player size.
+- Officers can let more ranks create calendar events ("Who creates events", next to the officer ranks); a creator who is not an officer changes only their own events. Members need this version to see events created by non-officers.
+
+
+## [1.12.0] - 2026-11-08
+
+### Added
+- Calendar events can repeat: every week, every 2 weeks, every day, every other day, every month on the same weekday (like the 3rd Friday) or on the same day (#267)
+- Officers get an alert when someone calls the officers in guild chat; it can be turned off in Settings > Mentions (#266)
+- New option for the alt tag in guild chat: the short [Main] on an alt and [M] on a main, as Guild Roster Manager did (#269)
+- The guildmates-in-your-zone dots under the minimap can now be turned off in Settings (#271)
+- The welcome message stopped silently when its text had a | character; saving now says why the game would refuse it, and a failed send is reported (#270)
+- The recruiting screen no longer hides buttons or overlaps labels in languages with longer words, like French (#265)
+- Changelogs are now in English (#272)
+
+
+## [1.11.0] - 2026-11-08
+
+### Added
+- a lib ChehulNet vem de um repo só, com lock no CI; ChehulNet v12 estima a rede (#280)
+
+
+## [1.10.3] - 2026-11-08
+
+### Fixed
+- o whisper do diretório não imprime mais 'No player named' no chat de todos (#278)
+
+
+## [1.10.2] - 2026-11-08
+
+### Fixed
+- a malha passa da guilda no Forever: o diretório do canal ChehulNet leva o realm por whisper (#276)
+
+
+## [1.10.1] - 2026-11-08
+
+### Fixed
+- a aba Engajamento não estoura mais a pilha numa guilda grande (#274)
+
+
+## [1.10.0] - 2026-11-07
+
+### Added
+- o evento do jogo leva a raide no horário com que foi criada (#263)
+- o estado da raide no calendário do jogo, no calendário do addon (#263)
+- pôr, atualizar e tirar a raide do calendário do jogo (#263)
+- a marca e o estado da raide no calendário do jogo (#263)
+- o calendário do jogo no Compat (#263)
+
+### Fixed
+- o addon não oferece tirar a raide do calendário do jogo, que recusa (#263)
+- da revisão final do calendário do jogo (#263)
+
+
 ## [1.9.5] - 2026-11-05
 
 ### Fixed

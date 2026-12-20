@@ -1,189 +1,299 @@
 ----------------------------------------------------------------------
--- Guild OS - Core Panel
--- Officer UI for managing multiple raid cores, each with independent
--- loot rules, attendance penalties, and a DKP/points pool.
+-- Guild OS - Raids › Cores (issue #346)
+-- The guild's cores on the left: each with its size, how full it is and where it comes from (the
+-- Discord, or only this game). On the right the core picked: a header card with its name, where it
+-- comes from, whether it is the raid's, its format and schedule, and the sub-tabs Roster · Requests ·
+-- Rule · Config as pills. Roster: a card a role (who it has of what the format asks, as a bar), the
+-- members in a table (avatar, name, role, place, origin, presence) and, beside it, the guests of the
+-- night (#340), who to invite, the raid buffs and what is the Discord's to decide. Every change goes
+-- through CoreManager; the loot rule is the Loot window's (Rule says which and opens it).
+--
+-- The spacing standard (#449, specs/salao/fase3.md, "Espaçamento"): cards 16 in and 14 apart, sections
+-- 18 apart, fields 26 high and 12 apart, rows 32 with an avatar, body text 13, meta 11, titles 15.
 ----------------------------------------------------------------------
+local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local UI = GuildOS.UI
 local C = GuildOS.Colors
 local L = GuildOS.L
 local WHITE = "Interface\\Buttons\\WHITE8x8"
 
-local PANEL_W = 1236  -- matches FRAME_WIDTH in RosterFrame
-local LIST_W  = 220   -- left column: core list
-local CFG_W   = PANEL_W - LIST_W - 20  -- right column: settings
+local SP = UI.SP                              -- the spacing standard (#449, UI/Helpers.lua)
+local M = tonumber(UI.GAP) or 8               -- the room's margin around a screen (#371)
+local SPLIT = 820                             -- the content's width from which the roster has a column beside it
+local SIDE_MIN, SIDE_MAX = 280, 340           -- that column
 
-local function TimeAgo(ts)
-    if not ts or ts == 0 then return "" end
-    local d = time() - ts
-    if d < 60 then return "just now"
-    elseif d < 3600 then return math.floor(d / 60) .. "m ago"
-    elseif d < 86400 then return math.floor(d / 3600) .. "h ago"
-    else return math.floor(d / 86400) .. "d ago"
-    end
-end
+local LIST_MIN, LIST_MAX = 200, 280   -- the core list's column, by the window's width
+local LIST_SHARE = 0.28
+local CORE_ROW_H = 52
+local GROUP_INDENT = 12   -- a group's row, under its elenco's (issue #352)
+local AVATAR = 24
+local ROLE_CARD_H = 66
+local HEAD_ABOVE = 20     -- room over a later section title for its rule (UI:CreateSectionTitle)
+local HEAD_H = SP.TITLE_H + SP.TITLE_GAP   -- a section title's line and the space under it
+local LABEL_GAP, LABEL_MIN = 12, 140       -- the Config form's label column
+
+-- The roster's columns, by priority: the member and the role stay.
+local MEMBER_COLS = {
+    { key = "name",   min = 150, weight = 3, priority = 9, required = true },
+    { key = "role",   min = 120, weight = 1, priority = 8, required = true },
+    { key = "place",  min = 76,  weight = 1, priority = 5 },
+    { key = "origin", min = 70,  weight = 1, priority = 4 },
+    { key = "pres",   min = 52,  weight = 0, priority = 6 },
+    { key = "acts",   min = 132, weight = 0, priority = 7 },
+}
 
 ----------------------------------------------------------------------
 -- Shared widget builders
 ----------------------------------------------------------------------
+-- A box: the shared field (#371), with its hint shown while it is empty.
 local function MakeInput(parent, w, numeric, placeholder)
-    local b = CreateFrame("EditBox", nil, parent, "BackdropTemplate")
-    b:SetSize(w, 22)
-    b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    b:SetBackdropColor(0.05, 0.05, 0.066, 1)
-    b:SetBackdropBorderColor(C.border.r, C.border.g, C.border.b, 0.4)
-    GuildOS:ApplyFont(b, 11)
-    b:SetTextColor(C.white.r, C.white.g, C.white.b)
-    b:SetTextInsets(6, 6, 0, 0)
-    b:SetAutoFocus(false)
-    if numeric then b:SetNumeric(true); b:SetMaxLetters(5) end
-    b:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    if placeholder then
-        local ph = b:CreateFontString(nil, "OVERLAY")
-        GuildOS:ApplyFont(ph, 10)
-        ph:SetPoint("LEFT", 6, 0)
-        ph:SetTextColor(0.4, 0.4, 0.4)
-        ph:SetText(placeholder)
-        b:SetScript("OnTextChanged", function(self)
-            if self:GetText() ~= "" then ph:Hide() else ph:Show() end
+    return UI:CreateInput(parent, w, SP.FIELD, { numeric = numeric and true or nil, max = numeric and 5 or nil,
+        placeholder = placeholder })
+end
+
+local function paperClass(class)
+    return GuildOS.UI:InkFor("paper", "class", class)   -- the paper's class inks (UI/Helpers.lua, #449)
+end
+
+-- The wood's colours, as the paper prints them: the ink, the soft ink, a state's deeper shade.
+local function onPaper(r, g, b)
+    return GuildOS.UI.PaperRGB(r, g, b)   -- the one mapping of the paper's inks (UI/Helpers.lua, #449)
+end
+
+-- A line of text: the soft ink unless a colour is given; on the parchment, the paper's own shade of it.
+-- Body text is 13 (#449); a meta line passes 11.
+local function MakeLabel(parent, text, size, r, g, b)
+    r, g, b = r or C.textSoft.r, g or C.textSoft.g, b or C.textSoft.b
+    if UI:OnPaper(parent) then r, g, b = onPaper(r, g, b) end
+    return UI:CreateText(parent, text, size or SP.BODY, r, g, b)
+end
+
+-- A section title (#371): the shared one at 15px, at the content's left edge. The first (y = 0) has no
+-- rule; a later one leaves HEAD_ABOVE over itself for it. Returns the y under it (y runs negative here).
+local function MakeSectionHeader(parent, text, y)
+    local first = y >= 0
+    if not first then y = y - HEAD_ABOVE end
+    local lbl = UI:CreateSectionTitle(parent, text, first)
+    GuildOS:ApplyFont(lbl, SP.TITLE, "sectionTitle")
+    lbl:SetPoint("TOPLEFT", 0, y)
+    return y - HEAD_H
+end
+
+-- A card as the standard draws it (#449): the shared card, its title 15px at 16 in, `isCard` for the
+-- test that nothing drawn on it leaves it.
+----------------------------------------------------------------------
+-- "Invite all"'s key (Modules/CoreInvite.lua): the key the Bulk actions chose for their Next (F8 until changed),
+-- bound to a button of ours while a core's invite night has a step to take and the bulk queue does not want the
+-- key, out of combat only (the game refuses a binding change in combat); dropped as combat starts and when the
+-- night is through. A key press is a hardware event into the button's click, as a mouse click is.
+----------------------------------------------------------------------
+local inviteBtn, inviteOwner, inviteKey
+local function inviteKeyWanted()
+    local CI, BA = GuildOS.CoreInvite, GuildOS.BulkActions
+    if not (CI and BA and BA.HotkeySetting) or GuildOS.Compat.InCombat() then return nil end
+    local key = BA:HotkeySetting()
+    if key == BA.HOTKEY_OFF or (BA.HotkeyWanted and BA:HotkeyWanted()) then return nil end
+    local active, core = CI:Active()
+    if not active then return nil end
+    local kind = CI:Next(core).kind
+    if kind == "invite" or kind == "convert" or kind == "arrange" then return key end
+    return nil
+end
+local function syncInviteKey()
+    local want = inviteKeyWanted()
+    if want == inviteKey or GuildOS.Compat.InCombat() then return end
+    if inviteKey and inviteOwner and GuildOS.Compat.ClearOverrides(inviteOwner) then inviteKey = nil end
+    if inviteKey or not want then return end
+    if not inviteBtn then
+        inviteBtn = CreateFrame("Button", "GuildOSCoreInviteNext", UIParent)
+        inviteBtn:Hide()
+        inviteBtn:SetScript("OnClick", function()
+            local CI = GuildOS.CoreInvite
+            local active, core = CI:Active()
+            if active and not GuildOS.Compat.InCombat() then CI:Click(core) end
+            syncInviteKey()
         end)
     end
-    return b
+    inviteOwner = inviteOwner or CreateFrame("Frame")
+    if GuildOS.Compat.SetOverrideClick(inviteOwner, want, "GuildOSCoreInviteNext") then inviteKey = want end
 end
-
-local function MakeCheck(parent, label)
-    local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
-    cb:SetSize(20, 20)
-    if label then
-        local lbl = cb:CreateFontString(nil, "OVERLAY")
-        GuildOS:ApplyFont(lbl, 10)
-        lbl:SetPoint("LEFT", cb, "RIGHT", 2, 0)
-        lbl:SetTextColor(C.silver.r, C.silver.g, C.silver.b)
-        lbl:SetText(label)
-        cb.label = lbl
+GuildOS.CoreInviteKey = function() return inviteKey end
+do
+    local combat = CreateFrame("Frame")
+    GuildOS.Compat.RegisterEvent(combat, "PLAYER_REGEN_DISABLED")
+    GuildOS.Compat.RegisterEvent(combat, "PLAYER_REGEN_ENABLED")
+    combat:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_REGEN_DISABLED" then
+            if inviteKey and inviteOwner and GuildOS.Compat.ClearOverrides(inviteOwner) then inviteKey = nil end
+        else
+            GuildOS:SafeCall(syncInviteKey)
+        end
+    end)
+    if GuildOS.CoreInvite then
+        GuildOS.CoreInvite.onChange = function()
+            syncInviteKey()
+            if GuildOS.coresPanelRefresh then GuildOS.coresPanelRefresh() end
+        end
     end
-    return cb
 end
 
-local function MakeLabel(parent, text, size, r, g, b)
-    local f = parent:CreateFontString(nil, "OVERLAY")
-    GuildOS:ApplyFont(f, size or 10)
-    f:SetTextColor(r or C.silver.r, g or C.silver.g, b or C.silver.b)
-    f:SetText(text)
-    return f
+local function newCard(parent, title, dark)
+    local c = UI:CreateCard(parent, title or "", { dark = dark and true or nil })
+    c.isCard = true
+    c.title:ClearAllPoints()
+    c.title:SetPoint("TOPLEFT", SP.PAD, -SP.PAD)
+    c.title:SetPoint("RIGHT", c, "RIGHT", -SP.PAD, 0)
+    GuildOS:ApplyFont(c.title, SP.TITLE, "sectionTitle")
+    if not title or title == "" then c.title:Hide() end
+    return c
 end
 
-local function MakeSectionHeader(parent, text, y)
-    local bg = parent:CreateTexture(nil, "BACKGROUND")
-    bg:SetTexture(WHITE)
-    bg:SetPoint("TOPLEFT", 0, y)
-    bg:SetSize(CFG_W - 10, 20)
-    bg:SetVertexColor(C.headerBg.r, C.headerBg.g, C.headerBg.b, 0.8)
+-- A core's origin, as the list and the header say it.
+-- The guests and reserves of a core, as one short text ("2 guests · 3 in reserve"), or nil when it has neither.
+local function guestsAndBench(CM, name, comp)
+    local parts, guests = {}, 0
+    for _ in pairs(CM.GetGuests and CM:GetGuests(name) or {}) do guests = guests + 1 end
+    if guests == 1 then parts[#parts + 1] = L["1 guest"]
+    elseif guests > 1 then parts[#parts + 1] = string.format(L["%d guests"], guests) end
+    if (comp.bench or 0) > 0 then parts[#parts + 1] = string.format(L["%d in reserve"], comp.bench) end
+    return #parts > 0 and table.concat(parts, " \194\183 ") or nil
+end
 
-    local lbl = parent:CreateFontString(nil, "OVERLAY")
-    GuildOS:ApplyFont(lbl, 11)
-    lbl:SetPoint("TOPLEFT", 8, y - 3)
-    lbl:SetTextColor(C.gold.r, C.gold.g, C.gold.b)
-    lbl:SetText(text)
+local function originOf(CM, name)
+    if CM:IsFromDiscord(name) then return L["from Discord"] end
+    return L["only in this game"]
+end
 
-    local line = parent:CreateTexture(nil, "ARTWORK")
-    line:SetTexture(WHITE)
-    line:SetHeight(1)
-    line:SetPoint("TOPLEFT", 0, y - 20)
-    line:SetPoint("TOPRIGHT", -10, y - 20)
-    line:SetVertexColor(C.accent.r, C.accent.g, C.accent.b, 0.4)
-
-    return y - 26
+-- The game's role icon for a core's role (#449): the group finder's atlas where the client lists it, the
+-- LFG frame's file otherwise, nothing where it has neither (a path it lacks draws a green square).
+local ROLE_LETTER = { tank = "T", healer = "H", mdps = "D", rdps = "D" }
+local ROLE_ATLAS = { T = "groupfinder-icon-role-large-tank", H = "groupfinder-icon-role-large-heal", D = "groupfinder-icon-role-large-dps" }
+local ROLE_FILE = "Interface\\LFGFrame\\UI-LFG-ICON-ROLES"
+local CELL = 67 / 256
+local ROLE_CELL = { T = { 0, CELL, CELL, 2 * CELL }, H = { CELL, 2 * CELL, 0, CELL }, D = { CELL, 2 * CELL, CELL, 2 * CELL } }
+local function setRoleIcon(tex, role)
+    local letter = ROLE_LETTER[role]
+    local get = C_Texture and C_Texture.GetAtlasInfo
+    if letter and get then
+        local ok, info = pcall(get, ROLE_ATLAS[letter])
+        if ok and info then tex:SetAtlas(ROLE_ATLAS[letter]); tex:Show(); return true end
+    end
+    if letter and GuildOS.Compat.TextureExists(ROLE_FILE) then
+        tex:SetTexture(ROLE_FILE)
+        tex:SetTexCoord(unpack(ROLE_CELL[letter]))
+        tex:Show()
+        return true
+    end
+    tex:Hide()
+    return false
 end
 
 ----------------------------------------------------------------------
 -- Main builder
 ----------------------------------------------------------------------
 function GuildOS:CreateCoresPanel(panel)
+    local listW = LIST_MAX
+
     ----------------------------------------------------------------
-    -- Status label (shown at the top)
+    -- Left column: the guild's cores
     ----------------------------------------------------------------
-    local statusLbl = MakeLabel(panel, "", 10, C.silver.r, C.silver.g, C.silver.b)
-    statusLbl:SetPoint("TOPLEFT", LIST_W + 14, -6)
-    local function SetStatus(msg, color)
-        statusLbl:SetText(msg or "")
-        if color then
-            statusLbl:SetTextColor(color.r, color.g, color.b)
-        else
-            statusLbl:SetTextColor(C.silver.r, C.silver.g, C.silver.b)
-        end
+    -- A dark card on the wood (the mockup's "Cores da guilda"), M under the entries.
+    local leftCol = newCard(panel, L["Guild cores"], true)
+    leftCol:SetPoint("TOPLEFT", 0, -M)
+    leftCol:SetPoint("BOTTOMLEFT", 0, M)
+    leftCol:SetWidth(listW)
+
+    local listScroll, listContent = UI:CreateScrollFrame(leftCol, "GuildOSCoreListScroll")
+    listScroll:SetPoint("TOPLEFT", SP.PAD, -SP.TOP)
+    listScroll:SetPoint("BOTTOMRIGHT", -SP.PAD + 6, 110)   -- its bar inside the card (#371)
+    UI:BindScrollChildWidth(listScroll, listContent)
+
+    -- At the foot: how cores are born. A guild linked to the site creates them on Discord (#339): a
+    -- sentence says so, and when the site last sent; after 30 days with no package from it, a button
+    -- creates in game again. An unlinked guild names one and creates it here.
+    local linkNote = MakeLabel(leftCol, L["This guild is linked to the site. New cores are born on Discord, with /core criar."], SP.META)
+    linkNote:SetJustifyH("LEFT")
+    if linkNote.SetWordWrap then linkNote:SetWordWrap(true) end
+    local seenNote = MakeLabel(leftCol, "", SP.META, C.label.r, C.label.g, C.label.b)
+    local newInput = MakeInput(leftCol, listW - 72 - 2 * SP.PAD, false, L["Core name"])
+    newInput:SetPoint("BOTTOMLEFT", SP.PAD, SP.PAD)
+    local createBtn = UI:CreateButton(leftCol, L["Create"], 64, SP.FIELD)
+    createBtn:SetPoint("LEFT", newInput, "RIGHT", 8, 0)
+    local againBtn = UI:CreateButton(leftCol, L["Create cores in game again"], listW - 2 * SP.PAD, SP.FIELD)
+    againBtn:SetPoint("BOTTOMLEFT", SP.PAD, SP.PAD)
+    local function showIf(w, on)
+        if on then w:Show() else w:Hide() end
+    end
+    local function ShowCreate()
+        local CM = GuildOS.CoreManager
+        local linked = CM and CM:IsLinked()
+        local again = linked and CM:IsLinkQuiet() and GuildOS:IsOfficer()
+        showIf(newInput, not linked)
+        showIf(createBtn, not linked)
+        showIf(linkNote, linked)
+        showIf(seenNote, linked)
+        showIf(againBtn, again)
+        local seen = linked and CM:LinkSeenAt()
+        seenNote:SetText(seen and string.format(L["Received from the site %s"], GuildOS:TimeAgo(seen)) or "")
+        -- From the foot up: the button row, what the site sent, how cores are born.
+        local base = (not linked or again) and (SP.PAD + SP.FIELD + SP.CELL) or SP.PAD
+        seenNote:ClearAllPoints()
+        seenNote:SetPoint("BOTTOMLEFT", SP.PAD, base)
+        seenNote:SetPoint("RIGHT", leftCol, "RIGHT", -SP.PAD, 0)
+        linkNote:ClearAllPoints()
+        linkNote:SetPoint("BOTTOMLEFT", seenNote, "TOPLEFT", 0, 4)
+        linkNote:SetPoint("RIGHT", leftCol, "RIGHT", -SP.PAD, 0)
+        listScroll:SetPoint("BOTTOMRIGHT", -SP.PAD + 6, linked and (base + 14 + 4 + 30 + SP.CELL) or (base + SP.CELL))
     end
 
     ----------------------------------------------------------------
-    -- Left column: core list
+    -- Right: the core picked, a header card and its tab's cards under it
     ----------------------------------------------------------------
-    local leftCol = CreateFrame("Frame", nil, panel, "BackdropTemplate")
-    leftCol:SetPoint("TOPLEFT", 0, 0)
-    leftCol:SetPoint("BOTTOMLEFT", 0, 0)
-    leftCol:SetWidth(LIST_W)
-    leftCol:SetBackdrop({ bgFile = WHITE })
-    leftCol:SetBackdropColor(C.bg0.r, C.bg0.g, C.bg0.b, 0.45)
+    local head = newCard(panel, "")
+    head:SetPoint("TOPLEFT", leftCol, "TOPRIGHT", SP.GAP, 0)
+    head:SetPoint("TOPRIGHT", -M, -M)
+    head:SetHeight(110)
+    -- What a drawing puts on the header: it goes with each new drawing (ClearSettings).
+    local header = CreateFrame("Frame", nil, head)
+    header:SetPoint("TOPLEFT", 0, 0)
+    header:SetPoint("BOTTOMRIGHT", 0, 0)
 
-    local listTitle = MakeLabel(leftCol, L["Cores"], 12, C.gold.r, C.gold.g, C.gold.b)
-    listTitle:SetPoint("TOPLEFT", 8, -8)
+    local statusLbl = MakeLabel(head, "", SP.META)
+    statusLbl:SetJustifyH("RIGHT")
+    local function SetStatus(msg, color)
+        statusLbl:SetText(msg or "")
+        local col = color or C.textSoft
+        local r, g, b = onPaper(col.r, col.g, col.b)
+        statusLbl:SetTextColor(r, g, b)
+    end
 
-    local listDiv = leftCol:CreateTexture(nil, "ARTWORK")
-    listDiv:SetTexture(WHITE)
-    listDiv:SetWidth(1)
-    listDiv:SetPoint("TOPRIGHT", 0, 0)
-    listDiv:SetPoint("BOTTOMRIGHT", 0, 0)
-    listDiv:SetVertexColor(C.separator.r, C.separator.g, C.separator.b, C.separator.a)
-
-    -- Scrollable list of core rows
-    local listScroll = CreateFrame("ScrollFrame", "GuildOSCoreListScroll", leftCol, "UIPanelScrollFrameTemplate")
-    listScroll:SetPoint("TOPLEFT", 0, -28)
-    listScroll:SetPoint("BOTTOMRIGHT", -12, 60)
-    UI:SkinScrollBar(listScroll, "GuildOSCoreListScroll")
-
-    local listContent = CreateFrame("Frame", nil, listScroll)
-    listContent:SetSize(LIST_W - 14, 1)
-    listScroll:SetScrollChild(listContent)
-    UI:BindScrollChildWidth(listScroll, listContent)
-
-    -- "New core" input + button at the bottom of the list column
-    local newInput = MakeInput(leftCol, LIST_W - 80, false, L["Core name"])
-    newInput:SetPoint("BOTTOMLEFT", 4, 6)
-    local createBtn = UI:CreateButton(leftCol, L["Create"], 60, 22)
-    createBtn:SetPoint("LEFT", newInput, "RIGHT", 4, 0)
-
-    ----------------------------------------------------------------
-    -- Right column: settings for the selected core
-    ----------------------------------------------------------------
-    local rightScroll = CreateFrame("ScrollFrame", "GuildOSCoreSettingsScroll", panel, "UIPanelScrollFrameTemplate")
-    rightScroll:SetPoint("TOPLEFT", LIST_W + 6, -26)
-    rightScroll:SetPoint("BOTTOMRIGHT", -6, 10)
-    UI:SkinScrollBar(rightScroll, "GuildOSCoreSettingsScroll")
-
-    local rightContent = CreateFrame("Frame", nil, rightScroll)
-    -- CFG_W was derived from the old fixed panel width; the settings
-    -- column now follows whatever the window actually is.
-    rightContent:SetSize(CFG_W - 20, 1)
-    rightScroll:SetScrollChild(rightContent)
+    local rightScroll, rightContent = UI:CreateScrollFrame(panel, "GuildOSCoreSettingsScroll")
+    rightScroll:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -SP.GAP)
+    -- The scroll child stops UI.SCROLL_GUTTER short of the frame: the frame reaches that far past the
+    -- header's right edge, so the cards end where it does (#371).
+    rightScroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -(M - (tonumber(UI.SCROLL_GUTTER) or 12)), M)
     UI:BindScrollChildWidth(rightScroll, rightContent)
 
-    -- Placeholder shown when no core is selected
-    local noCoreLbl = MakeLabel(rightContent, L["Select or create a core on the left."],
-        12, C.textDim.r, C.textDim.g, C.textDim.b)
-    noCoreLbl:SetPoint("TOPLEFT", 12, -20)
+    -- Shown when no core is selected
+    local noCoreLbl = MakeLabel(head, L["Select or create a core on the left."], SP.BODY, C.label.r, C.label.g, C.label.b)
+    -- No core chosen: the line centred in its card, a block rather than a line in the corner (#449).
+    noCoreLbl:SetPoint("LEFT", SP.PAD, 0)
+    noCoreLbl:SetPoint("RIGHT", -SP.PAD, 0)
+    noCoreLbl:SetJustifyH("CENTER")
 
     ----------------------------------------------------------------
     -- State
     ----------------------------------------------------------------
     local selectedCore   = nil
-    local activeRightTab = "roster"   -- "roster" | "signups" | "config"
+    local activeRightTab = "roster"   -- "roster" | "signups" | "rule" | "config"
     local coreRows       = {}
-    local cfgWidgets     = {}   -- holds all setting widgets; rebuilt per selection
+    local cfgWidgets     = {}   -- every widget a drawing made; rebuilt per selection
 
     -- Add-member form state (persists across BuildSettings rebuilds)
     local addGMName     = nil   -- selected guild member name
     local addGMKey      = nil   -- and their key, with their own realm (connected realms on retail)
     local addGMClass    = nil   -- classFile e.g. "HUNTER"
     local addGMRole     = nil   -- nil = auto-inferred from class
-    local gmDropdown    = nil   -- floating dropdown frame, created once on first open
     local lastCoreBuilt = nil   -- detect core switch so we reset the selection
 
     -- The class's role, or on retail the role of the member's scanned spec (issue #184).
@@ -191,90 +301,160 @@ function GuildOS:CreateCoresPanel(panel)
         return GuildOS.CoreManager and GuildOS.CoreManager:DefaultRole(class, key) or "rdps"
     end
 
-    ----------------------------------------------------------------
-    -- Helpers
-    ----------------------------------------------------------------
     local function GetActiveName()
         return GuildOS.CoreManager and GuildOS.CoreManager:GetActiveName() or ""
     end
 
-    local function RowLabel(name)
-        local active = GetActiveName()
-        if active ~= "" and name == active then
-            return "|cffFFD700" .. name .. "|r |cff888888(" .. L["active"] .. ")|r"
+    -- The four roles, as the dropdowns offer them.
+    local function roleOptions()
+        local CM, opts = GuildOS.CoreManager, {}
+        for _, role in ipairs({ "tank", "healer", "mdps", "rdps" }) do
+            -- The role's colour as the parchment prints it: every one of these sits on a parchment card.
+            local rc = CM.ROLE_COLORS[role]
+            local color
+            if rc then
+                local r, g, b = onPaper(rc.r, rc.g, rc.b)
+                color = { r = r, g = g, b = b }
+            end
+            opts[#opts + 1] = { value = role, text = CM.ROLE_LABELS[role] or role, color = color }
         end
-        return name
+        return opts
     end
 
-    ----------------------------------------------------------------
-    -- Settings panel builder (right side)
-    ----------------------------------------------------------------
+    -- The cards a drawing lays (cardAt), kept and handed out again by their order on every build (#449 review:
+    -- each build made new ones, and the client never frees a frame).
+    local cardPool, cardsUsed = {}, 0
     local function ClearSettings()
+        cardsUsed = 0
         for _, w in ipairs(cfgWidgets) do
             if w.Hide then w:Hide() end
         end
         cfgWidgets = {}
-        -- MakeSectionHeader creates raw textures/fontstrings directly on rightContent;
-        -- they're not in cfgWidgets, so hide them here to prevent stacking across rebuilds.
-        for _, region in pairs({ rightContent:GetRegions() }) do
-            region:Hide()
-        end
+        -- What a drawing put straight on the header: hide it too.
+        for _, region in pairs({ header:GetRegions() }) do region:Hide() end
         noCoreLbl:Hide()
-        if gmDropdown then gmDropdown:Hide() end
     end
 
-    local function BuildSettings(coreName)
-        ClearSettings()
-        -- Reset add-member selection when switching to a different core
-        if coreName ~= lastCoreBuilt then
-            addGMName = nil; addGMClass = nil; addGMRole = nil; addGMKey = nil
+    -- The guild's Cores page on guildos.me (#550): with the site's key for this guild when the site has sent it (the
+    -- Winter Veil event carries it), encoded as the site encodes it; else the site's front page.
+    local function CoreSiteLink()
+        local e = GuildOS.WinterVeil and GuildOS.WinterVeil.Event and GuildOS.WinterVeil:Event()
+        local key = type(e) == "table" and e.guildKey
+        if type(key) ~= "string" or key == "" then return "https://guildos.me/dashboard?utm_source=addon" end
+        return string.format("https://guildos.me/guild/%s/cores?utm_source=addon",
+            (key:gsub("[^%w%-_%.~]", function(c) return string.format("%%%02X", c:byte()) end)))
+    end
+    local BuildSettings, RebuildList
+
+    -- The width the cards under the header have: the scroll child's, as its anchors make it.
+    -- The scroll frame's width as its anchors make it, less the gutter, kept on the child too: the child
+    -- is sized when the frame's size changes, which a window built and filled at once has not seen yet.
+    local function contentWidth()
+        local w = (tonumber(UI:LaidWidth(rightScroll)) or 0) - (tonumber(UI.SCROLL_GUTTER) or 12)
+        if w > 2 then
+            rightContent:SetWidth(w)
+        else
+            w = tonumber(UI:LaidWidth(rightContent)) or 0
         end
-        lastCoreBuilt = coreName
-        if not coreName or coreName == "" then
-            noCoreLbl:Show()
-            return
+        return math.max(200, w)
+    end
+
+    -- A card on the scroll, at x, y (y down from the top), `w` wide; its body is where its content goes,
+    -- CARD_PAD in, under its title. Returns the card and the body.
+    local function cardAt(title, x, y, w, track)
+        cardsUsed = cardsUsed + 1
+        local card = cardPool[cardsUsed]
+        if not card then
+            card = newCard(rightContent, "")
+            card.body = CreateFrame("Frame", nil, card)
+            -- The card's height from its body's (h, positive), never under `min`.
+            function card:Fit(h, min)
+                local top = self.titled and SP.TOP or SP.PAD
+                self:SetHeight(math.max(min or 0, top + h + SP.PAD))
+                self.body:SetHeight(math.max(1, h))
+                return self:GetHeight()
+            end
+            -- What the card is made of; anything else on it was drawn by a build (#449: a tab's texts and icons
+            -- drawn straight on a pooled card came back under the next tab's when the card was handed out again).
+            card.base = {}
+            for _, r in ipairs({ card:GetRegions() }) do card.base[r] = true end
+            for _, c in ipairs({ card:GetChildren() }) do card.base[c] = true end
+            cardPool[cardsUsed] = card
+        else
+            for _, r in ipairs({ card:GetRegions() }) do if not card.base[r] then r:Hide() end end
+            for _, c in ipairs({ card:GetChildren() }) do if not card.base[c] then c:Hide() end end
+            for _, r in ipairs({ card.body:GetRegions() }) do r:Hide() end
+            for _, c in ipairs({ card.body:GetChildren() }) do c:Hide() end
         end
+        track(card)
+        card.titled = (title and title ~= "") and true or false
+        GuildOS:SetTitleText(card.title, title or "")
+        card.title:SetShown(card.titled)
+        card:ClearAllPoints()
+        card:SetPoint("TOPLEFT", rightContent, "TOPLEFT", x, -y)
+        card:SetWidth(w)
+        card:Show()
+        local body = card.body
+        -- What the last build drew on the body is hidden (tracked); this build draws on it afresh.
+        local top = card.titled and SP.TOP or SP.PAD
+        body:ClearAllPoints()
+        body:SetPoint("TOPLEFT", SP.PAD, -top)
+        body:SetPoint("TOPRIGHT", -SP.PAD, -top)
+        body:SetHeight(1)
+        body:Show()
+        return card, body
+    end
+
+    ----------------------------------------------------------------
+    -- The header: name, origin, state, format and schedule, the sub-tabs
+    ----------------------------------------------------------------
+    local function BuildHeader(coreName, track)
         local CM = GuildOS.CoreManager
-        if not CM then noCoreLbl:Show(); return end
-
-        local function track(w) cfgWidgets[#cfgWidgets + 1] = w; return w end
-
-        -- Core name header
-        local coreTitle = track(MakeLabel(rightContent,
-            "|cffFFD700" .. coreName .. "|r", 14))
-        coreTitle:SetPoint("TOPLEFT", 4, -4)
-
-        -- "Set as active" button
-        local setActiveBtn = track(UI:CreateButton(rightContent, L["Set Active"], 90, 20))
-        setActiveBtn:SetPoint("LEFT", coreTitle, "RIGHT", 12, 0)
-        setActiveBtn:SetScript("OnClick", function()
-            if GuildOS.RaidTracker then
+        local fromDiscord = CM:IsFromDiscord(coreName)
+        local title = UI:CreateTitle(header, coreName, 18)
+        title:SetPoint("TOPLEFT", SP.PAD, -(SP.PAD + 2))
+        local x = title
+        local origin = track(UI:CreateBadge(header, originOf(CM, coreName), fromDiscord and C.info or C.label))
+        origin:SetPoint("LEFT", x, "RIGHT", 10, 0)
+        x = origin
+        -- A group says its elenco, and where its points go (issue #352).
+        local parent = CM:ParentOf(coreName)
+        if parent then
+            local text = CM:UsesParentPool(coreName) and string.format(L["group of %s \194\183 points in its pool"], parent)
+                or string.format(L["group of %s"], parent)
+            local grp = track(UI:CreateBadge(header, text))
+            grp:SetPoint("LEFT", x, "RIGHT", 6, 0)
+            x = grp
+        end
+        if coreName == GetActiveName() then
+            local active = track(UI:CreateBadge(header, L["active in the raid"], C.ok))
+            active:SetPoint("LEFT", x, "RIGHT", 6, 0)
+        elseif GuildOS.RaidTracker then
+            local setActiveBtn = track(UI:CreateButton(header, L["Set Active"], 96, SP.HIT))
+            setActiveBtn:SetPoint("LEFT", x, "RIGHT", 10, 0)
+            setActiveBtn:SetScript("OnClick", function()
                 GuildOS.RaidTracker:PickCore(coreName)
                 SetStatus(string.format(L["Active core set to: %s"], coreName), C.online)
-                -- Refresh row labels
-                for _, row in pairs(coreRows) do
-                    if row.label then row.label:SetText(RowLabel(row.coreName)) end
-                end
-            end
-        end)
-
-        -- Rename + Delete buttons. A core from the Discord keeps the Discord's name: renamed here it
-        -- would stop being the Discord's and the next import would make it again, so only Delete is
-        -- offered, which that import also undoes while the Discord still has the core (#135).
-        local fromDiscord = CM:IsFromDiscord(coreName)
-        local renameBtn = not fromDiscord and track(UI:CreateButton(rightContent, L["Rename"], 70, 20))
-        if renameBtn then renameBtn:SetPoint("LEFT", setActiveBtn, "RIGHT", 8, 0) end
-
-        local deleteBtn = track(UI:CreateButton(rightContent, L["Delete"], 70, 20))
-        deleteBtn:SetPoint("LEFT", renameBtn or setActiveBtn, "RIGHT", renameBtn and 6 or 8, 0)
-        deleteBtn:SetBaseColor(C.red.r * 0.25, C.red.g * 0.25, C.red.b * 0.25, 0.9)
-
-        if fromDiscord then
-            local managed = track(MakeLabel(rightContent, L["Managed on Discord."], 10, C.textDim.r, C.textDim.g, C.textDim.b))
-            managed:SetPoint("LEFT", deleteBtn, "RIGHT", 10, 0)
-        else
-            local renameInput = track(MakeInput(rightContent, 130, false, L["New name"]))
-            renameInput:SetPoint("LEFT", deleteBtn, "RIGHT", 10, 0)
+                RebuildList()
+                BuildSettings(coreName)
+            end)
+        end
+        -- A core of the Discord keeps the Discord's name and is closed there (#135, #293): no rename,
+        -- no delete. One only this game has can be renamed and deleted.
+        if not fromDiscord and GuildOS:IsOfficer() then
+            local deleteBtn = track(UI:CreateButton(header, L["Delete"], 72, SP.HIT))
+            deleteBtn:SetPoint("TOPRIGHT", -SP.PAD, -SP.PAD)
+            UI:SetButtonVariant(deleteBtn, "danger")
+            deleteBtn:SetScript("OnClick", function()
+                local ok, err = CM:Delete(coreName)
+                if not ok then SetStatus(err or L["Core not found."], C.red); return end
+                selectedCore = nil
+                SetStatus(string.format(L["Core \"%s\" deleted."], coreName), C.red)
+            end)
+            local renameBtn = track(UI:CreateButton(header, L["Rename"], 72, SP.HIT))
+            renameBtn:SetPoint("RIGHT", deleteBtn, "LEFT", -6, 0)
+            local renameInput = track(UI:CreateInput(header, 130, SP.HIT, { placeholder = L["New name"] }))
+            renameInput:SetPoint("RIGHT", renameBtn, "LEFT", -6, 0)
             renameBtn:SetScript("OnClick", function()
                 local newName = strtrim(renameInput:GetText() or "")
                 if newName == "" then
@@ -286,421 +466,665 @@ function GuildOS:CreateCoresPanel(panel)
                     SetStatus(err, C.red)
                 else
                     SetStatus(string.format(L["Renamed to: %s"], newName), C.online)
-                    renameInput:SetText("")
                 end
             end)
         end
-        deleteBtn:SetScript("OnClick", function()
-            CM:Delete(coreName)
-            selectedCore = nil
-            SetStatus(string.format(L["Core \"%s\" deleted."], coreName), C.red)
-        end)
+        -- The meta line: the format, when it raids (the site's schedule), how full it is.
+        local comp = CM:GetComposition(coreName)
+        local size = CM:GetRaidSize(coreName)
+        local parts = { string.format(L["%d-man"], size) }
+        local core = GuildOS.db.cores[coreName]
+        if type(core.schedule) == "string" and core.schedule ~= "" then parts[#parts + 1] = core.schedule end
+        parts[#parts + 1] = string.format(L["%d of %d members"], comp.total, size)
+        local extra = guestsAndBench(CM, coreName, comp)
+        if extra then parts[#parts + 1] = extra end
+        local meta = MakeLabel(header, table.concat(parts, "  \194\183  "), SP.BODY)
+        meta:SetPoint("TOPLEFT", SP.PAD, -(SP.PAD + 24 + 6))
+        return SP.PAD + 24 + 6 + 18 + SP.FIELD_GAP
+    end
 
-        -- Right-column sub-tab bar: Roster | Sign-ups | Config (officers only)
+    local function BuildTabs(coreName, y, track)
+        local CM = GuildOS.CoreManager
         local isOfficer = GuildOS:IsOfficer()
-        -- Force off config tab for non-officers
         if activeRightTab == "config" and not isOfficer then activeRightTab = "roster" end
-
-        local RTABS    = { "roster", "signups" }
-        if isOfficer then RTABS[#RTABS + 1] = "config" end
-        local RTAB_LBL = { config = L["Config"], roster = L["Roster"], signups = L["Sign-ups"] }
-        local rtabX = 4
-        for _, tk in ipairs(RTABS) do
-            local tb = track(UI:CreateButton(rightContent, RTAB_LBL[tk], 92, 22))
-            tb:SetPoint("TOPLEFT", rtabX, -30)
-            if tk == activeRightTab then
-                tb:SetBaseColor(C.accent.r * 0.35, C.accent.g * 0.35, C.accent.b * 0.35, 0.9)
-            end
-            local captureTab = tk
+        local nSignups = 0
+        for _ in pairs(CM:GetSignups(coreName) or {}) do nSignups = nSignups + 1 end
+        local TABS = {
+            { key = "roster",  label = L["Roster"] },
+            { key = "signups", label = nSignups > 0 and string.format(L["Requests (%d)"], nSignups) or L["Requests"] },
+            { key = "rule",    label = L["Rule"] },
+        }
+        if isOfficer then TABS[#TABS + 1] = { key = "config", label = L["Config"] } end
+        local prev
+        for _, t in ipairs(TABS) do
+            local tb = track(UI:SetButtonVariant(UI:CreateButton(header, t.label, 40, SP.HIT), "chip"))
+            tb:SetWidth(math.ceil(tb.label:GetStringWidth() or 30) + 24)
+            if prev then tb:SetPoint("LEFT", prev, "RIGHT", 6, 0) else tb:SetPoint("TOPLEFT", SP.PAD, -y) end
+            UI:SetSelected(tb, t.key == activeRightTab)
+            tb.key = t.key
             tb:SetScript("OnClick", function()
-                activeRightTab = captureTab
+                activeRightTab = t.key
                 BuildSettings(coreName)
             end)
-            rtabX = rtabX + tb:GetWidth() + 6  -- a button its label grew pushes the next one (issue #28)
+            prev = tb
         end
+        statusLbl:ClearAllPoints()
+        statusLbl:SetPoint("TOPRIGHT", head, "TOPRIGHT", -SP.PAD, -(y + 6))
+        return y + SP.HIT + SP.PAD
+    end
 
-        local y = -56
-
-        if activeRightTab == "config" then
-        ------------------------------------------------------------
-        -- Section: General
-        ------------------------------------------------------------
-        y = MakeSectionHeader(rightContent, L["General"], y)
-        y = y - 6
-
-        local curSize = CM:GetRaidSize(coreName)
-        local szLbl = track(MakeLabel(rightContent, L["Raid format:"], 10))
-        szLbl:SetPoint("TOPLEFT", 4, y)
-        -- The Discord's size comes back at every import, so a core from the Discord only shows it (#135).
-        local szBtn
-        if fromDiscord then
-            szBtn = track(MakeLabel(rightContent, string.format(L["%d-man"], curSize), 10))
-            szBtn:SetPoint("LEFT", szLbl, "RIGHT", 6, 0)
-        else
-            szBtn = track(UI:CreateButton(rightContent, string.format(L["%d-man"], curSize), 80, 20))
-            szBtn:SetPoint("LEFT", szLbl, "RIGHT", 6, 1)
-            szBtn:SetScript("OnClick", function(self)
-                -- This game's formats, round the list: 10 and 25 on TBC, 10, 20 and 40 on Forever (issue #89).
-                curSize = CM:NextRaidSize(curSize)
-                self.label:SetText(string.format(L["%d-man"], curSize))
-                CM:SetRaidSize(coreName, curSize)
-            end)
+    ----------------------------------------------------------------
+    -- The core's roster: a card a role, the members, and beside them the guests and who to invite
+    ----------------------------------------------------------------
+    -- One card a role: its icon and name, who it has of what the format asks, and that as a thin bar in
+    -- the paper's ok ink, or its warn ink while the role is short. Returns the y under the cards.
+    local function RoleCards(coreName, W, track)
+        local CM = GuildOS.CoreManager
+        local roles = CM:GetComposition(coreName).roleCounts
+        local T = CM:RaidTargets(coreName)
+        local METERS = {
+            { key = "tank", label = L["Tanks"] }, { key = "healer", label = L["Healers"] },
+            { key = "mdps", label = L["Melee"] }, { key = "rdps", label = L["Ranged"] },
+        }
+        local cols = W >= 4 * 150 + 3 * SP.GAP and 4 or 2
+        local rw = math.floor((W - (cols - 1) * SP.GAP) / cols)
+        for i, m in ipairs(METERS) do
+            local have, want = roles[m.key] or 0, T[m.key] or 0
+            local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
+            local card = cardAt("", col * (rw + SP.GAP), row * (ROLE_CARD_H + SP.GAP), rw, track)
+            card:SetHeight(ROLE_CARD_H)
+            card.role = m.key
+            local icon = card:CreateTexture(nil, "ARTWORK")
+            icon:SetSize(16, 16)
+            icon:SetPoint("TOPLEFT", SP.PAD, -(SP.PAD + 1))
+            local drawn = setRoleIcon(icon, m.key)
+            local lbl = MakeLabel(card, m.label, SP.BODY)
+            lbl:SetPoint("TOPLEFT", SP.PAD + (drawn and 22 or 0), -SP.PAD)
+            local count = UI:CreateText(card, string.format("%d / %d", have, want), SP.KPI)
+            GuildOS:ApplyFont(count, SP.KPI, "metricValue")
+            count:SetTextColor(C.paperTitle.r, C.paperTitle.g, C.paperTitle.b)
+            count:SetPoint("TOPRIGHT", -SP.PAD, -(SP.PAD - 4))
+            local track0 = card:CreateTexture(nil, "ARTWORK")
+            track0:SetTexture(WHITE)
+            track0:SetVertexColor(C.paperLine.r, C.paperLine.g, C.paperLine.b, 1)
+            track0:SetHeight(4)
+            track0:SetPoint("BOTTOMLEFT", SP.PAD, SP.PAD)
+            track0:SetPoint("BOTTOMRIGHT", -SP.PAD, SP.PAD)
+            local bar = card:CreateTexture(nil, "OVERLAY")
+            bar:SetTexture(WHITE)
+            local r, g, b = UI:InkFor("paper", "status", have >= want and "ok" or "warn")
+            bar:SetVertexColor(r, g, b, 1)
+            bar:SetHeight(4)
+            bar:SetPoint("BOTTOMLEFT", SP.PAD, SP.PAD)
+            bar:SetWidth(math.max(1, (rw - 2 * SP.PAD) * (want > 0 and math.min(1, have / want) or 1)))
         end
-        local szHint = track(MakeLabel(rightContent,
-            fromDiscord and L["Managed on Discord."] or L["Sets composition targets for roster analysis."],
-            9, C.textDim.r, C.textDim.g, C.textDim.b))
-        szHint:SetPoint("LEFT", szBtn, "RIGHT", 10, 0)
-        y = y - 30
+        local rows = math.ceil(#METERS / cols)
+        return rows * ROLE_CARD_H + (rows - 1) * SP.GAP + SP.GAP
+    end
 
-        -- The Discord core this one is (#138). A game core named apart from it ("Core 10 Alpha" for
-        -- "10 Alpha") is linked by hand, and the import fills it from then on.
-        local catalog = CM:DiscordCatalog()
-        if #catalog > 0 then
-            local dLbl = track(MakeLabel(rightContent, L["Discord core:"], 10))
-            dLbl:SetPoint("TOPLEFT", 4, y)
-            local linked = GuildOS.db.cores[coreName].discordTag
-            if linked then
-                local shown = linked
-                for _, c in ipairs(catalog) do
-                    if c.tag == linked then shown = c.name end
+    -- The members' table, in its card. Returns its height (the card is sized by the caller).
+    local function RosterTable(coreName, body, W, track)
+        local CM = GuildOS.CoreManager
+        local fromDiscord = CM:IsFromDiscord(coreName)
+        local isRL = CM:IsRaidLeader()
+        local members = CM:GetMembers(coreName)
+        local y = 0
+        -- The members: titulars first, then the reserves (issue #212).
+        local sortedMbrs = {}
+        for k, m in pairs(members) do sortedMbrs[#sortedMbrs + 1] = { key = k, m = m } end
+        table.sort(sortedMbrs, function(a, b)
+            local ab, bb = a.m.status == "bench", b.m.status == "bench"
+            if ab ~= bb then return bb end
+            if (a.m.role or "") ~= (b.m.role or "") then return (a.m.role or "") < (b.m.role or "") end
+            return (a.m.name or "") < (b.m.name or "")
+        end)
+        local spec = {}
+        for _, col in ipairs(MEMBER_COLS) do
+            if not (col.key == "acts" and (fromDiscord or not isRL)) then spec[#spec + 1] = col end
+        end
+        local layout = UI:ResolveColumns(spec, W, SP.CELL)
+        panel.memberLayout = layout
+        local function at(key) return layout.byKey[key] end
+        local TITLES = { name = L["Member"], role = L["Role"], place = L["Place"], origin = L["Origin"], pres = L["Pres."], acts = "" }
+        -- The table's header row: the shared one, no fill and a 1px rule under it (#371).
+        local thead = track(UI:CreateTableHeader(body, 24))
+        thead:SetPoint("TOPLEFT", 0, y)
+        thead:SetPoint("TOPRIGHT", 0, y)
+        for _, col in ipairs(spec) do
+            local c = at(col.key)
+            if c.shown and TITLES[col.key] ~= "" then
+                local h = UI:CreateHeaderText(thead, TITLES[col.key], UI.SP.META)
+                if col.key == "pres" then
+                    h:SetPoint("RIGHT", thead, "LEFT", c.x + c.w, 0)
+                else
+                    h:SetPoint("LEFT", c.x + (col.key == "name" and (AVATAR + 8) or 0), 0)
                 end
-                local cur = track(MakeLabel(rightContent, shown, 10))
-                cur:SetPoint("LEFT", dLbl, "RIGHT", 6, 0)
+            end
+        end
+        y = y - 24
+
+        local function cell(key, text, size, r, g, b, right)
+            local c = at(key)
+            if not (c and c.shown) then return nil end
+            local fs = MakeLabel(body, text, size or SP.BODY, r, g, b)
+            fs:SetPoint("TOPLEFT", c.x, y - (SP.ROW_AV - 16) / 2)
+            fs:SetWidth(math.max(1, c.w))
+            fs:SetJustifyH(right and "RIGHT" or "LEFT")
+            if fs.SetWordWrap then fs:SetWordWrap(false) end
+            return fs
+        end
+        local function rule()
+            local bg = body:CreateTexture(nil, "BACKGROUND")
+            bg:SetTexture(WHITE)
+            bg:SetPoint("TOPLEFT", 0, y - SP.ROW_AV)
+            bg:SetPoint("TOPRIGHT", 0, y - SP.ROW_AV)
+            bg:SetHeight(1)
+            bg:SetVertexColor(C.paperLine.r, C.paperLine.g, C.paperLine.b, 1)
+        end
+
+        if #sortedMbrs == 0 then
+            local emL = MakeLabel(body, L["No members yet."], SP.BODY, C.label.r, C.label.g, C.label.b)
+            emL:SetPoint("TOPLEFT", 0, y - SP.FIELD_GAP)
+            y = y - SP.FIELD_GAP - 18
+        end
+        for _, entry in ipairs(sortedMbrs) do
+            local m, mk = entry.m, entry.key
+            rule()
+            local nc = at("name")
+            local av = track(UI:CreateAvatar(body, AVATAR, false))
+            av:SetPoint("TOPLEFT", nc.x, y - (SP.ROW_AV - AVATAR) / 2)
+            av:SetMember(m.name or mk, m.class, m.status == "bench")
+            local cr, cg, cb = paperClass(m.class or "WARRIOR")
+            local nameFS = MakeLabel(body, m.name or mk, SP.BODY, cr, cg, cb)
+            nameFS:SetTextColor(cr, cg, cb)
+            GuildOS:ApplyFont(nameFS, SP.BODY, "memberName")
+            nameFS:SetPoint("TOPLEFT", nc.x + AVATAR + 8, y - (SP.ROW_AV - 16) / 2)
+            nameFS:SetWidth(math.max(1, nc.w - AVATAR - 8))
+            nameFS:SetJustifyH("LEFT")
+            if nameFS.SetWordWrap then nameFS:SetWordWrap(false) end
+            if m.status == "bench" then nameFS:SetAlpha(0.7) end
+            -- The role: a dropdown for whoever may change it (a Discord core's people too, #135).
+            local rc = at("role")
+            if isRL and rc.shown then
+                local dd = track(UI:CreateDropdown(body, math.min(150, rc.w), SP.HIT))
+                dd:SetPoint("TOPLEFT", rc.x, y - (SP.ROW_AV - SP.HIT) / 2)
+                dd:SetOptions(roleOptions())
+                dd:SetValue(m.role or "rdps")
+                dd.memberKey = mk
+                dd.onSelect = function(_, role)
+                    CM:SetMemberRole(mk, role, coreName)
+                    BuildSettings(coreName)
+                end
             else
-                local pick = 1
-                local pickBtn = track(UI:CreateButton(rightContent, catalog[1].name, 140, 20))
-                pickBtn:SetPoint("LEFT", dLbl, "RIGHT", 6, 1)
-                pickBtn:SetScript("OnClick", function(self)
-                    pick = pick % #catalog + 1
-                    self.label:SetText(catalog[pick].name)
+                local col = CM.ROLE_COLORS[m.role or "rdps"] or C.text
+                cell("role", CM.ROLE_LABELS[m.role or "rdps"] or "?", SP.BODY, col.r, col.g, col.b)
+            end
+            -- The place: a badge, the reserve's in the warn ink.
+            local pc = at("place")
+            if pc and pc.shown then
+                local badge = track(UI:CreateBadge(body, m.status == "bench" and L["Reserve"] or L["Starter"],
+                    m.status == "bench" and C.warn or C.label))
+                badge:SetPoint("LEFT", body, "TOPLEFT", pc.x, y - SP.ROW_AV / 2)
+            end
+            cell("origin", (fromDiscord and m.src == "discord") and L["Discord"] or L["in game"], SP.BODY)
+            local pres = CM:MemberPresence(mk, coreName)
+            local pk = (not pres and "mute") or (pres >= 80 and "ok") or (pres >= 60 and "warn") or "bad"
+            local pr, pg, pb = UI:InkFor("paper", "status", pk)
+            local presFS = cell("pres", pres and (pres .. "%") or "-", SP.BODY, nil, nil, nil, true)
+            if presFS then presFS:SetTextColor(pr, pg, pb) end
+            -- A Discord core's list is the Discord's (#339): who leaves it, and who is a reserve, too.
+            local ac = at("acts")
+            if ac and ac.shown then
+                local stBtn = track(UI:CreateButton(body, m.status == "bench" and L["starter"] or L["reserve"], 64, SP.HIT))
+                stBtn:SetPoint("TOPLEFT", ac.x, y - (SP.ROW_AV - SP.HIT) / 2)
+                stBtn:SetScript("OnClick", function()
+                    CM:SetMemberBench(mk, m.status ~= "bench", coreName)
+                    BuildSettings(coreName)
                 end)
-                local linkBtn = track(UI:CreateButton(rightContent, L["Link"], 60, 20))
-                linkBtn:SetPoint("LEFT", pickBtn, "RIGHT", 6, 0)
-                linkBtn:SetScript("OnClick", function()
-                    CM:LinkDiscord(coreName, catalog[pick].tag)
+                local remBtn = track(UI:CreateButton(body, L["Remove"], 62, SP.HIT))
+                remBtn:SetPoint("LEFT", stBtn, "RIGHT", 6, 0)
+                UI:SetButtonVariant(remBtn, "danger")
+                remBtn:SetScript("OnClick", function()
+                    CM:RemoveMember(mk, coreName)
+                    CM:BroadcastRoster(coreName)
                     BuildSettings(coreName)
                 end)
             end
-            y = y - 30
+            y = y - SP.ROW_AV
         end
+        -- Who is on the Discord core with no character the site can name: the people to chase (#138).
+        local waiting = fromDiscord and GuildOS.db.cores[coreName].discordWaiting
+        for _, name in ipairs(waiting or {}) do
+            rule()
+            local nc = at("name")
+            local nameFS = MakeLabel(body, name, SP.BODY, C.labelDim.r, C.labelDim.g, C.labelDim.b)
+            nameFS:SetPoint("TOPLEFT", nc.x + AVATAR + 8, y - (SP.ROW_AV - 16) / 2)
+            nameFS:SetWidth(math.max(1, nc.w - AVATAR - 8))
+            nameFS:SetJustifyH("LEFT")
+            cell("role", L["waiting for a character"], SP.META, C.labelDim.r, C.labelDim.g, C.labelDim.b)
+            cell("origin", L["no site account"], SP.META, C.labelDim.r, C.labelDim.g, C.labelDim.b)
+            y = y - SP.ROW_AV
+        end
+        return -y
+    end
 
-        local lootCfg = CM:GetLootConfig(coreName)
-        local curMethod = lootCfg.lootMethod or "roll"
-        -- Loot rules: only where the Loot Master exists, never on retail (ADR-0026).
-        if GuildOS.LootMaster then
-            ------------------------------------------------------------
-            -- Section: Loot Rules
-            ------------------------------------------------------------
-            y = MakeSectionHeader(rightContent, L["Loot Rules"], y)
-            y = y - 6
-
-            local METHOD_LABELS = { roll = L["Roll"], dkp = "DKP", tmb = "TMB" }
-            local METHOD_CYCLE  = { "roll", "dkp", "tmb" }
-
-            local function lmSave(key, val)
-                CM:SetLootConfigKey(key, val, coreName)
-            end
-
-            -- Method selector
-            local mthLbl = track(MakeLabel(rightContent, L["Loot method:"], 10))
-            mthLbl:SetPoint("TOPLEFT", 4, y)
-            local mthBtn = track(UI:CreateButton(rightContent, METHOD_LABELS[curMethod] or "Roll", 70, 20))
-            mthBtn:SetPoint("LEFT", mthLbl, "RIGHT", 6, 1)
-            mthBtn:SetScript("OnClick", function()
-                for i, v in ipairs(METHOD_CYCLE) do
-                    if v == curMethod then
-                        curMethod = METHOD_CYCLE[(i % #METHOD_CYCLE) + 1]
-                        break
-                    end
+    -- The night's guests (issue #340): apart from the members, out of the composition, each leaving
+    -- when the raid session ends unless marked to stay; then a pug from outside the guild by name.
+    local function GuestsCard(coreName, x, y, w, track)
+        local CM = GuildOS.CoreManager
+        local isRL = CM:IsRaidLeader()
+        local guests = CM:GetGuests(coreName)
+        local guestList = {}
+        for k, g in pairs(guests) do guestList[#guestList + 1] = { key = k, g = g } end
+        table.sort(guestList, function(a, b) return (a.g.name or a.key) < (b.g.name or b.key) end)
+        local card, body = cardAt(string.format(L["Guests of the night (%d)"], #guestList), x, y, w, track)
+        local inner = w - 2 * SP.PAD
+        local by = 0
+        for _, entry in ipairs(guestList) do
+            local g, gk = entry.g, entry.key
+            local cr, cg, cb = paperClass(g.class or "WARRIOR")
+            local nameFS = MakeLabel(body, g.name or gk, SP.BODY, cr, cg, cb)
+            nameFS:SetTextColor(cr, cg, cb)
+            GuildOS:ApplyFont(nameFS, SP.BODY, "memberName")
+            nameFS:SetPoint("TOPLEFT", 0, by - 4)
+            -- A promotion asked of the site (a Discord core of a linked guild) waits for the Discord import.
+            local asked = CM:GuestPromoteAsked(gk, coreName)
+            local metaFS = MakeLabel(body, string.format("%s \194\183 %s", CM.ROLE_LABELS[g.role] or "?",
+                asked and L["requested, applies after sync"] or (g.stay and L["stays"] or L["leaves when the raid ends"])), SP.META)
+            metaFS:SetPoint("TOPLEFT", 0, by - 22)
+            local taken = 0
+            if isRL then
+                local gRem = track(UI:CreateButton(body, L["Remove"], 64, SP.HIT))
+                gRem:SetPoint("TOPRIGHT", 0, by - 9)
+                UI:SetButtonVariant(gRem, "danger")
+                gRem:SetScript("OnClick", function() CM:RemoveGuest(gk, coreName); BuildSettings(coreName) end)
+                local gStay = track(UI:CreateButton(body, g.stay and L["tonight only"] or L["keep"], 84, SP.HIT))
+                gStay:SetPoint("RIGHT", gRem, "LEFT", -6, 0)
+                gStay:SetScript("OnClick", function() CM:SetGuestStay(gk, coreName, not g.stay); BuildSettings(coreName) end)
+                taken = 64 + 6 + 84 + 8
+                -- Promote to member, after a confirmation (CoreManager:ConfirmPromoteGuest).
+                if not asked then
+                    local gProm = track(UI:CreateButton(body, L["Make member"], 96, SP.HIT))
+                    gProm:SetPoint("RIGHT", gStay, "LEFT", -6, 0)
+                    gProm:SetScript("OnClick", function()
+                        CM:ConfirmPromoteGuest(gk, coreName, function(done, why)
+                            if not done then SetStatus(why or L["Core not found."], C.red); return end
+                            SetStatus(done == "requested" and L["Promotion requested: it applies after the site's officers confirm it and the next sync."]
+                                or L["Promoted to member."], C.online)
+                            BuildSettings(coreName)
+                        end)
+                    end)
+                    taken = taken + 96 + 6
                 end
-                lmSave("lootMethod", curMethod)
+            end
+            nameFS:SetWidth(math.max(20, inner - taken))
+            nameFS:SetJustifyH("LEFT")
+            metaFS:SetWidth(math.max(20, inner - taken))
+            metaFS:SetJustifyH("LEFT")
+            if metaFS.SetWordWrap then metaFS:SetWordWrap(false); nameFS:SetWordWrap(false) end
+            by = by - 42
+        end
+        if #guestList == 0 then
+            local noG = MakeLabel(body, L["No guests tonight."], SP.BODY, C.label.r, C.label.g, C.label.b)
+            noG:SetPoint("TOPLEFT", 0, by)
+            by = by - 18
+        end
+        -- A pug from outside the guild, by name (#340): the name, its role, Add guest.
+        if isRL and CM:TakesGuests(coreName) then
+            by = by - SP.SECTION
+            local nameIn = track(MakeInput(body, inner, false, L["Guest's name"]))
+            nameIn:SetPoint("TOPLEFT", 0, by)
+            by = by - SP.FIELD - SP.FIELD_GAP
+            local guestRole = track(UI:CreateDropdown(body, math.max(100, inner - 110 - 8), SP.FIELD))
+            guestRole:SetPoint("TOPLEFT", 0, by)
+            guestRole:SetOptions(roleOptions())
+            guestRole:SetValue(addGMRole or "rdps")
+            guestRole.onSelect = function(_, role) addGMRole = role end
+            local byName = track(UI:CreateButton(body, L["Add guest"], 110, SP.FIELD))
+            byName:SetPoint("TOPRIGHT", 0, by)
+            byName:SetScript("OnClick", function()
+                local ok, why = CM:AddGuestByName(nameIn:GetText(), addGMRole, coreName)
+                if not ok then SetStatus(why or L["Core not found."], C.red); return end
                 BuildSettings(coreName)
             end)
-            y = y - 30
+            by = by - SP.FIELD
+        end
+        return card:Fit(-by)
+    end
 
-            if curMethod == "roll" then
-                --------------------------------------------------------
-                -- Roll settings
-                --------------------------------------------------------
-                local rdLabel = track(MakeLabel(rightContent, L["Roll duration (sec):"], 10))
-                rdLabel:SetPoint("TOPLEFT", 4, y)
-                local rdInput = track(MakeInput(rightContent, 44, true))
-                rdInput:SetPoint("LEFT", rdLabel, "RIGHT", 6, 1)
-                rdInput:SetText(tostring(lootCfg.rollDuration or 30))
-                rdInput:SetScript("OnEnterPressed", function(self)
-                    local v = tonumber(self:GetText()) or 30
-                    if v < 5 then v = 5 end
-                    self:SetText(tostring(v))
-                    lmSave("rollDuration", v)
-                    self:ClearFocus()
-                end)
+    -- "Invite all" (Modules/CoreInvite.lua): the night's raid from the core, a step a click (or a press of the
+    -- key bound while there is more to do): invite, convert to raid, put people into their groups. Under the
+    -- button what the night stands at: who is in, asked, offline, declined, in another group.
+    local function InviteAllCard(coreName, x, y, w, track)
+        local CI = GuildOS.CoreInvite
+        local card, body = cardAt(L["Invite all"], x, y, w, track)
+        local inner = w - 2 * SP.PAD
+        local by = 0
+        local step = CI:Next(coreName)
+        local s = step.survey
+        local btn = track(UI:SetButtonVariant(UI:CreateButton(body, CI.Label(step), inner, SP.FIELD), "primary"))
+        btn:SetPoint("TOPLEFT", 0, by)
+        btn:SetWidth(inner)
+        if step.kind == "blocked" or step.kind == "done" then
+            btn:Disable()
+            UI:SetDisabledReason(btn, step.reason or L["Raid ready"])
+        end
+        btn:SetScript("OnClick", function()
+            CI:Click(coreName)   -- its onChange binds the key and builds the card again
+        end)
+        by = by - SP.FIELD - SP.FIELD_GAP
+        local function line(text, r, g, b)
+            local fs = MakeLabel(body, text, SP.META, r, g, b)
+            if r then fs:SetTextColor(r, g, b) end
+            fs:SetPoint("TOPLEFT", 0, by)
+            fs:SetWidth(inner)
+            fs:SetJustifyH("LEFT")
+            if fs.SetWordWrap then fs:SetWordWrap(true) end
+            by = by - math.max(14, math.ceil(fs:GetStringHeight() or 14)) - 4
+        end
+        if step.kind == "blocked" and step.reason then line(step.reason, C.red.r, C.red.g, C.red.b) end
+        local last = CI:LastLine(coreName)
+        if last then line(last) end
+        local key = GuildOS.CoreInviteKey and GuildOS.CoreInviteKey()
+        if key then line(string.format(L["Or press %s for the next step."], key)) end
+        local _, from = CI:WantedGroups()
+        line(from == "tools" and L["Groups: as set in Raid Tools."]
+            or (from == "site" and L["Groups: the site's planned groups."]
+            or L["No groups set in Raid Tools: people stay in the order they join."]))
+        local function names(list)
+            local out = {}
+            for i, p in ipairs(list) do
+                if i > 12 then out[#out + 1] = "\226\128\166"; break end
+                out[#out + 1] = GuildOS:ShortName(p.name) or p.name
+            end
+            return table.concat(out, ", ")
+        end
+        local done, total = CI.Progress(s)
+        line(string.format(L["In the group or asked: %d of %d"], done, total))
+        if #s.invite > 0 then line(string.format(L["To invite: %d"], #s.invite)) end
+        if #s.waiting > 0 then line(string.format(L["Waiting for an answer: %s"], names(s.waiting))) end
+        if #s.offline > 0 then line(string.format(L["Offline: %s"], names(s.offline)), C.labelDim.r, C.labelDim.g, C.labelDim.b) end
+        if #s.declined > 0 then line(string.format(L["Declined: %s"], names(s.declined)), C.red.r, C.red.g, C.red.b) end
+        if #s.elsewhere > 0 then line(string.format(L["In another group: %s"], names(s.elsewhere)), C.red.r, C.red.g, C.red.b) end
+        if #s.notfound > 0 then line(string.format(L["Not found: %s"], names(s.notfound)), C.red.r, C.red.g, C.red.b) end
+        return card:Fit(-by)
+    end
 
-                local aaCheck = track(MakeCheck(rightContent, L["Auto-announce"]))
-                aaCheck:SetPoint("LEFT", rdInput, "RIGHT", 16, 0)
-                aaCheck:SetChecked(lootCfg.autoAnnounce ~= false)
-                -- Store an explicit boolean (GetChecked yields true/nil in TBC) so the
-                -- per-core cascade doesn't fall back to default-true when unchecked.
-                aaCheck:SetScript("OnClick", function(self) lmSave("autoAnnounce", self:GetChecked() and true or false) end)
-                y = y - 28
-
-                local wmCheck = track(MakeCheck(rightContent, L["Wishlist-only mode"]))
-                wmCheck:SetPoint("TOPLEFT", 4, y)
-                wmCheck:SetChecked(lootCfg.wishlistOnlyMode or false)
-                wmCheck:SetScript("OnClick", function(self) lmSave("wishlistOnlyMode", self:GetChecked()) end)
-
-                local maLabel = track(MakeLabel(rightContent, L["Min attendance % for MS:"], 10))
-                maLabel:SetPoint("LEFT", wmCheck.label, "RIGHT", 24, 0)
-                local maInput = track(MakeInput(rightContent, 40, true))
-                maInput:SetPoint("LEFT", maLabel, "RIGHT", 6, 1)
-                maInput:SetText(tostring(lootCfg.minAttendancePct or 0))
-                maInput:SetScript("OnEnterPressed", function(self)
-                    local v = tonumber(self:GetText()) or 0
-                    if v < 0 then v = 0 elseif v > 100 then v = 100 end
-                    self:SetText(tostring(v))
-                    lmSave("minAttendancePct", v)
-                    self:ClearFocus()
-                end)
-                y = y - 28
-
-                local atCheck = track(MakeCheck(rightContent, L["Attendance tiebreaker"]))
-                atCheck:SetPoint("TOPLEFT", 4, y)
-                atCheck:SetChecked(lootCfg.attTiebreaker ~= false)
-                atCheck:SetScript("OnClick", function(self) lmSave("attTiebreaker", self:GetChecked()) end)
-
-                local rpCheck = track(MakeCheck(rightContent, L["Recent loot penalty"]))
-                rpCheck:SetPoint("LEFT", atCheck.label, "RIGHT", 24, 0)
-                rpCheck:SetChecked(lootCfg.recvPenalty ~= false)
-                rpCheck:SetScript("OnClick", function(self) lmSave("recvPenalty", self:GetChecked()) end)
-                y = y - 28
-
-                local thLbl = track(MakeLabel(rightContent, L["Loot threshold:"], 10))
-                thLbl:SetPoint("TOPLEFT", 4, y)
-                local THRESH_NAMES = { [2]=L["Uncommon"], [3]=L["Rare"], [4]=L["Epic"], [5]=L["Legendary"] }
-                local THRESH_CYCLE = { 2, 3, 4, 5 }
-                local curThresh = lootCfg.lootThreshold or 3
-                local thBtn = track(UI:CreateButton(rightContent, THRESH_NAMES[curThresh] or "Rare", 90, 20))
-                thBtn:SetPoint("LEFT", thLbl, "RIGHT", 6, 1)
-                thBtn:SetScript("OnClick", function(self)
-                    for i, v in ipairs(THRESH_CYCLE) do
-                        if v == curThresh then curThresh = THRESH_CYCLE[(i % #THRESH_CYCLE) + 1]; break end
-                    end
-                    self.label:SetText(THRESH_NAMES[curThresh] or "?")
-                    lmSave("lootThreshold", curThresh)
-                end)
-
-                local deLbl = track(MakeLabel(rightContent, L["Disenchanter:"], 10))
-                deLbl:SetPoint("LEFT", thBtn, "RIGHT", 18, -1)
-                local deInp = track(MakeInput(rightContent, 110, false, L["Player name"]))
-                deInp:SetPoint("LEFT", deLbl, "RIGHT", 6, 1)
-                deInp:SetText(lootCfg.disenchanter or "")
-                deInp:SetScript("OnEnterPressed", function(self)
-                    lmSave("disenchanter", strtrim(self:GetText() or ""))
-                    self:ClearFocus()
-                end)
-                y = y - 30
-
-            elseif curMethod == "dkp" then
-                --------------------------------------------------------
-                -- DKP bidding settings
-                --------------------------------------------------------
-                local noteL = track(MakeLabel(rightContent,
-                    L["Items are bid on using this core's DKP pool. Highest bidder wins."],
-                    10, C.textDim.r, C.textDim.g, C.textDim.b))
-                noteL:SetPoint("TOPLEFT", 4, y)
-                noteL:SetWidth(CFG_W - 32)
-                noteL:SetWordWrap(true)
-                y = y - 24
-
-                local mbLbl = track(MakeLabel(rightContent, L["Min bid (DKP):"], 10))
-                mbLbl:SetPoint("TOPLEFT", 4, y)
-                local mbInp = track(MakeInput(rightContent, 60, true))
-                mbInp:SetPoint("LEFT", mbLbl, "RIGHT", 6, 1)
-                mbInp:SetText(tostring(lootCfg.dkpMinBid or 0))
-                mbInp:SetScript("OnEnterPressed", function(self)
-                    local v = tonumber(self:GetText()) or 0
-                    if v < 0 then v = 0 end
-                    self:SetText(tostring(v))
-                    lmSave("dkpMinBid", v)
-                    self:ClearFocus()
-                end)
-
-                local btLbl = track(MakeLabel(rightContent, L["Bid duration (sec):"], 10))
-                btLbl:SetPoint("LEFT", mbInp, "RIGHT", 20, 0)
-                local btInp = track(MakeInput(rightContent, 44, true))
-                btInp:SetPoint("LEFT", btLbl, "RIGHT", 6, 1)
-                btInp:SetText(tostring(lootCfg.dkpBidTime or 30))
-                btInp:SetScript("OnEnterPressed", function(self)
-                    local v = tonumber(self:GetText()) or 30
-                    if v < 5 then v = 5 end
-                    self:SetText(tostring(v))
-                    lmSave("dkpBidTime", v)
-                    self:ClearFocus()
-                end)
-                y = y - 28
-
-                local aaCheck2 = track(MakeCheck(rightContent, L["Auto-announce bids"]))
-                aaCheck2:SetPoint("TOPLEFT", 4, y)
-                aaCheck2:SetChecked(lootCfg.autoAnnounce ~= false)
-                aaCheck2:SetScript("OnClick", function(self) lmSave("autoAnnounce", self:GetChecked() and true or false) end)
-                y = y - 28
-
-                local thLbl2 = track(MakeLabel(rightContent, L["Loot threshold:"], 10))
-                thLbl2:SetPoint("TOPLEFT", 4, y)
-                local THRESH_NAMES2 = { [2]=L["Uncommon"], [3]=L["Rare"], [4]=L["Epic"], [5]=L["Legendary"] }
-                local THRESH_CYCLE2 = { 2, 3, 4, 5 }
-                local curThresh2 = lootCfg.lootThreshold or 3
-                local thBtn2 = track(UI:CreateButton(rightContent, THRESH_NAMES2[curThresh2] or "Rare", 90, 20))
-                thBtn2:SetPoint("LEFT", thLbl2, "RIGHT", 6, 1)
-                thBtn2:SetScript("OnClick", function(self)
-                    for i, v in ipairs(THRESH_CYCLE2) do
-                        if v == curThresh2 then curThresh2 = THRESH_CYCLE2[(i % #THRESH_CYCLE2) + 1]; break end
-                    end
-                    self.label:SetText(THRESH_NAMES2[curThresh2] or "?")
-                    lmSave("lootThreshold", curThresh2)
-                end)
-
-                local deLbl2 = track(MakeLabel(rightContent, L["Disenchanter:"], 10))
-                deLbl2:SetPoint("LEFT", thBtn2, "RIGHT", 18, -1)
-                local deInp2 = track(MakeInput(rightContent, 110, false, L["Player name"]))
-                deInp2:SetPoint("LEFT", deLbl2, "RIGHT", 6, 1)
-                deInp2:SetText(lootCfg.disenchanter or "")
-                deInp2:SetScript("OnEnterPressed", function(self)
-                    lmSave("disenchanter", strtrim(self:GetText() or ""))
-                    self:ClearFocus()
-                end)
-                y = y - 30
-
-            elseif curMethod == "tmb" then
-                --------------------------------------------------------
-                -- TMB (That's My BiS) import & priority list
-                --------------------------------------------------------
-                local tmbList    = CM:GetTMBList(coreName)
-                local entryCount = #tmbList
-
-                local countLbl = track(MakeLabel(rightContent,
-                    string.format(L["%d priority entries imported."], entryCount),
-                    10, C.textDim.r, C.textDim.g, C.textDim.b))
-                countLbl:SetPoint("TOPLEFT", 4, y)
-                y = y - 20
-
-                local instrLbl = track(MakeLabel(rightContent,
-                    L["Paste TMB export below (CSV: player,item,priority):"],
-                    10, C.silver.r, C.silver.g, C.silver.b))
-                instrLbl:SetPoint("TOPLEFT", 4, y)
-                y = y - 18
-
-                -- Multiline paste area
-                local importBg = track(CreateFrame("Frame", nil, rightContent, "BackdropTemplate"))
-                importBg:SetSize(CFG_W - 24, 80)
-                importBg:SetPoint("TOPLEFT", 4, y)
-                importBg:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-                importBg:SetBackdropColor(0.04, 0.04, 0.055, 1)
-                importBg:SetBackdropBorderColor(C.border.r, C.border.g, C.border.b, 0.4)
-
-                local importScroll = CreateFrame("ScrollFrame", nil, importBg, "UIPanelScrollFrameTemplate")
-                importScroll:SetPoint("TOPLEFT", 4, -4)
-                importScroll:SetPoint("BOTTOMRIGHT", -22, 4)
-
-                local importBox = track(CreateFrame("EditBox", nil, importScroll))
-                importBox:SetSize(CFG_W - 54, 70)
-                importBox:SetMultiLine(true)
-                importBox:SetMaxLetters(50000)
-                GuildOS:ApplyFont(importBox, 10)
-                importBox:SetTextColor(C.text.r, C.text.g, C.text.b)
-                importBox:SetAutoFocus(false)
-                importBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-                importScroll:SetScrollChild(importBox)
-                y = y - 88
-
-                local importBtn = track(UI:CreateButton(rightContent, L["Import"], 80, 22))
-                importBtn:SetPoint("TOPLEFT", 4, y)
-                importBtn:SetScript("OnClick", function()
-                    local text = importBox:GetText() or ""
-                    if text == "" then return end
-                    local list = CM:ParseTMBImport(text)
-                    CM:SetTMBList(list, coreName)
-                    BuildSettings(coreName)
-                end)
-
-                local clearBtn = track(UI:CreateButton(rightContent, L["Clear List"], 80, 22))
-                clearBtn:SetPoint("LEFT", importBtn, "RIGHT", 8, 0)
-                clearBtn:SetBaseColor(C.red.r * 0.25, C.red.g * 0.25, C.red.b * 0.25, 0.9)
-                clearBtn:SetScript("OnClick", function()
-                    CM:SetTMBList({}, coreName)
-                    BuildSettings(coreName)
-                end)
-                y = y - 30
-
-                local thLbl3 = track(MakeLabel(rightContent, L["Loot threshold:"], 10))
-                thLbl3:SetPoint("TOPLEFT", 4, y)
-                local THRESH_NAMES3 = { [2]=L["Uncommon"], [3]=L["Rare"], [4]=L["Epic"], [5]=L["Legendary"] }
-                local THRESH_CYCLE3 = { 2, 3, 4, 5 }
-                local curThresh3 = lootCfg.lootThreshold or 3
-                local thBtn3 = track(UI:CreateButton(rightContent, THRESH_NAMES3[curThresh3] or "Rare", 90, 20))
-                thBtn3:SetPoint("LEFT", thLbl3, "RIGHT", 6, 1)
-                thBtn3:SetScript("OnClick", function(self)
-                    for i, v in ipairs(THRESH_CYCLE3) do
-                        if v == curThresh3 then curThresh3 = THRESH_CYCLE3[(i % #THRESH_CYCLE3) + 1]; break end
-                    end
-                    self.label:SetText(THRESH_NAMES3[curThresh3] or "?")
-                    lmSave("lootThreshold", curThresh3)
-                end)
-
-                local deLbl3 = track(MakeLabel(rightContent, L["Disenchanter:"], 10))
-                deLbl3:SetPoint("LEFT", thBtn3, "RIGHT", 18, -1)
-                local deInp3 = track(MakeInput(rightContent, 110, false, L["Player name"]))
-                deInp3:SetPoint("LEFT", deLbl3, "RIGHT", 6, 1)
-                deInp3:SetText(lootCfg.disenchanter or "")
-                deInp3:SetScript("OnEnterPressed", function(self)
-                    lmSave("disenchanter", strtrim(self:GetText() or ""))
-                    self:ClearFocus()
-                end)
-                y = y - 30
-
-                if entryCount > 0 then
-                    local listHdr = track(MakeLabel(rightContent, L["Priority list:"], 10,
-                        C.gold.r, C.gold.g, C.gold.b))
-                    listHdr:SetPoint("TOPLEFT", 4, y)
-                    y = y - 18
-
-                    local MAX_SHOW = math.min(entryCount, 30)
-                    for i = 1, MAX_SHOW do
-                        local e = tmbList[i]
-                        local row = track(MakeLabel(rightContent,
-                            string.format("|cffFFD700%s|r  %s  |cff888888#%d|r",
-                                e.player or "?", e.item or "?", e.priority or 1),
-                            9))
-                        row:SetPoint("TOPLEFT", 8, y)
-                        row:SetWidth(CFG_W - 32)
-                        y = y - 14
-                    end
-                    if entryCount > MAX_SHOW then
-                        local moreL = track(MakeLabel(rightContent,
-                            string.format(L["...and %d more"], entryCount - MAX_SHOW),
-                            9, C.textDim.r, C.textDim.g, C.textDim.b))
-                        moreL:SetPoint("TOPLEFT", 8, y)
-                        y = y - 14
-                    end
-                    y = y - 6
-                end
+    -- Add from the guild: a member, or on a Discord core of a linked guild a guest of the night (#340).
+    local function InviteCard(coreName, x, y, w, track)
+        local CM = GuildOS.CoreManager
+        local members, guests = CM:GetMembers(coreName), CM:GetGuests(coreName)
+        local takesGuests = CM:TakesGuests(coreName)
+        local guildMembers, byFull = {}, {}
+        for gi = 1, (GetNumGuildMembers and GetNumGuildMembers() or 0) do
+            local gname, _, _, _, _, _, _, _, gonline, _, gclass = GetGuildRosterInfo(gi)
+            if gname then
+                local gm = { name = gname:match("^([^%-]+)") or gname, full = gname, class = gclass or "WARRIOR", online = gonline }
+                guildMembers[#guildMembers + 1] = gm
+                byFull[gname] = gm
             end
         end
-
-        ------------------------------------------------------------
-        -- Section: Attendance Penalties
-        ------------------------------------------------------------
-        y = MakeSectionHeader(rightContent, L["Attendance Penalties"], y)
-        y = y - 6
-
-        local pen = CM:GetPenalties(coreName)
-        local function penSave(key, val)
-            CM:SetPenalty(key, val, coreName)
-            -- Rebuild from sessions so the new weights apply immediately
-            if GuildOS.RaidTracker then
-                GuildOS.RaidTracker:RebuildAttendanceFromSessions()
+        table.sort(guildMembers, function(a, b)
+            if a.online ~= b.online then return a.online and not b.online end
+            return a.name < b.name
+        end)
+        local picks, pickedFull = {}, nil
+        for _, gm in ipairs(guildMembers) do
+            local key = GuildOS:KeyOfRosterName(gm.full)
+            if key == addGMKey then pickedFull = gm.full end
+            if not members[key] and not guests[key] then
+                local cr, cg, cb = GuildOS:GetClassColor(gm.class)
+                picks[#picks + 1] = { value = gm.full, text = gm.name .. (gm.online and "" or (" \194\183 " .. L["offline"])),
+                    color = { r = cr, g = cg, b = cb } }
             end
         end
+        local card, body = cardAt(takesGuests and L["Invite from the guild or the group"] or L["Add from the guild"], x, y, w, track)
+        local inner = w - 2 * SP.PAD
+        local by = 0
+        local gmPick = track(UI:CreateDropdown(body, inner, SP.FIELD))
+        gmPick:SetPoint("TOPLEFT", 0, by)
+        gmPick:SetPlaceholder(L["Select player..."])
+        gmPick:SetOptions(picks)
+        gmPick:SetValue(pickedFull)
+        gmPick.isMemberPicker = true
+        by = by - SP.FIELD - SP.FIELD_GAP
+        local addW = 96
+        local roleDD = track(UI:CreateDropdown(body, math.max(100, inner - addW - 8), SP.FIELD))
+        roleDD:SetPoint("TOPLEFT", 0, by)
+        roleDD:SetOptions(roleOptions())
+        roleDD:SetValue(addGMRole or "rdps")
+        roleDD.onSelect = function(_, role) addGMRole = role end
+        gmPick.onSelect = function(_, full)
+            local captureGM = byFull[full]
+            if not captureGM then return end
+            addGMName  = captureGM.name
+            addGMKey   = GuildOS:KeyOfRosterName(captureGM.full)
+            addGMClass = captureGM.class
+            addGMRole  = InferRole(captureGM.class, addGMKey)
+            roleDD:SetValue(addGMRole)
+        end
+        local addBtn = track(UI:SetButtonVariant(UI:CreateButton(body, takesGuests and L["Invite"] or L["Add"], addW, SP.FIELD), "primary"))
+        addBtn:SetPoint("TOPRIGHT", 0, by)
+        addBtn:SetScript("OnClick", function()
+            if not addGMName then SetStatus(L["Select a player first."], C.red); return end
+            local k = addGMKey or GuildOS:GetPlayerKey(addGMName, GetRealmName())
+            local added, why = CM:AddToRoster(k, {
+                name  = addGMName,
+                class = addGMClass,
+                role  = addGMRole or InferRole(addGMClass or "WARRIOR", k),
+            }, coreName)
+            if not added then SetStatus(why or L["Core not found."], C.red) end
+            addGMName, addGMClass, addGMRole, addGMKey = nil, nil, nil, nil
+            BuildSettings(coreName)
+        end)
+        by = by - SP.FIELD
+        return card:Fit(-by)
+    end
 
+    -- Raid buff coverage, where the game has a list of them (none on Forever, issue #92).
+    local function BuffsCard(comp, x, y, w, track)
+        local card, body = cardAt(L["Raid Buffs"], x, y, w, track)
+        local inner = w - 2 * SP.PAD
+        local perRow = math.max(1, math.floor(inner / 140))
+        local colW = math.floor(inner / perRow)
+        local by, col = 0, 0
+        for _, bs in ipairs(comp.buffStatus) do
+            local r, g, b = UI:InkFor("paper", "status", bs.covered and "ok" or "bad")
+            local lbl = MakeLabel(body, (bs.covered and "+ " or "- ") .. bs.name, SP.BODY, r, g, b)
+            lbl:SetTextColor(r, g, b)
+            lbl:SetPoint("TOPLEFT", col * colW, by)
+            lbl:SetWidth(colW - 6)
+            lbl:SetJustifyH("LEFT")
+            col = col + 1
+            if col >= perRow then col = 0; by = by - 20 end
+        end
+        if col > 0 then by = by - 20 end
+        return card:Fit(-by - 2)
+    end
+
+    -- What is the Discord's to decide (#339), as a soft note: a glyph and the sentence.
+    local function DiscordNote(x, y, w, track)
+        local card, body = cardAt("", x, y, w, track)
+        card.isNote = true
+        local glyph = UI:CreateGlyph(body, 22)
+        glyph:SetPoint("TOPLEFT", 0, 0)
+        glyph:Set("i", C.info)
+        local note = MakeLabel(body, L["Who joins and leaves the core is decided on Discord. Here you change the role and invite for the night."], SP.BODY)
+        note:SetPoint("TOPLEFT", 22 + SP.CELL, 0)
+        note:SetWidth(math.max(40, w - 2 * SP.PAD - 22 - SP.CELL))
+        note:SetJustifyH("LEFT")
+        if note.SetWordWrap then note:SetWordWrap(true) end
+        local h = math.max(22, math.ceil(note:GetStringHeight() or 14))
+        return card:Fit(h)
+    end
+
+    local function BuildRoster(coreName, track)
+        local CM = GuildOS.CoreManager
+        local fromDiscord = CM:IsFromDiscord(coreName)
+        local isRL = CM:IsRaidLeader()
+        local comp = CM:GetComposition(coreName)
+        local W = contentWidth()
+        local availH = rightScroll:GetHeight() or 0
+        local y = RoleCards(coreName, W, track)
+
+        local split = W >= SPLIT
+        local sideW = split and math.max(SIDE_MIN, math.min(SIDE_MAX, math.floor(W * 0.34))) or W
+        local mainW = split and (W - SP.GAP - sideW) or W
+
+        -- The roster, the wide card: the table, and what is still open in its title's line.
+        local nMembers = 0
+        for _ in pairs(CM:GetMembers(coreName)) do nMembers = nMembers + 1 end
+        local roster, body = cardAt(string.format(L["Roster (%d)"], nMembers), 0, y, mainW, track)
+        local open = CM:OpenSlots(coreName)
+        if open.total + open.tank + open.healer + open.mdps + open.rdps > 0 then   -- a role short is a slot, full or not
+            local openFS = MakeLabel(roster, string.format(L["Open: %d  (T %d · H %d · M %d · R %d)"],
+                open.total, open.tank, open.healer, open.mdps, open.rdps), SP.META)
+            openFS:SetPoint("TOPRIGHT", -SP.PAD, -(SP.PAD + 3))
+            roster.title:SetPoint("RIGHT", roster, "RIGHT", -(SP.PAD + math.ceil(openFS:GetStringWidth() or 120) + SP.CELL), 0)
+        end
+        local rosterH = RosterTable(coreName, body, mainW - 2 * SP.PAD, track)
+
+        -- The column beside it (under it when narrow): guests, who to invite, buffs, the Discord's note.
+        local sx, sy = split and (mainW + SP.GAP) or 0, split and y or nil
+        local side = {}
+        if isRL and GuildOS.CoreInvite then
+            side[#side + 1] = function(at) return InviteAllCard(coreName, sx, at, sideW, track) end
+        end
+        if CM:TakesGuests(coreName) or next(CM:GetGuests(coreName)) then
+            side[#side + 1] = function(at) return GuestsCard(coreName, sx, at, sideW, track) end
+        end
+        if isRL and (CM:TakesGuests(coreName) or not fromDiscord) then
+            side[#side + 1] = function(at) return InviteCard(coreName, sx, at, sideW, track) end
+        end
+        if #comp.buffStatus > 0 then
+            side[#side + 1] = function(at) return BuffsCard(comp, sx, at, sideW, track) end
+        end
+        if fromDiscord then
+            side[#side + 1] = function(at) return DiscordNote(sx, at, sideW, track) end
+        end
+
+        local minRoster = split and (availH - y) or 0
+        local rh = roster:Fit(rosterH, minRoster)
+        if not split then sy = y + rh + SP.GAP end
+        local sideBottom = sy
+        for _, draw in ipairs(side) do
+            sideBottom = sideBottom + draw(sideBottom) + SP.GAP
+        end
+        if split then
+            -- The roster grows to the column's height and to the room left, the lists fill it (#449).
+            local colH = sideBottom - SP.GAP - y
+            if colH > rh then rh = roster:Fit(rosterH, colH) end
+            return math.max(y + rh, sideBottom - SP.GAP)
+        end
+        return math.max(y + rh, sideBottom - SP.GAP)
+    end
+
+    ----------------------------------------------------------------
+    -- The requests: who asked for a place
+    ----------------------------------------------------------------
+    local function BuildRequests(coreName, body, W, track)
+        local CM = GuildOS.CoreManager
+        local isRL   = CM:IsRaidLeader()
+        local signups = CM:GetSignups(coreName)
+        local suList = {}
+        for k, su in pairs(signups) do suList[#suList + 1] = { key = k, su = su } end
+        -- Newest first; alphabetical for entries without a timestamp
+        table.sort(suList, function(a, b)
+            local ta, tb = a.su.ts or 0, b.su.ts or 0
+            if ta ~= tb then return ta > tb end
+            return (a.su.name or "") < (b.su.name or "")
+        end)
+        local y = MakeSectionHeader(body, string.format(L["Pending Sign-ups (%d)"], #suList), 0)
+        local tipLbl = MakeLabel(body,
+            CM:IsFromDiscord(coreName) and L["The requests for a Discord core go to Discord: its leader answers there and the answer comes back here."]
+            or L["Players apply in the Sign-up window or with: /gos signup <core> [role] [note]"], SP.BODY)
+        tipLbl:SetPoint("TOPLEFT", 0, y)
+        tipLbl:SetWidth(W)
+        tipLbl:SetJustifyH("LEFT")
+        if tipLbl.SetWordWrap then tipLbl:SetWordWrap(true) end
+        y = y - math.max(18, math.ceil(tipLbl:GetStringHeight() or 16)) - SP.FIELD_GAP
+        if #suList == 0 then
+            local emL = MakeLabel(body, L["No pending sign-ups."], SP.BODY, C.label.r, C.label.g, C.label.b)
+            emL:SetPoint("TOPLEFT", 0, y)
+            y = y - 20
+        end
+        local RL = CM.ROLE_LABELS
+        for _, entry in ipairs(suList) do
+            local su, sk = entry.su, entry.key
+            local cr, cg, cb = paperClass(su.class or "WARRIOR")
+            local av = track(UI:CreateAvatar(body, AVATAR, false))
+            av:SetPoint("TOPLEFT", 0, y - (SP.ROW_AV - AVATAR) / 2)
+            av:SetMember(su.name or sk, su.class)
+            local nameLbl = MakeLabel(body, string.format("%s \194\183 %s", su.name or sk, (RL and RL[su.role]) or su.role or "?"),
+                SP.BODY, cr, cg, cb)
+            nameLbl:SetTextColor(cr, cg, cb)
+            nameLbl:SetPoint("TOPLEFT", AVATAR + 8, y - 4)
+            local noteStr = (su.note and su.note ~= "") and su.note or ""
+            local tsStr = su.ts and GuildOS:TimeAgo(su.ts) or ""
+            local subLine = tsStr ~= "" and (noteStr ~= "" and (noteStr .. "  \194\183  " .. tsStr) or tsStr) or noteStr
+            if subLine ~= "" then
+                local noteLbl = MakeLabel(body, subLine, SP.META, C.label.r, C.label.g, C.label.b)
+                noteLbl:SetPoint("TOPLEFT", AVATAR + 8, y - 22)
+            end
+            if isRL then
+                local accBtn = track(UI:SetButtonVariant(UI:CreateButton(body, L["Accept"], 76, SP.HIT), "primary"))
+                accBtn:SetPoint("TOPRIGHT", 0, y - 9)
+                local decBtn = track(UI:CreateButton(body, L["Decline"], 76, SP.HIT))
+                decBtn:SetPoint("RIGHT", accBtn, "LEFT", -6, 0)
+                UI:SetButtonVariant(decBtn, "danger")
+                accBtn:SetScript("OnClick", function()
+                    CM:AcceptSignup(sk, coreName)
+                    CM:BroadcastRoster(coreName)
+                    activeRightTab = "roster"
+                    BuildSettings(coreName)
+                end)
+                decBtn:SetScript("OnClick", function()
+                    CM:DeclineSignup(sk, coreName)
+                    BuildSettings(coreName)
+                end)
+            end
+            y = y - 42
+        end
+        return -y
+    end
+
+    ----------------------------------------------------------------
+    -- The rule: what the core plays, read as players read it, and the way to edit it (Loot window)
+    ----------------------------------------------------------------
+    local function BuildRule(coreName, body, W, track)
+        local CM, LR = GuildOS.CoreManager, GuildOS.LootRule
+        -- The core's loot rule and its settings are edited in the Loot window (issue #346): here,
+        -- only what it plays and the way there.
+        local y = MakeSectionHeader(body, L["Loot Rules"], 0)
+        y = -GuildOS:DrawLootPointer(body, -y - 2, coreName, 0) - 4
+        track(body.lootPointer)
+        if not LR then return -y end
+        local site = CM.LootRuleFromSite and CM:LootRuleFromSite(coreName)
+        local d = LR:Describe(site or LR:For(coreName), GuildOS.LootMaster and GuildOS.LootMaster:LootSettings(coreName).rollDuration)
+        local function line(text)
+            local fs = MakeLabel(body, text, SP.BODY, C.text.r, C.text.g, C.text.b)
+            fs:SetPoint("TOPLEFT", 0, y)
+            fs:SetWidth(W)
+            fs:SetJustifyH("LEFT")
+            if fs.SetWordWrap then fs:SetWordWrap(true) end
+            y = y - math.max(16, math.ceil(fs:GetStringHeight() or 16)) - 6
+        end
+        line(L["Who may ask."] .. " " .. d.who)
+        line(L["How to ask."] .. " " .. d.how)
+        line(L["Who takes it."] .. " " .. table.concat(d.order, " > "))
+        if d.handover then line(L["How it is handed over."] .. " " .. d.handover) end
+        if d.exceptions then line(L["Exceptions."] .. " " .. d.exceptions) end
+        if site then line(L["This core's loot rule is set on guildos.me, which sends it with the raid's roster."]) end
+        return -y
+    end
+
+    ----------------------------------------------------------------
+    -- Config (officers): the format, the Discord core, the penalties, the raid leaders' ranks
+    ----------------------------------------------------------------
+    local function BuildConfig(coreName, body, W, track)
+        local CM = GuildOS.CoreManager
+        local fromDiscord = CM:IsFromDiscord(coreName)
+        local catalog = CM:DiscordCatalog()
         local penFields = {
             { key = "LATE",        label = L["Late (pts):"]         },
             { key = "LEFT_EARLY",  label = L["Left early (pts):"]   },
@@ -709,679 +1133,313 @@ function GuildOS:CreateCoresPanel(panel)
         if GuildOS.ConsumableChecker then
             penFields[#penFields + 1] = { key = "NO_CONSUMES", label = L["No consumables (pts):"] }
         end
+        -- One label column for the whole form (#371): past its widest label, never before LABEL_MIN.
+        local texts = { L["Raid format:"] }
+        if #catalog > 0 then texts[#texts + 1] = L["Discord core:"] end
+        for _, pf in ipairs(penFields) do texts[#texts + 1] = pf.label end
+        local widths = {}
+        for i, text in ipairs(texts) do
+            local probe = MakeLabel(body, text, SP.BODY)
+            widths[i] = probe:GetStringWidth() or 0
+            probe:Hide()
+        end
+        local col = UI.LabelColumn(widths, 0, LABEL_GAP, LABEL_MIN)
+        local y = 0
+        -- A form's label: the left column, in the text colour, centred on its field's line.
+        local function formLabel(text)
+            local lbl = MakeLabel(body, text, SP.BODY, C.text.r, C.text.g, C.text.b)
+            lbl:SetPoint("TOPLEFT", 0, y - 5)
+            return lbl
+        end
+
+        y = MakeSectionHeader(body, L["General"], y)
+        -- Where this core's name and description are edited (#550): in a guild linked to guildos.me the game has no
+        -- field for them, so players looked for one here. Said plainly, with the site's address to copy (the game
+        -- opens no links) and the Discord command; a core only in the game is brought over by adopting it there.
+        if CM:IsLinked() then
+            local note = MakeLabel(body, fromDiscord
+                and L["Name and description of this core are edited on guildos.me (your guild › Cores) or with /core edit on Discord."]
+                or L["This core exists only in the game. To have it on the site, adopt it: guildos.me › your guild › Cores › Adopt on Discord."],
+                SP.BODY, C.label.r, C.label.g, C.label.b)
+            note:SetPoint("TOPLEFT", 0, y)
+            note:SetWidth(W - 150)
+            note:SetJustifyH("LEFT")
+            if note.SetWordWrap then note:SetWordWrap(true) end
+            local siteBtn = track(UI:CreateButton(body, L["Edit on the site"], 140, SP.FIELD))
+            siteBtn:SetPoint("TOPRIGHT", body, "TOPRIGHT", 0, y)
+            siteBtn:SetScript("OnClick", function() GuildOS:ShowExportPopup(L["Edit on the site"], CoreSiteLink()) end)
+            if UI.AddTooltip then
+                UI:AddTooltip(siteBtn, L["Edit on the site"], { L["Shows the address to copy: the game opens no links."] })
+            end
+            y = y - math.max(SP.FIELD, math.ceil(note:GetStringHeight() or 16)) - 10
+        end
+        local curSize = CM:GetRaidSize(coreName)
+        formLabel(L["Raid format:"])
+        -- The Discord's size comes back at every import, so a core from the Discord only shows it (#135).
+        if fromDiscord then
+            local szText = MakeLabel(body, string.format(L["%d-man"], curSize) .. "  \194\183  " .. L["Managed on Discord."], SP.BODY)
+            szText:SetPoint("TOPLEFT", col, y - 5)
+        else
+            -- This game's formats: 10 and 25 on TBC, 10, 20 and 40 on Forever (issue #89).
+            local sizes = CM:RaidSizes()
+            local function pick(size)
+                CM:SetRaidSize(coreName, size)
+                CM:PublishGameCores()   -- the members' copy shows it (guildos #642)
+                BuildSettings(coreName)
+            end
+            if #sizes > 2 then
+                local dd = track(UI:CreateDropdown(body, 120, SP.FIELD))
+                dd:SetPoint("TOPLEFT", col, y)
+                local opts = {}
+                for i, size in ipairs(sizes) do opts[i] = { value = size, text = string.format(L["%d-man"], size) } end
+                dd:SetOptions(opts)
+                dd:SetValue(curSize)
+                dd.isSize = true
+                dd.onSelect = function(_, size) pick(size) end
+            else
+                local x = col
+                for _, size in ipairs(sizes) do
+                    local b = track(UI:CreateButton(body, string.format(L["%d-man"], size), 76, SP.FIELD))
+                    b:SetPoint("TOPLEFT", x, y)
+                    -- The format in force: the shared selection mark (#371).
+                    UI:SetSelected(b, size == curSize)
+                    b:SetScript("OnClick", function() pick(size) end)
+                    x = x + b:GetWidth() + 6
+                end
+            end
+        end
+        y = y - SP.FORM_ROW
+
+        -- The Discord core this one is (#138). A game core named apart from it ("Core 10 Alpha" for
+        -- "10 Alpha") is linked by hand, and the import fills it from then on.
+        if #catalog > 0 then
+            formLabel(L["Discord core:"])
+            local linked = GuildOS.db.cores[coreName].discordTag
+            if linked then
+                local shown = linked
+                for _, c in ipairs(catalog) do
+                    if c.tag == linked then shown = c.name end
+                end
+                local cur = MakeLabel(body, shown, SP.BODY, C.text.r, C.text.g, C.text.b)
+                cur:SetPoint("TOPLEFT", col, y - 5)
+            else
+                local dd = track(UI:CreateDropdown(body, 180, SP.FIELD))
+                dd:SetPoint("TOPLEFT", col, y)
+                local opts = {}
+                for i, c in ipairs(catalog) do opts[i] = { value = c.tag, text = c.name } end
+                dd:SetOptions(opts)
+                dd:SetValue(catalog[1].tag)
+                dd.isDiscord = true
+                local linkBtn = track(UI:CreateButton(body, L["Link"], 64, SP.FIELD))
+                linkBtn:SetPoint("LEFT", dd, "RIGHT", 6, 0)
+                linkBtn:SetScript("OnClick", function()
+                    CM:LinkDiscord(coreName, dd:GetValue())
+                    BuildSettings(coreName)
+                end)
+            end
+            y = y - SP.FORM_ROW
+        end
+
+        -- The attendance penalties: each saves on its own, and says when it is saved.
+        y = y + SP.FIELD_GAP
+        y = MakeSectionHeader(body, L["Attendance Penalties"], y)
+        local pen = CM:GetPenalties(coreName)
+        local function penSave(key, val)
+            CM:SetPenalty(key, val, coreName)
+            -- Rebuild from sessions so the new weights apply immediately
+            if GuildOS.RaidTracker then
+                GuildOS.RaidTracker:RebuildAttendanceFromSessions()
+            end
+        end
         for _, pf in ipairs(penFields) do
-            local lbl = track(MakeLabel(rightContent, pf.label, 10))
-            lbl:SetPoint("TOPLEFT", 4, y)
-            local inp = track(MakeInput(rightContent, 44, true))
-            inp:SetPoint("LEFT", lbl, "RIGHT", 6, 1)
+            formLabel(pf.label)
+            local inp = track(MakeInput(body, 56, true))
+            inp:SetPoint("TOPLEFT", col, y)
             inp:SetText(tostring(pen[pf.key] or 10))
+            inp.penaltyKey = pf.key
             local captureKey = pf.key
-            inp:SetScript("OnEnterPressed", function(self)
+            track(UI:AttachSaveButton(inp, function(self)
                 local v = tonumber(self:GetText()) or 10
                 if v < 0 then v = 0 elseif v > 100 then v = 100 end
                 self:SetText(tostring(v))
                 penSave(captureKey, v)
-                self:ClearFocus()
-            end)
-            y = y - 28
+            end, { state = true }))
+            y = y - SP.FORM_ROW
         end
+        local penNote = MakeLabel(body, L["Penalty values take effect on the next attendance rebuild."], SP.META)
+        penNote:SetPoint("TOPLEFT", 0, y)
+        y = y - 16 - SP.FIELD_GAP
 
-        local penNote = track(MakeLabel(rightContent,
-            L["Penalty values take effect on the next attendance rebuild."],
-            9, C.textDim.r, C.textDim.g, C.textDim.b))
-        penNote:SetPoint("TOPLEFT", 4, y)
-        y = y - 24
-
-        ------------------------------------------------------------
-        -- Section: Points / DKP (only when loot method is DKP)
-        ------------------------------------------------------------
-        if curMethod == "dkp" and GuildOS.Points then  -- no points on retail (ADR-0026)
-        y = MakeSectionHeader(rightContent, L["Points / DKP"], y)
-        y = y - 6
-
-        local pDB = CM:GetPointsDB(coreName)
-        local pCfg = pDB.config or {}
-
-        -- Mode cycle
-        local MODE_LABEL = { dkp = "DKP", epgp = "EPGP", council = L["Council"] }
-        local MODE_CYCLE = { "dkp", "epgp", "council" }
-        local curMode = pDB.mode or "dkp"
-
-        local modeLabel = track(MakeLabel(rightContent, L["Mode:"], 10))
-        modeLabel:SetPoint("TOPLEFT", 4, y)
-        local modeBtn = track(UI:CreateButton(rightContent, MODE_LABEL[curMode] or "DKP", 80, 20))
-        modeBtn:SetPoint("LEFT", modeLabel, "RIGHT", 6, 1)
-        modeBtn:SetScript("OnClick", function(self)
-            for i, v in ipairs(MODE_CYCLE) do
-                if v == curMode then
-                    curMode = MODE_CYCLE[(i % #MODE_CYCLE) + 1]
-                    break
-                end
-            end
-            pDB.mode = curMode
-            self.label:SetText(MODE_LABEL[curMode] or curMode)
-            if GuildOS.Points then GuildOS.Points:Refresh() end
-        end)
-
-        y = y - 28
-
-        local ptFields = {
-            { key = "bossAward",      label = L["Boss award:"]       },
-            { key = "onTimeAward",    label = L["On-time award:"]    },
-            { key = "startingPoints", label = L["Starting points:"]  },
-            { key = "decayPct",       label = L["Decay %:"]          },
-            { key = "itemCost",       label = L["Default item cost:"] },
-        }
-        local col = 0
-        for _, pf in ipairs(ptFields) do
-            local xOff = col * 200 + 4
-            local lbl = track(MakeLabel(rightContent, pf.label, 10))
-            lbl:SetPoint("TOPLEFT", xOff, y)
-            local inp = track(MakeInput(rightContent, 52, true))
-            inp:SetPoint("LEFT", lbl, "RIGHT", 4, 1)
-            inp:SetText(tostring(pCfg[pf.key] or 0))
-            local captureKey = pf.key
-            inp:SetScript("OnEnterPressed", function(self)
-                local v = tonumber(self:GetText()) or 0
-                if v < 0 then v = 0 end
-                self:SetText(tostring(v))
-                pCfg[captureKey] = v
-                self:ClearFocus()
-            end)
-            col = col + 1
-            if col >= 3 then col = 0; y = y - 28 end
-        end
-        if col > 0 then y = y - 28 end
-
-        local autoAwardCheck = track(MakeCheck(rightContent, L["Auto-award on boss kill"]))
-        autoAwardCheck:SetPoint("TOPLEFT", 4, y)
-        autoAwardCheck:SetChecked(pCfg.autoAward or false)
-        autoAwardCheck:SetScript("OnClick", function(self)
-            pCfg.autoAward = self:GetChecked()
-        end)
-        y = y - 32
-        end -- if curMethod == "dkp"
-
-        ------------------------------------------------------------
         -- Raid Leader Ranks (who can manage core rosters)
-        ------------------------------------------------------------
-        y = MakeSectionHeader(rightContent, L["Raid Leader Ranks"], y)
-        y = y - 6
-        local rlNote = track(MakeLabel(rightContent,
-            L["Guild ranks below can add/remove members and accept sign-ups (officers always can)."],
-            9, C.textDim.r, C.textDim.g, C.textDim.b))
-        rlNote:SetPoint("TOPLEFT", 4, y)
-        rlNote:SetWidth(CFG_W - 32)
-        rlNote:SetWordWrap(true)
-        y = y - 28
-
+        y = MakeSectionHeader(body, L["Raid Leader Ranks"], y)
+        local rlNote = MakeLabel(body,
+            L["Guild ranks below can add/remove members and accept sign-ups (officers always can)."], SP.BODY)
+        rlNote:SetPoint("TOPLEFT", 0, y)
+        rlNote:SetWidth(W)
+        rlNote:SetJustifyH("LEFT")
+        y = y - 18 - SP.FIELD_GAP
         local numRanks = GuildControlGetNumRanks and GuildControlGetNumRanks() or 0
         for ri = 1, numRanks do
             local rn = GuildControlGetRankName and GuildControlGetRankName(ri) or ("Rank " .. ri)
             if rn and rn ~= "" then
-                local rlCk = track(MakeCheck(rightContent, rn))
-                rlCk:SetPoint("TOPLEFT", 4, y)
-                rlCk:SetChecked(CM:GetRaidLeaderRanks()[rn] == true)
+                -- Its box flush with the content's edge, as the labels above (#371).
+                local rlCk = track(UI:CreateCheckbox(body, rn, 14))
+                rlCk:SetPoint("TOPLEFT", 0, y - 2)
+                rlCk.checkbox:SetChecked(CM:GetRaidLeaderRanks()[rn] == true)
                 local captureRank = rn
-                rlCk:SetScript("OnClick", function(self)
-                    CM:SetRaidLeaderRank(captureRank, self:GetChecked())
-                end)
-                y = y - 22
-            end
-        end
-
-        elseif activeRightTab == "roster" then
-        ------------------------------------------------------------
-        -- Roster tab: composition + member management
-        ------------------------------------------------------------
-        local isRL   = CM:IsRaidLeader()
-        local comp   = CM:GetComposition(coreName)
-        local members = CM:GetMembers(coreName)
-
-        -- Composition summary
-        y = MakeSectionHeader(rightContent, L["Composition"], y)
-        y = y - 6
-
-        local roles = comp.roleCounts
-        local raidSize = CM:GetRaidSize(coreName)
-        local T = CM:RaidTargets(raidSize)
-        local function roleColor(role, cnt)
-            local t = T[role] or 0
-            if cnt >= t then return "|cff44FF44"
-            elseif cnt > 0 then return "|cffFFD700"
-            else return "|cffFF4444" end
-        end
-        local compStr = string.format(
-            "%d/%d members  %sT:%d/%d|r  %sH:%d/%d|r  %sM:%d/%d|r  %sR:%d/%d|r",
-            comp.total, raidSize,
-            roleColor("tank",   roles.tank),   roles.tank,   T.tank,
-            roleColor("healer", roles.healer), roles.healer, T.healer,
-            roleColor("mdps",   roles.mdps),   roles.mdps,   T.mdps,
-            roleColor("rdps",   roles.rdps),   roles.rdps,   T.rdps)
-        if (comp.bench or 0) > 0 then compStr = compStr .. "  " .. string.format(L["%d in reserve"], comp.bench) end
-        local compLbl = track(MakeLabel(rightContent, compStr, 10, C.silver.r, C.silver.g, C.silver.b))
-        compLbl:SetPoint("TOPLEFT", 4, y)
-        compLbl:SetWidth(CFG_W - 20)
-        y = y - 18
-
-        -- The open slots, by role, for titulars (issue #212).
-        local open = CM:OpenSlots(coreName)
-        if open.total + open.tank + open.healer + open.mdps + open.rdps > 0 then   -- a role short is a slot, full or not
-            local openStr = string.format(L["Open: %d  (T %d · H %d · M %d · R %d)"], open.total, open.tank, open.healer, open.mdps, open.rdps)
-            local openLbl = track(MakeLabel(rightContent, openStr, 10, C.gold.r, C.gold.g, C.gold.b))
-            openLbl:SetPoint("TOPLEFT", 4, y)
-            openLbl:SetWidth(CFG_W - 20)
-            y = y - 18
-        end
-
-        -- Class breakdown
-        local CLASS_ORDER = GuildOS.Client.classes   -- thirteen on retail
-        local clsCol = 0
-        for _, cls in ipairs(CLASS_ORDER) do
-            local cnt = comp.classCount[cls]
-            if cnt and cnt > 0 then
-                local cr, cg, cb = GuildOS:GetClassColor(cls)
-                local clsLbl = track(MakeLabel(rightContent,
-                    cls:sub(1,1) .. cls:sub(2):lower() .. " ×" .. cnt, 10, cr, cg, cb))
-                clsLbl:SetPoint("TOPLEFT", clsCol * 155 + 4, y)
-                clsCol = clsCol + 1
-                if clsCol >= 3 then clsCol = 0; y = y - 16 end
-            end
-        end
-        if clsCol > 0 then y = y - 16 end
-        y = y - 6
-
-        -- Raid buff coverage, where the game has a list of them (none on Forever, issue #92)
-        if #comp.buffStatus > 0 then
-            y = MakeSectionHeader(rightContent, L["Raid Buffs"], y)
-            y = y - 6
-            local bfCol = 0
-            for _, bs in ipairs(comp.buffStatus) do
-                local col_c = bs.covered and C.online or C.red
-                local icon  = bs.covered and "|cff00CC00+|r " or "|cffFF4444-|r "
-                local bfLbl = track(MakeLabel(rightContent, icon .. bs.name, 9, col_c.r, col_c.g, col_c.b))
-                bfLbl:SetPoint("TOPLEFT", bfCol * 200 + 4, y)
-                bfCol = bfCol + 1
-                if bfCol >= 3 then bfCol = 0; y = y - 15 end
-            end
-            if bfCol > 0 then y = y - 15 end
-            y = y - 6
-        end
-
-        -- Who is on the Discord core with no character the site can name: the people to chase (#138).
-        local waiting = fromDiscord and GuildOS.db.cores[coreName].discordWaiting
-        if waiting and #waiting > 0 then
-            local wl = track(MakeLabel(rightContent,
-                string.format(L["Waiting for a confirmed character on the site: %s"], table.concat(waiting, ", ")),
-                10, C.textDim.r, C.textDim.g, C.textDim.b))
-            wl:SetPoint("TOPLEFT", 4, y)
-            wl:SetWidth(CFG_W - 20)
-            wl:SetJustifyH("LEFT")
-            y = y - math.max(14, wl:GetStringHeight()) - 8
-        end
-
-        -- Member list (with inline role editing for RLs)
-        local sortedMbrs = {}
-        for k, m in pairs(members) do sortedMbrs[#sortedMbrs + 1] = { key=k, m=m } end
-        -- Titulars first, then the reserves (issue #212).
-        table.sort(sortedMbrs, function(a, b)
-            local ab, bb = a.m.status == "bench", b.m.status == "bench"
-            if ab ~= bb then return bb end
-            if (a.m.role or "") ~= (b.m.role or "") then return (a.m.role or "") < (b.m.role or "") end
-            return (a.m.name or "") < (b.m.name or "")
-        end)
-
-        y = MakeSectionHeader(rightContent,
-            string.format(L["Roster (%d)"], #sortedMbrs), y)
-        y = y - 6
-
-        local ROLE_C     = { tank=C.accent, healer=C.online, mdps={r=1,g=0.5,b=0.1}, rdps=C.gold }
-        local ROLE_LBL   = { tank="TANK", healer="HEAL", mdps="MDPS", rdps="RDPS" }
-        local ROLE_CYCLE = { "tank", "healer", "mdps", "rdps" }
-        local ROLE_SHORT = { tank="T", healer="H", mdps="M", rdps="R" }
-
-        if #sortedMbrs == 0 then
-            local emL = track(MakeLabel(rightContent, L["No members yet."], 10, C.textDim.r, C.textDim.g, C.textDim.b))
-            emL:SetPoint("TOPLEFT", 4, y)
-            y = y - 20
-        end
-
-        for _, entry in ipairs(sortedMbrs) do
-            local m  = entry.m
-            local mk = entry.key
-            local cr, cg, cb = GuildOS:GetClassColor(m.class or "WARRIOR")
-            local rc = ROLE_C[m.role or "rdps"] or C.silver
-            -- Somebody the Discord put here leaves it there: taken off here, the next import puts
-            -- them back. Their role is still the officers' (#135).
-            local discordOwned = fromDiscord and m.src == "discord"
-            local rowLbl = track(MakeLabel(rightContent,
-                string.format("|cff%02X%02X%02X[%s]|r %s%s",
-                    math.floor(rc.r * 255), math.floor(rc.g * 255), math.floor(rc.b * 255),
-                    ROLE_LBL[m.role] or "?", m.name or mk, discordOwned and " |cff7289da(Discord)|r" or "")
-                    .. (m.status == "bench" and (" |cff808080" .. L["reserve"] .. "|r") or ""),
-                10, cr, cg, cb))
-            rowLbl:SetPoint("TOPLEFT", 4, y)
-            if m.status == "bench" then rowLbl:SetAlpha(0.6) end
-            if isRL then
-                -- Cycle role without removing the member
-                local roleBtn = track(UI:CreateButton(rightContent, ROLE_SHORT[m.role] or "?", 20, 16))
-                roleBtn:SetPoint("LEFT", rowLbl, "RIGHT", 6, 0)
-                local capKey = mk
-                roleBtn:SetScript("OnClick", function()
-                    local mem = CM:GetMembers(coreName)[capKey]
-                    if not mem then return end
-                    local cur = mem.role or "rdps"
-                    for i, v in ipairs(ROLE_CYCLE) do
-                        if v == cur then mem.role = ROLE_CYCLE[(i % #ROLE_CYCLE) + 1]; break end
-                    end
-                    CM:BroadcastRoster(coreName)
-                    BuildSettings(coreName)
-                end)
-
-                if not discordOwned then
-                    local remBtn = track(UI:CreateButton(rightContent, "x", 18, 16))
-                    remBtn:SetPoint("LEFT", roleBtn, "RIGHT", 3, 0)
-                    remBtn:SetBaseColor(C.red.r * 0.25, C.red.g * 0.25, C.red.b * 0.25, 0.9)
-                    local capKey2 = mk
-                    remBtn:SetScript("OnClick", function()
-                        CM:RemoveMember(capKey2, coreName)
-                        CM:BroadcastRoster(coreName)
-                        BuildSettings(coreName)
-                    end)
-                    -- Titular or reserve, for somebody the officers put here (issue #212); the
-                    -- Discord's people are the Discord's. The button names where it moves them.
-                    local stBtn = track(UI:CreateButton(rightContent, m.status == "bench" and L["starter"] or L["reserve"], 56, 16))
-                    stBtn:SetPoint("LEFT", remBtn, "RIGHT", 3, 0)
-                    local capKey3 = mk
-                    stBtn:SetScript("OnClick", function()
-                        local mem = CM:GetMembers(coreName)[capKey3]
-                        if not mem then return end
-                        mem.status = mem.status ~= "bench" and "bench" or nil
-                        CM:BroadcastRoster(coreName)
-                        BuildSettings(coreName)
-                    end)
+                rlCk.checkbox.onChanged = function(_, checked)
+                    CM:SetRaidLeaderRank(captureRank, checked and true or false)
                 end
-            end
-            y = y - 18
-        end
-        y = y - 8
-
-        -- Add from guild roster: dropdown selectbox (RL only)
-        if isRL then
-            y = MakeSectionHeader(rightContent, L["Add from Guild"], y)
-            y = y - 6
-
-            local ADD_ROLES    = { "tank", "healer", "mdps", "rdps" }
-            local ADD_ROLE_LBL = { tank="Tank", healer="Healer", mdps="Melee", rdps="Ranged" }
-
-            -- Derive label and role from current selection state
-            local selBtnLbl  = L["Select player..."]
-            local currentRole = "rdps"
-            if addGMName then
-                local cls = addGMClass or "WARRIOR"
-                selBtnLbl   = addGMName .. " |cffAAAAAA(" .. cls:sub(1,1) .. cls:sub(2):lower() .. ")|r"
-                currentRole = addGMRole or InferRole(cls, addGMKey)
-            end
-
-            -- Forward-declare roleBtn so the dropdown row callbacks can update it in-place
-            local roleBtn
-
-            -- Dropdown trigger button
-            local selBtn = track(UI:CreateButton(rightContent, selBtnLbl, 200, 22))
-            selBtn:SetPoint("TOPLEFT", 4, y)
-            selBtn:SetScript("OnClick", function(self)
-                -- Toggle
-                if gmDropdown and gmDropdown:IsShown() then
-                    gmDropdown:Hide()
-                    return
-                end
-
-                -- Create the floating frame once
-                if not gmDropdown then
-                    local DD_W, DD_H = 220, 224  -- 20px search box + 200px list + 4px padding
-                    gmDropdown = CreateFrame("Frame", "GuildOSCoreGMDropdown", UIParent, "BackdropTemplate")
-                    gmDropdown:SetSize(DD_W, DD_H)
-                    gmDropdown:SetFrameStrata("DIALOG")
-                    gmDropdown:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-                    gmDropdown:SetBackdropColor(0.06, 0.06, 0.09, 0.98)
-                    gmDropdown:SetBackdropBorderColor(C.border.r, C.border.g, C.border.b, 0.9)
-                    table.insert(UISpecialFrames, "GuildOSCoreGMDropdown")
-
-                    -- Search box at the top of the dropdown
-                    local sb = CreateFrame("EditBox", nil, gmDropdown, "BackdropTemplate")
-                    sb:SetSize(DD_W - 4, 20)
-                    sb:SetPoint("TOPLEFT", 2, -2)
-                    sb:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-                    sb:SetBackdropColor(0.08, 0.08, 0.12, 1)
-                    sb:SetBackdropBorderColor(C.accent.r * 0.5, C.accent.g * 0.5, C.accent.b * 0.5, 0.8)
-                    GuildOS:ApplyFont(sb, 10)
-                    sb:SetTextColor(C.white.r, C.white.g, C.white.b)
-                    sb:SetTextInsets(6, 6, 0, 0)
-                    sb:SetAutoFocus(false)
-                    sb:SetScript("OnEscapePressed", function() gmDropdown:Hide() end)
-                    local sbph = sb:CreateFontString(nil, "OVERLAY")
-                    GuildOS:ApplyFont(sbph, 10)
-                    sbph:SetPoint("LEFT", 6, 0)
-                    sbph:SetTextColor(0.35, 0.35, 0.35)
-                    sbph:SetText(L["Search..."])
-                    sb:SetScript("OnTextChanged", function(s)
-                        local txt = s:GetText()
-                        if txt ~= "" then sbph:Hide() else sbph:Show() end
-                        if gmDropdown.doFilter then gmDropdown.doFilter(txt) end
-                        gmDropdown.scrollOff = 0
-                        if gmDropdown.child then gmDropdown.child:SetPoint("TOPLEFT", 0, 0) end
-                    end)
-                    gmDropdown.searchBox = sb
-
-                    -- Clip frame: masks overflow
-                    local clip = CreateFrame("Frame", nil, gmDropdown)
-                    clip:SetPoint("TOPLEFT", 2, -26)
-                    clip:SetPoint("BOTTOMRIGHT", -2, 2)
-                    clip:SetClipsChildren(true)
-                    clip:EnableMouseWheel(true)
-                    clip:SetScript("OnMouseWheel", function(_, delta)
-                        local ch   = gmDropdown.child
-                        local off  = gmDropdown.scrollOff or 0
-                        local maxV = math.max(0, ch:GetHeight() - (DD_H - 30))
-                        gmDropdown.scrollOff = math.min(maxV, math.max(0, off - delta * 20))
-                        ch:SetPoint("TOPLEFT", 0, gmDropdown.scrollOff)
-                    end)
-
-                    -- Content frame: explicit width so child buttons render at full width
-                    local ch = CreateFrame("Frame", nil, clip)
-                    ch:SetWidth(DD_W - 4)   -- 216px
-                    ch:SetHeight(1)
-                    ch:SetPoint("TOPLEFT", 0, 0)
-
-                    gmDropdown.clip      = clip
-                    gmDropdown.child     = ch
-                    gmDropdown.scrollOff = 0
-                end
-
-                -- Build guild member list fresh on each open
-                local guildMembers = {}
-                local numGM = GetNumGuildMembers and GetNumGuildMembers() or 0
-                for gi = 1, numGM do
-                    local gname, _, _, _, _, _, _, _, gonline, _, gclass = GetGuildRosterInfo(gi)
-                    if gname then
-                        guildMembers[#guildMembers + 1] = {
-                            name   = gname:match("^([^%-]+)") or gname,
-                            full   = gname,
-                            class  = gclass or "WARRIOR",
-                            online = gonline,
-                        }
-                    end
-                end
-                table.sort(guildMembers, function(a, b)
-                    if a.online ~= b.online then return a.online and not b.online end
-                    return a.name < b.name
-                end)
-
-                local inCoreKeys = {}
-                for k in pairs(members) do inCoreKeys[k] = true end
-
-                local DD_ROW_W = 216
-                local ROW_H    = 20
-                local capSelf  = self  -- capture current selBtn for in-place label update
-
-                -- Row builder: called on open and on each keystroke in the search box
-                local function buildRows(filter)
-                    for _, c in ipairs({ gmDropdown.child:GetChildren() }) do c:Hide() end
-                    local lf = (filter and filter ~= "") and filter:lower() or nil
-                    local gy = 0
-                    for _, gm in ipairs(guildMembers) do
-                        if not lf or gm.name:lower():find(lf, 1, true) then
-                            local key = GuildOS:KeyOfRosterName(gm.full)
-                            local alreadyIn = inCoreKeys[key]
-                            local cr, cg, cb = GuildOS:GetClassColor(gm.class)
-                            local dot = gm.online and "|TInterface\\COMMON\\Indicator-Green:10|t " or "|TInterface\\COMMON\\Indicator-Gray:10|t "
-
-                            local row = CreateFrame("Button", nil, gmDropdown.child, "BackdropTemplate")
-                            row:SetSize(DD_ROW_W, ROW_H)
-                            row:SetPoint("TOPLEFT", 0, -gy)
-                            row:SetBackdrop({ bgFile = WHITE })
-
-                            local isSelected = (addGMName == gm.name)
-                            if alreadyIn then
-                                row:SetBackdropColor(0.05, 0.18, 0.05, 0.7)
-                            elseif isSelected then
-                                row:SetBackdropColor(C.accent.r*0.25, C.accent.g*0.25, C.accent.b*0.25, 0.9)
-                            else
-                                row:SetBackdropColor(0, 0, 0, 0)
-                            end
-
-                            local txt = row:CreateFontString(nil, "OVERLAY")
-                            GuildOS:ApplyFont(txt, 10)
-                            txt:SetPoint("LEFT", 4, 0)
-                            txt:SetTextColor(alreadyIn and 0.35 or cr, alreadyIn and 0.35 or cg, alreadyIn and 0.35 or cb)
-                            txt:SetText(dot .. gm.name)
-
-                            if not alreadyIn then
-                                local captureGM = gm
-                                row:SetScript("OnClick", function()
-                                    addGMName  = captureGM.name
-                                    addGMKey   = GuildOS:KeyOfRosterName(captureGM.full)
-                                    addGMClass = captureGM.class
-                                    addGMRole  = InferRole(captureGM.class, addGMKey)
-                                    gmDropdown:Hide()
-                                    local lbl2 = captureGM.name .. " |cffAAAAAA(" ..
-                                        captureGM.class:sub(1,1) .. captureGM.class:sub(2):lower() .. ")|r"
-                                    capSelf.label:SetText(lbl2)
-                                    if roleBtn then roleBtn.label:SetText(ADD_ROLE_LBL[addGMRole] or "?") end
-                                end)
-                                row:SetScript("OnEnter", function(s)
-                                    if addGMName ~= gm.name then s:SetBackdropColor(C.bg2.r, C.bg2.g, C.bg2.b, 1) end
-                                end)
-                                row:SetScript("OnLeave", function(s)
-                                    if addGMName == gm.name then
-                                        s:SetBackdropColor(C.accent.r*0.25, C.accent.g*0.25, C.accent.b*0.25, 0.9)
-                                    else
-                                        s:SetBackdropColor(0, 0, 0, 0)
-                                    end
-                                end)
-                            end
-                            gy = gy + ROW_H
-                        end
-                    end
-                    gmDropdown.child:SetHeight(math.max(1, gy))
-                end
-
-                -- Register filter function so the search box OnTextChanged can call it
-                gmDropdown.doFilter = buildRows
-
-                -- Reset state for this open
-                gmDropdown.scrollOff = 0
-                gmDropdown.child:SetPoint("TOPLEFT", 0, 0)
-                if gmDropdown.searchBox then gmDropdown.searchBox:SetText("") end
-
-                -- Build initial full list
-                buildRows("")
-
-                -- Position dropdown flush below the select button
-                gmDropdown:ClearAllPoints()
-                local bx = self:GetLeft()   or 0
-                local by = self:GetBottom() or 0
-                gmDropdown:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", bx, by)
-
-                gmDropdown:Show()
-                if gmDropdown.searchBox then gmDropdown.searchBox:SetFocus() end
-            end)
-
-            -- Role cycle button — auto-inferred from class, manually overridable
-            roleBtn = track(UI:CreateButton(rightContent, ADD_ROLE_LBL[currentRole], 80, 22))
-            roleBtn:SetPoint("LEFT", selBtn, "RIGHT", 6, 0)
-            roleBtn:SetScript("OnClick", function(self)
-                local cur = addGMRole or "rdps"
-                for i, v in ipairs(ADD_ROLES) do
-                    if v == cur then addGMRole = ADD_ROLES[(i % #ADD_ROLES) + 1]; break end
-                end
-                self.label:SetText(ADD_ROLE_LBL[addGMRole] or "?")
-            end)
-
-            -- Confirm add
-            local addBtn = track(UI:CreateButton(rightContent, L["Add"], 50, 22))
-            addBtn:SetPoint("LEFT", roleBtn, "RIGHT", 6, 0)
-            addBtn:SetScript("OnClick", function()
-                if not addGMName then SetStatus(L["Select a player first."], C.red); return end
-                local k = addGMKey or GuildOS:GetPlayerKey(addGMName, GetRealmName())
-                CM:AddMember(k, {
-                    name  = addGMName,
-                    class = addGMClass,
-                    role  = addGMRole or InferRole(addGMClass or "WARRIOR", k),
-                }, coreName)
-                CM:BroadcastRoster(coreName)
-                addGMName = nil; addGMClass = nil; addGMRole = nil; addGMKey = nil
-                BuildSettings(coreName)
-            end)
-            y = y - 30
-        end
-
-        elseif activeRightTab == "signups" then
-        ------------------------------------------------------------
-        -- Sign-ups tab: application queue
-        ------------------------------------------------------------
-        local isRL   = CM:IsRaidLeader()
-        local signups = CM:GetSignups(coreName)
-        local suList = {}
-        for k, su in pairs(signups) do suList[#suList + 1] = { key=k, su=su } end
-        -- Newest applications first; fall back to alphabetical for entries without a timestamp
-        table.sort(suList, function(a, b)
-            local ta, tb = a.su.ts or 0, b.su.ts or 0
-            if ta ~= tb then return ta > tb end
-            return (a.su.name or "") < (b.su.name or "")
-        end)
-
-        y = MakeSectionHeader(rightContent,
-            string.format(L["Pending Sign-ups (%d)"], #suList), y)
-        y = y - 6
-
-        local tipLbl = track(MakeLabel(rightContent,
-            L["Players apply in the Sign-up window or with: /gos signup <core> [role] [note]"],
-            9, C.textDim.r, C.textDim.g, C.textDim.b))
-        tipLbl:SetPoint("TOPLEFT", 4, y)
-        y = y - 18
-
-        if #suList == 0 then
-            local emL = track(MakeLabel(rightContent, L["No pending sign-ups."], 10, C.silver.r, C.silver.g, C.silver.b))
-            emL:SetPoint("TOPLEFT", 4, y)
-            y = y - 20
-        end
-
-        local RL = CM.ROLE_LABELS
-        for _, entry in ipairs(suList) do
-            local su = entry.su
-            local sk = entry.key
-            local cr, cg, cb = GuildOS:GetClassColor(su.class or "WARRIOR")
-            local tsStr = su.ts and TimeAgo(su.ts) or ""
-            local nameLbl = track(MakeLabel(rightContent,
-                string.format("%s |cff888888(%s)|r", su.name or sk, (RL and RL[su.role]) or su.role or "?"),
-                11, cr, cg, cb))
-            nameLbl:SetPoint("TOPLEFT", 4, y)
-
-            if isRL then
-                local accBtn = track(UI:CreateButton(rightContent, L["Accept"], 70, 20))
-                accBtn:SetPoint("TOPRIGHT", rightContent, "TOPRIGHT", -4, y + 1)
-                accBtn:SetBaseColor(C.online.r * 0.25, C.online.g * 0.25, C.online.b * 0.25, 0.9)
-                local decBtn = track(UI:CreateButton(rightContent, L["Decline"], 70, 20))
-                decBtn:SetPoint("RIGHT", accBtn, "LEFT", -4, 0)
-                decBtn:SetBaseColor(C.red.r * 0.25, C.red.g * 0.25, C.red.b * 0.25, 0.9)
-                local capKey = sk
-                accBtn:SetScript("OnClick", function()
-                    CM:AcceptSignup(capKey, coreName)
-                    CM:BroadcastRoster(coreName)
-                    activeRightTab = "roster"
-                    BuildSettings(coreName)
-                end)
-                decBtn:SetScript("OnClick", function()
-                    CM:DeclineSignup(capKey, coreName)
-                    BuildSettings(coreName)
-                end)
-            end
-            y = y - 22
-
-            -- Note and/or timestamp on the same sub-line
-            local noteStr = (su.note and su.note ~= "") and su.note or ""
-            local subLine = tsStr ~= "" and (noteStr ~= "" and (noteStr .. "  •  " .. tsStr) or tsStr) or noteStr
-            if subLine ~= "" then
-                local noteLbl = track(MakeLabel(rightContent, subLine, 9, C.textDim.r, C.textDim.g, C.textDim.b))
-                noteLbl:SetPoint("TOPLEFT", 12, y)
-                y = y - 16
+                y = y - SP.ROW
             end
         end
+        return -y
+    end
 
-        end -- activeRightTab branches
-
+    BuildSettings = function(coreName)
+        ClearSettings()
+        -- Reset add-member selection when switching to a different core
+        if coreName ~= lastCoreBuilt then
+            addGMName, addGMClass, addGMRole, addGMKey = nil, nil, nil, nil
+        end
+        lastCoreBuilt = coreName
+        local CM = GuildOS.CoreManager
+        if not coreName or coreName == "" or not CM or not GuildOS.db.cores[coreName] then
+            noCoreLbl:Show()
+            head:SetHeight(SP.PAD * 2 + 18 + 2 * SP.SECTION)
+            rightContent:SetHeight(1)
+            return
+        end
+        local function track(w) cfgWidgets[#cfgWidgets + 1] = w; return w end
+        local hy = BuildHeader(coreName, track)
+        head:SetHeight(BuildTabs(coreName, hy, track))
+        local h
+        if activeRightTab == "roster" then
+            h = BuildRoster(coreName, track)
+        else
+            -- The other tabs: one card, the height left at least.
+            local W = contentWidth()
+            local card, body = cardAt("", 0, 0, W, track)
+            local inner = W - 2 * SP.PAD
+            local bh
+            if activeRightTab == "signups" then
+                bh = BuildRequests(coreName, body, inner, track)
+            elseif activeRightTab == "rule" then
+                bh = BuildRule(coreName, body, inner, track)
+            else
+                bh = BuildConfig(coreName, body, inner, track)
+            end
+            h = card:Fit(bh, rightScroll:GetHeight() or 0)
+        end
         -- Resize content frame so scroll bar knows the full height
-        rightContent:SetHeight(math.abs(y) + 20)
+        rightContent:SetHeight(math.max(1, h))
     end
 
     ----------------------------------------------------------------
     -- Core list rebuild
     ----------------------------------------------------------------
-    local function RebuildList()
-        -- Clear existing rows
-        for _, row in pairs(coreRows) do row:Hide() end
-        coreRows = {}
-
-        if not GuildOS.CoreManager then return end
-
-        local names = GuildOS.CoreManager:GetSortedNames()
-        local ROW_H = 28
-        for idx, name in ipairs(names) do
-            local row = CreateFrame("Button", nil, listContent, "BackdropTemplate")
-            row:SetSize(LIST_W - 14, ROW_H)
-            row:SetPoint("TOPLEFT", 0, -(idx - 1) * ROW_H)
-            row:SetBackdrop({ bgFile = WHITE })
-            local isEven = idx % 2 == 0
-            row:SetBackdropColor(
-                isEven and C.row2.r or C.row1.r,
-                isEven and C.row2.g or C.row1.g,
-                isEven and C.row2.b or C.row1.b,
-                isEven and C.row2.a or C.row1.a)
-
-            local lbl = row:CreateFontString(nil, "OVERLAY")
-            GuildOS:ApplyFont(lbl, 11)
-            lbl:SetPoint("LEFT", 8, 0)
-            lbl:SetTextColor(C.text.r, C.text.g, C.text.b)
-            lbl:SetText(RowLabel(name))
-            row.label    = lbl
-            row.coreName = name
-
-            -- Highlight selected
-            if name == selectedCore then
-                row:SetBackdropColor(C.headerBg.r, C.headerBg.g, C.headerBg.b, 0.9)
-                lbl:SetTextColor(C.gold.r, C.gold.g, C.gold.b)
+    -- A core's row, made once by its place in the list and filled again on every rebuild (#449 review).
+    local function coreRow(idx)
+        local row = coreRows[idx]
+        if row then return row end
+        -- Hung by both top corners, as wide as the list leaves it (#371): the core's glyph, its name (the
+        -- raid's with a badge saying so), and under it its size, fill and origin; a line between two.
+        row = CreateFrame("Button", nil, listContent)
+        row:SetHeight(CORE_ROW_H)
+        local rule = row:CreateTexture(nil, "BACKGROUND")
+        rule:SetTexture(WHITE)
+        rule:SetHeight(1)
+        rule:SetPoint("TOPLEFT"); rule:SetPoint("TOPRIGHT")
+        rule:SetVertexColor(C.line.r, C.line.g, C.line.b, 1)
+        rule:SetShown(idx > 1)
+        row.sel = UI:CreateRowSelection(row)
+        local hover = row:CreateTexture(nil, "BACKGROUND", nil, 1)
+        hover:SetTexture(WHITE)
+        hover:SetAllPoints()
+        hover:SetVertexColor(C.gold2.r, C.gold2.g, C.gold2.b, 0.07)
+        hover:Hide()
+        row.glyph = UI:CreateGlyph(row, 28)
+        row.glyph:SetPoint("LEFT", 4, 0)
+        local lbl = MakeLabel(row, "", SP.BODY, C.text.r, C.text.g, C.text.b)
+        GuildOS:ApplyFont(lbl, SP.BODY, "memberName")
+        lbl:SetPoint("TOPLEFT", 42, -9)
+        lbl:SetJustifyH("LEFT")
+        if lbl.SetWordWrap then lbl:SetWordWrap(false) end
+        row.badge = UI:CreateBadge(row, L["active in the raid"], C.ok)
+        row.badge:SetPoint("LEFT", lbl, "RIGHT", 8, 0)
+        local sub = MakeLabel(row, "", SP.META, C.textSoft.r, C.textSoft.g, C.textSoft.b)
+        -- One line under the name, cut with "…" when the list is narrow (#449: hung by its bottom and free to wrap,
+        -- a long line grew upward over the name); the whole line is in the tooltip.
+        sub:SetPoint("TOPLEFT", lbl, "BOTTOMLEFT", 0, -4)
+        sub:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+        sub:SetJustifyH("LEFT")
+        if sub.SetWordWrap then sub:SetWordWrap(false) end
+        row.label, row.sub = lbl, sub
+        row:SetScript("OnClick", function(self)
+            selectedCore = self.coreName
+            BuildSettings(self.coreName)
+            RebuildList()
+        end)
+        row:SetScript("OnEnter", function(self)
+            hover:Show()
+            if GameTooltip and self.coreName then
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:AddLine(self.coreName, 1, 1, 1)
+                local line = sub:GetText()
+                if line and line ~= "" then GameTooltip:AddLine(line, 0.8, 0.8, 0.8, true) end
+                GameTooltip:Show()
             end
-
-            row:SetScript("OnClick", function()
-                selectedCore = name
-                BuildSettings(name)
-                RebuildList()
-            end)
-            row:SetScript("OnEnter", function(self)
-                if name ~= selectedCore then
-                    self:SetBackdropColor(C.bg2.r, C.bg2.g, C.bg2.b, 1)
-                end
-            end)
-            row:SetScript("OnLeave", function(self)
-                if name ~= selectedCore then
-                    self:SetBackdropColor(
-                        isEven and C.row2.r or C.row1.r,
-                        isEven and C.row2.g or C.row1.g,
-                        isEven and C.row2.b or C.row1.b,
-                        isEven and C.row2.a or C.row1.a)
-                end
-            end)
-
-            coreRows[#coreRows + 1] = row
-        end
-
-        listContent:SetHeight(math.max(1, #names * ROW_H))
+        end)
+        row:SetScript("OnLeave", function()
+            hover:Hide()
+            if GameTooltip then GameTooltip:Hide() end
+        end)
+        coreRows[idx] = row
+        return row
     end
 
-    ----------------------------------------------------------------
-    -- Create button handler
-    ----------------------------------------------------------------
+    RebuildList = function()
+        local CM = GuildOS.CoreManager
+        if not CM then
+            for _, row in ipairs(coreRows) do row:Hide() end
+            return
+        end
+        -- Each elenco with its groups under it (issue #352); a core with neither lists as always.
+        local names = CM:SortedTree()
+        local active = GetActiveName()
+        for idx, entry in ipairs(names) do
+            local name, indent = entry.name, entry.depth * GROUP_INDENT
+            local row = coreRow(idx)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", indent, -(idx - 1) * CORE_ROW_H)
+            row:SetPoint("TOPRIGHT", 0, -(idx - 1) * CORE_ROW_H)
+            row.sel:SetShown(name == selectedCore)
+            row.glyph:Set(UI.Initial and UI.Initial(name) or name:sub(1, 1), entry.depth > 0 and C.paperSoft or C.count)
+            row.label:SetText(name)
+            -- The raid's core reads as live: a green badge beside its name.
+            row.badge:SetShown(name == active)
+            local size = CM:GetRaidSize(name)
+            local comp = CM:GetComposition(name)
+            local subText = string.format(L["%d \194\183 %d of %d \194\183 %s"], size, comp.total, size, originOf(CM, name))
+            local nGroups = #CM:GroupsOf(name)
+            if entry.depth > 0 then
+                subText = string.format(L["%d \194\183 %d of %d \194\183 group"], size, comp.total, size)
+            elseif nGroups > 0 then
+                subText = subText .. " \194\183 " .. string.format(L["split into %d groups"], nGroups)
+            end
+            -- "0 of 20" counts the titulars only: a Discord core's guests and the reserves are said beside it, so a
+            -- core whose people are all guests or reserves does not read as empty (Discord, thanks Yazrakh).
+            local extra = guestsAndBench(CM, name, comp)
+            if extra then subText = subText .. " \194\183 " .. extra end
+            row.sub:SetText(subText)
+            row.coreName = name
+            row:Show()
+        end
+        for idx = #names + 1, #coreRows do coreRows[idx]:Hide() end
+        listContent:SetHeight(math.max(1, #names * CORE_ROW_H))
+        ShowCreate()
+    end
+
     createBtn:SetScript("OnClick", function()
         local name = strtrim(newInput:GetText() or "")
         if name == "" then
@@ -1394,27 +1452,103 @@ function GuildOS:CreateCoresPanel(panel)
         else
             newInput:SetText("")
             selectedCore = name
-            SetStatus(string.format(L["Core \"%s\" created."], name), C.online)
+            -- The members get it (guildos #642); the site and the other officers only once it is called on Discord (#293).
+            SetStatus(string.format(L["Core \"%s\" created. Members see it in their addon; the other officers and guildos.me get it once you call it on Discord with /core."], name), C.online)
             RebuildList()
             BuildSettings(name)
+        end
+    end)
+
+    againBtn:SetScript("OnClick", function()
+        if GuildOS.CoreManager:CreateInGameAgain() then
+            SetStatus(L["The guild's cores are created in game again."], C.online)
         end
     end)
 
     ----------------------------------------------------------------
     -- Refresh hook — called when the panel becomes visible or from sync
     ----------------------------------------------------------------
+    -- What the core's settings show, as one string (memory audit): a build makes its widgets anew (the client
+    -- never frees a frame), so a sync, a show or a resize builds again only when this changed. A click on the
+    -- panel itself builds at once. The online count and a five-minute step stand for what the roster adds.
+    local builtSig
+    local function ser(v, out, depth)
+        if type(v) == "table" then
+            if depth > 5 then return end
+            local keys = {}
+            for k in pairs(v) do keys[#keys + 1] = k end
+            table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+            for _, k in ipairs(keys) do
+                if type(v[k]) ~= "function" then out[#out + 1] = tostring(k); ser(v[k], out, depth + 1) end
+            end
+        elseif type(v) ~= "function" then
+            out[#out + 1] = tostring(v)
+        end
+    end
+    local function settingsSig(coreName)
+        local CM = GuildOS.CoreManager
+        local out = { tostring(coreName), tostring(math.floor((tonumber(UI:LaidWidth(rightScroll)) or 0) + 0.5)),
+            tostring(GuildOS:IsOfficer()), tostring(GetActiveName()), tostring((select(2, GetNumGuildMembers()))),
+            tostring(math.floor((GetServerTime() or 0) / 300)) }
+        ser(GuildOS.db.cores and GuildOS.db.cores[coreName], out, 0)
+        if CM and CM.GetSignups then ser(CM:GetSignups(coreName), out, 0) end
+        if CM and CM.IsRaidLeader then out[#out + 1] = tostring(CM:IsRaidLeader(coreName)) end
+        local CI = GuildOS.CoreInvite
+        if CI and CI.Sig and activeRightTab == "roster" then out[#out + 1] = CI:Sig(coreName) end
+        return table.concat(out, "\1")
+    end
+    local function buildIfChanged(coreName)
+        local sig = settingsSig(coreName)
+        if sig == builtSig then return end
+        BuildSettings(coreName)
+        builtSig = sig
+    end
+    -- Built again by a click (BuildSettings called straight): the next sync compares with that build.
+    local buildDirect = BuildSettings
+    BuildSettings = function(coreName)
+        buildDirect(coreName)
+        builtSig = settingsSig(coreName)
+    end
+
     GuildOS.coresPanelRefresh = function()
+        -- Off screen nothing is built: OnShow builds what changed meanwhile.
+        if not panel:IsVisible() then return end
         RebuildList()
-        if selectedCore then BuildSettings(selectedCore) end
+        if selectedCore then buildIfChanged(selectedCore) end
     end
 
     panel:SetScript("OnShow", function()
+        -- The raid's core, when there is one, is the one open first.
+        if not selectedCore then
+            local active = GetActiveName()
+            if active ~= "" and GuildOS.db.cores and GuildOS.db.cores[active] then selectedCore = active end
+        end
         RebuildList()
         if selectedCore then
-            BuildSettings(selectedCore)
+            buildIfChanged(selectedCore)
         else
             noCoreLbl:Show()
         end
+    end)
+
+    local sizeTicket = 0
+    -- After OnShow is set, which would replace the hook MakeResponsive puts on it.
+    -- The list takes a share of the window, between its least and its most.
+    UI:MakeResponsive(panel, function(_, w)
+        local want = math.max(LIST_MIN, math.min(LIST_MAX, math.floor(w * LIST_SHARE)))
+        if want ~= listW then
+            listW = want
+            leftCol:SetWidth(listW)
+            newInput:SetWidth(listW - 72 - 2 * SP.PAD)
+            againBtn:SetWidth(listW - 2 * SP.PAD)
+            RebuildList()
+        end
+        -- Once the size holds a moment, not on every step of a drag.
+        sizeTicket = sizeTicket + 1
+        local mine = sizeTicket
+        GuildOS.Compat.After(0.25, function()
+            if mine == sizeTicket and selectedCore and panel:IsVisible() then buildIfChanged(selectedCore) end
+        end)
     end)
 
     -- Initial build

@@ -92,7 +92,7 @@ do
     GetSortedNames = function() return { "Ash", "Ember" } end,
     GetMembers = function(_, n) return members[n] end,
     GetRaidSize = function(_, n) return n == "Ember" and 20 or 10 end,
-    RaidTargets = function(_, s) return s == 20 and { tank = 2, healer = 5, mdps = 6, rdps = 7 } or { tank = 2, healer = 2, mdps = 3, rdps = 3 } end,
+    RaidTargets = function(_, n) return n == "Ember" and { tank = 2, healer = 5, mdps = 6, rdps = 7 } or { tank = 2, healer = 2, mdps = 3, rdps = 3 } end,
   }
   local rows = R:WithSeats(R:GetReport())
   local of = function(name)
@@ -172,6 +172,9 @@ check(R:SetMinIlvl(55) and R:SetMinIlvl(0) and R:GetMinIlvl() == nil, "zero clea
 
 -- ── The countdown (issue #207) ──────────────────────────────────────────
 local OPENS = R.FOREVER_RAIDS[1].opensAt
+check(OPENS == 1796857200, "the raids open on 9 Dec 2026 at 23:00 UTC, as Blizzard announced, every region at once")
+check(R.FOREVER_RAIDS[1].key == "barrow-deeps" and R.FOREVER_RAIDS[2].key == "forever-hyjal" and R.FOREVER_RAIDS[3].key == "forever-onyxia"
+  and R.FOREVER_RAIDS[2].opensAt == OPENS and R.FOREVER_RAIDS[3].opensAt == OPENS, "the countdown's keys are guildos.me's, never TBC's hyjal")
 for i = 1, 8 do ROSTER[#ROSTER + 1] = { "Sixty " .. i, 60 } end   -- 11 at 60 in all
 ROSTER[#ROSTER + 1] = { "Chehul Costa", 52 }
 local rows = R:GetReport()

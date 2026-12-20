@@ -89,7 +89,7 @@ end
 
 -- A GOSGILD1 as the site writes it, from JSON: this is what the addon reads.
 local function inbox(json)
-  local LD = LibStub("LibDeflate")
+  local LD = LibStub("GuildOS-LibDeflate")
   GuildOSInbox = { "GOSGILD1:" .. LD:EncodeForPrint(LD:CompressDeflate(json)) }
   GuildOSInboxAck = { at = NOW - 3600, members = 1 }
   GuildOS.CompanionImport._blockRaw = nil
@@ -112,7 +112,7 @@ S:Initialize()
 -- ── Nothing from the site ───────────────────────────────────────────────
 check(A:Renown() == nil, "no block: no renown")
 check(#A:Earned() == 0 and #A:Next() == 0, "and nothing to list")
-check(#D:Build(NOW - DAY) == 1 and has(D:Build(NOW - DAY), "Set up Guild OS"), "the digest: only the officers' reminder")
+check(#D:Build(NOW - DAY) == 1 and has(D:Build(NOW - DAY), "Set up GuildOS"), "the digest: only the officers' reminder")
 
 -- ── Achievements ────────────────────────────────────────────────────────
 inbox(HEAD .. [[,"achievements":{"renown":135,"level":2,"earned":[

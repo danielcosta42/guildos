@@ -6,6 +6,7 @@
 -- client sees the same line, so the write is jittered and skipped when the
 -- note already matches (see _SetupHook) instead of N clients writing at once.
 ----------------------------------------------------------------------
+local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local NoteCommand = {}
 GuildOS.NoteCommand = NoteCommand
 local L = GuildOS.L
@@ -18,8 +19,21 @@ function NoteCommand:Initialize()
     GuildOS.db.noteCommand = GuildOS.db.noteCommand or {}
     if GuildOS.db.noteCommand.enabled == nil then GuildOS.db.noteCommand.enabled = true end
     self._cd = {}
-    self:_SetupHook()
+    -- Only TBC Anniversary lets a member's client not edit their own note while an addon may (audit B11): the
+    -- !note listener and its setting exist there only. The roster's "Add note" box (Set) works everywhere.
+    if GuildOS.Client and GuildOS.Client.isAnniversary then self:_SetupHook() end
     self:_RegisterTests()
+end
+
+-- How this client edits a member's public note from Guild OS (the roster's right-click, Discord, thanks chioku_k):
+-- "write" where the game lets an addon write it (TBC Anniversary, with the rank's permission), "game" where the
+-- rank may edit notes but the client forbids an addon to (WoW: Forever, retail: the game's own roster does it), nil
+-- when this rank may not edit public notes at all.
+function NoteCommand:EditMode()
+    local Compat = GuildOS.Compat
+    if Compat.CanEditPublicNote() then return "write" end
+    if Compat.RankEditsNote("public") then return "game" end
+    return nil
 end
 
 -- Pure: returns the note text (<=31 bytes, "" to clear) or nil if not a !note
@@ -121,7 +135,7 @@ function NoteCommand:_SetupHook()
             -- ponytail: short-name match; a same-named member on another realm would see the
             -- hint too, which is local and harmless. Compare the realm if that ever matters.
             if sender == GuildOS.Compat.PlayerName() then
-                GuildOS:Print(L["You cannot edit public notes. Only an officer who is online now and running Guild OS can apply !note; if none is, type it again later."])
+                GuildOS:Print(L["You cannot edit public notes. Only an officer who is online now and running GuildOS can apply !note; if none is, type it again later."])
             end
             return
         end

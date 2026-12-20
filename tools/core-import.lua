@@ -84,6 +84,15 @@ local function load(game)
   GuildOS.IsOfficerByName = function() return true end
   return GuildOS.CoreManager
 end
+-- A core an officer made in game, as before the guild was linked: a linked guild creates none (#339,
+-- tools/core-owner.lua), and these checks are about the import, not about who may create.
+local function make(name)
+  local link = GuildOS.db.coreLink
+  GuildOS.db.coreLink = nil
+  local ok, why = GuildOS.CoreManager:Create(name)
+  GuildOS.db.coreLink = link
+  return ok, why
+end
 local function said(text)
   for _, m in ipairs(printed) do if m:find(text, 1, true) then return m end end
 end
@@ -115,7 +124,7 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   -- ── The fixture lands ─────────────────────────────────────────────────
   CM = load(game)
   local K = function(name) return GuildOS:LocalMemberKey(name .. "-Firemaw") end
-  CM:Create("Nucleo Alfa")
+  make("Nucleo Alfa")
   local alfa = GuildOS.db.cores["Nucleo Alfa"].members
   alfa[K("Ana")] = { name = "Ana", class = "PRIEST", role = "rdps", note = "x" }   -- put here by an officer
   alfa[K("Carla")] = { name = "Carla", class = "MAGE", role = "rdps", note = "" }  -- a pug, never on the Discord
@@ -139,25 +148,40 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   local open = CM:OpenSlots("Nucleo Alfa")
   check(open.total == math.max(0, CM:GetRaidSize("Nucleo Alfa") - titulars), G("the open slots are the size less the titulars"))
   check(open.tank == math.max(0, CM:RaidTargets(CM:GetRaidSize("Nucleo Alfa")).tank - comp.roleCounts.tank), G("and per role, its target less who plays it"))
-  check(alfa[K("Carla")] ~= nil, G("whoever an officer put here stays"))
+  -- A pug is a guest of the night now (#340, tools/core-guests.lua): kept, apart from the members.
+  local carla = (GuildOS.db.cores["Nucleo Alfa"].guests or {})[K("Carla")]
+  check(alfa[K("Carla")] == nil and carla and carla.stay == true and carla.name == "Carla",
+    G("whoever an officer put here stays, as a guest who stays"))
   check(alfa[K("Velho")] == nil, G("whoever came from the Discord and left it goes"))
   check(CM:GetRaidSize("Nucleo Alfa") == (game == "forever" and 20 or 25), G("the Discord's size, as this game has it"))
 
-  local reused = GuildOS.db.cores["alfa-2"]
-  check(reused and GuildOS.db.cores["Alfa"] == nil, G("a reused name's core is made under its tag, so its nights count on the site"))
+  local reused = GuildOS.db.cores["Alfa"]
+  -- Named as on the Discord now, a name the Discord reused included (web #928): before, the tag
+  -- ("alfa-2"), a name no rename ever replaced. Its nights count on the site by the tag it holds.
+  check(reused and reused.discordTag == "alfa-2" and GuildOS.db.cores["alfa-2"] == nil,
+    G("a reused name's core is made under the Discord's name, holding its tag"))
   check(reused.members[K("Ana")].role == "healer" and reused.members[K("Ana")].src == "discord",
     G("on a core of her own, Ana comes as the healer the site says"))
-  check(CM:GetRaidSize("alfa-2") == 10, G("and the 10's size"))
-  check(CM:IsFromDiscord("Nucleo Alfa") and CM:IsFromDiscord("alfa-2"), G("both are the Discord's now"))
+  check(CM:GetRaidSize("Alfa") == 10, G("and the 10's size"))
+  check(CM:IsFromDiscord("Nucleo Alfa") and CM:IsFromDiscord("Alfa"), G("both are the Discord's now"))
+
+  -- The site's core is the site's (issue #293): neither renamed nor deleted here, and it says where.
+  local okR, whyR = CM:Rename("Alfa", "Outro nome")
+  check(not okR and whyR and GuildOS.db.cores["Alfa"] and GuildOS.db.cores["Outro nome"] == nil, G("a site core is not renamed here"))
+  local okD, whyD = CM:Delete("Alfa")
+  check(not okD and whyD and GuildOS.db.cores["Alfa"] ~= nil, G("nor deleted here"))
+  -- A core only this client has still is, both ways.
+  check(make("So Aqui") and CM:Rename("So Aqui", "So Aqui 2") and CM:Delete("So Aqui 2") and GuildOS.db.cores["So Aqui 2"] == nil,
+    G("a local core is renamed and deleted as before"))
 
   local line = said("Cores from Discord:")
-  check(line and line:find("Nucleo Alfa +1 -1", 1, true) and line:find("alfa-2 +1 -0", 1, true)
+  check(line and line:find("Nucleo Alfa +1 -1", 1, true) and line:find("Alfa +1 -0", 1, true)
     and line:find("2 on Discord with no confirmed character on the site.", 1, true), G("one line says what changed: " .. tostring(line)))
   check(#sent == 0, G("nothing goes out at login, before the guild rank is known"))
   CM:SendDiscordChanges()   -- what OFFICER_START runs once the rank says officer
-  table.sort(sent, function(a, b) return a.data.coreName < b.data.coreName end)
+  table.sort(sent, function(a, b) return a.data.coreName > b.data.coreName end)   -- the Núcleo first
   check(#sent == 2 and sent[1].domain == "core.roster" and sent[1].act == "discordList"
-    and sent[1].data.coreName == "Nucleo Alfa" and sent[2].data.coreName == "alfa-2",
+    and sent[1].data.coreName == "Nucleo Alfa" and sent[2].data.coreName == "Alfa",
     G("each Discord core goes to the other officers, under an action a client from before #138 ignores"))
   local d = sent[1].data
   check(type(d.list) == "table" and #d.list == 2 and d.list[1].key == "Ana-Firemaw" and d.add == nil
@@ -177,14 +201,16 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   GuildOS.db.cores["Nucleo Alfa"].discordTag = nil
   handlers["core.roster"]({ act = "discordList", data = d }, "Officer-Firemaw")
   check(CM:IsFromDiscord("Nucleo Alfa"), G("the receiver learns the core is the Discord's"))
-  check(mine[K("Pug")] and mine[K("Bruno")] and mine[K("Bruno")].src == "discord" and mine[K("Velho")] == nil
+  -- The pug an old client added as a member is kept as a guest who stays (#340).
+  local pug = (GuildOS.db.cores["Nucleo Alfa"].guests or {})[K("Pug")]
+  check(pug and pug.stay and mine[K("Bruno")] and mine[K("Bruno")].src == "discord" and mine[K("Velho")] == nil
     and mine[K("Ana")].src == "discord", G("the receiver converges: the missed one in, the stale one out, the pug kept, Ana taken over"))
   GuildOS.db.cores["Nucleo Alfa"] = nil                                          -- deleted here
   handlers["core.roster"]({ act = "discordList", data = d }, "Officer-Firemaw")
   local back = GuildOS.db.cores["Nucleo Alfa"]
   check(back and back.members[K("Ana")] and back.members[K("Bruno")], G("a core deleted here comes back with its Discord people, not empty"))
   -- The same tag on another core here hands it over, with the Discord's people (#138).
-  CM:Create("Duplicado")
+  make("Duplicado")
   GuildOS.db.cores["Duplicado"].discordTag = "nucleo-alfa"
   GuildOS.db.cores["Duplicado"].members[K("Ana")] = { name = "Ana", class = "PRIEST", role = "healer", note = "", src = "discord" }
   GuildOS.db.cores["Duplicado"].members[K("Pug2")] = { name = "Pug2", class = "MAGE", role = "rdps", note = "" }
@@ -209,7 +235,7 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   handlers["core.roster"]({ act = "discordList", data = { coreName = 5, list = d.list, tag = "x" } }, "Officer-Firemaw")
   check(GuildOS.db.cores[5] == nil, G("a core name that is not text makes nothing"))
   -- A sender's core name that is another Discord core's here: the list goes to the core holding its tag.
-  CM:Create("Alpha")
+  make("Alpha")
   GuildOS.db.cores["Alpha"].discordTag = "alpha"
   GuildOS.db.cores["Alpha"].members[K("Bia")] = { name = "Bia", class = "MAGE", role = "rdps", note = "", src = "discord" }
   handlers["core.roster"]({ act = "discordList", data = { coreName = "Alpha", list = d.list, size = 20, tag = "nucleo-alfa", at = 3000 } },
@@ -293,14 +319,14 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   local bruno = K("Bruno")
   CM:ImportFromSite({ guild = "Nucleo BR", unlinked = 0, cores = { { tag = "alfa-2", name = "Alfa", size = 10,
     members = { { key = "Ana-Firemaw", name = "Ana", class = "PRIEST", slot = "healer" } } } } })
-  check(not CM:IsFromDiscord("Núcleo Alfa") and CM:IsFromDiscord("alfa-2"), G("closed on the Discord: the officers' again"))
+  check(not CM:IsFromDiscord("Núcleo Alfa") and CM:IsFromDiscord("Alfa"), G("closed on the Discord: the officers' again"))
   check(GuildOS.db.cores["Núcleo Alfa"].members[bruno], G("as it stands, people and all"))
   CM:ImportFromSite({ guild = "Nucleo BR", unlinked = 0, cores = {} })
-  check(not CM:IsFromDiscord("alfa-2"), G("a federation switched off gives every core back"))
+  check(not CM:IsFromDiscord("Alfa"), G("a federation switched off gives every core back"))
   printed, sent = {}, {}
   GuildOS.State.discordCores = nil
   CM:ImportFromSite({ guild = "Nucleo BR", unlinked = 0, cores = {} })
-  check(next(GuildOS.db.cores["alfa-2"].members) ~= nil, G("and nothing more happens to them"))
+  check(next(GuildOS.db.cores["Alfa"].members) ~= nil, G("and nothing more happens to them"))
   -- The officers who were not importing hear of it too.
   CM = load(game)
   GuildOSInbox = { FIXTURE }
@@ -309,16 +335,16 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   sent = {}
   CM:SendDiscordChanges()
   check(#sent == 2 and sent[1].data.tag == false and sent[2].data.tag == false, G("the release goes out, core by core"))
-  GuildOS.db.cores["alfa-2"].discordTag = "alfa-2"
+  GuildOS.db.cores["Alfa"].discordTag = "alfa-2"
   for _, s in ipairs(sent) do handlers["core.roster"]({ act = s.act, data = s.data }, "Officer-Firemaw") end
-  check(not CM:IsFromDiscord("alfa-2"), G("and gives the core back on their clients"))
+  check(not CM:IsFromDiscord("Alfa"), G("and gives the core back on their clients"))
   -- The core already the Discord's stays the one, though another reduces to the tag by a closer name.
   CM = load(game)
   local pkg = { guild = "Nucleo BR", unlinked = 0, cores = { { tag = "nucleo-alfa", name = "Núcleo Alfa", size = 20,
     members = { { key = "Ana-Firemaw", name = "Ana", class = "PRIEST" } } } } }
-  CM:Create("nucleo alfa")
+  make("nucleo alfa")
   CM:ImportFromSite(pkg)
-  CM:Create("Núcleo Alfa")
+  make("Núcleo Alfa")
   pkg.cores[1].members[2] = { key = "Bia-Firemaw", name = "Bia", class = "MAGE" }
   CM:ImportFromSite(pkg)
   check(CM:IsFromDiscord("nucleo alfa") and GuildOS.db.cores["nucleo alfa"].members[K("Bia")]
@@ -338,11 +364,11 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   GuildOSInbox = { FIXTURE }
   CM:Initialize()
   printed = {}
-  local LD = LibStub("LibDeflate")
+  local LD = LibStub("GuildOS-LibDeflate")
   GuildOSInbox = { "GOSCORE1:" .. LD:EncodeForPrint(LD:CompressDeflate(
     '{"fmt":"GOSCORE1","v":1,"guild":"Nucleo BR","realm":null,"cores":[],"unlinked":0}')) }
   CM:ImportInbox()
-  check(not CM:IsFromDiscord("alfa-2") and #GuildOS.State.discordCores == 2 and not said("Cores from Discord:"),
+  check(not CM:IsFromDiscord("Alfa") and #GuildOS.State.discordCores == 2 and not said("Cores from Discord:"),
     G("an empty package gives every core back, quietly, and keeps the change to send"))
   -- The site's time for the package, when it sends one, over the companion PC's clock (guildos-web #126).
   CM = load(game)
@@ -381,15 +407,15 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   check(nucleo.members[K("Bruno")] == nil and nucleo.discordTag == "nucleo-alfa", G("the stale inbox puts nothing back"))
   check(GuildOS.State.discordCores == nil and not said("Cores from Discord:"), G("and nothing of it is sent or said"))
   CM:ImportFromSite({ guild = "Nucleo BR", unlinked = 0, cores = {} }, 1000)
-  check(CM:IsFromDiscord("Núcleo Alfa") and CM:IsFromDiscord("alfa-2"), G("an older empty package gives no core back"))
+  check(CM:IsFromDiscord("Núcleo Alfa") and CM:IsFromDiscord("Alfa"), G("an older empty package gives no core back"))
   -- A release another officer sends, newer, is kept: the older inbox does not link the core again.
   CM:InitSync()
   handlers["core.roster"]({ act = "discord", data = { coreName = "Núcleo Alfa", tag = false, at = 9500 } }, "Officer-Firemaw")
   check(not CM:IsFromDiscord("Núcleo Alfa") and GuildOS.db.discordAt == 9500, G("the release lands and marks how new it is"))
   CM:ImportInbox()
   check(not CM:IsFromDiscord("Núcleo Alfa"), G("and an older inbox does not take the core back"))
-  handlers["core.roster"]({ act = "discord", data = { coreName = "alfa-2", tag = false, at = 9000 } }, "Officer-Firemaw")
-  check(CM:IsFromDiscord("alfa-2"), G("an older release is skipped"))
+  handlers["core.roster"]({ act = "discord", data = { coreName = "Alfa", tag = false, at = 9000 } }, "Officer-Firemaw")
+  check(CM:IsFromDiscord("Alfa"), G("an older release is skipped"))
   GuildOSInboxAck = nil
 
   -- ── Not this guild, or the companion off: nothing, and once it says why (#138) ──
@@ -426,12 +452,12 @@ for _, game in ipairs({ "anniversary", "forever" }) do
 
   -- ── Deleting the active core leaves no active core to make again, empty (#138) ──
   CM = load(game)
-  CM:Create("Ativo")
+  make("Ativo")
   GuildOS.db.raidTracker.currentGroupTag = "Ativo"
   CM:Delete("Ativo")
   check(CM:GetActiveName() == "" and GuildOS.db.cores["Ativo"] == nil, G("the active core deleted is no longer active"))
-  CM:Create("Outro"); GuildOS.db.raidTracker.currentGroupTag = "Outro"
-  CM:Create("Fora"); CM:Delete("Fora")
+  make("Outro"); GuildOS.db.raidTracker.currentGroupTag = "Outro"
+  make("Fora"); CM:Delete("Fora")
   check(CM:GetActiveName() == "Outro", G("deleting another core leaves the active one alone"))
   -- Inside a raid: the raid, the announced core and an officer's pick let go of it too.
   local tag = "Raide"
@@ -439,7 +465,7 @@ for _, game in ipairs({ "anniversary", "forever" }) do
     GetCurrentGroup = function(self) return self.currentGroupTag end,
     SetGroupTag = function(self, t) self.currentGroupTag = t end }
   GuildOS.db.raidTracker.corePick = { tag = tag }
-  CM:Create(tag); CM:Delete(tag)
+  make(tag); CM:Delete(tag)
   local RT = GuildOS.RaidTracker
   check(RT.currentGroupTag == "" and RT.currentRaid.groupTag == "" and RT.coreAnnounced == nil and RT.gracePick == nil
     and GuildOS.db.raidTracker.corePick == nil, G("a /reload inside the raid does not bring the deleted core back"))
@@ -447,7 +473,7 @@ for _, game in ipairs({ "anniversary", "forever" }) do
 
   -- ── Linking a game core of another name to a Discord core (#138) ──────
   CM = load(game)
-  CM:Create("Core Alfa Velho")
+  make("Core Alfa Velho")
   GuildOS.db.cores["Core Alfa Velho"].members[K("Ana")] = { name = "Ana", class = "PRIEST", role = "healer", note = "" }
   GuildOSInbox = { FIXTURE }
   CM:Initialize()
@@ -473,10 +499,10 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   GuildOSInbox = { FIXTURE }
   CM:ImportInbox()
   check(CM:IsFromDiscord("Core Alfa Velho") and not CM:IsFromDiscord("Núcleo Alfa"), G("the next import keeps to the link"))
-  check(CM:LinkDiscord("alfa-2", "nucleo-alfa") == false and GuildOS.db.cores["alfa-2"].discordTag == "alfa-2",
+  check(CM:LinkDiscord("Alfa", "nucleo-alfa") == false and GuildOS.db.cores["Alfa"].discordTag == "alfa-2",
     G("a core already another Discord core's is not linked"))
   -- The core holding the tag deleted: the inbox makes it again first, or nothing is linked and the chat says why.
-  CM:Create("Sozinho")
+  make("Sozinho")
   GuildOS.db.cores["Core Alfa Velho"] = nil
   GuildOS.db.settings.companion, printed = false, {}
   check(CM:LinkDiscord("Sozinho", "nucleo-alfa") == false and not CM:IsFromDiscord("Sozinho") and said("/gos web on"),
@@ -509,8 +535,10 @@ for _, game in ipairs({ "anniversary", "forever" }) do
 
   -- ── A core linked by hand is never taken by another Discord core of its name (#138) ──
   CM = load(game)
-  CM:Create("Alpha")
-  GuildOS.db.cores["Alpha"].discordTag = "nucleo-alfa"
+  make("Alpha")
+  -- Linked by hand as LinkDiscord links: the tag and when (review of #339: a core holding a tag with no
+  -- Discord name remembered and no `linkAt` is one an older version imported, and follows the name).
+  GuildOS.db.cores["Alpha"].discordTag, GuildOS.db.cores["Alpha"].linkAt = "nucleo-alfa", 1000
   GuildOS.db.cores["Alpha"].members[K("Pug")] = { name = "Pug", class = "MAGE", role = "rdps", note = "pug" }
   CM:ImportFromSite({ guild = "Nucleo BR", unlinked = 0, cores = {
     { tag = "nucleo-alfa", name = "Núcleo Alfa", size = 20, members = { { key = "Ana-Firemaw", name = "Ana" } } },
@@ -522,7 +550,7 @@ for _, game in ipairs({ "anniversary", "forever" }) do
 
   -- ── Two of the game's cores reduce to the tag: the one named as on the Discord ──
   CM = load(game)
-  CM:Create("ALFA"); CM:Create("alfa")
+  make("ALFA"); make("alfa")
   CM:ImportFromSite({ guild = "Nucleo BR", cores = { { tag = "alfa", name = "alfa", size = 10, unlinked = 0,
     members = { { key = "Ana-Firemaw", name = "Ana", class = "PRIEST" } } } } })
   check(GuildOS.db.cores["alfa"].members[K("Ana")] and not GuildOS.db.cores["ALFA"].members[K("Ana")],
@@ -540,6 +568,69 @@ for _, game in ipairs({ "anniversary", "forever" }) do
     check(key and GuildOS.db.cores["alfa"].members[key] and GuildOS.db.cores["alfa"].members[key].role == "healer",
       G("a first name and surname is the member this client keys by that name"))
   end
+
+  -- ── #318: a member who logs in after the officer's login sees the site's cores ──
+  CM = load(game)
+  GuildOSInbox, GuildOSInboxAck = { FIXTURE }, { at = 1789000000 }   -- the companion's time for the inbox
+  CM:Initialize()
+  GuildOSInboxAck = nil
+  CM:SendDiscordChanges()
+  sent = {}
+  GuildOS.IsOfficer = function() return true end
+  CM:BackfillDiscord()   -- what CommSystem:HandleRequest runs when a member's login asks
+  table.sort(sent, function(a, b) return a.data.coreName > b.data.coreName end)   -- the Núcleo first
+  local mark = GuildOS.db.discordAt
+  check(#sent == 2 and sent[1].act == "discordList" and sent[1].data.coreName == "Núcleo Alfa" and sent[2].data.coreName == "Alfa"
+    and sent[1].data.tag == "nucleo-alfa" and sent[1].data.at == mark and mark == 1789000000,
+    G("an officer answers a login with every site core, at the mark it was imported with, never a newer one"))
+  check(#sent[1].data.list == 2 and table.concat(sent[1].data.waiting or {}, ",") == "Rias,Rozzi (Connor)"
+    and sent[1].data.members == nil, G("as the Discord's whole list for it and who waits, never under `members`"))
+  local backfill = sent
+  local due = {}
+  C_Timer.After = function(delay, fn) due[#due + 1] = { delay = delay, fn = fn } end
+  sent = {}
+  CM:BackfillDiscord()
+  CM:BackfillDiscord()
+  check(#sent == 0 and #due == 1 and due[1].delay == CM.BACKFILL_GAP,
+    G("asked again inside BACKFILL_GAP: nothing now, one answer when it ends, however many ask"))
+  GuildOS.State.coreBackfillAt = GetServerTime() - CM.BACKFILL_GAP
+  due[1].fn()
+  check(#sent == 2 and not GuildOS.State.coreBackfillDue, G("and that answer goes out"))
+  C_Timer.After = function() end
+  -- The member's client: no inbox, no core.
+  CM = load(game)
+  GuildOSInbox = nil
+  CM:Initialize()
+  GuildOS.IsOfficer = function() return false end
+  for _, s in ipairs(backfill) do handlers["core.roster"]({ act = s.act, data = s.data }, "Officer-Firemaw") end
+  local got = GuildOS.db.cores["Núcleo Alfa"]
+  check(got and CM:IsFromDiscord("Núcleo Alfa") and got.members[K("Ana")] and got.members[K("Bruno")]
+    and got.members[K("Bruno")].status == "bench" and CM:IsFromDiscord("Alfa"),
+    G("a member with no core gets them, people, reserves and all, as the site's"))
+  sent = {}
+  CM:BackfillDiscord()
+  check(#sent == 0, G("a member answers nothing"))
+  CM = load(game)
+  GuildOS.IsOfficer = function() return true end
+  CM:Create("So Aqui")
+  CM:BackfillDiscord()
+  -- No site list; its own cores go to the members as its game list (guildos #642, tools/core-members.lua).
+  check(#sent == 1 and sent[1].act == "gameList" and sent[1].data.cores[1].name == "So Aqui",
+    G("an officer with no site import sends no site list, only its game cores for the members"))
+end
+
+-- An inbox with blocks and no ack is a working companion with no guild link for this folder, not an
+-- old one; an empty inbox is the addon package's own file (the Web tab tells them apart).
+do
+  local I = GuildOS.CompanionImport
+  local saved, savedFirst = GuildOSInbox, GuildOSInboxFirst
+  GuildOSInbox, GuildOSInboxFirst = {}, nil
+  check(not I:InboxHasBlocks(), "the packaged empty inbox carries no block")
+  GuildOSInbox = { "", "GOSRECR1:abc" }
+  check(I:InboxHasBlocks(), "a recruiting list with no ack is a block")
+  GuildOSInbox = "GOSROST1:abc"
+  check(I:InboxHasBlocks(), "and so is an old companion's bare string")
+  GuildOSInbox, GuildOSInboxFirst = saved, savedFirst
 end
 
 print(("core-import: %d checks passed"):format(checks))

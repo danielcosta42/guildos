@@ -21,7 +21,7 @@ local function build()
     f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
     UI:StylePopup(f, { shadowSize = 18 })
 
-    local title = UI:CreateTitle(f, L["Found your guild on Guild OS"], 18)
+    local title = UI:CreateTitle(f, L["Found your guild on GuildOS"], 18)
     title:SetPoint("TOP", 0, -18)
 
     local body = UI:CreateText(f, L["Your guild was born with WoW: Forever. Record its founding date and everyone who joins in the next 14 days becomes a founding member — forever in your guild's book."], 12, C.text.r, C.text.g, C.text.b)
@@ -46,7 +46,7 @@ local function build()
     prev:SetScript("OnClick", function() move(-1) end)
     nextB:SetScript("OnClick", function() move(1) end)
 
-    local note = UI:CreateText(f, "", 9, C.textDim.r, C.textDim.g, C.textDim.b)
+    local note = UI:CreateText(f, "", UI.SP.META, C.textDim.r, C.textDim.g, C.textDim.b)
     note:SetPoint("TOP", dateFS, "BOTTOM", 0, -6)
     f.note = note
 
@@ -99,6 +99,10 @@ end
 -- At login, to the GM of a guild with no founding yet (Core.lua after the onboarding).
 function GuildOS:MaybeShowFoundingLetter()
     if self.Founding and self:IsFeatureEnabled("founding") and self.Founding:ShouldPrompt(GetServerTime()) then
-        self:ShowFoundingLetter(true)
+        -- Never in combat, and one login popup at a time (audit B21).
+        self:ShowWhenClear("founding", function()
+            self:ShowFoundingLetter(true)
+            return self.foundingFrame
+        end)
     end
 end

@@ -70,14 +70,14 @@ local function load(game)
     local t = store[tonumber((s or ""):match("^#(%d+)$") or "")]
     return t ~= nil, t
   end
-  LibStub("LibDeflate").DecodeForWoWAddonChannel = function(_, s) return s end
-  LibStub("LibDeflate").DecompressDeflate = function(_, s) return s end
+  LibStub("GuildOS-LibDeflate").DecodeForWoWAddonChannel = function(_, s) return s end
+  LibStub("GuildOS-LibDeflate").DecompressDeflate = function(_, s) return s end
   GuildOS = { L = setmetatable({}, { __index = function(_, k) return k end }), VERSION = "test" }
   dofile(ADDON .. "/Core/Core.lua")
   dofile(ADDON .. "/Core/Compat.lua")
   dofile(ADDON .. "/Core/Utils.lua")
-  for _, m in ipairs({ "CommSystem", "RaidTracker", "Points", "AltAutoDetect", "OfficerNotes", "TrialTracker",
-                       "RaiderRoster", "CoreManager", "Alliance" }) do
+  for _, m in ipairs({ "CommSystem", "RaidTracker", "Points", "AltAutoDetect", "AltSync", "OfficerNotes", "TrialTracker",
+                       "RaiderRoster", "CoreManager" }) do
     dofile(ADDON .. "/Modules/" .. m .. ".lua")
   end
   GuildOS.db = { settings = {}, members = {}, altLinks = {}, officerNotes = {}, trials = {}, raiders = {}, cores = {},
@@ -103,7 +103,7 @@ check(GuildOS:LocalMemberKey("ally:Chehul Costa") == "ally:Chehul Costa", "forev
 -- ── 1. Raid attendance and sessions ─────────────────────────────────────
 GuildOS.RaidTracker:HandleIncoming(ser({
   attendance = { [""] = { [theirs("Cherry Arrow")] = { raids = 3, lastRaid = 100 } } },
-  sessions = { s1 = { players = { [theirs("Cherry Arrow")] = true }, startTime = 1, instanceID = 409 } },
+  sessions = { s1 = { players = { [theirs("Cherry Arrow")] = true }, startTime = GetServerTime() - 100, instanceID = 409 } },   -- recent (audit R5)
 }))
 local rt = GuildOS.db.raidTracker
 check(rt.attendance[""][mine("Cherry Arrow")] and rt.attendance[""][theirs("Cherry Arrow")] == nil,
@@ -125,13 +125,14 @@ P:OnSync({ act = "delta", data = { entries = { { op = "o1", key = theirs("Cherry
 local pool = P:GetDBForCore(nil)
 check(pool.standings[mine("Cherry Arrow")] and pool.standings[mine("Cherry Arrow")].current == 10
   and pool.standings[theirs("Cherry Arrow")] == nil, "forever: a DKP delta lands on the member's own key")
-P:OnSync({ act = "snapshot", rev = 2, data = { standings = { [theirs("Cherry Arrow")] = { current = 40, earned = 40, spent = 0 } } } })
+P:OnSync({ act = "snapshot", rev = 2, data = { standings = { [theirs("Cherry Arrow")] = { current = 40, earned = 40, spent = 0 } },
+  ops = { "o1" }, kind = "send" } })   -- an officer's Send to guild holding the delta above (launch blocker 1)
 pool = P:GetDBForCore(nil)
 check(pool.standings[mine("Cherry Arrow")] and pool.standings[mine("Cherry Arrow")].current == 40
   and pool.standings[theirs("Cherry Arrow")] == nil, "forever: a DKP snapshot keys its standings this client's way")
 P:OnSync({ act = "snapshot", rev = 3, data = { config = { startingPoints = 100 }, standings = {
   [theirs("Split Man")] = { current = 110, earned = 10, spent = 0 },
-  ["Split Man-Third Realm"] = { current = 95, earned = 0, spent = 5 } } } })
+  ["Split Man-Third Realm"] = { current = 95, earned = 0, spent = 5 } }, ops = { "o1" }, kind = "send" } })
 pool = P:GetDBForCore(nil)
 local sm = pool.standings[mine("Split Man")]
 check(sm and sm.current == 105 and sm.earned == 10 and sm.spent == 5,
@@ -219,14 +220,6 @@ check(GuildOS.db.cores.Main.signups[mine("Cherry Arrow")].name == "Cherry Arrow"
 handlers["core.roster"]({ data = { coreName = "Main", members = { [theirs("Cherry Arrow")] = { role = "mdps" } } } }, "Off Icer")
 check(GuildOS.db.cores.Main.members[mine("Cherry Arrow")] and GuildOS.db.cores.Main.members[theirs("Cherry Arrow")] == nil,
   "forever: a core roster from another officer keys its members this client's way")
-
--- ── 9. The alliance bridge: every client elects the same one ────────────
-local A = GuildOS.Alliance or GuildOS.Alliance
-local here = A.ElectBridge({ mine("Ann Lee"), mine("Bob Ray"), mine("Cid Moe"), mine("Dee Fox") })
-GetRealmName = function() return THEIRS end
-local there = A.ElectBridge({ theirs("Ann Lee"), theirs("Bob Ray"), theirs("Cid Moe"), theirs("Dee Fox") })
-GetRealmName = function() return MY end
-check(here:match("^([^-]+)") == there:match("^([^-]+)"), "forever: clients on different realms elect the same bridge")
 
 -- ── 9b. What an earlier version stored with another client's keys ───────
 load("forever")
@@ -384,13 +377,6 @@ load("anniversary")
 check(GuildOS:LocalMemberKey("Bob-Spineshatter") == "Bob-Spineshatter", "anniversary: another realm's key passes through")
 GuildOS.OfficerNotes:HandleIncoming(ser({ target = "Bob-Spineshatter", note = { author = "A", timestamp = 1 } }))
 check(GuildOS.db.officerNotes["Bob-Spineshatter"], "anniversary: a note for another realm's player stays theirs")
-A = GuildOS.Alliance or GuildOS.Alliance
-check(A.ElectBridge({ "Cid-R", "Ann-R", "Bob-R" }) == A.ElectBridge({ "Ann-R", "Bob-R", "Cid-R" }),
-  "anniversary: the bridge election is as it was")
-local loser, winner = "Ann-R1", "Ann-R2"
-if A.Hash(loser) < A.Hash(winner) then loser, winner = winner, loser end
-check(A.Hash(loser) ~= A.Hash(winner) and A.ElectBridge({ loser, winner }) == winner,
-  "anniversary: the election still hashes the whole key, realm included")
 GuildOS.CoreManager:InitSync()
 GuildOS.CoreManager:Create("Main")
 handlers["core.signup"]({ data = { coreName = "Main", info = {} } }, "Bob-Spineshatter")

@@ -53,12 +53,12 @@ Branding: user-facing text says "Guild OS" and the commands are `/guildos` and `
 | Symbol | Description |
 |---|---|
 | `GuildOS.Colors.<token>` | Handoff tokens: `bg`, `panel`, `popup`, `well`, `line`, `lineHi`, `text`, `textSoft`, `label`, `labelDim`, `disabled`, `gold`, `onGold`, `ok`, `danger`, `info`, `epic`. Legacy keys (`silver`, `accent`, `border`…) are copies of the token that plays their role (ADR-0013) |
-| `GuildOS.Fonts` | Files `serif`, `serifStrong`, `mono`, `monoStrong`; roles `wordmark`, `windowTitle`, `sectionTitle`, `body`, `memberName`, `itemName`, `caption`, `tableNum`, `colHeader`, `metricValue`, `countdown`, `badge` as `{ file, size }`; `normal`/`number` alias `mono` |
+| `GuildOS.Fonts` | Files `sans`, `sansMedium`, `sansStrong`, `mono`, `monoStrong`; roles `wordmark`, `windowTitle`, `sectionTitle`, `body`, `memberName`, `itemName`, `button`, `caption`, `tableNum`, `colHeader`, `metricValue`, `countdown`, `badge` as `{ file, size }`; `normal` aliases `sans`, `number` aliases `mono` |
 | `GuildOS:ChipLabel(text, maxBytes)` | A removable chip's label: the text cut to `maxBytes` (14) on a character boundary (`SanitizeUserText`), `..` only when something was cut, then `  x` (issue #59) |
 | `UI:SetChipText(btn, text, width)` | Sets a chip's label from `ChipLabel`, shortening it until it fits `width` in the font drawing it, and keeps the chip at `width` (issue #59) |
-| `GuildOS:ApplyFont(fontString, size, role)` | Sets a font: a role wins, else Spectral from 14px and IBM Plex Mono below (clamped to 10px); never outlined; falls back to `STANDARD_TEXT_FONT` only when `SetFont` returns false. With `GuildOSDB.font == "game"` (account-wide, Settings > General, issue #57) every text uses `STANDARD_TEXT_FONT` at the same size |
-| `GuildOS.UI:SetButtonVariant(btn, variant)` | Switches a `CreateButton` button to `"primary"` (gold fill, `glow-gold.tga`), `"secondary"` (default), `"ghost"` (underlined label) or `"danger"`; returns the button |
-| `GuildOS.UI:CreateMetricChip(parent, value, caption, size)` | Metric chip: mono value, 1px gold rule (34px), `labelDim` caption; `chip:SetValue(text)` |
+| `GuildOS:ApplyFont(fontString, size, role)` | Sets a font: a role wins, else IBM Plex Sans (clamped to 11px; a mono role to 10px); never outlined; falls back to `STANDARD_TEXT_FONT` only when `SetFont` returns false. With `GuildOSDB.font == "game"` (account-wide, Settings > General, issue #57) every text uses `STANDARD_TEXT_FONT` at the same size |
+| `GuildOS.UI:SetButtonVariant(btn, variant)` | Switches a `CreateButton` button to `"primary"` (flat gold fill, `goldHover`/`goldActive`), `"secondary"` (default), `"ghost"` (mono 11, underlined label) or `"danger"`; returns the button |
+| `GuildOS.UI:CreateMetricChip(parent, value, caption, size)` | Metric chip: 1px gold rule across the top, mono 24 value, `label` caption; `chip:SetValue(text)` |
 | `GuildOS.UI:_ButtonState(btn, state)` | Internal: paints `"rest"`, `"hover"`, `"pressed"` or `"disabled"` for the button's variant, in the same frame |
 
 Removed: `GuildOS.ACCENT_PRESETS`, `GuildOS:ApplyTheme()`.
@@ -109,9 +109,15 @@ Removed: `UI.Hub`, `UI:CreateWindow`, `UI:ToggleWindow`, `UI:IsWindowOpen`, `UI:
 | `GuildOS:RekeyMembersToThisRealm()` | Forever only, at `DataCollector:Initialize`: moves `db.members` records keyed with another client's realm to this client's key; the newer `lastUpdate` wins (a tie keeps the one already there) and the older one's fields fill the winner's gaps (issue #95) |
 | `PugInspector:Classify(name, srcs)` | Builds its table key with `GetPlayerKey` when the name or the sources give a realm, else the bare name (issue #95). On retail the ban, the guild membership (`srcs.guildKeys`, whole keys) and the ex-member check (`_LastRosterAction`, whole keys) go by that key, so a namesake on another connected realm is somebody else; `_GroupMembers` keeps a party member's realm and skips a secret raid name (issue #184) |
 | `BanList:_NormalizeKey(name)` / `_Find(name, store)` / `_Who(name)` | A ban's key: the name alone, lower case, on Forever and Anniversary; on retail the whole key (`KeyOfRosterName`, lower case; a name without a realm is this realm's). `_Find` (behind `Get` and `IsBanned`) takes a standing ban under the whole key, else a standing one filed under the name alone before issue #184 (holds on every realm, also once the whole key's is lifted), else the whole key's entry. `_Who` is how a ban names somebody and how a name from the game (whisper, join, tooltip) is looked up: with its realm on retail (issue #184) |
+| `BanList:Add(name, reason, durationSec, note, group)` / `AddGroup(keys, reason, days, note)` / `StillInGuild(members, meKey)` | (#426) A ban with the officer's `note` (never sent: `BanList.OnTheWire`, kept only on its writer's client) and the `group` mark "(group of X)" (synced; old clients keep it unread); a whole alt group with one term and one note; the banned still on the roster (the "Remove all" queue) |
 | `BanList:List()` / `RemoveKey(key)` / `Remove(name)` / `_RemovalKey(name)` | `List` returns copies of the standing bans, each with the `key` it is filed under; the ban list's x lifts that row with `RemoveKey`. `Remove` (`/gos unban`) lifts `_RemovalKey`: on retail a name with a realm is that key, a bare one the standing ban by name alone first, else this realm's. Both return false and write nothing when no ban stands at the key, and `/gos unban` then says "No ban to lift for %s." (issue #184). `_Find` skips a whole key's ban that ran out, as one lifted |
 | `RecruitScanner:Addr(cand)` | Who a /who candidate is to the scanner: on retail the whole name /who gave (`cand.full`), elsewhere the name alone. The selection, the row's label and the whisper's target use it; cooldowns and replies are keyed by `KeyOfRosterName` on retail; `WhisperSelected` checks the ban again at the click (issue #184) |
 | `RosterLog:_NormShort(name)` | Who a log event is about: the short name; on retail the whole key, so officers on different realms file one event under one id (issue #184) |
+| `MemberHistory:Stints(key)` / `Ranks(key)` / `JoinedAt(key)` / `TenureDays(key, now)` / `LastLeft(key)` / `IsFormer(key)` | The member history's API (issue #425, ADR-0039): passages `{joinAt, joinEst, leftAt, leftEst, how, by}` and rank changes `{at, from, to, by, est}`, oldest first (read only; `{}` for nobody); the current passage's start and whether it is only when GuildOS saw it; calendar days over every passage and how many |
+| `MemberHistory:Describe(name, key)` / `StintLine(st)` / `Warn` / `Say` | "Ana was a member: 03/02/2025 to 10/06/2025 (127 days), removed by Bob." (several passages: the count and the days in all); `Warn`/`Say` print it to an officer only. Used by `BanList:HoldInvite`, the whisper alert, RosterLog's join line, PugInspector, MemberDetail |
+| `MemberHistory.DaysBetween(a, b, dateFn)` / `DayNumber(y, m, d)` | Pure: calendar days on the client's dates (zone, summer time, year turn) |
+| `MemberHistory.ApplyJoin/ApplyLeave/ApplyRank/EnsureOpen/Cap/Diff/LevelWanted/ValidRecord` | Pure merge rules and the roster diff on a given store; `Scan()` (via `Schedule()`, at most every 60 s) runs them on an officer's client; `OnSync`/`Backfill` carry records over `audit`/`hist` |
+| `Exporter:LogData()` / `FormerData()` | Datasets `log` and `former` (officers only, `officer = true` in `DATASETS`; `Build` answers nil, "officer" elsewhere), English headers |
 | `GuildOS:LocalMemberKey(key)` | A member key another client built, as this client keys it: on Forever rebuilt from its name with this client's realm (`ally:` keys left alone); elsewhere unchanged (issue #97) |
 | `GuildOS:LocalizeMemberTable(t, merge)` | `t` rekeyed with `LocalMemberKey`; `merge(held, incoming)` settles two records for one member and only sees two tables; a record beats a non-record, and with no merge the first record stays (issue #97) |
 | `GuildOS:LocalizeStoredMemberTables()` | Forever only, at `DataCollector:Initialize`, once per database (`db.storedKeysLocalized` holds the realm it ran for), each table its own `SafeCall` step: rekeys stored attendance (not the old flat format), sessions' players and snapshots, officer notes, trials, raiders, alt links (a self-link dropped), DKP standings (summed, starting points once) and core rosters and sign-ups (issue #97) |
@@ -134,7 +140,7 @@ join, `"%s-%s"` format or literal realm fallback fails the test.
 | `Compat.GetNumTalentTabs(isInspect)` / `GetNumTalents` / `GetTalentInfo` | The talent globals; the counts return `nil, "no-api"` when the client has none |
 | `Compat.InviteUnit(name)` | Group invite: `C_PartyInfo.InviteUnit`, else `InviteUnit`, else `InviteByName`; nothing on a client with none (issue #43) |
 | `Compat.GetItemQualityColor(quality)` / `Compat.GetItemCount(item, includeBank)` | `C_Item`'s, else the old global's; white / 0 with neither (issue #43) |
-| `Compat.PopupEditBox(dialog)` | A StaticPopup's edit box: `GetEditBox()` / `EditBox` on WoW: Forever, `editBox` on Anniversary (issue #49) |
+| `Compat.PopupEditBox(dialog)` | A dialog's edit box (`editBox` on GuildOS's own, #315); on a game popup: `GetEditBox()` / `EditBox` on WoW: Forever, `editBox` on Anniversary (issue #49) |
 | `Compat.TraitTreeNodes()` | WoW: Forever's talent tree: `{ {x = posX, points = ranksPurchased}, ... }` for the active config; `nil, "no-api"` with no trait API, `nil, "no-config"` before talents load (issue #41) |
 | `Compat.SpecOf(unit)` | Retail: a unit's spec as `specID, name, role` (`"TANK"`, `"HEALER"`, `"DAMAGER"`), localized by the client; `"player"` read directly, any other unit from its inspect. Nil before there is one or when the client keeps it secret (ADR-0026) |
 | `Compat.ItemLevel(link, base)` | An item's level as worn: `C_Item.GetDetailedItemLevelInfo` on retail, `base` (GetItemInfo's) everywhere else (ADR-0026) |
@@ -176,6 +182,9 @@ Removed: `Compat.NewTimer`.
 | `GuildOS:ShowWebString()` | `/gos web` and the Web tab's "Show the paste text": the popup, or how to turn the companion on |
 | `GuildOS:EraseGuildData()` | `/gos reset` and About → "Erase guild data" (behind a confirmation): this guild's GuildOSDB entry, then a reload |
 | `Mentions:PrintLog()` | `/gos mentions` and Settings → Mentions "Recent mentions": the last 15 mentions to chat |
+| `GuildOS:PopupOn(kind)` / `GuildOS:SetPopupOn(kind, on)` | (Core/Utils.lua, #539, ADR-0053) this character's join/leave/alt popup switch; off drops that kind's queued popups |
+| `GuildOS:RecruitQuietInInstances()` / `SetRecruitQuietInInstances(on)` / `RecruitPopupQuietNow()` | (Core/Utils.lua) this character's switch, on by default, kept with the popup switches (`recruitQuiet`): the recruitment send popup (officer timer, member auto recruit) is not queued, nor drawn, while `Compat.InstanceState()` says inside; a member's skipped tick is not counted toward the cap |
+| `GuildOS:PopupsCommand(args)` | `/gos popups` and Settings → Profile → Popups: list or set the switches |
 
 ## Core.lua — GuildOS global
 
@@ -194,7 +203,10 @@ Removed: `Compat.NewTimer`.
 | `GuildOS:ReportStartup()` | One localized chat line when start-up had failures or misses; silent otherwise |
 | `GuildOS:RecordError(msg)` | Pushes a message into the `/guildos errors` ring (shared by SafeCall and start-up) |
 | `GuildOS:OnEnterWorld(isInitialLogin, isReloadingUi)` | Collects/broadcasts data on initial login or reload only |
-| `GuildOS:OnGuildRosterUpdate()` | Refreshes roster frame on GUILD_ROSTER_UPDATE / PLAYER_GUILD_UPDATE |
+| `GuildOS:OnGuildRosterUpdate()` | GUILD_ROSTER_UPDATE / PLAYER_GUILD_UPDATE: through `Coalesce("roster", ROSTER_GAP)` (5 s), the passes over the whole roster (RecordFirstSeen, DropDeparted, TrialTracker:ScanRoster) and the roster frame; counted and timed in `GuildOS.Perf` (issue #324) |
+| `GuildOS:Coalesce(name, gap, fn)` | Runs `fn` now, or when `name` ran under `gap` s ago holds it and runs the last `fn` handed once at the window's end; nothing then if nothing came. True when it ran now. Session state in `State.coalesce` (ADR-0031) |
+| `GuildOS.Perf:Start()` / `:Stop(label, t0, bytes)` / `:Count(label)` | Calls, ms (from `debugprofilestop`, absent off the game: then only counts), worst ms and bytes per label in `State.perf` since login or the last reset (issue #324) |
+| `GuildOS.Perf:Lines()` / `:Print()` / `:Reset()` | What `/gos perf` and Audit > Sync show: the game's profiler (`Compat.AddOnCPU`) or a line saying the client has none, then every label by time spent; `/gos perf reset` and the Audit button zero it |
 | `GuildOS:HookGuildFrame()` | `hooksecurefunc` on ToggleGuildFrame (never replaced: replacing taints the social frame). After Blizzard's toggle: its frame came up and Guild OS is closed → hide it (HideUIPanel) and open Guild OS; came up while Guild OS is open → hide it and close Guild OS (the key's second press, issue #66); went down → close Guild OS too. `_suppressGuildHijack` (OpenBlizzardGuildUI) skips it |
 | `GuildOS:ToggleRoster()` | Opens or closes the Guild OS window (`UI:ToggleMain`); guildless, opens the recruitment finder instead |
 | `GuildOS:IsFrontDoorShown()` / `GuildOS:HideFrontDoor()` | Whether the window is on screen / closes it; the guild-frame hook mirrors Blizzard's open and close onto them |
@@ -203,8 +215,10 @@ Removed: `Compat.NewTimer`.
 | `GuildOS:IsOfficer()` | true if local rank index ≤ officerMaxRank setting |
 | `GuildOS:IsOfficerByName(fullName)` | Checks officer status by scanning guild roster |
 | `GuildOS:SetOfficerMaxRank(n)` / `PublishOfficerMaxRank(justChanged)` / `OnOfficerMaxRankSync(env)` | The guild's officer threshold (issue #81): an officer's change is stamped (`settings.officerMaxRankAt`) and published on the `guildcfg` SyncService officer domain; officers re-send it on the 5-minute sync and when asked; a local change is stamped past the one held and goes out even when it demotes the sender; every client keeps the newest stamp (a real time, held to 5 min ahead of its clock; a tie goes to the lower threshold), a whole rank 0..9, sent by an officer over GUILD. `SetOfficerMaxRank` returns false and does nothing for a non-officer. A threshold set before #81 that is not the default is shared by the Settings button |
-| `GuildOS:LinkAlt(altKey, mainKey)` | Links alt to main in altLinks, broadcasts (officer only) |
-| `GuildOS:UnlinkAlt(altKey)` | Removes alt link, broadcasts (officer only) |
+| `GuildOS:DetectOfficerMaxRank()` / `GameOfficerMaxRank()` / `IsOfficerMaxRankManual()` / `RunOfficerDetection()` / `UseGameOfficerRanks()` / `OnOfficerAutoSync(env, sender)` / `OnOfficerResetSync(env)` / `ScheduleOfficerDetection()` | Officers from the game (#464): the highest rank from 0, without a gap, whose flags read officer chat (nil when the client cannot tell). Only the Guild Master's client publishes the reading, on guildcfg `offauto` with `top` (never `max`, never on `officers`, so 2.7 drops it); receivers take it from rank 0 only, newest wins; other clients use their own reading until the GM's arrives and never send it. Everything on `officers` is hand-set and beats the reading (hand-set vs hand-set newest wins, as 2.7). `offreset` (an officer's "Use the game's officer chat permission") voids hand-set thresholds stamped before it. `officerMaxRank` always holds the threshold in force; `officerMaxRankAuto` marks it as the game's. One timer per window after GUILD_ROSTER_UPDATE / GUILD_RANKS_UPDATE (60 s settle, then 30 s), out of combat; a GM whose client cannot read the flags is told once |
+| `GuildOS:LinkAlt(altKey, mainKey)` | Links alt to main (officer only): plans the view with `_PlanLink` (the alt's own alts follow it; nil when main is an alt) and writes it through `AltSync:Commit` (#424) |
+| `GuildOS:UnlinkAlt(altKey)` | Unlinks the alt (officer only): a tombstone through `AltSync:Commit` (#424) |
+| `GuildOS:UnlinkGroup(mainKey)` | Unlinks every alt of `mainKey` in one commit (officer only); returns how many (#426) |
 | `GuildOS:GetLinkedChars(playerKey)` | Returns all keys in the same alt/main account group |
 | `GuildOS:DeepCopy(orig)` | Recursively deep-copies a table |
 | `GuildOS:GetClassColor(class)` | Returns r,g,b for a WoW class token |
@@ -222,6 +236,9 @@ Removed: `Compat.NewTimer`.
 | `GuildOS:CheckAndDismissProfessionReminder()` | Fades-out reminder when all profs are fresh |
 | `GuildOS:DismissProfessionReminder()` | Immediately hides and clears the profession reminder banner |
 | `GuildOS:ShowExportPopup(titleStr, text)` | Creates copyable text export popup |
+| `GuildOS.Dialogs[name]` / `GuildOS:ShowDialog(name, textArg1, textArg2, data)` | Every confirmation and note box. Definitions keep StaticPopup's field names; the frame is GuildOS's own (`UI/Helpers.lua`) and returns with `data`, `data2`, `editBox`. **Never `StaticPopup_Show` / `StaticPopupDialogs`:** the game's popup frames are shared, an addon's dialog taints them, and WoW: Forever's gamepad UI is blocked from then on (#315; `tools/dialog.lua` fails on either name) |
+| `Compat.ShowMenu(name, anchor, draw, x, y)` | The addon's own small menus (roster right-click, finder chips, raiders' ranks, family Send). `draw(add)` adds `{ text, title }`, `{ text, func }` or `{ text, func, checked = bool\|fn, radio, keepOpen }`. With `MenuUtil` (retail, WoW: Forever) a context menu of the game's Menu system; without it `UI:ShowContextMenu` (UI/Helpers.lua, frames of its own). Never the shared UIDropDownMenu lists, whose globals an addon's Initialize/ToggleDropDownMenu taints (#538; `tools/menu-taint.lua`, and `tools/taint-guard.lua` on every file) |
+| `UI:ShowContextMenu(anchor, draw, x, y)` / `UI:FadeIn(frame, d)` | The addon's own context menu (Compat.ShowMenu's fallback) and fade-in (`UI:EnableFadeIn`), in place of UIDropDownMenu and the game's UIFrameFadeIn, which taint the game's shared menu and fade lists (#538). `tools/taint-guard.lua` fails on any file that calls the game's menu, fade or popup code, writes a Blizzard global through `_G` or sets a script on a Blizzard frame |
 | `GuildOS:GetSetting(key)` | Config accessor — reads `GuildOS.db.settings[key]` (Rule 8) |
 | `GuildOS:SetSetting(key, value)` | Config mutator — writes `GuildOS.db.settings[key]` (Rule 8) |
 | `GuildOS:ShowsItemTooltipInfo(tooltip)` | Gate for the guild lines on item tooltips (crafters, wishlist, soft res): setting `itemTooltip` = `"always"` / `"shift"` / `"off"`; a clicked chat link (`ItemRefTooltip`) passes in shift mode |
@@ -233,6 +250,7 @@ Removed: `Compat.NewTimer`.
 | `GuildOS.Compat.IsQuestComplete(questId)` | Guards `C_QuestLog.IsQuestFlaggedCompleted` / `IsQuestFlaggedCompleted` fallback (Rule 4) |
 | `GuildOS.Compat.After(delay, fn)` | Guards `C_Timer.After` (Rule 4) |
 | `GuildOS.Compat.NewTicker(interval, fn, iterations)` | Guards `C_Timer.NewTicker` (Rule 4) |
+| `GuildOS.Compat.AddOnCPU(addon)` | The game's addon CPU meter (`C_AddOnProfiler`, retail 11.0.2 on): `{ recent, session, peak, all }` ms a frame, each possibly nil, or nil without the API or when it answers nothing; `C_AddOnProfiler` is a Compat-only namespace in `tools/compat-guard.lua` (issue #324) |
 | `GuildOS.Compat.RegisterEvent(frame, event, expected)` | `RegisterEvent` that tolerates an event the client does not know; records the miss (`GuildOS:RecordMissing`) and returns false. `expected` marks an event only some clients ever had: recorded, but not a start-up problem (ADR-0012, ADR-0020) |
 | `GuildOS.Compat.HookTooltip(tooltip, script, fn)` | `HookScript` where the tooltip has `script`, else one `TooltipDataProcessor.AddTooltipPostCall` per script and function, answering only for the tooltips that asked and never for a forbidden one; `fn(tooltip, data)` on both. Nil tooltip skipped silently, a client with neither path recorded (ADR-0012, ADR-0020) |
 | `GuildOS.Compat.TooltipItem(tooltip)` / `TooltipSpell` / `TooltipUnit` | What the tooltip is showing: the frame's own `GetItem`/`GetSpell`/`GetUnit` first, then `TooltipUtil.GetDisplayed*`. Name and link, name and spell id, name and unit; the retail client adds a third return (ADR-0020) |
@@ -290,17 +308,19 @@ Removed: `Compat.NewTimer`.
 | Function | Description |
 |---|---|
 | `CommSystem:Initialize()` | Registers CHAT_MSG_ADDON, starts 5-min sync ticker |
-| `CommSystem:SendMessage(msgType, data, target, priority)` | Compress, encode, chunk, send |
-| `CommSystem:SendRaw(msg, target, priority)` | Sends one sync message through `Compat.SendAddonMessage`: guild at BULK or the given priority, whisper at NORMAL (ADR-0019) |
+| `CommSystem:SendMessage(msgType, data, target, priority, kind)` | Compress, encode, chunk, send; the compression timed in `GuildOS.Perf` as `guild sync out <kind or msgType>` (SyncService passes `SV <domain>`) |
+| `CommSystem:SendRaw(msg, target, priority)` | Sends one sync message through `Compat.SendAddonMessage`: guild at BULK or the given priority, whisper at NORMAL (ADR-0019), its target noted first (`GuildOS:NoteWhisper`, issue #326) |
 | `CommSystem:OnMessageReceived(msg, _, sender)` | Reassembles chunks, decompresses, routes by MSG_TYPE |
 | `CommSystem:BroadcastMyData()` | Throttled (5s) broadcast of local player data |
 | `CommSystem:HandleBroadcast(sender, data)` | Deserializes and stores received player data |
-| `CommSystem:RequestAllData()` | Sends REQUEST "ALL" to guild |
-| `CommSystem:HandleRequest(_sender, _data)` | Responds with BroadcastMyData (staggered) |
+| `CommSystem:RequestAllData(now)` | Sends REQUEST "ALL" to guild, "NOW" from a /gos sync (`FullSync`) |
+| `CommSystem:HandleRequest(_sender, data)` | One answer per window: at once when the last was `ANSWER_GAP` (120 s) ago, `NOW_GAP` (15 s) for a NOW; else held and answered once at the window's end, a NOW bringing it forward (`State.comm.answeredAt` / `answerDue`, ADR-0031, issue #324) |
+| `CommSystem:_Answer()` | The answer itself (staggered 0-3 s): own data, and an officer's alt links, trials, raid data, guild settings, raider roster and backfills; members also their recruitment relay, LFG, engagement and map position |
 | `CommSystem:HandleResponse(sender, data)` | Delegates to HandleBroadcast |
 | `CommSystem:HandlePing(sender)` | Responds with PONG + version |
 | `CommSystem:HandleVersionCheck(_sender, data)` | Prints notice on version mismatch |
-| `CommSystem:BroadcastAltLinks()` | Serializes and sends altLinks table (officer only) |
+| `CommSystem:BroadcastAltLinks()` | Officers: `AltSync:LegacyView` as "AL" with a mark old clients ignore, only while `LegacyHeard()` (a client ≤ `LEGACY_ALT_MAX` heard within `LEGACY_WINDOW`) (#424) |
+| `CommSystem:_BackfillMarks(force)` | `MemberMarks:Backfill` on a sync answer at most once per `MARKS_BACKFILL_GAP` (#429) |
 | `CommSystem:FullSync()` | Full staggered sync of all data types |
 
 ---
@@ -318,6 +338,8 @@ Removed: `Compat.NewTimer`.
 | `Recruitment:Toggle()` | Toggles enabled state |
 | `Recruitment:CreatePopupFrame()` | Creates click-to-send popup with glow, icon, dismiss button |
 | `Recruitment:ShowSendPopup()` | Shows popup; auto-hides after 30s |
+| `Recruitment:OnGuildLine(msg, author)` / `WatchJoin(name)` / `WelcomeHandled(name, by)` / `OnWelcomeSent(data, sender)` / `MentionsName(text, name)` / `ClickDelay(place)` | Welcome dedupe (ADR-0050): a /g line naming a member who joined within `WELCOME_WATCH` s (whole or first name, accents folded), or `WELCOME_SENT` ("WS") from any guildmate, marks them welcomed and closes this client's popup; the click popup waits 2–8 s (`ClickDelay`). Never sends anything |
+| `Recruitment.RosterAway(status)` / `SelfAway()` / `_WelcomeFallback(name, place)` | ADR-0059: an AFK/DND officer is out of the election's count and waits `AWAY_DELAY`; a claim with no welcome in /g for `WELCOME_FALLBACK` s brings the next officer's popup |
 | `Recruitment:DoSendRecruitmentMessage()` | Sends to configured channels via SendChatMessage |
 | `Recruitment:HookChatInvite()` | No-op (dropdown hooks removed to avoid taint) |
 | `Recruitment:HandleCommand(args)` | Routes `/gos recruit` subcommands; with no `db.recruitment` (a member whose officers never started recruitment) it says so instead of raising (issue #59) |
@@ -370,13 +392,18 @@ Removed: `Compat.NewTimer`.
 | `RaidTracker:Initialize()` | DB setup, migration, registers zone/roster/encounter events |
 | `RaidTracker:CheckZone()` | Manages session start/resume/end based on GetInstanceInfo |
 | `RaidTracker:StartSession(instanceID)` | Creates currentRaid table, starts 5-min snapshot ticker |
-| `RaidTracker:IsGuildRaid(session)` | Returns true if ≥50% players are in guild DB/roster |
+| `RaidTracker:IsGuildRaid(session)` | Returns true if ≥50% players are on the guild roster (never db.members, audit R2) |
+| `RaidTracker:RollUp(session)` / `MergeRolls(rolls)` / `CompactSession(session)` | A night's presence rolled up (`{ n, firstAt, lastAt, first, last, people = { [key] = { n, first, last, chits, offline, consumes } } }`), from its snapshots or the `roll` kept in their place; several as one; an ended session's snapshots replaced by their roll-up (audit R5). Attendance, the raids panel and CompanionExport read RollUp |
+| `RaidTracker:NightScore(playerKey, roll, penalties)` | The one per-night score (audit R17): 100 less late, left early and dry; returns score, wasLate, leftEarly, noConsumes, hits, checks |
+| `RaidTracker:PruneHistory(now)` | Compacts ended sessions, drops pug nights after 90 days and tombstones/merge notes after 180; the officers' broadcast sends 28 days of sessions, and HandleIncoming takes none older than 180 days (audit R5) |
 | `RaidTracker:EndSession(away)` | Finalizes session, discards if <10min, saves. `away` (retail: `ElsewhereInGrace()`, asked before the grace timer is cleared, when the grace runs out or another raid begins) skips the `session_end` snapshot of a group that is not the session's (issue #183) |
 | `RaidTracker:ElsewhereInGrace()` | Retail only: while the session waits out its grace, whether this client stands in another instance or the session's raid on another difficulty (Raid Finder after the guild's Heroic, a dungeon). The open world (the run-back) is not elsewhere. `TakeSnapshot`, `OnEncounterStart` and `OnEncounterEnd` return at once when it is, `EndSession` takes no last snapshot, and `LootTracker` records no loot (issue #183) |
 | `RaidTracker:TakeSnapshot(reason)` | Captures raid roster with consume check into snapshots |
 | `RaidTracker:CheckPlayerConsumes(unit, key)` | A snapshot's `hasConsumes`: `ConsumableChecker:RaidVerdict` (true, false, or on retail nil when unread), true without the checker (Forever). The score counts a snapshot not known to be without (`~= false`) as a hit, as CompanionExport's `chits` does (issue #187) |
 | `RaidTracker:OnEncounterStart(encounterID, encounterName)` | Records encounter, guards duplicates |
 | `RaidTracker:OnEncounterEnd(encounterID, encounterName, success)` | Updates encounter end/success |
+| `RaidTracker:RecentKill()` | The session's last encounter when it is a kill that ended at most `BOSS_LOOT_WINDOW` (600 s) ago; nil otherwise. `LootMaster:ItemFacts` names its boss with it |
+| `RaidTracker:OnLootOpened()` | LOOT_OPENED (not retail): the ids of what the boss's loot window holds (Uncommon+, awarded or not) kept on that kill as `enc.loot`, sorted union, max 40; another corpse (trash) or a bag's item adds nothing (ADR-0067) |
 | `RaidTracker:GetCurrentGroup()` | Returns currentGroupTag string |
 | `RaidTracker:Is25Man(instanceID, size, difficulty)` / `IsTracked(instanceID)` / `ProgLabel(text)` | Whether a night counts for progression: by id on Anniversary (`RAID_25MAN`), by the session's `size` (20 and up) on WoW: Forever, by its `difficulty` (14, 15, 16; none does not count) on retail (issue #182); whether a raid is tracked (RAID_INSTANCES on Anniversary, every raid on Forever); a "25-man" label as the game says it ("20+" on Forever, "N/H/M" with no size word on retail) (ADR-0024, issue #90, #177) |
 | `RaidTracker:DifficultyLabel(session)` | Retail: a session's difficulty as "N", "H" or "M" (`RETAIL_TRACKED`); nil elsewhere. The raids panel shows it on each group, and a raid's difficulties are separate groups and never merge into one session; the raid sync carries `difficulty` (issue #177) |
@@ -394,8 +421,27 @@ Removed: `Compat.NewTimer`.
 | `CoreManager:IsFromDiscord(core)` | Whether the Discord owns the core now (`discordTag`): the core panel then hides Rename, the raid format and the "x" on the Discord's members (ADR-0025) |
 | `CoreManager:ImportInbox()` | From `Initialize`, once the guild's db is known: imports the inbox's GOSCORE1 unless older than the lists the guild applied, prints one line when something changed or, once, why the inbox was ignored (another guild's, companion off), and keeps every core's list in `GuildOS.State.discordCores` to send (ADR-0025, #138) |
 | `CoreManager:SendDiscordChanges()` | From OFFICER_START, once the rank says officer: sends each Discord core's whole list (`core.roster`, action `discordList`, which clients before #138 ignore) or its release (action `discord`, `tag = false`), with how new the lists are (`at`, the site's time when it sends one) and, for a core linked by hand, when (`linkAt`), once (ADR-0025, #138) |
+| `CoreManager:ImportPackage(data, ackAt)` | The one path a GOSCORE1 takes into the guild, from the inbox (`ImportInbox`) or pasted (`ImportPasted`): whose it is (nil, whose, "guild"/"realm"), the site's clock over a PC's (nil, nil, "older" for an undated package once a dated one came), `ImportFromSite`, the chat line, `db.coreLink.importedAt`, and the lists kept for `SendDiscordChanges`; returns the cores, unlinked, stale (ADR-0036, #347) |
+| `CoreManager:ImportPasted(raw)` | A GOSCORE1 an officer pasted into the roster box: officer only, read by `CompanionImport.ReadCores`, imported by `ImportPackage`, sent to the officers online at once; returns the count of cores, nil and the line to show, or nil and why (not an officer, damaged, another guild, another realm or game, older) (ADR-0036, #347) |
+| `CompanionImport.ReadCores(raw)` / `IsCoresCode(raw)` | A GOSCORE1 string (inbox or pasted, spaces and breaks dropped, marker found anywhere) decoded when its body is in the companion's alphabet and under 256 KB and carries `fmt` GOSCORE1 with a `cores` list, else nil; `IsCoresCode` says a pasted text is cores, not a roster. `Load` hands such a text to `CoreManager:ImportPasted` and returns its third value, the line to show (ADR-0036, #347) |
+| `Companion.CoreReceipt()` | `coreReceipt` in the upload (within v16, behind the Raids module, its own `optional`): `{ at, linkedAt, cores = [ { tag, name, size, members, fromDiscord, guests, importedAt } ] }`, 50 cores, 40 guests, names of 48 bytes cut on a character, every figure an integer 0..2^32-1 (ADR-0036, #347) |
+| `CoreManager:IsLinked()` / `LinkSeenAt()` / `IsLinkQuiet()` / `HasDiscordCores()` / `MigrateLink()` | Whether the guild's cores are the site's (`db.coreLink.since`: set by an import or another officer's list with cores, cleared by an empty package, the last release heard, or `CreateInGameAgain`); how fresh the newest package is (`seenAt`: the inbox's ack, a paste's now, another officer's `seenAt`); quiet after 30 days without one; a guild from before the link is linked at `Initialize` by its tags (ADR-0036, #339) |
+| `CoreManager:Create(name)` / `GetCore(name)` | `Create` is the panel's: refused in a linked guild with the sentence saying to create on Discord (`/core criar`). `GetCore` makes no core for an unknown name in a linked guild, so the raid's tag, a sign-up or another officer's `update` roster make none; the import and the `discord`/`discordList` actions make theirs through the local `newCore` (ADR-0036, #339) |
+| `CoreManager:TellQuietLink()` / `CreateInGameAgain()` | From OFFICER_START: a linked guild with no package for 30 days is told once per package seen. `CreateInGameAgain` (officer, linked): every Discord core released as an empty package would, `releasedAt` = the guild's mark so packages up to it are older (`isStale`), the releases sent with `off = true` so other officers take the same mark; a later site package links again (ADR-0036, #339) |
+| `CoreManager:LootRuleFromSite(core)` | In a linked guild, a Discord core whose rule the site sends (the roster in hand, `db.companionRoster.lootRule`): `SetLootRule`/`SetLootSystem` refuse it and the Config tab shows the sentence instead of the choices (ADR-0036, #339) |
+| `CompanionImport.ReadSiteLoot(data)` / `.ReadPlaces(v)` / `.UnderWay(e, now)` / `:SiteRaids()` / `:KeepSiteLoot(now)` | The raid's soft reserves, priorities and wishlists of a GOSROST1 v6 (#385), bounded and cleaned, in the addon's own shapes: `{ softres = {items, hidden}, prios, priosHidden, wishlists }` or nil (a person whose name does not read is passed over alone; site prios are named as the game's, Name-Realm on retail). `ReadPlaces`: v6 `instanceKeys`, at most 8 strings of 64 bytes. `ConsumeInbox` keeps every raid's entry `{ startsAt, instanceKey, instanceKeys, difficulty, softres, prios, priosHidden, wishlists }` in memory (`SiteRaids`, rebuilt at each login) and saves only those `UnderWay` (2h before to 8h after the start) in `db.siteLoot = { raids }`, as `KeepSiteLoot` does again at PLAYER_LOGOUT (R24); `db.companionRoster` carries no `loot`. Never written into `db.softRes`/`db.lootPrios`/`db.wishlists`/`db.guildWishlists` |
+| `SiteLoot:Active(now)` / `:ActiveRaid(now)` / `:Reserves()` / `:Prios()` / `:PriosHidden()` / `:Wishlists()` / `:WishlistOf(key)` / `:ListInForce(key, now)` / `:ListsFromSite(key, now)` / `:PriosFromSite(now)` | What the site holds for the raid's night (#385), from memory and the saved copy: the readers inside LootRule's window (`LootRule.InWindow`) for the raid the session was stamped with, or the nearest over every place (`instanceKeys`, R19). "Site is the source" (`ListInForce`: the soonest raid in its night or to come that holds the key, R23) ignores the window and wants the companion's own `GuildOSInboxAck.at` (via `Import:Ack()`, a plain number) within three days, read live (R18), and a raid whose every place `RaidTracker:MakesKey` (R20). Never writes the game's tables. Readers: `SoftRes:ActiveItems/Hidden/OwnOnly`, `LootMaster:PrioListFor/PriosHidden`, `Wishlist:GetItemInterest` (merged) |
+| `Wishlist:SiteListInForce()` / `:ListIsFromSite()` / `:PriosAreFromSite()` / `:RefuseSiteEdit()` | The one check each wishlist writer asks (#385): when the site holds my list the mutators refuse with one local line, `BroadcastMyWishlist` sends nothing and `RefreshWishlistFrame` shows the site's list in force read-only with "Edit on the site" (https://guildos.me/wishlist). Priorities stay the game's (R22): `BroadcastLootPrios` / `HandleLootPriosBroadcast` and the prio modal work as ever, and `GuildOS:ApplyPrioSource()` only adds the line that nights of site cores use the site's, with https://guildos.me |
+| `RaidTracker:MakesKey(key)` | Whether some map id of this client's table (`RAID_KEYS`, or `FOREVER_RAID_KEYS` on Forever) gives the site's `key`, the table `RaidKeyOf` reads: a raid with no map id yet (Forever's Barrow Deeps, Hyjal) is never stamped (#385, R20) |
+| `LootMaster:PriosHidden()` / `:SayPrio(msg, channel, auto)` | Tonight's priorities are the site's and its holder core keeps them from its members (`priosHidden`, R21): then the drop-time prio lines, a tie's reason, a roll's prio place and the award's reason are printed for the loot master alone (`SayPrio`), and the raid hears the winner and who may roll. The game's priorities and open site ones are said as before (#385) |
+| `CoreManager:TakesGuests(core)` / `AddToRoster(key, info, core)` | An officer's "add" in the core roster: on a Discord core of a linked guild a guest of the night (`AddGuest`, sent as a change), anywhere else a member (`AddMember` + `BroadcastRoster`, as before); returns "guest"/"member" or false and why (ADR-0036, #340) |
+| `CoreManager:GetGuests(core)` / `AddGuest(key, info, core, stay)` / `AddGuestByName(text, role, core)` / `RemoveGuest(key, core)` / `SetGuestStay(key, core, stay)` | `core.guests[key] = { name, class, role, note, stay, at, by }`, apart from the members: never on a core that does not exist, never somebody already a member, at most 40; by name for a pug outside the guild ("Name" or "Name-Realm", no escapes). Each change goes to the officers as `core.roster`/`guests` `{ coreName, tag, put, gone }` (ADR-0036, #340) |
+| `CoreManager:PromoteGuest(key, core)` / `ConfirmPromoteGuest(key, core, done)` / `GuestPromoteAsked(key, core)` | "Make member" on a guest (IsRaidLeader): an officers' core makes them a member (record kept, guest gone, `guests` gone + `BroadcastRoster`); a Discord core of a linked guild marks the guest `promoteAt`/`promoteBy` (sent as a guest change and in the receipt's `guestInfo`) and the site's officers promote them; the next Discord import makes the member. Returns "member"/"requested" or false and why; the confirm asks first (ADR-0054) |
+| `CoreManager:RaidRoster(core)` / `EndNight(core)` | The night's raid: members and guests by key; `CoreForGroup` counts both. `EndNight` (from `RaidTracker:EndSession`, only for a session kept, not one discarded as too short) sends away every guest not marked to stay and tells the officers who left (ADR-0036, #340) |
+| `CoreManager:MigrateGuests(core?)` / `OnGuestsSync(d)` | Whoever is on a Discord core of a linked guild with no `src = "discord"` becomes a guest marked to stay (at `Initialize`, after every own import and every heard `discordList`); a guest the Discord's list then has becomes a member (`SyncDiscordCore`). `OnGuestsSync`: an officer's change lands on the core holding its tag, else of its name, makes no core, puts and takes off only whom it names, every field checked (key ≤ 64 bytes, name ≤ 48, note ≤ 120, known class, playable role, boolean stay, finite time), never past 40 (ADR-0036, #340) |
+| `CoreManager:BackfillDiscord()` | From `CommSystem:HandleRequest` (a member's login and the 10-min re-request), officers only, at most once every `BACKFILL_GAP` (120 s): sends each Discord core's whole list again as `discordList`, at the mark it was imported with (`db.discordAt`, nil sent as nil), so a member who logged in after the officer sees the site's cores and a client with a newer import drops it; releases are not resent; cores made in the game stay local (#293, #318) |
 | `CompanionImport:ReadInbox()` / `CalendarFromInbox()` | The inbox in two halves (#146): the roster as soon as the guild's db is known (`InitModules`), the site's raids on the calendar once the rank is (officer start-up). The Web panel's raid is the soonest one somebody answered; an unanswered raid still goes on the calendar |
-| `Calendar:IsWebEvent(e)` / `WebSignups(e)` / `UpsertWebRaid(roster, answeredAt)` | A raid planned on the site (`web:<raidId>`) carries the site's answers (`signups`: yes, pending, tentative, wait, no) and when the site gave them (`signupsAt`, the companion's ack, clamped to now); the list only moves forward, on the way out and in `OnSync`, and goes out again only when the answers changed (the ack moves every hour). Assumes a companion from 1.2.0, whose ack is the site's last answer; on 1.1.0 it was the last accepted upload. `GetComposition` counts it (plus allied seats); the calendar, the Dashboard and the Agora offer no in-game RSVP for it (#146) |
+| `Calendar:IsWebEvent(e)` / `WebSignups(e)` / `UpsertWebRaid(roster, answeredAt)` | A raid planned on the site (`web:<raidId>`) carries the site's answers (`signups`: yes, pending, tentative, wait, no) and when the site gave them (`signupsAt`, the companion's ack, clamped to now); the list only moves forward, on the way out and in `OnSync`, and goes out again only when the answers changed (the ack moves every hour). Assumes a companion from 1.2.0, whose ack is the site's last answer; on 1.1.0 it was the last accepted upload. `GetComposition` counts it (plus allied seats, through `WebAnswers(e, goingOnly)`: one answer per person by `Calendar.SignupKey(name)`, the calendar's key lower case, the site's entry kept when somebody is on both lists); the calendar, the Dashboard and the Agora offer no in-game RSVP for it (#146) |
 | `CompanionImport:CoresFromInbox()` | The inbox's GOSCORE1, decoded (nil when absent or damaged), whether the companion is on, and when the inbox was written (`GuildOSInboxAck.at`) (ADR-0025, #138) |
 | `RaidTracker:GetPlayerGroup(playerKey, field)` | Returns group with most raids for player (`field` "raids25": most raids that count, #134) |
 | `RaidTracker:GetAttendance(playerKey, groupTag)` | Returns attendance record for player/group |
@@ -444,6 +490,7 @@ Removed: `Compat.NewTimer`.
 
 | Function | Description |
 |---|---|
+| `LootMaster:RollOpen()` | A real roll is open (an item in hand, or a raider's popup on screen; not a test's leftovers): Settings' loot tests refuse then (audit R20) |
 | `LootMaster:SafeSendChat(msg, channel)` | Sends to raid if in raid + not testMode, else prints locally |
 | `LootMaster:SafeSendChatAuto(msg, channel)` | A line sent from an event or a timer: on WoW: Forever (`Compat.NeedsClick`) it prints for the loot master only, else `SafeSendChat`. Used by `RegisterRoll`'s per-roll lines and the timer path of `EndRolling(byClick)`; `ScheduleCountdownWarnings` does nothing on Forever (issue #63) |
 | `LootMaster:SafeSendAddon(prefix, payload, channel)` | Sends addon message if in raid + not testMode |
@@ -524,11 +571,25 @@ Removed: `Compat.NewTimer`.
 | `OfficerNotes:SetTag(playerKey, tag, value)` | Sets tag on player note record (officer only) |
 | `OfficerNotes:GetTag(playerKey, tag)` | Returns specific tag value or nil |
 | `OfficerNotes:GetAllTags(playerKey)` | Returns full tags table or {} |
-| `OfficerNotes:BroadcastNote(playerKey, noteEntry)` | Serializes and sends "ON" comm message |
-| `OfficerNotes:HandleIncoming(data)` | Deserializes, deduplicates by author+timestamp, inserts note |
-| `OfficerNotes:BroadcastAllNotes()` | Serializes full officerNotes and sends "OA" comm message |
-| `OfficerNotes:HandleAllIncoming(data)` | Merges incoming bulk notes, deduplicates, sorts |
-| `OfficerNotes:MergeSheet(existing, incoming)` | Folds one member's sheet into another: every held note kept, an arriving one added unless the same author+timestamp is held, newest first, non-notes dropped; incoming non-empty tags win (issue #97) |
+| `OfficerNotes:BroadcastNote(playerKey, noteEntry)` | Serializes and sends "ON" over OFFICER only (`SendToOfficers`); nothing without the channel (#430) |
+| `OfficerNotes:HandleIncoming(data)` | Deserializes, deduplicates by author+timestamp, inserts note; CommSystem passes it only an officer's, over OFFICER or (transition) GUILD (#430) |
+| `OfficerNotes:BroadcastAllNotes()` | Serializes notes and tags and sends "OA" over OFFICER only; nothing without the channel (#430) |
+| `OfficerNotes:HandleAllIncoming(data)` | Merges incoming bulk notes, deduplicates, sorts; CommSystem passes it only an officer's over OFFICER (#430) |
+| `OfficerNotes:MergeSheet(existing, incoming)` | Folds one member's sheet into another: every held note kept, an arriving one added unless the same author+timestamp is held, newest first, non-notes dropped; incoming non-empty tags win (issue #97); the member's sheet at the higher revision stays (#427) |
+| `OfficerNotes.CleanSheetText(text)` | Pure: the sheet as kept: no "|" or control character but the line break, at most 3 blank lines in a row, trimmed, `SHEET_MAX` letters (#427) |
+| `OfficerNotes.SheetWins(rev, entry, cur, held)` | Pure: whether a sheet replaces the held one: higher revision; a tie by text then author (#427) |
+| `OfficerNotes.SheetHead(text, lines, letters)` | Pure: the first lines/letters of a sheet, and whether there is more (#427) |
+| `OfficerNotes:GetSheet(key)` | The member's sheet `{ text, author, ts, rev }`, nil when none or emptied; officers only (#427) |
+| `OfficerNotes:SetSheet(key, text)` | Writes the sheet as this officer's at max(server time, last + 1) and publishes it on `osheet` (#427) |
+| `OfficerNotes:ApplySheets(list, sender)` / `:OnSheetSync(env, sender)` | Applies sheets off the network (keys localized, checked); officers only (#427) |
+| `CommSystem:SendToOfficers(msgType, data, priority, kind)` | Sends over the OFFICER addon channel only; false and nothing sent without it (#427) |
+| `CommSystem:OfficerChannel()` | `Compat.OfficerAddonChannel()`, telling a rank that may not speak in officer chat once a session (shared by SyncService's officer domains and the notes) (#427, #430) |
+| `CommSystem:OfficerTypeChannelOk(msgType, channel)` | Whether an `OFFICER_TYPES` message ("ON", "OA") counts over `channel`: OFFICER; GUILD only for "ON" (`OFFICER_TYPES_LEGACY_GUILD`, transition, ADR-0045) (#430) |
+| `Compat.OfficerAddonChannel()` | "OFFICER" on retail and TBC Anniversary; nil, "no-channel" on WoW: Forever (not checked in game); nil, "no-permission" when the rank may not speak in officer chat (`CommSystem:OfficerChannel` tells the officer once) (#427) |
+| `Compat.CanSpeakOfficerChat()` | Whether this character's rank may speak in officer chat (rank flag 4, from `C_GuildInfo.GuildControlGetRankFlags` or the older `GuildControlGetRankFlags`); nil when the client answers neither (#427) |
+| `Compat.RankCanListenOfficerChat(rankIndex)` | Whether a 0-based guild rank may listen to officer chat (rank flag 3; the order is 1 guild listen, 2 guild speak, 3 officer listen, 4 officer speak, 5 promote, 6 demote...), from `C_GuildInfo.GuildControlGetRankFlags` only: the older global takes no rank (it reads the one GuildControlSetRank selected), so nil there, and nil when the client does not answer (#464) |
+| `ChatTweaks.KeyOf(name)` | #429: the chat cache's key for a roster name or a chat author, the whole name with its realm (the player's when none), so a namesake from another realm gets no guildmate's nickname or tag |
+| `OfficerNotes:BackfillSheets(force)` | Every sheet at its stored revision, 2 per envelope 3 s apart; once per 10 min unless forced (#427) |
 
 ---
 
@@ -577,24 +638,151 @@ Removed: `Compat.NewTimer`.
 | Function | Description |
 |---|---|
 | `GuildManager:Initialize()` | Ensures `db.managementLog` ring buffer exists |
-| `GuildManager:CanPromote()` / `:CanDemote()` / `:CanKick()` | Nil-guarded wrappers over CanGuildPromote/Demote/Remove |
+| `GuildManager:CanPromote()` / `:CanDemote()` / `:CanKick()` | `Compat.CanGuildPromote/Demote/Remove` (nil-guarded there; #420) |
 | `GuildManager:CanSetMOTD()` / `:CanSetGuildInfo()` | Nil-guarded wrappers over CanEditMOTD/CanEditGuildInfo |
 | `GuildManager:GetRosterIndex(name)` | Guild roster index for a short/full name (realm-stripped match, the first hit); on retail `Compat.FindGuildRosterIndex` (the whole name wins, a short one only when unique; issue #184) |
 | `GuildManager:GetRankIndex(name)` | Current 0-based rank index for a player name |
 | `GuildManager:GetRanks()` | Ordered `{index, name}` rank list (GuildControl 1-based → 0-based) |
 | `GuildManager:GetRankName(rankIndex)` | Display name for a 0-based rank index |
-| `GuildManager:Promote(name)` / `:Demote(name)` / `:SetRank(name)` / `:Kick(name)` | **Protected** in Classic — route to `_protectedNotice` handoff, do NOT call the restricted API |
+| `GuildManager:Promote(name)` / `:Demote(name)` / `:Kick(name)` / `:QueueRankAction(action, name, key, target)` | **Protected** in the game: a one-member Bulk actions queue (ADR-0038), never the restricted API; the Officers' Room rows act in one click instead (ADR-0068) |
 | `GuildManager:OpenNativeGuild()` | Opens Blizzard's native guild panel through `GuildOS:OpenBlizzardGuildUI` (Blizzard's toggle with the hijack suppressed); false when that is missing (handoff target) |
 | `GuildManager:_protectedNotice(actionLabel, name)` | Prints "protegido pela Blizzard" notice + opens native panel; returns false |
 | `GuildManager:SetMOTD(text)` / `:SetGuildInfo(text)` | Sets MOTD / Guild Info, permission-gated, logged (not protected) |
 | `GuildManager:GetMOTD()` / `:GetGuildInfo()` | Reads client-cached MOTD / Guild Info text |
 | `GuildManager:GetDaysOffline(rosterIndex)` | Days since last online via GetGuildRosterLastOnline (nil if online) |
-| `GuildManager:GetInactiveMembers(days)` | Roster members offline ≥ days, sorted most-inactive first |
+| `GuildManager:GetInactiveMembers(days)` | Roster members offline ≥ days (nil: `InactiveDays()`), sorted most-inactive first |
+| `GuildManager:InactiveDays()` / `SetInactiveDays(n)` | The Inactivity screen's saved threshold (db.settings.inactiveDays, default 30, 1–3650); the digest and the Hall read it too (ADR-0059) |
 | `GuildManager:GetSuggestions()` | `{trialsReady, promoteCandidates}` from trial + attendance data |
 | `GuildManager:LogAction(action, target, detail)` | Appends to capped action log (LOG_MAX 200) |
 | `GuildManager:GetLog()` / `:ClearLog()` | Returns log newest-first / wipes it |
 | `GuildManager:RefreshUI()` | Refreshes roster + active management sub-panel after an action |
 | `GuildManager:ConfirmSetRank(name)` / `:ConfirmKick(name)` | Call-site entry points → `_protectedNotice` handoff |
+| `GuildManager:RowSecure(action)` / `:RowLine(action, fullName)` | (ADR-0068) Whether the Officers' Room's member rows run `action` from their own secure button (Compat.SecureGuildMacro, no block this session); the line a row's button carries as it is drawn ("" when it may not) |
+| `GuildManager.RowCheck(action, m, wantRank, ctx, allowed, pending)` / `.RowDone(action, from, present, rank)` / `.RowStatusText(e, rankName)` | Pure (ADR-0068): a click's line after Bulk actions' checks, or why not; whether the roster shows it done; what the row says ("sent", "not confirmed, check it", "Promoted to <rank>") |
+| `GuildManager:ArmRow(action, fullName, rank, down)` / `:AfterRowClick(down)` / `:OnRowBlocked(event, arg1, arg2)` | (ADR-0068) A row button's PreClick and PostClick; a block during the click queues the member in Bulk actions and the rows from then on |
+| `GuildManager:ConfirmRows()` / `:RowStatus(fullName)` / `:RowActed(fullName)` / `:RowBusy(fullName)` | (ADR-0068) GUILD_ROSTER_UPDATE: a row's change done and logged (`BulkActions:LogConfirmed`), or unconfirmed after 10 s; what the row shows; whether it leaves the candidates / hides its button |
+
+---
+
+## BulkActions.lua — GuildOS.BulkActions (Leadership > Bulk actions, #420; ADR-0038)
+
+| Function | Description |
+|---|---|
+| `BulkActions.Rules(raw)` | Pure: the screen's fields → `{ days, rank, levelMin, levelMax, attMin, attMax, noAddon }`, nil when unset or out of range |
+| `BulkActions.HasRule(rules)` | Pure: whether any rule is set (none picks nobody) |
+| `BulkActions.Eligible(m, action, ctx)` | Pure: never oneself, a rank at/above one's own, a promotion to one's own rank, a demotion below the last |
+| `BulkActions.Meets(m, rules)` / `.Match(members, rules, action, ctx)` | Pure: the rules; the picked members, longest offline first |
+| `BulkActions:Collect(withAttendance)` / `:Context()` / `:HasAttendance()` | The live roster as Match reads it; this character's rank; whether raid attendance is known |
+| `BulkActions:Allowed(action)` / `:Preview(raw, action)` | The rank's right (Compat.CanGuild*); who the rules pick now, and why not |
+| `BulkActions:Start(raw, action, confirmed, shown)` / `:StartAndSay(...)` / `:Stop()` / `:Skip()` | The queue (session state); a removal only confirmed; confirmed with its `shown` list (the Bulk panel's dialog) the queue is `explicit` (ADR-0066) |
+| `BulkActions:Current()` / `:Counts()` / `:NextLabel()` / `:Queue()` | The next member, read again from the roster (who left or changed rank is skipped) |
+| `BulkActions:Arm(down)` / `:AfterClick(down)` | The secure Next button's PreClick (this press's lines: one member, or on Forever for an `explicit` queue only as many as fit in 255 characters, `_Batch`; ADR-0066) and PostClick |
+| `BulkActions:HotkeySetting()` / `:SetHotkey(key)` / `:HotkeyWanted()` | The key for Next (`bulkHotkey`, F8 by default, `HOTKEYS` or `HOTKEY_OFF`); the key to bind now (an `explicit` queue waiting, not typed, out of combat; ADR-0066), bound by UI/BulkPanel.lua as an override |
+| `BulkActions:Typed()` / `:CommandNext()` / `:Command(rest)` | Whether the line goes to the copy box to type (a blocked click, or Compat.SecureGuildMacro false); `/gos bulk` next, skip, stop |
+| `BulkActions:Confirm()` / `:OnBlocked(event, arg1)` | GUILD_ROSTER_UPDATE: a change the roster shows is done and logged once; a block right after a click turns typed mode on |
+| `BulkActions:LogConfirmed(action, item, rank)` | A confirmed change to the Roster Log unless the game's own guild line already logged it; Confirm and the one-click row buttons (ADR-0068) |
+
+| `BulkActions.Toward(rank, action, target)` / `.GroupMatch(members, group, mainKey, action, target, ctx)` | Pure (#424): a step left toward the target rank; a group's alts (never the main) short of it that Eligible allows |
+| `BulkActions:StartGroup(key, action, target)` / `:StartGroupAndSay(...)` / `:CommandGroup(rest)` | A queue taking a member's alts to the main's rank (or `target`), one step per click, re-queued until there; `/gos altgroup` |
+| `BulkActions:StartList(action, list)` / `:StartListAndSay(...)` / `:ListFor(keys)` / `:Busy()` | (#426) A queue of exactly `list` (Collect's lines), each checked by Eligible; never replaces a queue still running ("busy"). The alts of a removed member, the banned still in the guild |
+| `BulkActions:OpenBox()` / `:BoxStep()` / `:HideBox()` / `:StopBox()` / `:BoxOpen()` | (ADR-0046) The copy box where the line is typed (Forever, a blocked click): one member's line at a time, marked sent as shown, on to the next when Confirm sees the change; `boxUI(step)` is UI/BulkCopyBox.lua's draw |
+| `BulkActions.UndoLines(action, items)` | Pure (ADR-0066): the lines that undo a press (/gdemote for a promotion, /gpromote for a demotion), nil for a removal; printed after each press |
+| `BulkActions:Focus()` / `:Progress()` | The member acted on now (the box's while it waits, else Current's); its step and the total |
+| `BulkActions.MarkKind(item, focus)` / `:Marks()` / `.ByShort(marks)` / `.RowMark(marks, byShort, indexName, guildIndex, text)` | Pure (ADR-0046): the label beside a queued member in the game's guild panel ("next", "pending", "sent", "done") and which row it belongs to |
+| `BulkActions:GuildMarksOn()` / `:SetGuildMarks(on)` | The Bulk panel's opt-in (`bulkGuildMarks`) for UI/BulkGuildMarks.lua |
+
+## UI/RankButtons.lua — GuildOS.RankButtons (one-click row buttons; ADR-0068)
+
+| Function | Description |
+|---|---|
+| `RankButtons:Attach(face, action, onConfirm)` | Makes a row's button a one-click promote/demote/remove: the ONE secure Next (`BulkNext.Lend`) is lent over it as the pointer comes on, never while a queue holds it; a removal's first click lends it as Confirm at the face's right for 6 s; without the secure path the face queues in Bulk actions |
+| `RankButtons:Set(face, m)` / `:Confirming(face)` / `:Holder()` | On each fill: a reused row gives the button back; in combat or while a queue waits, the face is disabled with the reason; whether a removal waits for its Confirm; which face holds the button |
+| `BulkNext.Lend(f, owner)` / `.Owner()` | UI/BulkPanel.lua: lends the one secure Next to a row with its own click (`arm(down)`, `after(down)`), out of combat and only when no queue holds it; `Release(f)` gives it back with the queue's look |
+
+## AltDeparture.lua — GuildOS.AltDeparture (somebody with alts removed or gone, #426; ADR-0041)
+
+| Function | Purpose |
+|---|---|
+| `AltDeparture:OnKick(evt)` / `:OnRemoved(key)` / `:Flush()` / `:TakeGroups(members)` | A removal by this client's character (RosterLog's line, or a Bulk actions removal the roster confirmed): after 2 s, or once a removal queue is through, each alt group still in the guild is asked about once a session (`ShowAltRemovedDialog`) |
+| `AltDeparture:RemoveOthers(groups)` / `:BanGroups(groups, reason, days, note)` | The dialog's answers: a removal queue of Bulk actions (one per click), or `BanList:AddGroup` per group |
+| `AltDeparture:OnLeave(evt)` / `:SetNewMain(departed, key)` / `:Unlink(departed)` | A main leaving with alts still in the guild: each officer asked once (`ShowMainLeftDialog`); `SetMain` or `GuildOS:UnlinkGroup`, refused ("settled") when another officer already answered |
+| `AltDeparture.Others(group, members, skip)` / `.ColoredNames(members)` | Pure: the group's members on the roster; names in class colour |
+
+## UI/OfficerSheet.lua — GuildOS.RosterCard (the roster's hover card and the sheet editor, #427; ADR-0042)
+
+| Function | Description |
+|---|---|
+| `RosterCard.NewIndex(links)` / `.IndexRow(idx, key, name, class, online)` | The card's index, built once per roster refresh: alts both ways, each roster line |
+| `RosterCard.NameText(idx, key)` / `.AltLines(idx, key)` | Pure on the index: a name in class colour with "(online)"; a main's alts or an alt's main and siblings |
+| `RosterCard:AddLines(tip, data, idx)` | The card's added lines: alts, M+, the birthday hook (`GuildOS.Birthdays:TooltipLine`); to officers joined/tenure, game officer note, sheet head, 2 notes |
+| `RosterCard:Toggle(row, fill)` | Shift+click: keeps the card open (`GuildOSRosterCard`, Esc closes), or lets it go |
+| `GuildOS:ShowOfficerSheetEditor(key, name)` | The sheet's editor (officers) |
+
+---
+
+| `BulkActions.Eligible` and `m.safe` (#429) | A member on the safe list (`MemberMarks:IsSafe`, read in `memberAt` from both notes) is never eligible for a removal or demotion: out of the preview, skipped at their click |
+
+## NoteDates.lua — GuildOS.NoteDates (join dates in the guild notes, #429; ADR-0044)
+
+| Function | Purpose |
+|---|---|
+| `NoteDates.Parse(text, order, maxYear)` | Pure: the first date in a note (`yyyy-mm-dd`, `dd.mm.yyyy`, `dd/mm/yy`, a "word:" before it) → `{year,month,day}`, start (label included), end, the date's own start; `order` "dmy"/"mdy" unless a number above 12 decides |
+| `NoteDates.Format(day, fmt, label)` / `.Compose(current, piece, order, maxYear)` / `.Silent(how)` | Pure: the date in one of `FORMATS`; the note with it: "same", "write", "append" (silent), "replace", "full" (only confirmed), never over 31 bytes |
+| `NoteDates:Plan(which)` / `:ItemFor(...)` / `:WriteOne(name)` / `:ConfirmWrite(item)` | What a run would write; one member (`/gos joindate <name>`), a loss of text asked first with the old and new note |
+| `NoteDates:Mode(which)` | "write" (Anniversary), "click" (a write was blocked), "copy" (forbidden, or Forever/retail: the copy box), nil (the rank may not edit it) |
+| `NoteDates:Start(items, confirmed)` / `:Next()` / `:Stop()` / `:Current()` / `:Counts()` | A run: one write every `GAP` s (doubled on ERR_GENERIC_THROTTLE, halved back after `CALM_WRITES`), or one per click of Next in click/copy mode |
+| `NoteDates:ImportPlan(order)` / `:ApplyImport(items)` | The import's review (new, earlier, same, later, kept; only new and earlier ticked) and taking the ticked ones (`MemberHistory:ImportJoin`) |
+| `NoteDates:Command(rest)` | `/gos joindate [<name> | all | import]` |
+
+## MemberMarks.lua — GuildOS.MemberMarks (safe list and nicknames, #429; ADR-0044)
+
+| Function | Purpose |
+|---|---|
+| `MemberMarks.NoteHasTag(note, onote, tag)` / `.Wins(e, held)` / `.Valid(it, now, sender)` | Pure: the tag in either note, capitals aside; later `at` wins; an entry off the network checked |
+| `MemberMarks:IsSafe(key, note, onote)` / `:IsMarkedSafe(key)` / `:SafeKeys()` / `:SafeTag()` / `:SetSafeTag(tag)` / `:SetSafe(key, on)` | The safe list: by hand or the tag (`[safe]` by default); officers write |
+| `MemberMarks:Nick(key)` / `:SetNick(key, text)` | The officers' nickname (24 bytes), on the roster tooltip and in Chat Tweaks' prefix |
+| `MemberMarks:Apply(items, sender)` / `:OnSync` / `:Backfill()` | Officer domain `marks`: `{ s, k, v, t, b }`, applied on officers' clients only; every entry at login and `/gos sync`, 40 per envelope, 2 s apart |
+| `MemberMarks:TooltipLines(tt, key, note, onote)` / `:CommandSafe(rest)` / `:CommandNick(rest)` | The tooltip's lines (officers); `/gos safe [<name>]`, `/gos nick <name> [nickname]` |
+| `MemberHistory:BackDays()` / `:SetBackDays(n)` / `.ApplyNoteJoin(h, key, t)` / `:ImportJoin(key, t)` / `:JoinedFromNote(key)` | The "back after N days offline" threshold (0: off); a join day from a note, kept as seen (`joinSrc = "note"`) so the game's exact line replaces it |
+
+## AltSync.lua — GuildOS.AltSync (alt links synced per alt, #424; ADR-0040)
+
+| Function | Purpose |
+|---|---|
+| `AltSync:Initialize()` | Registers domain `alt`, migrates the old `altLinks` once (unconfirmed entries, revision 0, no author; `fresh` when there was nothing), rekeys on Forever, prunes tombstones (a year), rebuilds the view |
+| `AltSync:LegacyView()` | The table for clients before #424: the view without unconfirmed links an old officer's newest table lacks (`legacyGone`); nil when no entry is known |
+| `AltSync.Base(entries)` / `.Flatten(links)` | Pure: the standing links of the entries; flat (a chain to its last main, a loop to its lowest key) |
+| `AltSync:BaseView()` / `:HeardView()` / `:Entries()` | The officers' links; only those an officer said (not this client's own migration); the entries |
+| `AltSync:Rebuild()` | `db.altLinks` = BaseView + a member's waiting claims (`AltAutoDetect:Overlay`), flat |
+| `AltSync.Wins(rev, entry, cur, held)` | Pure: higher revision wins; at a tie nothing seen comes back, own migration yields, else by main/author |
+| `AltSync:Commit(links, confirm)` / `:Write(changes)` | Officers: write every alt whose entry differs from `links` (rev = max(server time, last + 1)), and the alts in `confirm` whose link is unconfirmed; publish in batches, send "AL" for old clients (if one was heard) |
+| `AltSync:Apply(list, sender)` / `:OnSync(env, sender)` | Officer entries off the network (`{ k, m, x, a, t, r }`), keys localized; r = 0 (unconfirmed) only on a `fresh` client, for an alt it knows nothing of |
+| `AltSync:OnLegacyList(links, sender)` | "AL" from a client before #424: merge only (adds alts never heard of; never removes or changes; empty is nothing); marks unconfirmed links it lacks `legacyGone` |
+| `AltSync:Backfill(force)` | Officers: every entry at its stored revision (unconfirmed at 0, not `legacyGone`), `BATCH` per envelope, `BATCH_GAP` s apart, one at a time; at most once per `BACKFILL_GAP` unless `force` (/gos sync) |
+| `AltSync.OverLimit(links, n)` / `:CommandLimit(rest)` | The groups with more than n alts; `/gos altlimit N` |
+
+AltAutoDetect (#424): `Overruled(p, entries)` (a newer officer tombstone or link elsewhere ends a claim), `UnlinkAnswered(p, entries)` (a member's own waiting unlink ends on a tombstone or a newer officer link), `Overlay(links)` (claims and waiting unlinks), `OnOfficerLinks()` (a claim goes only applied or overruled).
+
+UI: `UI/BulkPanel.lua` — `GuildOS:BuildBulkSub(panel)`, the secure `GuildOSBulkNext` button (docked out of combat only).
+Compat (#420): `CanGuildPromote/Demote/Remove`, `MyGuildRankIndex`, `GuildRankCommand(action, name)` (a Forever surname with its space), `SecureGuildMacro(action)` (false only for "invite" on Forever),
+`SecureGuildBatch()`, `MACRO_TEXT_MAX`, `SecureClicks(button)`, `SecureClickActs(down)`, `SetSecureMacro(button, text)`, `SetOverrideClick(owner, key, button)`, `ClearOverrides(owner)`.
+
+---
+
+## AddonReminder.lua — GuildOS.AddonReminder (Leadership > Without GuildOS, #422)
+
+| Function | Description |
+|---|---|
+| `AddonReminder.Filter(list, f, now, days)` | Pure: by name, rank, online, "reminded within days"; longest without GuildOS (earliest first-seen) first |
+| `AddonReminder.Check(m, t, days)` | Pure: may `m` be reminded now; else "addon", "offline", "recent", "throttle", "wait" (+ seconds left) |
+| `AddonReminder.Fill(template, vars)` / `.CleanTemplate(t)` / `.ValidDays(v)` | Pure: `{name}`/`{guild}` filled, one line, 255 bytes; a 200-byte template; 1..90 days |
+| `AddonReminder:Collect(now)` / `:List(f, now)` / `:Member(key, now)` | The roster's members this client never heard GuildOS from (no `lastUpdate`), oneself aside |
+| `AddonReminder:Remind(key)` | The officer's click: re-reads the member, checks, whispers ONE filled reminder on the click |
+| `AddonReminder:OnThrottle()` / `:Settle(sent)` | The game's ERR_GENERIC_THROTTLE: hold 60 s, undo a reminder sent within 3 s; else publish its date and file it on the record when asked |
+| `AddonReminder:OnSync(env)` | Domain "reminder" (officer): another officer's date, newest kept |
+| `Get/SetDays`, `Get/SetTemplate`, `Get/SetLogDiscipline` | The officer's own settings (`reminderDays`, `reminderTemplate`, `reminderLog`) |
+
+UI: `UI/RemindPanel.lua` — `GuildOS:BuildRemindSub(panel)`. Store: `GuildOS.db.reminders[key] = at` (90 days).
 
 ---
 
@@ -602,7 +790,8 @@ Removed: `Compat.NewTimer`.
 
 | Function | Description |
 |---|---|
-| `AttunementTracker:GetGuildColumns()` | Raid attunements that require a quest chain (grid columns) |
+| `AttunementTracker:GetGuildColumns(withKeys)` | Raid attunements that require a quest chain (readiness targets); `withKeys` adds Forever's key rows (the grid's columns, ADR-0052) |
+| `AttunementTracker.CountsAsAttunement(att)` / `TierLabel(att)` | False for a Forever key row (`isKey`); the tier badge, "Key" localized (ADR-0052) |
 | `AttunementTracker:GetGuildMatrix()` | (cols, rows) guild attunement matrix, sorted attuned-first |
 | `GearAudit:GetGuildEnchantAudit()` | Rows of members with equipped-but-unenchanted slots |
 | `GearAudit:GetEnchantableSlots()` | Slot IDs that should be enchanted, this game's (`Client.enchantSlots`) |
@@ -611,6 +800,7 @@ Removed: `Compat.NewTimer`.
 | `RaidTracker:GetMissedStreak(key, group, cap)` | Consecutive recent 25-man guild raids missed |
 | `CommSystem:GetSyncHealth()` | (rows, withAddon, outdated) addon adoption / version / last sync |
 | `RaidTools:GetSource()` | (list, label) raid → party → online guild fallback |
+| `RaidTools:TrackedCooldowns()` / `:CooldownOfSpell(spellID)` / `:IsRaidCaster(srcFlags)` | The raid HUD's cooldowns are `COOLDOWNS`' entries with `spellIDs` (one list, audit B19); the entry a spell is a use of; whether a combat-log caster is mine, my party's or my raid's (the HUD logs nobody else) |
 | `RaidTools:GetClassCounts(list)` / `:ResolveCoverage(defs, counts)` | Class tally + buff/CD coverage resolution; definitions with `tbc = true` are skipped outside TBC Anniversary (ADR-0014) |
 | `GuildOS:ExportRoster()` / `:ExportLoot()` | Tab-separated exports for Sheets (English headers) |
 | `GuildOS:RecordFirstSeen()` / `:GetFirstSeen(key)` | "Known to GuildOS since" tracking (no join-date API) |
@@ -625,6 +815,7 @@ Removed: `Compat.NewTimer`.
 
 | Function | Description |
 |---|---|
+| `ConsumableChecker:LastCheckAt()` | When the last check was made (this session's, or the saved `lastAt`); nil when unknown. Readiness ignores a check older than 12 h or of unknown age (audit B15) |
 | `ConsumableChecker:Initialize()` | Ensures consumableChecks DB table exists; on retail registers READY_CHECK and READY_CHECK_FINISHED (issue #187) |
 | `ConsumableChecker:CheckRaid(quiet)` | Checks all connected raid members: TBC's five categories on Anniversary; on retail flask, food, rune (by the catalog's spell ids) and my own weapon, each raider's row with `buffs`, `missing` and `unknown` (never read: out of range, secret, in combat; the weapon only for me). `quiet` says nothing outside a raid |
 | `ConsumableChecker:OnReadyCheck()` | Retail: a quiet `CheckRaid` when the ready check starts and when it ends (whoever eats in answer is read with the food on), for the screens and for the pull's snapshot |
@@ -644,6 +835,7 @@ Removed: `Compat.NewTimer`.
 
 | Function | Description |
 |---|---|
+| `SpecChecker:OnInspectTimeout(entry)` / `:InspectedMemberRecord(entry)` | An inspect unanswered after 3 s moves the scan on (audit R12); an inspect writes only a guildmate's record (`IsGuildmate`, audit R2) |
 | `local CountTabPoints(tabIndex, isInspect)` | Sums GetTalentInfo currentRank for all talents in a tab |
 | `local CollectTabTalents(tabIndex, isInspect)` | Returns array of {name,icon,tier,column,currentRank,maxRank} |
 | `SpecChecker:CollectOwnSpec()` | Scans own talent tabs, builds spec record with full talent data |
@@ -670,17 +862,22 @@ Removed: `Compat.NewTimer`.
 | `UI:CreateDarkPanel(parent, name, level)` | Darker sub-panel variant |
 | `UI:CreateAccentLine(parent, thickness)` | Horizontal accent-colored texture strip |
 | `UI:CreateSeparator(parent)` | Dim separator line texture |
-| `UI:CreateTitle(parent, text, size)` | Window title: Spectral 16 in `text` (paper), no outline or shadow |
-| `UI:CreateText(parent, text, size, r, g, b)` | Body or table text, font by size through `ApplyFont` (mono below 14px); paper unless a colour is given |
+| `UI:CreateTitle(parent, text, size)` | Window title: IBM Plex Sans SemiBold 16 in `text` (paper), no outline or shadow |
+| `UI:CreateText(parent, text, size, r, g, b)` | Body or table text, IBM Plex Sans through `ApplyFont` (11px floor); paper unless a colour is given |
 | `UI:CreateHeaderText(parent, text, size)` | Column header: IBM Plex Mono Medium 10 (`colHeader`) in `label` |
-| `UI:CreateButton(parent, text, width, height)` | Button, secondary by default (1px `line` border, paper label); 26px unless a height is given; see `SetButtonVariant`. A label that spills past it (inside 2px margins) grows it to the label + 16px, at creation and on every later `btn.label:SetText`; a label that fits leaves the width alone, and it never shrinks (issue #28) |
+| `UI:CreateButton(parent, text, width, height)` | Button, secondary by default (1px `lineHi` border, paper label in Plex Sans Medium 12); 26px unless a height is given; see `SetButtonVariant`. A label that spills past it (inside 2px margins) grows it to the label + 16px, at creation and on every later `btn.label:SetText`; a label that fits leaves the width alone, and it never shrinks (issue #28) |
 | `UI:CreateCheckbox(parent, labelText, size)` | 14px `well` box, 1px border, solid 8px gold mark; `checkbox.onChanged(cb, checked)` |
+| `UI:CreateDropdown(parent, width, height)` | #346, ADR-0037: the one dropdown. A `CreateButton` showing the value chosen, with a drawn arrow; a click opens one shared list (`GuildOSDropdownList`, FULLSCREEN_DIALOG, `StylePopup`) anchored under it, ten rows tall then scrolled; a row click chooses, a click outside (a transparent sheet under the list), Escape (UISpecialFrames) or the button hiding closes it. No typing. `dd:SetOptions({ { value, text, color?, disabled? } })`, `dd:SetValue(v)` (silent), `dd:GetValue()`, `dd:Select(v)` (sets and calls `dd.onSelect(dd, v)`), `dd:SetPlaceholder(text)`, `dd:Open()` / `dd:Close()`. Use it wherever a control picks one of more than two values, never a button that cycles |
+| `UI:DropdownOpenFor()` / `UI:CloseDropdown()` | #346: the dropdown whose list is open (nil when none); close it from code |
+| `UI:AttachSaveButton(editBox, onSave, opts)` | An inline Save button sharing Enter's commit. `opts.state` (#346): it reads "Saved" and is disabled until the text is typed in, then "Save" until the commit |
 | `UI:CreateCloseButton(parent)` | × in `label`; paper on a `popup` square with a `lineHi` border when hovered |
 | `UI:SkinScrollBar(scrollFrame, scrollName)` | Hides the default buttons; 8px `well` track, `lineHi` thumb (`label` on hover) |
 | `UI:CreateScrollFrame(parent, name)` | UIPanelScrollFrameTemplate + child + skinned scrollbar |
 | `UI:CreateIcon(parent, size, iconPath)` | Bordered icon frame with inner texture |
 | `UI:SetIconQuality(iconFrame, quality)` | Sets icon border color to quality color |
-| `UI:CreateProgressBar(parent, width, height, ramp)` | Progress bar with frame:SetProgress(value) method. Gold while in progress, ok when complete; `ramp = true` for scores that can be bad (ok ≥80%, gold ≥60%, danger below) |
+| `UI:CreateProgressBar(parent, width, height, ramp)` | Progress bar with frame:SetProgress(value) method. `textSoft` while in progress, ok when complete; `ramp = true` for scores that can be bad (ok ≥80%, warn ≥60%, danger below) |
+| `UI:CreateStatusLine(parent, size)` | #597: an action's result where it was clicked. `line:Ok(text, quiet)` prints it and shows it green for `UI.STATUS_OK_SECONDS` (4); `line:Fail(text, quiet)` prints it and shows it red until the next result; `line:Clear()`, `line:Active()`, `line.onChange(line)`. `quiet`: shown, not printed. On a card, `card:Status()` (UI/Forms.lua) adds it as a row only while it shows |
+| `UI:CountOf(shown, total, surface)` | #597: "x of y" as the roster counts a filtered list (`L["%s of %d"]`, `shown` in the strong ink of `surface`'s wood or paper). Every filtered list's count |
 
 ---
 
@@ -813,6 +1010,7 @@ once on Anniversary. See ADR-0022 and `docs/superpowers/specs/2026-09-27-profess
 | `Compat.IsGuildClub(clubId)` | True when a club event is the guild's club; false for a secret id |
 | `Compat.InChatLockdown()` | Forever's chat lockdown; false on a client without one |
 | `GuildChat:Streams()` / `:Entries(stream)` / `:Watch(on, stream)` / `:Send(text, stream)` | The Chat tab's model (#124, #126): channels, lines (server first, the /g log as fallback, nil in a lockdown), focus counted across feeds, sending to /g, /o or a made channel |
+| `Compat.DiscordSpeaker(info)` / `Compat.DiscordText(info, text)` | A line said on the guild's linked Discord (Blizzard's guild Discord bridge; its author has no character name): named as the game names it (last character played, or the Discord name), its text as the game shows it. `GuildChatStreams` lists the Discord channel as kind "discord" right after /g; the Hall card reads it too |
 | `GuildOS:CreateGuildChatFeed(parent)` | The chat feed (`UI/CommunityPanel.lua`) with a tab per guild channel, built by Guild > Chat and the Now card; returns its refresh |
 | `GuildOS.ProfCatalog` | Generated by `tools/prof_catalog.py <build>`: `build`, `F` (field indices), `professions[line] = { child, primary, en }`, `specs[spellID] = line`, `stations[focusID] = name`, `byLine[line] = { recipeIDs }`, `recipes[recipeID] = { line, yellow, grey, out, outCount, enchant, reqSkill, spec, focus, src, recipeItem, category, reagents }` |
 | `Professions.OwnKey()` | The player's member key |
@@ -883,6 +1081,11 @@ Forever only (`Modules/Look.lua` returns at once on Anniversary).
 |---|---|
 | `RecruitEngagement:GetAggregate(now)` | Rows and totals for the engagement screen: the reports received over GUILD, with the viewer's own built locally by `_OwnPacket` (CommSystem drops one's own messages, so the echo never carried it; issue #51). Shown, never stored |
 | `RecruitEngagement:BroadcastStats()` | Sends `_OwnPacket` over GUILD (`RECRUIT_STATS`), answering a REQUEST |
+| `RecruitEngagement:NoteInvite(by, target, t, tol)` | Keeps one invite the guild's record shows (the game's Guild Log through `GuildEventLog:Merge`, or this client's own "You have invited X" line, `_OnSystem`) in `db.recruitSeenInvites`, 90 days, the same invite seen twice once |
+| `RecruitEngagement:_Recruits(events, now, keyOf)` | Pure: per inviter, the audit log's `join` lines that name an `author` (this week, last week, 90 days, by day), each member's join once; and whether any inviter is known |
+| `RecruitEngagement:_SeenInvites(list, now, keyOf)` / `_AddSeenInvite(list, inv, now)` | Pure: invites per inviter by week; add with dedupe (inviter, member, within the tolerance), 90 days, cap 1000 |
+| `RecruitEngagement:_Aggregate(store, now, ev)` | Pure: rows for every member who reported or whom the guild log credits; invites and joins the greater of self-report and log (never the sum), `recruited` the 90-day total; sorted by `recruited`; totals with `top` recruiters. `GetAggregate` adds `totals.noLog` (no inviter known and `Compat.HasGuildEventLog` false) |
+| `GuildEventLog.Events(list, now, norm)` | Also returns every invite of the log (`{ by, target, t, tol }`) as its second value, which `Merge` hands to `NoteInvite` |
 
 ## Style.lua — GuildOS.Style (issue #122)
 
@@ -914,7 +1117,7 @@ Atlases are named by ELEMENT (`UI-Frame-Metal-CornerTopLeft`); Forever resolves 
 
 | Symbol | Description |
 |---|---|
-| `AllianceSync._BuildRoster` row `si` | The spec's id beside its name (`s`); `Alliance:MemberInfo` and `SpeakerInfo` show it through `SpecChecker:SpecName`, the sender's name when there is no id or the client cannot name it |
+| `Alliance:SpeakerInfo(name)` | A speaker in the alliance room: an ally's from the site's directory, one of ours from the synced record (the spec through `SpecChecker:SpecName`) or the roster (the allied whisper sync that carried specs is gone, audit #448) |
 | `Exporter:RosterData()` / `ReadinessData()` / `GuildOS:ExportRoster()` | The Attunements / Attune column only with `GuildOS.AttunementTracker`, MissingConsumes only with `GuildOS.ConsumableChecker`; `ExportRoster` is the Audit > Sync tab's text |
 | `GuildOS:MemberStatCells(stats)` | UI/MemberDetail.lua: the member sheet's cells as `{ label, text, color }`, the client's list (retail: HP, the primary stat the member sent, STA, the four ratings in percent); a value that is not a number shows 0, stats that are not a table draw nothing (issue #184) |
 | Ban checks outside BanList | The keyword whisper (`author`), the invite popup's click (`e.full`) and the /who scanner (`cand.full`, /who's `fullName`) hand `IsBanned` the whole name (issue #184) |
@@ -989,14 +1192,15 @@ Atlases are named by ELEMENT (`UI-Frame-Metal-CornerTopLeft`); Forever resolves 
 
 | Function | Purpose |
 |---|---|
-| `Journal` (Modules/Journal.lua) | WoW: Forever only. What happened to this character, by its own client: `GuildOS.db.journal.entries` (whole guild, 30 days, 1,000), `seq`. Domain `journal` (GUILD only): `add` `{entry}`, `snap` `{entries}`; taken only from its subject (the sender's key, built as CoreManager files a sign-up) and only in range |
+| `Journal` (Modules/Journal.lua) | WoW: Forever only. What happened to this character, by its own client: `GuildOS.db.journal.entries` (whole guild, 30 days, 1,000), `seq`. Domain `journal` (GUILD only, sent at ChatThrottleLib's NORMAL priority, ahead of member data, #327): `add` `{entry}`, `snap` `{entries}`; taken only from its subject (the sender's key, built as CoreManager files a sign-up) and only in range |
 | `Journal:Complete(id, bosses)` | The way through finished after the end: my clear becomes a full one, in the entry and in the firsts (#235) |
 | `Readiness:WithSeats(rows)` / `Readiness.Filtered(rows, core, status)` / `Composition(rows, core)` / `Compositions(rows, core)` | The readiness panel on Forever (#220): each row's seats, the filters, and what a core has at the cap, titulars only, against its size's targets |
 | `Journal:Add(type, data)` / `OnLevelUp(level)` | Write down, keep and publish an entry about me (`<myKey>:<seq>`, `GetServerTime()`); `PLAYER_LEVEL_UP` writes `member.level` `{level}` at 10–50 and `member.level60` `{}` at the cap: no name, the roster names people |
-| `Journal:OnSync(env, sender)` / `Snap()` / `Prune(now)` | Entries from the guild, kept with only their type's fields and the subject's key localized (`LocalMemberKey`: each Forever client answers its own realm, #95); my last week again at login (30 s); oldest out past 30 days and 1,000 |
+| `Journal:OnSync(env, sender)` / `Snap()` / `Prune(now)` | Entries from the guild, kept with only their type's fields and the subject's key localized (`LocalMemberKey`: each Forever client answers its own realm, #95); my last week again at login (30 s) and every 10 minutes while online (#327); oldest out past 30 days and 1,000 |
 | `Journal:GetSince(ts)` / `ForExport()` | Entries after `ts`; the export's `journal` (payload v12) |
 | `Journal:IsOptedOut()` / `SetOptedOut(on)` | Not named on Discord: `db.profile.feedOptOut`, mirrored on my member row, always a boolean in the broadcast, `feedOptOut` (true only) in the export; Settings' checkbox |
 | `tools/journal.lua` | The harness of issue #205 |
+| `tools/journal-delivery.lua` | The harness of issue #327: the real ChatThrottleLib on a turned clock; a clear leaves ahead of a member-data queue, and reaches an officer who logs in after it |
 
 ## v1.1 — Readiness on WoW: Forever (#206, guildos.me #241)
 
@@ -1085,7 +1289,7 @@ Atlases are named by ELEMENT (`UI-Frame-Metal-CornerTopLeft`); Forever resolves 
 | `Gossip:Initialize()` / `:Beacon()` / `:Round()` | Starts the whisper gossip (not on Anniversary): the whisper test after login, the beacon every `BEACON_SECONDS`, a round of digests every `ROUND_SECONDS` plus jitter. `:Beacon()` ends on the created channel when `Gossip.CHANNEL` is on, on `mesh:Realm` (YELL) when it is off |
 | `Gossip:Topic(name, spec)` / `:On(op, fn)` / `:Receive(payload, sender, dist)` | A topic says what it holds (`digest`, `want`, `pull`, `push(payload, sender, dist)`); `:On` routes a payload's first field; RecruitBeacon's one mesh handler hands everything to `:Receive` |
 | `Gossip:Note(sender, guild, officer)` / `:Peers()` / `:PeerFor(guild)` | Peers heard in the last `PEER_FRESH` seconds; an officer of the guild asked about, else a member |
-| `Gossip:CanWhisper()` / `:WhisperName(name)` / `:Whisper(name, payload)` | A whisper of ours has come back this session; the name in the spelling that did; the send, with the error line of a name tried hidden |
+| `Gossip:CanWhisper()` / `:WhisperName(name)` / `:Whisper(name, payload)` | A whisper of ours has come back this session; the name in the spelling that did; the send, with the error line of a name tried hidden (`GuildOS:NoteWhisper`, issue #326) |
 | `Gossip:Quiet()` | Inside an instance or in a chat lockdown, where the gossip runs: never on Anniversary. `RB:Broadcast` pauses on it |
 | `Gossip:IsOfficerSender(sender)` | Whether a sender is an officer, for what only an officer may say over GUILD. On WoW: Forever one scan of the roster, whole name against whole name, lower case with hyphens as spaces and this client's own realm off the end; elsewhere `IsOfficerByName`. `RB:IngestCR3` and `JR:OnCRA` ask it |
 | `Gossip:Stats()` | `{ rounds, adsIn, adsOut, dropped, peers, whisper, officerRefused }`; `whisper` is the spelling the test kept, `false` for none; `officerRefused` the senders the officer check refuses right now |
@@ -1098,6 +1302,11 @@ Atlases are named by ELEMENT (`UI-Frame-Metal-CornerTopLeft`); Forever resolves 
 | `Compat.JoinChannel(name)` / `Compat.ChannelId(name)` / `Compat.LeaveChannel(name)` | A created channel by name and its number (0 when not joined or secret), each call guarded |
 | `Probe:RunChannel()` / `:FinishChannel(run)` | `/gos probe channel` (button in Audit > Sync): joins `GOSProbe<n>`, sends from the command and from a timer on `GuildOSProbe`, counts its own echo on `CHAT_MSG_ADDON`, leaves after `Probe.CHANNEL_WAIT` (15) seconds whatever happened (the verdict is scheduled before anything can raise), `GuildOSDB.probeChannel = { timer, click, timerSkipped, clickSkipped, heard = { timer, click }, joined, left, at }`: true, false, or nil with `<how>Skipped` saying why it was never tried. A second press while it runs retries a skipped click. Refuses in combat; hides the channel's own join and leave notices |
 | `Probe:Initialize()` / `:LeaveStaleChannel(stale, try)` | In `MODULE_START`: `STALE_WAIT` seconds after login leaves the channel a `/reload` left behind, whose name is in `GuildOSDB.probeChannelOpen`, and clears the name only once the channel is seen gone, `STALE_TRIES` leaves at most. `:RunChannel` and `:FinishChannel` go through it too; a running probe's own channel is no leftover |
+| `Probe:AutoChannel()` / `:AutoChannelWanted()` / `:AutoChannelWhy()` | The channel probe by itself, once a game build where `Compat.ChannelAddonState()` is "pending" (WoW: Forever): `AUTO_WAIT` s after start, again every `AUTO_RETRY` s, `AUTO_TRIES` looks; waits for the channel gate, skips combat, encounters, chat lockdown, a running probe, `AUTO_CHANNELS`+ channels. `RunChannel(true)`: silent, timer only, verdict on the echo; writes only a measure (`auto = true`). `:AutoChannelWhy()` = (why, no look left) while pending. `:_ChannelApplied()` re-says the family hello and repaints the Family tab |
+| `Compat.ChannelAddonState()` | "on"; "off", "refused"/"silent"; or "pending" (no measure of this build on WoW: Forever) |
+| `AllianceLink.ChannelCheckText()` | The localized "Hidden channel check: on / pending (why) / off (why)" line: `/gos family status`, the Family tab's channel card; `ChannelOffNote()` is it while not on |
+| `AllianceLink.DrawGuildLine(guild, author, text, class, lang, target, flags, lineID, guid)` | An allied or family /g line into the chat (#540): replayed as CHAT_MSG_GUILD in each frame that shows /g (plain where refused); with a chat addon of `Link.CHAT_UIS` (`Link.ChatUI()`: Chattynator, Ellesmere Chat) plain by AddMessage where it reads; only the picked window when `Link.PickedChatFrame()`. `Link.ChatOutputText()` says where, for `/gos ally status` and `gframe`. Chattynator: through `Chattynator.API.AddMessageToWindowAndTab` to the tabs that show guild chat (`Link.ChattyTargets(windows, picked)`, read from `CHATTYNATOR_CONFIG`; the picked number is Chattynator's window), plain on the default frame when unreadable; `Link.ChattyWarning()` names a guild tab whose filter refuses addon lines (tick GuildOS there) |
+| `AllianceChat:SetChatFrame(n)` / `:NextChatFrame()` / `:ChatFrameLabel()` | `alliancePrefs.chatFrame`: 0 automatic or a chat window 1..NUM_CHAT_WINDOWS (anything else is automatic); the Settings › Chat button cycles it; `/gos ally gframe auto|N` |
 | `RB:IngestCR3(payload, sender, dist)` | A CR3 off the network, true when kept or renewed. The guild's own ad only over GUILD from an officer (`Gossip:IsOfficerSender`) |
 | `RB:SeedOwnAd()` | The guild's own ad out of `GOSGILD1` into its slot, whatever sat there |
 | `RB:Cache3()` / `:Prune3()` / `:Heard3()` / `:AdToPayload(ad)` | `db.recruitAds`, keyed by the name; the cap takes the soonest to expire, then the oldest version, and never the guild's own ad; the ads heard minus my guild's, as copies; an ad as a CR3 |
@@ -1112,6 +1321,200 @@ Atlases are named by ELEMENT (`UI-Frame-Metal-CornerTopLeft`); Forever resolves 
 | `Companion:Pack(prefix, payload)` | Any other string the site reads with the export's wire: today the `GOSOUTB1` of a character with no guild |
 | `Compat.AddChatFilter(event, fn)` / `Compat.ConnectedRealms()` | A chat message filter where the client keeps it (`ChatFrameUtil` on retail), false with none; this realm and the ones connected to it, the realms that can invite this character |
 | `GuildOS:WhisperTarget(name)` | The name as `/w` takes it: the hyphen where the game spells a surname with a space. Both screens' Whisper button |
+| `GuildOS:WhisperName(name, key)` | Core/Utils.lua: who to whisper before `WhisperTarget`. On WoW: Forever the whole "First Surname": the member record's name, the given name or the key's; a first name alone (a record filed before 2.9.6) is the roster's one member of that first name when `key` names a guildmate, else nil (no surname is guessed; the Whisper button is off). Elsewhere the name, else the key. The recipe card, the Craft Finder and the order cards |
+| `GuildOS:NoteWhisper(name)` | Core/Utils.lua, issue #326: every addon whisper of GuildOS calls it right before it sends (`Alliance:Send`, `CraftNet`'s answer, `CommSystem:SendRaw` with a target, `Gossip:Whisper` and the whisper test). The client's `ERR_CHAT_PLAYER_NOT_FOUND_S` line for that name is hidden for 30 s, each line hidden renewing it (a long message answers once per part); names compare with no case, hyphens as spaces, and also without what follows the last hyphen. True when a filter is there. `tools/whisper-not-found.lua` fails on an addon whisper that does not call it |
+| `GuildOS:HideWhisperErrors()` / `GuildOS:OnWhisperNotFound(fn)` | The one `CHAT_MSG_SYSTEM` filter for those lines, put in once (true when the client has a chat filter; the gossip whispers only then); `fn(name)` for each line hidden, as the game spelled the name, maybe once per chat frame: the gossip drops that peer. A secret line is left alone, a filter that breaks lets the line through and is recorded once. State in `GuildOS.State.whispers` |
 | `GuildOS.Finite(v)` | A number off the network, or nil: never NaN or inf, which `tonumber` takes as text. Every number on a recruitment network path goes through it |
 | `GuildOS:ShowGuildFinder()` / `:GuildFinderHeard()` / `:ShowJoinForm(ad)` | `UI/GuildFinder.lua`: the screen of a character with no guild, the minimap's light, and the request form with where the request stands |
 | `GuildOS:ShowJoinRequests()` / `:JoinRequestsHeard(r)` / `:JoinRequestsOpenText(n)` / `:SetMinimapAlert(on)` | `UI/JoinRequests.lua`: the officer's list, the notice, its count, and the ring on the minimap button |
+## The game's own calendar — Compat + GameCalendar.lua (guildos-web specs/075, issue #263)
+| `Compat.CalendarAvailable()` | True only on WoW: Forever with `C_Calendar.AddEvent` (Anniversary and retail not measured) |
+| `Compat.RealmOffset()` / `Compat.RealmClock(epochUtc)` / `Compat.EpochOfRealm(t)` | The realm's clock against UTC, to the quarter hour; an instant as `{ year, month, day, hour, minute }` on it, and back. Plain day arithmetic, the PC's zone never enters |
+| `Compat.CalendarGuildEvents(fromEpoch, toEpoch)` | Guild events (`GUILD_EVENT`, `GUILD_ANNOUNCEMENT`) between two instants as `{ offset, day, index, title, calendarType, startsAt }`; offsets from the month the calendar's window shows |
+| `Compat.CalendarCreateGuildEvent(spec)` / `Compat.CalendarOpenEvent(where)` / `Compat.CalendarApplyEdit(spec)` | A guild event with sign-up from `{ title, description, startsAt }`, open one for editing, save onto the open one and close it; `ok, err`, never raising. Create and edit only from a click |
+| `GameCalendar.Marker(raidId)` / `.RaidIdIn(description)` / `.RaidIdOf(webEvent)` | `guildos:<raidId>`, the mark a game event carries; read back out of a description; the site id of a `web:` event |
+| `GameCalendar.SpecFor(webEvent)` | The game event a site raid becomes: title cut to `TITLE_MAX` (31) letters, never through a multi-byte one; description ending in the whole mark within `DESC_MAX` (255) |
+| `GameCalendar.Match(webEvent, nativeEvents)` / `.StateOf(webEvent, nativeEvents, inbox)` | The raid's game event (by `webEvent.game` when put there, else by title and hour); `gone` (missing from an inbox under `INBOX_CAP` 10, inside `WINDOW_DAYS` 28 and `GRACE` 3 h), `absent`, `stale`, `present` |
+| `GameCalendar:CanAct()` / `:Put(eventId, done)` / `:Refresh(eventId, done)` / `:IsOpenFor(eventId)` | The clicks, officer and WoW: Forever only: put a `web:` raid in the game's calendar; bring it in line in two clicks (the first opens it and returns `"opened"`, the second saves). Never removes: the game refuses an addon that, so a raid gone from the site says to delete it by hand. `done(ok, message)` once, when the game answers (`CALENDAR_NEW_EVENT` / list update / `CALENDAR_UPDATE_ERROR`, in the game's own words) or after 6 s of silence; the identity is kept only once the game shows it. |
+| `Calendar:SetGameEvent(id, game)` | What a `web:` raid was put in the game's calendar as (`{ title, at }`, `false` once taken out), stamped `gameAt` and published with the event (`wireOf`). `OnSync` keeps the newer `gameAt` (held to now) and an update without one keeps what was there |
+| `Import:InboxInfo()` | `{ ids = { [raidId] = true }, count = n }` of the inbox's site raids, nil when none was read this session |
+| `GameCalendar.ViewOf(state, hasNative, canAct, isOpen)` / `:ViewFor(webEvent, nativeEvents, inbox)` / `:Act(eventId, action)` | What the addon's calendar shows for a site raid (`{ text, action, label }`: put / refresh, with Confirm on the second click / take, only for whoever may act) and the button's click: runs the action, prints what came of it and redraws. `UI/CalendarPanel.lua` reads the game's events and the inbox once per day drawn and only draws |
+| `Compat.CalendarRequest()` / `Compat.OnCalendarUpdate(fn)` | Asks the game for its calendar at most once a minute (apart from reading, so a read inside the answer's handler never asks again); calls `fn` on each `CALENDAR_UPDATE_EVENT_LIST`. `Compat.CalendarGuildEvents` returns nil, unknown, until the first answer |
+| `Compat.CalendarOpenedEvent()` | The event the game has open for editing as `{ title, startsAt }`, or nil. `Compat.CalendarApplyEdit` leaves the description alone when the spec has none |
+| `GameCalendar:IsWaiting(eventId)` | An action on this raid is waiting for the game's answer: nothing else starts on it, and the panel shows "waiting" with no button. `Match` tries the stored identity exactly, then within an hour (summer time), then the site's; Put refuses next to a same-named event no other raid holds; `StateOf` says gone only against an inbox at least as new as the raid's `signupsAt`, inside its own window; `Import:InboxInfo()` carries `at` and is nil with the companion off or the inbox a day old |
+| `Calendar` `cleanClock` / `e.clock` | A site raid's time on the clock it was created on (`GOSROST1.clock`, guildos-web #411), kept on the `web:` event, sent with it (`wireOf`) and cleaned in `OnSync`; a new clock is a change. `GameCalendar.SpecFor` hands it to the game as its numbers (`Compat.CalendarCreateGuildEvent`/`ApplyEdit` take `spec.clock` over the realm's clock), and its instant for matching is `Compat.EpochOfRealm(clock)` |
+| `Mentions:_OfficerWords()` / `Mentions:_OfficerCall(msg, words)` | #266: the words that call the officers (English plus the client's `L["officer, officers"]`), and the first one a guild line says as a whole word. The hook asks only in guild chat, only for an officer with `officerCall` on |
+| `AltRoster:HasAlts(key, links)` / `AltRoster:ShortTag(key, links)` | #269: whether a key is somebody's main; Guild Roster Manager's tag, `[Main]` on an alt and `L["[M]"]` on a main with alts, nil otherwise. ChatTweaks writes it instead of "(alt of X)" when `altShort` is on |
+| `Recruitment.ChatTextProblem(msg)` | #270: why the game would refuse a chat line (a lone `|`, a line break, over 255 characters, empty), localized, or nil. Checked when the welcome or the recruiting message is saved and before the welcome is sent; a send that raises is reported, never lost |
+| `GuildMap:IsMinimapDots()` / `GuildMap:SetMinimapDots(on)` | #271: the guildmates-in-your-zone dots under the minimap, on unless turned off (`db.guildMapPrefs.minimapDots`); setting redraws at once through `uiRefresh` |
+| `UI.LabelColumn(widths, left, gap, floor)` / `UI.ReserveFor(button, gap)` | #265: pure; where a labelled form's controls start (past the widest label, never before `floor`), and the room a box keeps for its own Save button. The recruiting screen measures its labels in the client's language with them |
+| `Calendar:CreateSeries(title, when, size, note, kind, share, rep)` / `:TopUpSeries()` / `:UpdateSeries(id, ...)` / `:EndSeries(id)` / `Calendar._Occurrences(rule, first, from, to, cap)` / `Calendar.RepeatOf(rep, first)` | #267: events that repeat (`Calendar.REPEATS`: weekly, biweekly, daily, everyother, monthnth, monthday). A series is plain events, one per date, id `<series>:<YYYYMMDD>`, each carrying `series = { id, rep, first, hour, min, untilT? }`; the next 28 days are held, an officer's client fills the rest in 20 s after login. Update changes a date and every later one (each keeps its day, takes the new hour); End deletes from a date on and marks the earlier ones with `untilT`. The rule off the guild channel is cleaned |
+| `Calendar:EndedSeries()` / `Calendar:IsSeriesEnded(sid)` | #267: series ended (`db.calendar.ended`, kept 365 days). EndSeries marks it and publishes a `delete` of the series id with `series = true`; OnSync keeps the mark, drops a new date of an ended series, and keeps a date's rule when a client before this edits it without one. TopUpSeries skips ended series and series whose dates read another hour on this client's clock; it runs from OFFICER_START |
+| `Recruitment.WelcomeList(r)` / `SetWelcome(i, text)` / `RemoveWelcome(i)` / `PickWelcome(list, last, rnd)` / `WelcomeMessage()` | #419: up to `WELCOME_MAX` welcomes in `recruitment.welcomeMessages`, the first mirrored in `welcomeMessage` (which wins for that place, for clients before #419); each welcome draws one, never `welcomeLast` while there is another; the draw (`_drawnWelcome`) stays until `SendWelcomeText` sends it |
+| `Recruitment:SendWelcomeText(msg, who)` | #270: the one way a welcome reaches guild chat, clicked (Forever) or on its own (Anniversary): `ChatTextProblem` first, `pcall` around the send, the reason said; true when it went |
+| `GuildOS:LocalDate(fmt, timestamp)` | #307: `date()` with the weekday and the month (`%a %A %b %B`) from the translations (`L["Mon"]`, `L["Monday"]`, `L["Nov"]`, `L["November"]`; `"May"` one key for both); every other conversion is `date()`'s. A whole date's layout is passed as an L key (`L["%A, %d %b %Y"]`, `L["%b %Y"]`, `L["%a %d %b, %H:%M"]`), which a language may reorder or write with `%B`. `tools/date-names.lua` fails on a `date()` whose format names a day or a month. In Core/Core.lua, which every harness loads |
+| `Calendar.CleanKinds(list)` / `Calendar:MemberKinds()` / `:KindOpenToMembers(kind)` / `:MayCreateKind(kind)` / `:CreatableKinds()` | #308: the kinds the ranks below the officers create (`settings.eventKinds`, a list in `KINDS` order; nil = every kind). `MayCreateKind` is true for an officer, else for a rank that creates events (#283) and a kind open to members; `CreatableKinds` is the editor's pills and gates its New Event button |
+| `Calendar.AllyShareHintFor(kind, officer, link)` / `Calendar:ShowsAllyShareHint(kind)` | #541: whether the event editor shows "To share this raid with your allies, open it on guildos.me." with Copy (the copy box, `ShowExportPopup`): a `RAID`, an officer, `AllianceLink:Active()` and `Shares("raids", "send")`. Nothing in the game shares a raid with the alliance (B29, ADR-0056). Test: tools/calendar-ally-hint.lua |
+| `Calendar:SetMemberKinds(list)` / `:PublishMemberKinds()` / `:OnMemberKindsSync(env)` | #308: an officer's choice, stamped `settings.eventKindsAt` and sent on `guildcfg`/`eventkinds` as `{ kinds }` (no `max`, which a client before this would read as the officer threshold); re-sent with the ranks (CommSystem's sync and request answer); newest wins, a tie settles on the fewer kinds, then on the list that, joined in `KINDS` order, sorts first as text (`DUNGEON` before `RAID`); held to 5 min ahead. Create and CreateSeries refuse a kind not open to this rank and Update a switch to one; an event kept at its kind stays its creator's to edit, reschedule and end. OnSync drops a non-officer's create/update of a closed kind unless the event is held here already with that kind (cancel and delete stay theirs) |
+| `Calendar:DungeonChoices()` | #308: the Dungeon event's pick list: `ForeverDungeons.byInstance` with a boss to clear, by name, then `ForeverDungeons.classic` (guildos.me's `bookableDungeons`, #491). Empty off WoW: Forever, where the title is typed. The editor shows "Pick a dungeon" beside the title for a dungeon; a pick is the title, "Other (type a name)" clears a picked one and focuses the title |
+
+## Groups: the guild's group finder — LFGBoard.lua, Groups.lua, Data/GroupActivities.lua, UI/GroupsPanel.lua (#341, ADR-0035)
+
+| Function | What it does |
+|---|---|
+| `GuildOS.GroupActivities` / `:Sections(cat)` | The catalogue for the client it loaded on: `sections` (`cat` = `dungeon`, `raid`, `other`; `title`; `items`) and `byId`. An item is `{ id, name, map?, min?, max?, size, art?, cat }`; the id is what crosses the wire, the name is English and matched by nothing |
+| `LFGBoard:SetAvailable(role, note, ttl, toGuild, roles, acts)` / `:Mine()` / `:MyKey()` | My listing. `roles` (a subset of `THD`) decides `role`, the one field a client before #341 reads; `acts` is up to six activity ids. Both go out in `LG` beside the old fields |
+| `LFGBoard:_SanitizeRoles(v)` / `:_SanitizeAct(id)` / `:_SanitizeActs(list)` / `:_LegacyRole(roles)` | Pure. Letters of `ROLE_LETTERS` in that order; an id of lowercase letters, digits and hyphens up to 32 bytes (an unknown one is kept: a newer version's); up to six, each once; the single role or `ANY` |
+| `LFGBoard:ActivityName(id)` / `:Describe(entry)` / `:RoleName(role)` / `:DurationName(seconds)` | What is shown: the game's own instance name by map id (`Compat.InstanceName`), the catalogue's otherwise, "Another activity" for an unknown id; "Deadmines, Gnomeregan: note" |
+| `LFGBoard:Pref(key)` / `:SetPref(key, value)` | The panel's saved choices (`postToGuild`, `allianceScope`, `roles`, `lastMode`), typed; the panel never writes `db.lfgPrefs` itself |
+| `LFGBoard:_SayInGuild(role, note, acts, line)` | The one line in guild chat, five minutes apart; `line` is the whole line when Groups speaks, so a leader's group and their own listing share the cooldown |
+| `LFGBoard:Show()` | Opens the Groups tab on Active (`/gos avail`, Guild › Call to Arms). The popup is gone |
+| `Groups:Create(act, need, note, ttl, toGuild)` / `:Disband()` / `:Mine()` / `:Rebroadcast()` | My group, one a leader, in `db.lfgGroups[myKey]`: `{ act, note, need = { T, H, D }, n, max, ts, ttl }`. Create returns nil and a reason for no activity, no open spot or a party I do not lead (`Compat.CanInvite`), empties the queue when the activity changes (`_CloseQueue`), delists me from the board and takes my own requests back; Disband tells the queue it closed |
+| `Groups:_Publish()` | Sends my group as it is now, or `{ clear }`, on `GF`; at most one every 6 s, a change inside the window going out once at its end, so a receiver's 5 s cooldown never drops the last word |
+| `Groups:HandleGroup(sender, data, channel)` | GUILD only; keyed by the sender; a `clear` of a listing held is never rate-limited; `_BuildGroup` sanitises (activity required, ttl clamped, age only backwards, size 2-40, spots whole and within the room); stores `from` for the whisper back |
+| `Groups:RequestSpot(leaderKey, role)` / `:CancelRequest(leaderKey)` / `:Asked(leaderKey)` | The asker: a whisper `GJ { role }` to the leader (`_SendAsk`: one every 3 s a leader, the last word going out when the window ends) for a role with a spot open; `{ cancel }` takes it back. Session only (`State.groups.asked`) |
+| `Groups:HandleJoin(sender, data, channel)` | WHISPER only. A leader's `{ decline }` (or `closed`) to what I asked; an asker's `{ cancel }`; or a request, kept only when I lead a group, the sender is on the guild roster by their whole name, the role has a spot and the queue (20) has room, declined otherwise |
+| `Groups:Requests()` / `:Invite(key)` / `:Decline(key)` | The leader's queue, oldest first; Invite calls `Compat.InviteUnit` and marks the row, Decline whispers the refusal |
+| `Groups:OnGroupRoster(members, count)` | GROUP_ROSTER_UPDATE: a queued player now in my group closes the spot of their role; a seat taken by hand caps the spots at the seats left; no spot left, or a full group, takes the listing down. On the asker's side, being in the group of a leader I asked delists me and takes my other requests back |
+| `Groups:ActiveList(store, now, onlineSet)` / `:Counts(now, onlineSet)` / `:NeedText(need)` / `:SizeOf(act)` | The cards, the tiles' counts (`{ [act] = { groups, seekers } }`), "1 Tank, 2 DPS", and a group's size from the catalogue |
+| `Compat.InstanceName(mapID)` / `Compat.TextureExists(path)` / `Compat.GroupRoster()` / `Compat.InGroup(members, key)` | An instance's localized name or nil; whether the client has a texture file (art is drawn only then: a missing path is a green square); who is in my party or raid, as keys, and how many; membership, by first name on WoW: Forever when the whole name does not match (#48) |
+| `GuildOS:CreateGroupsPanel(parent)` | The tab: sub-tabs Active, Dungeons, Raids, Quests and more (`parent.SelectSub`), one scroll area repainted from pools (no frame is created twice), and one composer popup with two modes. `tools/groups-panel.lua` builds and clicks it |
+
+## The Loot window — UI/LootWindow.lua, UI/PointsPanel.lua (#346, ADR-0037)
+
+| Function | What it does |
+|---|---|
+| `GuildOS:CreateLootWindow(container)` | The `loot` tab, every member's: sub-tabs Rule · Accounts · Lists · History (`container.SelectSub(sub, coreName)`, `ActiveSub()`, `panels`), each built the first time it is shown |
+| `GuildOS:RefreshLootRuleTab(content, scope)` | The Rule tab drawn for a core (`""` the guild; nil keeps the last, else `DefaultLootScope`): the selector, the model as a list (officers), the loot master's settings (`LootMaster:SetLootSetting`), `BuildLootRuleEditor`, and "how players will read it" (`LootRule:Describe`) for everyone |
+| `GuildOS:BuildLootRuleEditor(content, yOff, coreName, redraw)` | The answers' editor (#334), moved here from Settings > Loot; what an answer asks for, the price, a counter's reset, who decides (with a council) and an exception's kind, category and destination are dropdowns |
+| `GuildOS:ShowLootRuleEditor(coreName)` | Opens the Rule tab on that core (it was a window of its own) |
+| `GuildOS:DrawLootPointer(content, y, scope, x)` | "Loot: <rule> — Open Loot": what Settings > Loot and the core's Config tab keep; `content.lootPointer` is the button |
+| `GuildOS:DefaultLootScope()` | The raid's active core when it is one, else `""` |
+| `GuildOS:BuildLootAccounts(panel)` / `GuildOS:ShowPointsFrame(coreName)` | The Accounts tab: core and account dropdowns, the award row (`Points:AwardRow`), Award Raid / Apply Decay / Sync, the standings (columns by `ResolveColumns`) and the movements (dropped below 640 px), and "Account settings" (`Points:SetConfigKey`, `SetMode`, the named reasons). Every read on the core picked (`Points:InCore`). `ShowPointsFrame` opens it (`/gos points`, `/gos dkp`) |
+| `GuildOS:RefreshLootPanel(content, countText, header)` / `:RefreshLootEquity(...)` | The History tab's tables, rows pooled, columns dropped by priority |
+| `GuildOS.MarkToggle(btn, on)` | One of a pair of view buttons, lit in gold |
+| `UI:OpenWindow(id, sub, filter)` | A feature with `tab = false, opens = { tab, sub }` (`dkp`, `wishlist`) opens that sub-tab |
+| `LootRule:Describe(rule, seconds)` | `{ who, how, order = {…}, decide, exceptions }`: the rule in sentences |
+| `LootRule:SavedAt(coreName)` | When an officer last saved the core's (or guild's) own rule; 0 for a loot system's |
+| `LootRule:Compared(c, rule)` / `LootRule:DecidingEntry(a, b, rule)` | The figures each criterion compared (the award record's); the order entry that put `a` before `b` |
+| `LootMaster:SetLootSetting(key, value, scope)` / `:LootSettings(scope)` | One loot setting of a core (`""` the guild's), checked (duration 5-120, attendance 0-100, threshold 2-5, switches, trimmed names) and written where `CoreManager:SetLootConfigKey` writes; the cache reloads. Returns the value or nil and why |
+| `Points:AwardRow(spec)` | `{ name, reason, times, amount, note, charge }`: a named reason `times` over (to its weekly cap) or typed points; nil and `"name"`, `"amount"` or `"reason"` |
+| `Points:SetConfigKey(key, value, coreName)` | One of the points' settings of a pool, whole and not negative (percentages to 100), switches, the decay's rounding; broadcast |
+| `LootMaster:ShowLootFrame(items)` / `:ShowRollFrame()` / `:RefreshRollFrame()` / `:LootTable()` / `:BuildLootTable()` | #346: ONE window, `GuildOSLootTable` (it was the 680×440 loot frame and the 520×350 roll tracker; `lootFrame` and `rollFrame` both point at it), built once, resizable (min 600×360). Left: the boss's items (`lootItems`) with `ItemState`, the night's awards (`NightAwards`) and Undo. Right: the item picked, the "answer for someone" strip (name, the rule's answers in a dropdown, the bid, Enter answer, the loot master's own first two answers), the candidates in the rule's order (`TableCandidates`; columns by `ResolveColumns`: # · player · answer · why they are here · +1 · att · roll), the decision (`DecisionText`) and Award to X (the label is `awardBtn.label`) · End now / Open roll · Disenchant · Cancel. A row click picks another winner. Who disenchants and the wishlist council are the Rule tab's |
+| `LootMaster:TableCandidates(item)` / `:InterestFor(itemId)` | The rows of the table: the roll's answers sorted by the rule (a pass last) with the first, or before a roll who has the item on a list, the first of them in the group and how many share that place |
+| `LootMaster:DecisionText(sorted, rule, ended)` | "Chehul wins: both reserved the item (Rias too), and their roll 41 beats Rias's 17." — what the first two share that reads as a reason, then the clause of `LootRule:DecidingEntry`; "leads" while the answers are open |
+| `LootMaster:WhyHere(c, rule)` | A candidate's "why they are here": a filter that read their answer as another (`FilterReason`), then each figure of the order beside the answer and the roll |
+| `LootMaster:NightAwards(core)` / `:ItemState(item)` | Tonight's awards (12 h, undone ones left out); an item's state: `awarded` (to whom), `rolling` / `ended` (how many asked), `exception` (bank, disenchant or its name) or `queued` |
+| `LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)` | #346: the raider's popup, 380 wide: "Loot", the clock (m:ss) and ×; the item and `ItemLine`; what the player wears there (`EquippedFor`) and the item levels it gains; "where you stand in this rule" as badges (`Standing`) and the points line; the rule's buttons (`BuildAnswerControls(f, ask, link, width, foot)`, first answer primary, Pass ghost) or MS / OS / Pass by /roll for a loot master from before; the line that names the rule; a 3px timer bar |
+| `LootMaster:Standing(itemId, rule)` | `{ reserved, hard, prio, wishlist, counters = { { name, value } }, points, entry, refund }`: the player on that item in the rule |
+| `LootMaster:EquippedFor(itemLink)` / `:ItemLine(itemLink)` | What the player wears in the item's slot and the item-level difference (nil when the slot is not worn or unknown); "Head · Cloth · item level 76" |
+| `GuildOS:CreateCoresPanel(panel)` | #346: Raids › Cores. Left: the cores (`row.coreName`, `row.sub` "10 · 9 of 10 · from Discord"), how cores are born (linked: the sentence and "Received from the site …"; else name + Create). Right: the header (name, origin badge, "active in the raid" or Set Active, Rename/Delete for a game core), sub-tabs Roster · Requests (n) · Rule · Config (`CreateTab`). Roster: role meters, members table (`ResolveColumns`: member · role (a dropdown, `CoreManager:SetMemberRole`) · place · origin · presence · actions), the Discord's waiting people, guests of the night, invite from the guild (a dropdown) or by name. Rule: `DrawLootPointer` and the rule in sentences. Config: the format (dropdown for 3+ sizes), the Discord link (dropdown), penalties (Save with state), raid leader ranks |
+| `CoreManager:SetMemberRole(key, role, core)` / `:SetMemberBench(key, bench, core)` / `:MemberPresence(key, core)` | #346: what the roster's controls did to the record themselves: a member's role (one of the four) and titular/reserve (not for a Discord core's own people), told with the roster; presence in percent (RaidTracker) |
+| `GuildOS:ShowCoreSignupFrame()` | #346: one card a core: name, size and where the player stands (starter, reserve, "request sent 3h ago", missing roles, full) always in sight; when it raids and who leads it (`core.schedule`, `core.leader` when the site sends them, else "no … set"); "Loot: <rule>" and the player's presence; the role coverage; a note and Ask for a place (primary) or Cancel request (danger, no hover needed); See the rule (Loot window). `f.states[core]` is each card's state |
+| `CoreManager:SignupState(core, playerKey)` | #346: `{ member, bench, pending (ts), missing = { tank, healer, mdps, rdps }, full, schedule, leader, presence }` for the card |
+
+## The guild bank — Compat, GuildBankPlan.lua, GuildBank.lua, UI/GuildBankPanel.lua (#380)
+
+| Function | What |
+|---|---|
+| `Compat.HasGuildBank()` | whether the client and server have a guild bank (`C_GuildBank.IsGuildBankEnabled`) |
+| `Compat.GuildBankTabCount/TabInfo/Slot/ItemLog/MoneyLog/Money` | reading the bank |
+| `Compat.GuildBankPickup/Split/SetGuildBankCurrentTab/CursorHasItem/ClearCursor` | moving items |
+| `Compat.RegisterGuildBankEvents(frame)`, `Compat.IsGuildBankerInteraction(kind)` | open/close and slot events |
+| `Compat.ItemInstant(item)`, `Compat.ItemDetails(item)` | id/icon/class without cache; name/quality/level/stack |
+| `GuildBankPlan.GroupOf/SortKey/Target/PlanMove/Apply/CountMoves` | pure ordering and the next move |
+| `GuildBank:Index()/CountOf(id)/Newest()/Fill()/Preview(tab)` | what the picture holds |
+| `GuildBank:ReadOpenTabs/ReadLogs/MergeStream(k, list)/Contributions(days)` | scanning and the ledger |
+| `GuildBank:PublishSnapshot/ApplySnapshot/Ask/OnAsk/PublishHistory` | sharing (domain `gbank`) |
+| `GuildBank:SetNeed/NeedOf/NeedRows/ShoppingList` | needs (domain `gbankneed`) |
+| `GuildBank:Request/SetRequestState/RequestRows` | requests (domain `gbankreq`) |
+| `GuildBank:CanOrganize(tab)/OrganizableTabs/StartSort/PauseSort/StopSort` | organizing at the bank |
+| `GuildBank:ParseItemInput(text)/IsMe(name)/ClassOf(name)` | helpers |
+| `GuildOS:CreateGuildBankPanel(container)` | the Bank tab |
+
+## Starting the raid — Compat + CompanionImport.lua (#400, guildos-web #603, specs/115)
+
+| Symbol | Description |
+|---|---|
+| `Compat.SetRaidSubgroup(index, group)` / `Compat.SwapRaidSubgroup(i1, i2)` / `Compat.CanSwapRaidSubgroup()` | A raid member into a group, two members trading groups: the globals (still globals on all three clients), pcall'd; false where missing or raising. `compat-guard` flags a direct call. Without the swap, a full group takes nobody and no arrange is offered |
+| `Compat.IsGroupLeader()` / `Compat.IsLeaderOrAssist()` | Whether I lead my group (false outside one), and whether I may invite and arrange: alone, the leader, or an assistant. A secret `UnitIsGroupLeader`/`UnitIsGroupAssistant` answer counts as no and never raises. `Compat.CanInvite()` is `IsLeaderOrAssist` |
+| `CompanionImport:ButtonRaid(now)` / `:IsMine(roster)` | The raid of the button: the nearest while now is from an hour before its start to three hours after it (start from three hours ago to an hour ahead, spec 115), a tie going to the one under way. The kept roster is weighed first and the inbox's copy of the same raid skipped: a paste is the newest word on its raid, moved start included. A roster pasted by hand (`pasted`) counts whatever its guild (ruling R9); the inbox's only when `OfThisGuild`. `IsMine`: whether this character is in its `owners` (GOSROST1 v7); a secret name is never compared |
+| `CompanionImport:Freshest(roster)` | The kept roster when it is the same raid as `roster` (pasted since the inbox was read), else `roster`: the owner's prompt acts on and shows it |
+| `CompanionImport:Load(raw)` | A pasted roster, kept with `pasted = true`. Another guild's is taken with a chat line saying whose (R9: a federation core's leader in another guild); it reaches the buttons, the Raid plan and the loot rule, never the calendar, the prompt or the raid tracker's nights, which read the inbox's (`_webRaids`, `db.companionRaids`) |
+| `CompanionImport:ActiveRoster(now)` | What the Web tab and `/gos roster` act on: `ButtonRaid` when there is one, else the kept roster (`Current`), as before. The paste window passes `Current()` |
+| `CompanionImport:CanInvite/CanTrim/CanOrganize(roster)` | Each on `roster`, the active one by default. Invite and organise need leader or assistant (`Compat.IsLeaderOrAssist`), trim the leader (`Compat.IsGroupLeader`); organise refuses in combat |
+| `CompanionImport:InviteAll(roster)` | Invites who the plan still needs, as many as the group has room for: four alone, a party's free seats, all in a raid. Never me, nobody here, no guildmate the roster shows offline, nobody asked less than a minute ago (`Import._asked[key] = GetTime()`, session only: they wait, holding a party seat, and are asked again after the minute). Returns `(invited, here, err, offline)`; a full party, or one whose seats the waiting hold, with people left is an error |
+| `CompanionImport:OrganizeGroups(roster)` | Into the site's groups: a move where a group has a seat, a swap where it is full (the partner whose own group is the mover's first, then one with no planned group, then one planned elsewhere). Nobody outside the plan moves but as a swap's half; two raid lines that match one planned person (first names read without the surname, Forever) are neither moved. Returns `(placed, err)` |
+| `CompanionImport.OfflineLine(offline)` | "Offline, not invited: …", names made inert, or nil |
+| `RaidStart:Next(roster)` | The next step from the live group: `{ kind = invite4/convert/inviteRest/arrange/done/blocked, count, reason, offline, waiting, label }`. A roster that fits a party never converts; arrange counts who the click can place; in a raid the waiting never hold the button (arrange or done meanwhile), alone or in a party they block it while they hold every seat |
+| `RaidStart:Run(roster)` / `:Label(step)` / `:Say(result)` | The click (convert only converts; the rest come on the next click); the button's text; the result's line and the offline line |
+| `RaidStart:Click(roster, titled)` | One click of the button wherever it is (the prompt, the Now and Web tabs, `/gos raid start`): `Run`, its lines in chat (`titled`: after the raid's name, "Onyxia · …"), and every button on screen repainted (`GuildOS:RefreshRaidSteppers`). Returns `Run`'s result |
+| `RaidStart:AskGuildRoster()` | `Compat.GuildRoster()` at most every 30 s (`ROSTER_ASK_GAP`), in a guild only: called while a button shows, so a guildmate who just logged in is not passed over as offline |
+| `CoreInvite:Next(core)` / `:Run(core)` / `:Click(core)` | A core's "Invite all" (Raids › Cores, ADR-0060): `{ kind = invite/convert/arrange/wait/done/blocked, count, reason, survey }` from the live group; the click invites every seat the group has room for (one a click after the game dropped a batch), converts, or arranges; `Click` prints and repaints |
+| `CoreInvite:People(core)` / `:Survey(core)` / `:Arrange()` / `:WantedGroups()` | The night in invite order (starters by role, guests, reserves); each with `state` here/offline/declined/elsewhere/notfound/waiting/invite; the raid into Raid Tools' groups (`RaidTools:RememberGroups`) else the site's (`RaidTools:SitePlannedGroups`), never removing anyone |
+| `CompanionImport.OfThisGuild(roster)` | Whether a roster is this character's guild's: one with `guild` (GOSROST1 v7, the site's `bareGuildName(Guild.name)`) only when `GuildOS.SameGuildName` says it is `GetGuildInfo("player")`'s; one without, from an older site, always. Never accepted on a doubt. `ConsumeInbox` drops the others (not kept, not on the calendar, no button, no prompt), `ButtonRaid` skips the inbox's (not a hand paste). `GuildBlock` compares the GOSGILD1's `guild` the same way |
+| `GuildOS.FoldCase(s)` / `GuildOS.BareGuildName(name)` / `GuildOS.SameGuildName(a, b)` (Core/Utils.lua) | The site's guild-name comparison (`tracks.ts` `sameGuildName`, JS `toLowerCase`): lower case past ASCII for Latin-1 (À-Þ, not ×) and Cyrillic (Ѐ-Я) in UTF-8; trimmed and a pair of `< >` around the whole name off, as `bareGuildName` (it does not collapse inner spaces, so neither does this). An accent is another letter |
+| `CompanionImport:SayForeign(guild)` / `:ForeignLine()` | An inbox whose rosters were all dropped for their guild says so, once a session, in chat: "The website's raids are for the guild %s, not %s.", names inert; a character with no guild gets "…, and this character is in none." on the Web tab only, no chat. The line stays for the Web tab's reason line (while nothing is in hand) until an inbox with this guild's raid is read |
+| `CompanionImport:OutsideThePlan(roster)` | Fit to plan reads the group as the stepper does (`planned`, `planMatcher`, `unitKey`): a Forever unit with its surname apart, or a first name one planned person has, is that person; a first name two share stays; me never, by unit (`Compat.IsPlayer`) |
+| `RaidStart:OnLogin(now)` | Core's InitModules, 4 s after the inbox read: the owner's prompt for the owned raid (`Owned`: inbox, this guild, `IsMine`) from 30 min before its start to 60 min after, the nearest, unless shown; a timer at start − 15 min for each owned raid further away (`Arm`, once a session; `Due` when it fires; while the prompt is up for another raid whose step is not done, `Due` asks again 2 min later, and never past an hour after the raid's start) |
+| `RaidStart:PromptDismissed(roster, later)` | The prompt put off (Later or ×, not Raid ready): if it was the login's, the deferred digest (`Digest.deferred`) shows now, or at its own time. `later` (the Later button, audit B18): asks again in 10 min, until an hour after the start; × puts it off for good |
+| `SoftRes:SheetInForce(now)` | The imported sheet counts until its raid night is over (`LootRule.InWindow` of `meta.raidStartsAt`, else `importedAt`), or while its night is to come; `ActiveItems` returns nothing after (audit B14) |
+| `CoreManager:FindCore(name)` | The core named (active when nil), or nil: never made. The read-only getters (`GetRaidSize`, `GetLootConfig`, `GetPenalties`, `GetMembers`, `GetSignups`) use it; `GetCore` still makes one on demand for writers (audit R19) |
+| `RaidStart:PromptedSet(now)` / `RaidStart.PromptKey(roster)` | `GuildOS.db.raidPrompted = { [raidId .. ":" .. startsAt] = shownAt }`, over a week old dropped on every read: one prompt per raid and start, across logins and the owner's characters; a moved start asks again |
+| `RaidStart:Prompt(roster, now)` / `:PromptedAtLogin()` | Remembers, then `GuildOS:ShowRaidPrompt`; whether this login showed one, so `Digest:ShowOnLogin` gives way (its news wait, untouched) |
+| `GuildOS:ShowRaidPrompt(roster)` / `GuildOS:RaidPromptShowing()` (UI/WebPanel.lua) | The prompt: the raid's name, "Starts in N min" / "Started N min ago", how many are coming, the stepper (primary) and Later. "Raid ready" closes it; Later and × put it off (`PromptDismissed`); blocked is greyed with the reason (two lines at most), never hidden. Closes a digest still open. `RaidPromptShowing`: the roster it is up for, or nil |
+| `UI:CreateRaidStepper(parent, opts)` / `GuildOS:RefreshRaidSteppers()` (UI/WebPanel.lua) | The one Iniciar raide button: `opts.roster` (function), `done` (ready's click; without it ready is off), `note` (function(roster): a line in place of the step's), `paint`. Repainted on GROUP_ROSTER_UPDATE, PLAYER_REGEN_*, GUILD_ROSTER_UPDATE (1 s coalesce), after a click and every 5 s while shown, never from OnUpdate. On the prompt, Raids › Tonight's Planned raid card (#604: moved from the Web tab; in place of Invite and Groups, on `ActiveRoster`; its note, with nothing in hand: "Import a roster first.", the foreign line being the empty state's; the screen's GROUP_ROSTER_UPDATE refresh coalesced to 0.5 s, laid out once) and the Now tab (`Agora:StartRaid`: `ButtonRaid` while `CanInvite`) |
+| `GuildOS:CreateTonightPanel(parent)` / `UI.Tonight` (UI/TonightPanel.lua) | Raids › Tonight (#604, specs/tonight), the raids hub's `tonight` sub-tab and the room's first entry. Data (frame-free, tools/tonight.lua): `Tonight:Raid(t)` the next raid `{ source = "site"|"calendar", title, when, rsvp, rsvpText, rsvpWarn, roster, event }` (the site's `ActiveRoster` unless started > 6 h ago; the calendar's `Agora:NextRaid` when earlier and not the roster's mirror), `Tonight.SiteRsvp(roster)`, `Tonight.RsvpText(status, site)`, `Tonight:MyTasks()` ({ boss, text } a boss), `Tonight:LootLine()` (`RaidPlan:LootRuleLine`, else `LootRule:Active`), `Tonight:EmptyText()`, `Tonight.Summarise(roster)`. Screen: the Tonight card (answer, tasks, loot, Sign up to a core, Raid plan, Open calendar), the Planned raid card while a site roster is in hand, else an empty state |
+| `/gos raid start` | One step, as a click, on `ButtonRaid` (the raid near now, a hand paste included; never a kept raid days away, then it says no raid starts now), the line after the raid's name; in the help under Raid and loot |
+| `RaidPlan:Current()` / `LootRule`'s `rosterRule` (`Night`, `NightStatus`) | The plan and the loot rule of `ActiveRoster` (the raid the buttons act on), not of the kept roster: the plan window's rule line is its raid's |
+| `tools/raid-prompt.lua` / `tools/raid-start-ui.lua` | The prompt's timing and once-only set, the guild binding, the digest, the roster ask, the plan; the button and the prompt on screen (dashboard-layout's stub frames) |
+
+
+## Birthdays (#428)
+
+| Function | Notes |
+|---|---|
+| `Birthdays:For(key)` / `:TooltipLine(key)` / `:Mine()` | The birthday of a character's alt group (newest entry of the group, a tombstone reads as none): `{ day, month }` or nil; the roster card's line (#427), "Birthday: 14/03" or nil; mine |
+| `Birthdays:SetMine(d, m)` / `:SetMineText(text)` / `:ClearMine()` | The member's own, published on `birthday` (GUILD only); unticking tombstones every character of the group |
+| `Birthdays:SetFor(key, d, m)` / `:ClearFor(key)` / `:Command(rest)` | An officer's correction; `/gos birthday [name] <DD/MM \| off>` (alias `aniversario`) |
+| `Birthdays.Parse` / `.Valid` / `.OnDay` / `.Newer` / `.JoinAnchor` | Pure: the typed date in the language's order; 29/02 on 28/02 in a year with none; newest `at`, tie to the tombstone; the join anniversary from the current passage, else `firstSeen`, never a date from the first look |
+| `Birthdays:Today(now)` / `:GetDigestLines(now)` / `:ToldToday` / `:MarkTold` / `:TellInChat` | Today's dates on the realm's calendar; the digest's lines once a day at login, in chat when the digest is off |
+| `Birthdays:VirtualEvents(fromT, toT)` / `:Shows(kind)` / `:SetShows(kind, on)` | The calendar's drawn yearly dates (`Calendar._Occurrences`), never in `db.events`; the two filters |
+| `Birthdays:CheckAnnounce(now)` | An officer's /g line (setting `birthdayAnnounce`, off): claim, wait, say unless said or a lower name claimed; `said` kept by every client in `db.birthdaySaid` |
+| `Birthdays:Backfill()` / `:PublishSelf()` / `:Departed(present)` | Officers re-send all, a member their own at login; whoever leaves takes theirs along |
+| `GameCalendar:PutNextBirthday()` / `Compat.CalendarCreateGuildAnnouncement(spec)` | WoW: Forever: the next birthday of the month into the game's calendar, one click each |
+
+## The Family tab — FamilyHealth.lua, UI/FamilyPanel.lua (ADR-0048)
+
+| Function | Notes |
+|---|---|
+| `FamilyHealth.Percent` / `.Outdated` / `.Version` / `.Nonce` / `.NewNonce` | Pure: percent of the cap; a version older than ours (nil: can't tell); an answer's version and a ping's nonce held to their shapes |
+| `FamilyHealth.PongFields` / `.ReadPong` | Pure: the "pong" fields (nonce, addon version, auto-invite, members, family key version) and their reading |
+| `FamilyHealth.CanEditFamily(fam, guild, rank)` | Pure: the permission gate, a guild master (rank 0) of a family guild; officers read-only |
+| `FamilyHealth.BuildRows(fam, d)` / `.Alerts(rows, o)` | Pure: one row a guild (members of cap and source, GM, officers heard, last officer heard, versions, auto-invite); the alerts (full, quiet, noinvite) |
+| `FamilyHealth.LogAdd` / `.LogSet` / `.LogExpire` / `.SameName` | Pure: the forwarded recruits' log, capped at LOG_MAX and LOG_TTL; a took names the entry; open past LOST_AFTER reads lost |
+| `FamilyHealth:Rows()` / `:CurrentAlerts(rows)` / `:Channel()` / `:Source()` / `:Shown()` / `:Routing()` / `:Target()` / `:CanEdit()` / `:Log()` / `:CanHear()` | What the tab reads; `Source` is /gos family status's first facts (site/relay, key version, ended at vN) |
+| `FamilyHealth:Pref(k)` / `:SetPref(k, v)` / `:AutoInvite()` / `:SetAutoInvite(on)` | The alert thresholds (`fullPct` 95, `quietDays` 3, clamped; db.familyHealth.prefs); this guild's auto-invite switch |
+| `FamilyHealth:TestPath()` / `:Ping()` / `:_OnPing` / `:_OnPong` | The test path from a click (timer addon message, else the "~" line), one a PING_GAP; officers answer by themselves from a timer |
+| `FamilyHealth:Snapshot()` / `:Initialize()` | Officers heard into db.familyHealth.seen; chains Family's "took", wraps Family:Forward and Recruitment:FamilyInvite for the log, adds "ping" to Family.LINE_KINDS |
+| `Family.LINE_KINDS` / `Family:JoinError()` | The kinds a channel line may carry (`fwd`, plus FamilyHealth's `ping`); the channel's refusal in force, read-only |
+| `GuildOS:CreateFamilyPanel(parent)` | The Salão's Family (feature `family`, `/gos family` alone): Guilds, Alerts, Family channel (Rejoin, Test path), Forwarded recruits, This character, Family-wide routing |
+
+## The Plus One and the raider's own /roll — LootRule.lua, Points.lua, LootMaster.lua (ADR-0057, ADR-0058)
+
+| Function | Notes |
+|---|---|
+| `LootRule:PlusOne(rule)` | The rule's +1: the counter an `add` effect feeds and an `account` criterion reads lowest first, `{ acct, effect, entry }`, or nil. The ready-made `plusone` system (model `plus1`): weekly reset, `contested = true` on the add, `plus = true` on the criterion |
+| `LootRule:Contested(winner, rows)` / `:AddsFor(effect, contested)` / `:PlusOf(c, rule)` | Another candidate gave the winner's answer; whether the add counts for that win; a candidate's +1 for the winner line and window (nil when its answer is not ordered by it) |
+| `LootRule:SetPlusOption(field, value, coreName)` / `:SetCounterReset(acct, reset, coreName, every)` | The editor's options (`uncontested`, `offspec`, `shared`) and resets (`night`, `lockout`, `never`, `days` with `every` 1-60, `decay`) |
+| `Points.ResetOf(a)` / `Points:CounterCore(a)` / `:RuleCounter(a, key)` | How a counter's entries name its reset (`"d<N>"` for days); the elenco a shared +1 is kept in (nil: the pool in scope); the figure in that scope (decay applied) |
+| `Points:AdjustCounter(a, key, delta, reason)` / `:CounterLog(a, limit)` | An officer's +1 adjustment (never below 0, ±100), told as a `cdelta` with its reason; the counter's history (`pool.clog`, never in a snapshot) |
+| `LootMaster:PlusLine(winner, sorted, rule)` | `[+1] X wins (+1: 0) over Y (+1: 2)` under the winner line |
+| `LootMaster:MlDraws()` / `:RollRange(r, place, mlDraws)` / `:WaitingRolls()` | The `mlDrawsRolls` loot setting (old way, `DRAW|sid` before ASK); the /roll range a click rolls (1-100, 1-99, nil); answers still waiting for their /roll line (3 s grace after the time, ranked last of their answer, "no roll seen") |
+| `Spikes:Command(arg)` / `:Top()` / `:Lines()` / `.Timed(label, fn)` | `/gos debug spikes [off|reset]`: on for the session when typed, the five slowest GuildOS calls (frames' OnEvent/OnUpdate, Compat timers and tickers) when typed again, with the boot rows and the last logout's export ms |
+| `Spikes:Mark(label, ms, kb)` / `:Marks()` / `:OnAddonLoaded()` / `:Start(atLoad)` / `:AllocTop()` / `:LongFrames()` | The load's steps with the Lua heap at each (always kept); `/gos debug spikes` once typed stays armed across loads (`GuildOSDB.__spikesArm`, until `off`) and starts at ADDON_LOADED, with a frame watcher (frames over `LONG_MS` for `WATCH_SECONDS`) and the calls that allocated most |
+| `GuildOS.Timer` (Core/Core.lua) | `C_Timer` as GuildOS files take it (`local C_Timer = GuildOS.Timer or C_Timer`): After/NewTimer/NewTicker callbacks timed by /gos debug spikes while it records, the game's function otherwise |
+| `GuildOS:PrintSVSize(done)` (Core/Commands.lua) | `/gos debug svsize`: about how many bytes each SavedVariables key takes (this guild's db key by key), a key a frame, the biggest `SVSIZE_SHOWN` |
+| `RaidTracker:TotalsChanged()` | Drops the frame's kept lockout counts (GetTotalSessions / GetTotal25ManSessions / GetMissedStreak's recent nights); called wherever the sessions change |
+| `Perf:BootRows(n)` | The n slowest boot rows as `{ label, ms }` |
+| `Companion:MarkChanged()` | The export's data changed in a way the warm-up's signature misses: the next look (WARM_EVERY) starts a warm-up; the logout only ever writes the last finished one |

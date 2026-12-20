@@ -55,6 +55,11 @@ local function load(o)
   function IsInGuild() return true end
   function GetRealmName() return "Realm" end
   function ChatFrame_AddMessageEventFilter(event, fn) filters[#filters + 1] = { event = event, fn = fn } end
+  function ChatFrame_RemoveMessageEventFilter(event, fn)
+    for i = #filters, 1, -1 do
+      if filters[i].event == event and filters[i].fn == fn then table.remove(filters, i) end
+    end
+  end
   Enum = { SendAddonMessageResult = { Success = 0, AddonMessageThrottle = 3 } }
   local number = 0
   function JoinChannelByName(name)
@@ -72,8 +77,10 @@ local function load(o)
     if o.leaveBlocked and not hardware and o.leaveBlocked() then return end   -- the game drops it, with no error
     joined[name] = nil
   end
+  function IsEncounterInProgress() return o.encounter or false end
+  GetChannelList = o.channelList and function() return unpack(o.channelList) end or nil
   C_ChatInfo = {
-    InChatMessagingLockdown = function() return false end,
+    InChatMessagingLockdown = function() return o.lockdown or false end,
     RegisterAddonMessagePrefix = function() return true end,
     SendAddonMessage = function(prefix, text, channel, target)
       if o.sendRaises then error("send failed") end
@@ -264,6 +271,31 @@ advance(clock + 30)
 check(not joined["GOSProbe5555"] and GuildOSDB.probeChannelOpen == nil and left[1] == "GOSProbe5555", "a moment later the real start has left it")
 check(#left == 1, "once")
 
+-- The leftover's "Left Channel" notice is hidden too: the filter goes on before the leave, at login as in a run,
+-- and comes off once the leave is over.
+do
+  local P = logIn("GOSProbe7777")
+  check(#filters == 0, "no filter before anything is left")
+  local filterAtLeave
+  local realLeave = LeaveChannelByName
+  LeaveChannelByName = function(name) filterAtLeave = #filters; realLeave(name) end
+  advance(clock + 16)
+  LeaveChannelByName = realLeave
+  check(left[1] == "GOSProbe7777" and filterAtLeave == 1 and filters[1].event == "CHAT_MSG_CHANNEL_NOTICE",
+    "the notice filter is on when the leftover is left")
+  local hideIt = filters[1].fn
+  check(hideIt(nil, nil, "YOU_LEFT", "", "", "9. GOSProbe7777", "", 0, 0, 9, "GOSProbe7777") == true,
+    "and hides its Left Channel notice")
+  check(not hideIt(nil, nil, "YOU_LEFT", "", "", "1. General", "", 0, 0, 1, "General"), "and no other channel's")
+  check(P._channelName == "GOSProbe7777", "the leftover's name is the one the filter reads")
+  advance(clock + 60)
+  check(GuildOSDB.probeChannelOpen == nil and #filters == 0, "once it is gone the filter comes off")
+  run = fromCommand(P)
+  check(#filters == 1, "and a run puts it on again")
+  advance(clock + 60)
+  check(#filters == 0 and not stillJoined(), "and takes it off after its verdict")
+end
+
 -- A run that starts first has to take the old name out before it writes its own over it, and the start's
 -- wait coming due in the middle of that run must not end the run.
 Probe = logIn("GOSProbe5555")
@@ -311,11 +343,156 @@ check(again and again ~= run, "and it can run again after the verdict")
 advance(clock + 20)
 check(not stillJoined(), "and ends again")
 
+-- ── 8. By itself, once a game build (#535) ───────────────────────────────
+-- An officer who never typed the command never sent a hello: the probe runs by itself, silently, a moment after
+-- login, once the game's own channels are in, out of combat, chat lockdown and encounters.
+local function autoLoad(o, db)
+  local P = load(o)
+  function GetGuildInfo() return "Ordem", "Rank", 5 end
+  function GetNumGuildMembers() return 0 end
+  GuildOSDB = type(db) == "function" and db(GuildOS.Client.build) or db or {}
+  GuildOS.db = { settings = {} }
+  GuildOS:ArmChannelGate()
+  GuildOS:InitModules()
+  fire("PLAYER_ENTERING_WORLD")
+  return P
+end
+local Compat
+-- The stub start leaves out most modules, and says so once: anything else printed is the probe's.
+local function quiet()
+  for _, line in ipairs(printed) do
+    if not line:find("start-up problem", 1, true) then return false end
+  end
+  return true
+end
+
+Probe = autoLoad()
+Compat = GuildOS.Compat
+check(Compat.ChannelAddonState() == "pending" and Probe:AutoChannelWanted(), "WoW: Forever with no measure: the check is pending")
+local fam = { _hiSaid = false, Active = function() return true end, SayHi = function(self) self.said = true end }
+local repaints = 0
+GuildOS.Family, GuildOS.FamilyHealth = fam, { _Changed = function() repaints = repaints + 1 end }
+advance(clock + Probe.AUTO_WAIT - 1)
+check(#sent == 0 and not stillJoined(), "nothing in the first seconds after login")
+advance(clock + 2)
+check(#sent == 0 and stillJoined(), "then the channel is joined (the game's channels are in)")
+advance(clock + 3)
+check(#sent == 1 and not sent[1].hardware and sent[1].text:find(" timer$"), "one message, from a timer, and no click")
+check(not stillJoined(), "the channel goes as soon as its message came back, well before the command's wait")
+r = GuildOSDB.probeChannel
+check(r and r.auto == true and r.timer == true and r.heard.timer == true and tostring(r.build) == tostring(GuildOS.Client.build),
+  "the measure is kept as the command's, on this build, marked automatic")
+check(quiet(), "and nothing at all is printed: " .. table.concat(printed, " / "))
+check(Compat.ChannelAddonOK() and Compat.ChannelAddonState() == "on", "it takes effect at once, with no /reload")
+check(fam.said and repaints >= 1, "the family's hello goes now and the Family tab repaints")
+advance(clock + 30)
+check(GuildOSDB.probeChannelOpen == nil and #filters == 0, "no channel kept as open, and the notice filter is off again")
+advance(clock + 7200)
+check(#sent == 1 and #left == 1, "it does not run again on the same build")
+
+-- A measure on this build already: nothing runs; one of another build: it runs again.
+Probe = autoLoad(nil, function(build) return { probeChannel = { timer = true, heard = { timer = true }, build = build } } end)
+advance(clock + 7200)
+check(#sent == 0 and not next(joined) and #left == 0, "a measure on this build: no run at all")
+Probe = autoLoad(nil, function(build) return { probeChannel = { timer = false, heard = { timer = false }, build = build } } end)
+advance(clock + 7200)
+check(#sent == 0 and Probe.AutoChannelWanted and not Probe:AutoChannelWanted() and GuildOS.Compat.ChannelAddonState() == "off",
+  "nor a refusal measured on this build: it is off, and said so")
+Probe = autoLoad(nil, { probeChannel = { timer = true, heard = { timer = true }, build = "1" } })
+advance(clock + 60)
+check(#sent == 1 and GuildOSDB.probeChannel.auto and tostring(GuildOSDB.probeChannel.build) ~= "1", "a measure of another build: it runs on the new one")
+
+-- What stands in the way: looked at again later, a bounded number of times.
+do
+  local o = { combat = true }
+  Probe = autoLoad(o)
+  advance(clock + Probe.AUTO_WAIT + 1)
+  check(#sent == 0 and not stillJoined() and Probe:AutoChannelWhy() == "combat", "not in combat: skipped, and why")
+  check(GuildOS.Compat.ChannelAddonState() == "pending", "still pending")
+  o.combat, o.encounter = false, true
+  advance(clock + Probe.AUTO_RETRY)
+  check(#sent == 0 and Probe:AutoChannelWhy() == "combat", "nor in an encounter")
+  o.encounter, o.lockdown = false, true
+  advance(clock + Probe.AUTO_RETRY)
+  check(#sent == 0 and Probe:AutoChannelWhy() == "lockdown", "nor while the game holds chat")
+  o.lockdown = false
+  advance(clock + Probe.AUTO_RETRY + 5)
+  check(#sent == 1 and GuildOSDB.probeChannel and GuildOSDB.probeChannel.timer == true and Probe:AutoChannelWhy() == nil,
+    "once the fight is over it runs, and nothing is left saying why it waited")
+  check(quiet(), "silently")
+end
+
+do
+  local list = {}
+  for i = 1, 9 do list[#list + 1] = i; list[#list + 1] = "Chan" .. i end
+  Probe = autoLoad({ channelList = list })
+  advance(clock + 24 * 3600)
+  local why, final = Probe:AutoChannelWhy()
+  check(#sent == 0 and not next(joined) and why == "channels" and final, "with nine channels joined it never takes the tenth")
+  check(Probe._auto.tries == Probe.AUTO_TRIES, "and stops looking after AUTO_TRIES looks: " .. tostring(Probe._auto.tries))
+end
+
+-- The game's channels not in yet (the gate closed): it waits for them.
+Probe = load()
+GuildOSDB, GuildOS.db = {}, { settings = {} }
+GuildOS:ArmChannelGate()
+Probe._auto = { tries = 0 }
+check(Probe:AutoChannel() == nil and Probe:AutoChannelWhy() == "wait" and not next(joined), "before the game's channels: waits")
+
+-- A join that never comes: nothing kept as a measure, the channel left, and another look later.
+Probe = autoLoad({ joinRaises = true })
+advance(clock + Probe.AUTO_WAIT + Probe.CHANNEL_WAIT + 1)
+check(GuildOSDB.probeChannel == nil and Probe:AutoChannelWhy() == "nojoin" and not stillJoined() and #left >= 1,
+  "a join that failed is no verdict: nothing saved, the channel left, and why")
+check(quiet(), "and nothing printed")
+
+-- Forever refuses the timer's message: measured off, said nowhere but the status, not tried again.
+Probe = autoLoad({ blockTimer = true })
+advance(clock + Probe.AUTO_WAIT + Probe.CHANNEL_WAIT + 5)
+r = GuildOSDB.probeChannel
+check(r and r.timer == false and r.auto and GuildOS.Compat.ChannelAddonState() == "off" and select(2, GuildOS.Compat.ChannelAddonState()) == "refused",
+  "a refused timer message: off, and why")
+check(quiet() and not stillJoined(), "silently, and the channel left")
+-- (The game's lockdown answer makes the send queue retry that one message: count probe channels, not sends.)
+local function channelsUsed()
+  local names = {}
+  for _, m in ipairs(sent) do names[m.text:match("^(%S+)")] = true end
+  local n = 0
+  for _ in pairs(names) do n = n + 1 end
+  return n
+end
+check(channelsUsed() == 1, "one run")
+advance(clock + 7200)
+check(channelsUsed() == 1, "and not tried again this build")
+
+-- A channel whose number comes late: the timer's message is tried again until it has one.
+Probe = autoLoad({ slowJoin = true })
+advance(clock + Probe.AUTO_WAIT + 10)
+check(#sent == 1 and GuildOSDB.probeChannel and GuildOSDB.probeChannel.timer == true, "a number that comes late: the timer's message waits for it")
+
+-- The player's command in the middle of the automatic run takes it over, with its click and its verdict said.
+Probe = autoLoad()
+advance(clock + Probe.AUTO_WAIT + 0.5)
+local autoRun = Probe._channel
+check(autoRun and autoRun.auto, "the automatic run is going")
+run = fromCommand(Probe)
+check(run == autoRun and not run.auto and sent[#sent].hardware and said("Channel probe:"), "the command takes it over, with a click from its key press")
+advance(clock + 30)
+check(said("GuildOSDB.probeChannel") and GuildOSDB.probeChannel.click == true and GuildOSDB.probeChannel.timer == true,
+  "and its verdict is printed and kept")
+check(not stillJoined(), "and the channel goes")
+
+-- Anniversary and retail measure nothing by themselves: their channels take addon messages unless measured not to.
+Probe = load()
+GuildOS.Client.isAnniversary = true
+check(not Probe:AutoChannelWanted() and GuildOS.Compat.ChannelAddonState() == "on", "TBC Anniversary: nothing to measure")
+GuildOS.Client.isAnniversary = nil
+
 -- ── 7. The command ──────────────────────────────────────────────────────
 local f = io.open(ADDON .. "/Core/Commands.lua", "rb")
 local src = f:read("*a")
 f:close()
-check(src:find('msg == "probe channel"', 1, true) and src:find("Probe:RunChannel()", 1, true), "/gos probe channel runs it")
+check(src:find('msg == "debug probe channel"', 1, true) and src:find("Probe:RunChannel()", 1, true), "/gos debug probe channel runs it")
 
 -- The Audit panel's button reads the result: not before the verdict is out.
 check(Probe.CHANNEL_WAIT == 15, "the wait until the verdict is the module's to say")

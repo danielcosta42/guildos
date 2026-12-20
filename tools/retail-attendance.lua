@@ -36,6 +36,8 @@ C_Timer = { After = function() end, NewTimer = function() return { Cancel = func
 function CreateFrame() return setmetatable({}, { __index = function() return function() end end }) end
 function LibStub() return nil end
 dofile(ADDON .. "/Modules/RaidTracker.lua")
+-- Fixtures of a handful of raiders: the busiest-snapshot floor has its own harness (raid-small-visit.lua).
+GuildOS.RaidTracker.PROGRESSION_MIN_PEOPLE = 1
 local RT = GuildOS.RaidTracker
 
 -- Nights at The Voidspire, all in one week, each with two frames. T is a Thursday, 00:00 UTC: two days

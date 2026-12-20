@@ -1,14 +1,55 @@
 ----------------------------------------------------------------------
 -- Guild OS - Guild Finder screen (specs/071-o-recrutamento in guildos-web, tabs 1 and 4 of the mockup)
 -- What a character with no guild opens on WoW: Forever and retail: one guild at a time on a large
--- card with arrows, filters on top, the times on the player's own clock. Every rule lives in
--- Modules/GuildFinder.lua; this file only draws it and calls it (Rule 10).
+-- card with arrows, filters on top, the times on the player's own clock, out of the site's list the
+-- companion leaves. With no list it sends the player to the site's (GuildFinder.GUILDS_URL), and so
+-- does the small window Anniversary opens instead. Every rule lives in Modules/GuildFinder.lua; this
+-- file only draws it and calls it (Rule 10).
 ----------------------------------------------------------------------
+local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local UI = GuildOS.UI
 local C  = GuildOS.Colors
 local L  = GuildOS.L
 
 local function GF() return GuildOS.GuildFinder end
+
+-- "Find a guild at https://guildos.me/guilds": the line a character with no guild reads where there is no list.
+local function FindLine() return string.format(L["Find a guild at %s"], GF().GUILDS_URL) end
+
+-- The site's list as an address to copy: WoW cannot open a browser, so Copy selects it for Ctrl+C.
+local LINK_W = 300
+local function LinkRow(parent)
+    local url = GF().GUILDS_URL .. "?utm_source=addon"   -- the copy says it came from the addon (#624)
+    local row = CreateFrame("Frame", nil, parent)
+    row:SetSize(LINK_W, 24)
+    local box = CreateFrame("EditBox", nil, row, "BackdropTemplate")
+    box:SetSize(LINK_W - 76, 22)
+    box:SetPoint("LEFT", 0, 0)
+    box:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = GuildOS.UI:Edge(box) })
+    box:SetBackdropColor(0.050, 0.050, 0.066, 1.0)
+    box:SetBackdropBorderColor(C.border.r, C.border.g, C.border.b, 0.4)
+    GuildOS:ApplyFont(box, 11)
+    box:SetTextColor(C.accent.r, C.accent.g, C.accent.b)
+    box:SetTextInsets(6, 6, 0, 0)
+    box:SetAutoFocus(false)
+    box:SetText(url)
+    box:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
+    box:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
+    box:SetScript("OnTextChanged", function(s)
+        if s:GetText() ~= url then s:SetText(url); s:HighlightText() end
+    end)
+    local copy = UI:CreateButton(row, L["Copy"], 70, 24)
+    copy:SetPoint("RIGHT", 0, 0)
+    UI:SetButtonVariant(copy, "primary")
+    copy:SetScript("OnClick", function()
+        box:SetText(url)
+        box:HighlightText()
+        box:SetFocus()
+        GuildOS:Print(L["The address is selected: Ctrl+C copies it."])
+    end)
+    row.box, row.copy, row.url = box, copy, url
+    return row
+end
 
 local WIDTH, HEIGHT = 700, 480
 local MAX_DOTS = 20
@@ -32,7 +73,7 @@ local LOOT_NAME   = { council = L["Loot council"], councilWishlist = L["Council 
                       softres = L["Soft reserve"], msos = L["MS>OS roll"], personal = L["Personal loot"], other = L["Other"] }
 local TRIAL_NAME  = { none = L["No trial"], week1 = L["1 week trial"], week2 = L["2 week trial"],
                       days30 = L["30 day trial"], other = L["Other"] }
-local RULESET_NAME = { normal = L["Normal"], pvp = L["PvP"], rp = L["Roleplay"], hardcore = L["Hardcore"] }
+local RULESET_NAME = { normal = L["Normal"], pvp = L["PvP"], rp = L["Roleplay"], rppvp = L["RP-PvP"], hardcore = L["Hardcore"] }
 local REGION_NAME  = { us = L["Americas"], eu = L["Europe"], kr = L["Korea"], tw = L["Taiwan"] }
 local ROLE_NAME    = { TANK = L["Tank"], HEALER = L["Healer"], DPS = L["DPS"] }
 
@@ -86,38 +127,23 @@ local function chipValue(chip, direction)
     return v
 end
 
--- A chip opens a real drop-down (the same UIDropDownMenu the minimap menu uses) with "any" and every
--- value, the current one ticked. Where that menu is not there, a click cycles to the next value.
-local menuFrame
+-- A chip opens a menu (Compat.ShowMenu: the game's Menu where the client has it, #538) with "any" and every value,
+-- the current one ticked. Where there is no menu at all, a click cycles to the next value.
 local function OpenMenu(button, spec, pick)
-    if not (UIDropDownMenu_Initialize and UIDropDownMenu_CreateInfo and UIDropDownMenu_AddButton and ToggleDropDownMenu) then
-        return false
-    end
-    menuFrame = menuFrame or CreateFrame("Frame", "GuildOSFinderMenu", UIParent, "UIDropDownMenuTemplate")
-    UIDropDownMenu_Initialize(menuFrame, function(_, level)
+    return GuildOS.Compat.ShowMenu("GuildOSFinderMenu", button, function(add)
         local cur = GF():Current()[spec.key]
-        local info = UIDropDownMenu_CreateInfo()
-        info.text = spec.any
-        info.checked = cur == nil
-        info.func = function() pick(nil) end
-        UIDropDownMenu_AddButton(info, level)
+        add({ text = spec.any, radio = true, checked = cur == nil, func = function() pick(nil) end })
         for _, v in ipairs(spec.values()) do
-            info = UIDropDownMenu_CreateInfo()
-            info.text = spec.name(v)
-            info.checked = cur == v
-            info.func = function() pick(v) end
-            UIDropDownMenu_AddButton(info, level)
+            add({ text = spec.name(v), radio = true, checked = cur == v, func = function() pick(v) end })
         end
-    end, "MENU")
-    ToggleDropDownMenu(1, nil, menuFrame, button, 0, 0)
-    return true
+    end)
 end
 
 local function BuildFinder()
     local f = CreateFrame("Frame", "GuildOSGuildFinder", UIParent, "BackdropTemplate")
     f:SetSize(WIDTH, HEIGHT)
     f:SetPoint("CENTER")
-    f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+    f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = GuildOS.UI:Edge(f) })
     f:SetBackdropColor(0.058, 0.058, 0.075, 0.98)
     f:SetBackdropBorderColor(C.border.r, C.border.g, C.border.b, C.border.a)
     UI:StylePopup(f)
@@ -192,7 +218,7 @@ local function BuildFinder()
     local card = CreateFrame("Frame", nil, f, "BackdropTemplate")
     card:SetSize(WIDTH - 100, 300)
     card:SetPoint("TOPLEFT", 50, CARD_TOP)
-    card:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+    card:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = GuildOS.UI:Edge(card) })
     card:SetBackdropColor(C.well.r, C.well.g, C.well.b, 1)
     card:SetBackdropBorderColor(C.border.r, C.border.g, C.border.b, 0.8)
 
@@ -205,9 +231,9 @@ local function BuildFinder()
 
     local gname = UI:CreateTitle(card, "", 15)
     gname:SetPoint("TOPLEFT", shield, "TOPRIGHT", 12, -2)
-    local gworld = UI:CreateText(card, "", 10, C.label.r, C.label.g, C.label.b)
+    local gworld = UI:CreateText(card, "", UI.SP.META, C.label.r, C.label.g, C.label.b)
     gworld:SetPoint("TOPLEFT", gname, "BOTTOMLEFT", 0, -4)
-    local seal = UI:CreateText(card, "", 10, C.ok.r, C.ok.g, C.ok.b)
+    local seal = UI:CreateText(card, "", UI.SP.META, C.ok.r, C.ok.g, C.ok.b)
     seal:SetPoint("TOPLEFT", gworld, "BOTTOMLEFT", 0, -4)
 
     local pitch = UI:CreateText(card, "", 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
@@ -218,7 +244,7 @@ local function BuildFinder()
 
     local rows = {}
     for i = 1, 5 do
-        local label = UI:CreateHeaderText(card, "", 10)
+        local label = UI:CreateHeaderText(card, "", UI.SP.META)
         label:SetWidth(LABEL_W); label:SetJustifyH("LEFT")
         local value = UI:CreateText(card, "", 11)
         value:SetWidth(VALUE_W); value:SetJustifyH("LEFT"); value:SetWordWrap(false)
@@ -231,7 +257,7 @@ local function BuildFinder()
         local number = UI:CreateTitle(card, "", 16)
         number:SetPoint("BOTTOMLEFT", 14 + (i - 1) * 130, 66)
         number:SetTextColor(C.gold.r, C.gold.g, C.gold.b)
-        local caption = UI:CreateText(card, "", 10, C.label.r, C.label.g, C.label.b)
+        local caption = UI:CreateText(card, "", UI.SP.META, C.label.r, C.label.g, C.label.b)
         caption:SetPoint("TOPLEFT", number, "BOTTOMLEFT", 0, -2)
         proof[i] = { number = number, caption = caption }
     end
@@ -245,7 +271,7 @@ local function BuildFinder()
     end)
     local whisper = UI:CreateButton(card, L["Whisper"], 90, 26)
     whisper:SetPoint("LEFT", join, "RIGHT", 8, 0)
-    local count = UI:CreateText(card, "", 10, C.label.r, C.label.g, C.label.b)
+    local count = UI:CreateText(card, "", UI.SP.META, C.label.r, C.label.g, C.label.b)
     count:SetPoint("BOTTOMRIGHT", -14, 18)
 
     -- One dot per guild, the one being read in gold (the mock's pager).
@@ -259,11 +285,11 @@ local function BuildFinder()
         dots[i] = dot
     end
 
-    local clock = UI:CreateText(f, L["Times are on your clock."], 10, C.label.r, C.label.g, C.label.b)
+    local clock = UI:CreateText(f, L["Times are on your clock."], UI.SP.META, C.label.r, C.label.g, C.label.b)
     clock:SetPoint("BOTTOMLEFT", 14, 12)
 
     ------------------------------------------------------------------
-    -- Nothing to show: no guild heard yet, or the filters cut them all
+    -- Nothing to show: no list in the game (the site's link), or the filters cut them all
     ------------------------------------------------------------------
     local empty = CreateFrame("Frame", nil, f)
     empty:SetSize(WIDTH - 100, 300)
@@ -280,39 +306,11 @@ local function BuildFinder()
     local eText = UI:CreateText(empty, "", 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
     eText:SetPoint("TOP", eTitle, "BOTTOM", 0, -10)
     eText:SetWidth(WIDTH - 150); eText:SetWordWrap(true)
-    local eCompanion = UI:CreateText(empty, L["With the companion, the whole list at guildos.me arrives at once."], 10, C.label.r, C.label.g, C.label.b)
+    local eCompanion = UI:CreateText(empty, L["With the companion, the whole list at guildos.me arrives at once."], UI.SP.META, C.label.r, C.label.g, C.label.b)
     eCompanion:SetPoint("TOP", eText, "BOTTOM", 0, -12)
     eCompanion:SetWidth(WIDTH - 150); eCompanion:SetWordWrap(true)
-    local site = UI:CreateButton(empty, L["Show the list at guildos.me"], 220, 26)
-    site:SetPoint("BOTTOM", 0, 50)
-    UI:SetButtonVariant(site, "primary")
-
-    -- WoW cannot open a browser: the address goes into a pre-selected read-only box for Ctrl+C.
-    local ADDRESS = "https://" .. GF().SITE
-    local box = CreateFrame("EditBox", nil, empty, "BackdropTemplate")
-    box:SetSize(220, 22)
-    box:SetPoint("BOTTOM", 0, 20)
-    box:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
-    box:SetBackdropColor(0.050, 0.050, 0.066, 1.0)
-    box:SetBackdropBorderColor(C.border.r, C.border.g, C.border.b, 0.4)
-    GuildOS:ApplyFont(box, 11)
-    box:SetTextColor(C.accent.r, C.accent.g, C.accent.b)
-    box:SetTextInsets(6, 6, 0, 0)
-    box:SetAutoFocus(false)
-    box:SetText(ADDRESS)
-    box:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
-    box:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
-    box:SetScript("OnTextChanged", function(s)
-        if s:GetText() ~= ADDRESS then s:SetText(ADDRESS); s:HighlightText() end
-    end)
-    box:Hide()
-    site:SetScript("OnClick", function()
-        box:Show()
-        box:SetText(ADDRESS)
-        box:HighlightText()
-        box:SetFocus()
-        GuildOS:Print(L["Address selected — press Ctrl+C"])
-    end)
+    local link = LinkRow(empty)
+    link:SetPoint("BOTTOM", 0, 24)
 
     ------------------------------------------------------------------
     -- Drawing
@@ -344,19 +342,13 @@ local function BuildFinder()
     local function DrawCard(ad)
         local tint = FACTION_TINT[ad.f] or { 0.25, 0.25, 0.28 }
         shield:SetBackdropColor(tint[1], tint[2], tint[3], 1)
-        shieldText:SetText(initial(ad.n))
-        gname:SetText(ad.n)
+        GuildOS:SetTitleText(shieldText, initial(ad.n))
+        GuildOS:SetTitleText(gname, ad.n)
         local world = {}
         if factionName(ad.f) then world[#world + 1] = factionName(ad.f) end
         if ad.w then world[#world + 1] = worldName(ad.w) end
         gworld:SetText(table.concat(world, " \194\183 "))
-        if ad.verified then
-            seal:SetTextColor(C.ok.r, C.ok.g, C.ok.b)
-            seal:SetText(CHECK .. L["Verified by GuildOS"])
-        else
-            seal:SetTextColor(C.gold.r, C.gold.g, C.gold.b)
-            seal:SetText(L["Heard in the game, not verified"])
-        end
+        seal:SetText(ad.verified and (CHECK .. L["Verified by GuildOS"]) or "")
         pitch:SetText(ad.p and ("\226\128\156" .. ad.p .. "\226\128\157") or "")
 
         -- A row with nothing to say is left out, never shown empty.
@@ -451,10 +443,12 @@ local function BuildFinder()
             eTitle:SetText(L["No guild fits these filters"])
             eText:SetText(L["Loosen a filter to see the others."])
             eCompanion:Hide()
+            link:Hide()
         else
-            eTitle:SetText(L["No guild heard yet"])
-            eText:SetText(L["Guilds are being born right now. The network listens for you while you play, and the minimap button lights up when one shows up."])
+            eTitle:SetText(FindLine())
+            eText:SetText(L["The game can't open a browser: copy the link."])
             eCompanion:Show()
+            link:Show()
         end
     end
 
@@ -463,7 +457,7 @@ end
 
 ----------------------------------------------------------------------
 -- The request (the mock's tab 2): the card becomes a form with an optional note, and once sent it says
--- where the request got to. It never says "delivered" without an answer (Modules/JoinRequests.lua).
+-- where the request goes: to the site, through the companion (Modules/JoinRequests.lua).
 ----------------------------------------------------------------------
 local FORM_W, FORM_H = 420, 270
 local TONE = { ok = { 0.49, 0.85, 0.56 }, wait = { 0.72, 0.64, 0.48 }, warn = { 0.91, 0.60, 0.35 } }
@@ -473,50 +467,19 @@ local REFUSAL = {
     ["in-guild"] = L["You are already in a guild."],
     ["no-ad"] = L["This guild cannot be asked right now."],
 }
--- How long the game's invite window can still be on the screen.
-local INVITE_WINDOW = 120
-
 local function JR() return GuildOS.JoinRequests end
 
--- The tone, title and line under it for a request that was sent.
-local function StateOf(e)
-    local state, by, at = JR():Status(e.id)
-    by = (by and by ~= "") and by or nil
-    if state == "officer" then
-        return "ok", by and string.format(L["Delivered to %s"], by) or L["Delivered to an officer"],
-            L["An officer is online and has already seen your request."]
-    elseif state == "member" then
-        return "wait", L["Delivered to a guild member"],
-            string.format(L["No officer online right now. %s kept the request and will pass it to the next officer who logs in."], by or L["A guild member"])
-    elseif state == "invited" then
-        -- The window is the game's and lasts a little: later the line must not point at it.
-        local fresh = at and GetServerTime() - at <= INVITE_WINDOW
-        return "ok", string.format(L["Invite from %s"], e.guild),
-            fresh and L["Accept in the game window that just opened."] or L["The invite window has closed. Ask an officer to invite you again."]
-    elseif state == "declined" then
-        local others = math.max(0, #GF():All() - 1)
-        return "wait", L["The guild thanked you, but is not opening spots right now"],
-            others == 1 and L["There is 1 other guild to look at."]
-            or others > 1 and string.format(L["There are %d other guilds to look at."], others) or ""
-    end
-    -- Nobody answered. Where this session cannot whisper, "as soon as someone shows up" cannot happen
-    -- here: the queue is the companion's. A card with no slug has no road to the companion at all (the
-    -- site cannot tell whose guild it is, and WriteWire passes over it): the line promises nothing of it.
-    if not JR():CanReach() then
-        return "warn", L["Saved here"], e.slug
-            and L["Nothing can be sent from the game this session. With the companion, the request goes to Discord when you leave the game."]
-            or L["Nothing can be sent from the game this session. The request stays saved here for the next one."]
-    end
-    return "warn", L["Saved here"], e.slug
-        and L["Nobody from the guild is online nearby. We deliver as soon as someone shows up. With the companion, the request goes to Discord when you leave the game."]
-        or L["Nobody from the guild is online nearby. We deliver as soon as someone shows up."]
+-- The tone, title and line under it for a request that was sent: it waits here, and the companion takes it
+-- to the site (and the guild's Discord) when the player leaves the game. Nothing is sent from the game.
+local function StateOf()
+    return "warn", L["Saved here"], L["Nothing can be sent from the game this session. With the companion, the request goes to Discord when you leave the game."]
 end
 
 local function BuildJoinForm()
     local f = CreateFrame("Frame", "GuildOSJoinForm", UIParent, "BackdropTemplate")
     f:SetSize(FORM_W, FORM_H)
     f:SetPoint("CENTER", 0, 40)
-    f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+    f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = GuildOS.UI:Edge(f) })
     f:SetBackdropColor(0.058, 0.058, 0.075, 0.98)
     f:SetBackdropBorderColor(C.border.r, C.border.g, C.border.b, C.border.a)
     UI:StylePopup(f)
@@ -541,19 +504,19 @@ local function BuildJoinForm()
     shieldText:SetPoint("CENTER")
     local gname = UI:CreateTitle(f, "", 14)
     gname:SetPoint("TOPLEFT", shield, "TOPRIGHT", 10, -2)
-    local gworld = UI:CreateText(f, "", 10, C.label.r, C.label.g, C.label.b)
+    local gworld = UI:CreateText(f, "", UI.SP.META, C.label.r, C.label.g, C.label.b)
     gworld:SetPoint("TOPLEFT", gname, "BOTTOMLEFT", 0, -4)
 
     -- The form: who it goes to, the note, the buttons.
     local who = UI:CreateText(f, "", 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
     who:SetPoint("TOPLEFT", 14, -94)
     who:SetWidth(FORM_W - 28); who:SetJustifyH("LEFT"); who:SetWordWrap(true)
-    local noteLabel = UI:CreateHeaderText(f, L["Message (optional)"], 10)
+    local noteLabel = UI:CreateHeaderText(f, L["Message (optional)"], UI.SP.META)
     noteLabel:SetPoint("TOPLEFT", 14, -134)
     local box = CreateFrame("EditBox", nil, f, "BackdropTemplate")
     box:SetSize(FORM_W - 28, 24)
     box:SetPoint("TOPLEFT", 14, -152)
-    box:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+    box:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = GuildOS.UI:Edge(box) })
     box:SetBackdropColor(0.050, 0.050, 0.066, 1.0)
     box:SetBackdropBorderColor(C.border.r, C.border.g, C.border.b, 0.4)
     GuildOS:ApplyFont(box, 11)
@@ -562,7 +525,7 @@ local function BuildJoinForm()
     box:SetMaxLetters(120)
     box:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
     box:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
-    local problem = UI:CreateText(f, "", 10, C.danger.r, C.danger.g, C.danger.b)
+    local problem = UI:CreateText(f, "", UI.SP.META, C.danger.r, C.danger.g, C.danger.b)
     problem:SetPoint("TOPLEFT", 14, -182)
     problem:SetWidth(FORM_W - 28); problem:SetJustifyH("LEFT")
     local send = UI:CreateButton(f, L["Send request"], 130, 26)
@@ -590,8 +553,8 @@ local function BuildJoinForm()
         if not ad then return end
         local tint = FACTION_TINT[ad.f] or { 0.25, 0.25, 0.28 }
         shield:SetBackdropColor(tint[1], tint[2], tint[3], 1)
-        shieldText:SetText(initial(ad.n))
-        gname:SetText(ad.n)
+        GuildOS:SetTitleText(shieldText, initial(ad.n))
+        GuildOS:SetTitleText(gname, ad.n)
         gworld:SetText(ad.w and worldName(ad.w) or "")
 
         local e = JR():Latest(ad)
@@ -600,9 +563,9 @@ local function BuildJoinForm()
         problem:SetShown(not sent); send:SetShown(not sent)
         dot:SetShown(sent); stateTitle:SetShown(sent); stateText:SetShown(sent)
         if sent then
-            local tone, head, line = StateOf(e)
+            local tone, head, line = StateOf()
             dot:SetVertexColor(TONE[tone][1], TONE[tone][2], TONE[tone][3], 1)
-            stateTitle:SetText(head)
+            GuildOS:SetTitleText(stateTitle, head)
             stateText:SetText(line)
         else
             local me = JR():Me()
@@ -647,19 +610,45 @@ end
 function GuildOS:ShowGuildFinder()
     local f = self.guildFinder or BuildFinder()
     self.guildFinder = f
-    -- Live while open: a guild heard now joins the deck without moving the one being read.
-    if self.RecruitBeacon then
-        self.RecruitBeacon.onUpdate = function()
-            if f:IsShown() then f.Refresh() end
-        end
-    end
-    if self.SetMinimapAlert then self:SetMinimapAlert(false) end
     f.Refresh()
     f:Show(); f:Raise()
 end
 
--- The first guild heard this session: the minimap button, which is what is on screen while the
--- player plays, lights up. The finder never opens by itself.
-function GuildOS:GuildFinderHeard()
-    if self.SetMinimapAlert then self:SetMinimapAlert(true) end
+----------------------------------------------------------------------
+-- Where the finder has no list to show (Anniversary, or a finder that could not be built): the site's
+-- list of guilds, as a line and its address to copy.
+----------------------------------------------------------------------
+local function BuildSiteLink()
+    local f = CreateFrame("Frame", "GuildOSGuildSiteLink", UIParent, "BackdropTemplate")
+    f:SetSize(LINK_W + 40, 150)
+    f:SetPoint("CENTER")
+    f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = GuildOS.UI:Edge(f) })
+    f:SetBackdropColor(0.058, 0.058, 0.075, 0.98)
+    f:SetBackdropBorderColor(C.border.r, C.border.g, C.border.b, C.border.a)
+    UI:StylePopup(f)
+    f:SetFrameStrata("DIALOG")
+    f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+    table.insert(UISpecialFrames, "GuildOSGuildSiteLink")
+
+    local title = UI:CreateTitle(f, L["Find your guild"], 14)
+    title:SetPoint("TOPLEFT", 14, -12)
+    local close = UI:CreateCloseButton(f)
+    close:SetPoint("TOPRIGHT", -6, -6)
+    close:SetScript("OnClick", function() f:Hide() end)
+    f.line = UI:CreateText(f, FindLine(), 12, C.text.r, C.text.g, C.text.b)
+    f.line:SetPoint("TOPLEFT", 20, -44)
+    f.line:SetWidth(LINK_W); f.line:SetJustifyH("LEFT"); f.line:SetWordWrap(true)
+    local why = UI:CreateText(f, L["The game can't open a browser: copy the link."], UI.SP.META, C.label.r, C.label.g, C.label.b)
+    why:SetPoint("TOPLEFT", f.line, "BOTTOMLEFT", 0, -8)
+    f.link = LinkRow(f)
+    f.link:SetPoint("BOTTOM", 0, 20)
+    return f
+end
+
+function GuildOS:ShowGuildSiteLink()
+    local f = self.guildSiteLink or BuildSiteLink()
+    self.guildSiteLink = f
+    f:Show(); f:Raise()
 end

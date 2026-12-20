@@ -9,7 +9,9 @@
 -- Where the server keeps the guild's chat (WoW: Forever, issue #126), the tab
 -- shows that instead: it also holds what was said while the player was away,
 -- and every channel of the guild, Officer and the ones it made, gets a tab.
--- Only /g is ever written to disk.
+-- Only /g is ever written to disk. The guild's Discord channel (Blizzard's
+-- guild Discord bridge) is one of those channels: what is said on Discord
+-- lands there, never in /g, and needs nothing of Guild OS's running.
 --
 -- A channel is { id, name, kind } from Compat.GuildChatStreams; nil means /g.
 --
@@ -18,6 +20,8 @@
 -- for the same line, and only the guild can say it. Line breaks go: one
 -- line of chat is one line of the feed.
 ----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
+local CreateFrame = rawget(GuildOS, "CountedCreateFrame") or function(...) return _G.CreateFrame(...) end   -- counted: /gos debug mem
 local GuildChat = {}
 GuildOS.GuildChat = GuildChat
 
@@ -38,7 +42,11 @@ function GuildChat:OnRefresh(fn)
     end
 end
 
+-- Counts every change (a line, a channel's history arriving): a screen that drew the chat at this version has
+-- nothing new to draw (the Hall's chat card).
+GuildChat.version = 0
 function GuildChat:_Notify()
+    self.version = (self.version or 0) + 1
     for _, fn in ipairs(self.listeners) do
         pcall(fn)
     end
@@ -63,16 +71,75 @@ end
 -- server's history where it has one, and the addon's log elsewhere or while the
 -- server has nothing loaded yet: never both, so no line shows twice. Any other
 -- channel only ever has the server's.
-function GuildChat:Entries(stream)
-    local server, locked = GuildOS.Compat.GuildChatHistory(self.MAX_LOG, stream and stream.id)
+-- `max` (default MAX_LOG): only the newest that many are asked of the server and kept.
+function GuildChat:Entries(stream, max)
+    max = math.min(tonumber(max) or self.MAX_LOG, self.MAX_LOG)
+    local server, locked = GuildOS.Compat.GuildChatHistory(max, stream and stream.id)
     if locked then return nil end
     if not isGuild(stream) then
         return server or {}, true
     end
     if server and #server > 0 then
-        return server, true
+        return GuildChat.Merge(server, self:AlliedLog(), max), true
     end
-    return self:Log(), false
+    return GuildChat.Merge(self:Log(), self:AlliedLog(), max), false
+end
+
+----------------------------------------------------------------------
+-- The allied guilds' /g (issue #344), kept apart from ours: the server's
+-- history replaces our log where it has one, and it never holds these.
+-- Each entry carries `g`, the guild it came from, which the feed shows as a
+-- tag and which keeps two namesakes of two guilds in separate blocks.
+----------------------------------------------------------------------
+function GuildChat:AlliedLog()
+    GuildOS.db.guildChatAllyLog = GuildOS.db.guildChatAllyLog or {}
+    return GuildOS.db.guildChatAllyLog
+end
+
+function GuildChat:AddAllied(guild, line)
+    if type(guild) ~= "string" or type(line) ~= "table" then return end
+    local log = self:AlliedLog()
+    log[#log + 1] = {
+        t = GetServerTime(),
+        n = (Ambiguate and Ambiguate(line.n or "", "short")) or line.n,
+        c = line.c,
+        g = guild,
+        m = line.m,
+    }
+    while #log > self.MAX_LOG do
+        table.remove(log, 1)
+    end
+    self:_Notify()
+end
+
+-- Pure. Two time-ordered logs as one, oldest first, the newest `cap` kept. An
+-- empty allied log hands back ours untouched, which is every guild outside an
+-- alliance.
+function GuildChat.Merge(own, allied, cap)
+    if type(allied) ~= "table" or #allied == 0 then
+        if not cap or #own <= cap then return own end
+        local newest = {}
+        for k = #own - cap + 1, #own do newest[#newest + 1] = own[k] end
+        return newest
+    end
+    local out, i, j = {}, 1, 1
+    while i <= #own or j <= #allied do
+        local a, b = own[i], allied[j]
+        if b and (not a or (tonumber(b.t) or 0) < (tonumber(a.t) or 0)) then
+            out[#out + 1] = b
+            j = j + 1
+        else
+            out[#out + 1] = a
+            i = i + 1
+        end
+    end
+    cap = cap or #out
+    if #out > cap then
+        local trimmed = {}
+        for k = #out - cap + 1, #out do trimmed[#trimmed + 1] = out[k] end
+        out = trimmed
+    end
+    return out
 end
 
 -- A channel's tab opened (true) or closed. Two feeds can show one channel (the
@@ -108,9 +175,15 @@ local function classOf(guid)
     return class
 end
 
-function GuildChat:_OnMessage(msg, author, guid)
+function GuildChat:_OnMessage(msg, author, guid, discordInfo)
     -- Chat in lockdown on Forever: neither the line nor its speaker is readable.
     if GuildOS.Compat.IsSecret(msg, author) or not msg or not author then return end
+    -- A line said on the guild's linked Discord (Blizzard's bridge): named as the game names it.
+    local dName, dGuid = GuildOS.Compat.DiscordSpeaker(discordInfo)
+    if dName then
+        author, guid, msg = dName, dGuid, GuildOS.Compat.DiscordText(discordInfo, msg)
+    end
+    if author == "" then return end
     -- The data resolved at login for a guildless character is shared by every guildless
     -- character on the realm: a guild joined since then is not written into it.
     if not GuildOS.isGuilded then return end
@@ -120,6 +193,7 @@ function GuildChat:_OnMessage(msg, author, guid)
         n = (Ambiguate and Ambiguate(author, "guild")) or author,
         c = classOf(guid),
         m = (tostring(msg):gsub("%c", " ")),
+        d = dName and true or nil,
     }
     while #log > self.MAX_LOG do
         table.remove(log, 1)
@@ -130,7 +204,8 @@ end
 -- Only ever called from a tab's Enter or Send click. The line is not logged
 -- here: it shows when the game echoes it back.
 function GuildChat:Send(text, stream)
-    local clean = GuildOS:SanitizeUserText(text, 240)
+    -- An item link pasted into the box stays a link (#449 review); anything else that is not text goes.
+    local clean = GuildOS:SanitizeChatLine(text, 240)
     if clean == "" then
         return false
     end
@@ -141,12 +216,19 @@ function GuildChat:Send(text, stream)
     end
     if isGuild(stream) then
         SendChatMessage(clean, "GUILD")
+        -- The same click carries it to the allied guilds (issue #348): the tab's
+        -- box is not one of the chat frame's, so the hook there never sees it.
+        if GuildOS.AllianceLink then GuildOS.AllianceLink:OnPlayerChat("GUILD", clean) end
     elseif stream.kind == "officer" then
         SendChatMessage(clean, "OFFICER")
     else
         return GuildOS.Compat.SendGuildStream(stream.id, clean)
     end
     return true
+end
+
+function GuildChat:_OnClubEvent(clubId)
+    if GuildOS.Compat.IsGuildClub(clubId) then self:_Notify() end
 end
 
 function GuildChat:Initialize()
@@ -162,13 +244,11 @@ function GuildChat:Initialize()
     f:SetScript("OnEvent", function(_, event, ...)
         if event == "CHAT_MSG_GUILD" then
             local msg, author = ...
-            local guid = select(12, ...)
-            GuildOS:SafeCall(function() GuildChat:_OnMessage(msg, author, guid) end)
+            local guid, discordInfo = select(12, ...), select(18, ...)
+            GuildOS:SafeCall(GuildChat._OnMessage, GuildChat, msg, author, guid, discordInfo)
             return
         end
         local clubId = ...
-        GuildOS:SafeCall(function()
-            if GuildOS.Compat.IsGuildClub(clubId) then GuildChat:_Notify() end
-        end)
+        GuildOS:SafeCall(GuildChat._OnClubEvent, GuildChat, clubId)
     end)
 end

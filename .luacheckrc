@@ -8,6 +8,12 @@ globals = {
     -- Addon tables
     "GuildOS",
     "GuildOSDB",
+    -- GuildOS Lite (issue #480): its SavedVariable, which Initialize points GuildOSDB at; what Lite/Gate.lua keeps of
+    -- the full addon's inbox while Lite yields; the database copy (Lite/Done.lua), read by tools/lite-boot.lua.
+    "GuildOSLiteDB",
+    "GuildOSLite_Gate",
+    "GuildOSLite_Migrate",
+    "GuildOSLite_Status",   -- /gos lite from the full addon while Lite rests (Lite/Done.lua)
     -- Written by the companion into Inbox.lua and read once at login.
     -- specs/009-a-volta-para-o-jogo/spec.md in guildos-web.
     "GuildOSInbox",
@@ -18,9 +24,7 @@ globals = {
     "SLASH_GUILDOS1",
     "SLASH_GUILDOS2",
 
-    -- Hooked/overwritten globals
-    "ToggleGuildFrame",
-    "ToggleFriendsFrame",
+    -- No Blizzard function is ever written here (#538): ToggleGuildFrame is hooked with hooksecurefunc and read below.
 
     -- Implicit globals defined across files (functions shared between modules)
     "CreateRosterRow",
@@ -39,14 +43,24 @@ globals = {
     -- Key binding labels (Bindings.xml)
     "BINDING_HEADER_GUILDOS",
     "BINDING_NAME_GUILDOS_TOGGLE",
-    "StaticPopupDialogs",  -- GuildManager registers confirmation dialogs
+    "BINDING_NAME_GUILDOS_SEARCH",
 }
 
 -- Globals that the addon READS (WoW environment)
 read_globals = {
+    -- WoW API: the guild's event log, called only from Core/Compat.lua and read by Core/Probe.lua
+    "QueryGuildEventLog", "GetNumGuildEvents", "GetGuildEventInfo",
+    -- WoW API: the guild bank (issue #380), called only from Core/Compat.lua
+    "C_GuildBank", "GetNumGuildBankTabs", "GetGuildBankTabInfo", "GetGuildBankItemInfo", "GetGuildBankItemLink",
+    "QueryGuildBankTab", "QueryGuildBankLog", "GetGuildBankMoney", "GetNumGuildBankTransactions",
+    "GetGuildBankTransaction", "GetNumGuildBankMoneyTransactions", "GetGuildBankMoneyTransaction",
+    "PickupGuildBankItem", "SplitGuildBankItem", "GetCurrentGuildBankTab", "SetCurrentGuildBankTab",
+    "MAX_GUILDBANK_TABS", "CursorHasItem", "ClearCursor", "GuildBankFrame", "ChatEdit_InsertLink", "GetCursorInfo",
+    "AutoStoreGuildBankItem", "DepositGuildBankMoney", "GetMoney", "MerchantFrame", "Auctionator", "TSM_API",
     -- WoW API: Frames & UI
     "CreateFrame",
     "CreateColor",
+    "PixelUtil",
     "UIParent",
     "GameTooltip",
     "GameFontNormal",
@@ -57,16 +71,20 @@ read_globals = {
     "ChatFontNormal",
     "BackdropTemplateMixin",
     "STANDARD_TEXT_FONT",
+    "QuestTitleFont",
     "DEFAULT_CHAT_FRAME",
-    "UIFrameFadeIn",
-    "UIFrameFadeOut",
+    -- Not UIFrameFadeIn / UIFrameFadeOut: they taint the game's shared fade list (#538); UI:FadeIn instead.
 
     -- WoW API: C_ namespaces
     "C_Timer",
     "C_Texture",        -- atlas lookups for the interface styles (#122)
     "C_ChatInfo",
     "C_GuildInfo",
+    "C_AddOnProfiler",  -- the game's addon CPU meter, read by Compat.AddOnCPU (#324)
     "C_Map",
+    "C_AddOns",           -- whether another addon is loaded (Compat.IsAddOnLoaded, #449 OpenMap)
+    "C_SuperTrack",       -- the map pin the player follows (Compat.SetUserWaypoint, campfires)
+    "UiMapPoint",         -- a map point for C_Map.SetUserWaypoint (Compat.SetUserWaypoint)
     "C_QuestLog",
     "C_Item",        -- Compat wrappers, preferred over the old globals (issue #10)
     "C_Spell",
@@ -77,13 +95,14 @@ read_globals = {
     "C_ChallengeMode",
     "C_WeeklyRewards",
     "C_DateAndTime",                         -- also the seconds to the reset, a self-test's (guildos-web#199)
+    "C_Calendar",                            -- the game's own calendar, in Compat only (guildos-web specs/075, #263)
     "GetWeaponEnchantInfo",                  -- my weapon's temporary enchant (the consumable check, #187)
 
     -- WoW API: Unit functions
     "UnitName",
     "UnitFullName",
     "UnitIsUnit",
-    "UnitClass",
+    "UnitClass", "UnitPosition",
     "UnitLevel",
     "UnitRace",
     "UnitSex",
@@ -114,7 +133,7 @@ read_globals = {
     "GetInventoryItemTexture",
     "GetInventoryItemQuality",
     "GetItemInfo",
-    "GetItemInfoInstant",
+    "GetItemInfoInstant", "GetItemIcon",
     "GetItemCount",
     "GetSpellInfo",
     "GetSpellTexture",
@@ -128,6 +147,7 @@ read_globals = {
     -- WoW API: Quest & Reputation
     "GetQuestLogTitle",
     "GetNumQuestLogEntries",
+    "GetQuestTagInfo",
     "GetQuestLogIndexByID",
     "IsQuestFlaggedCompleted",
     "GetFactionInfoByID",
@@ -137,22 +157,35 @@ read_globals = {
     "SendAddonMessage",
     "RegisterAddonMessagePrefix",
     "GetChannelName",
+    "GetChannelList",
     "JoinChannelByName",
     "LeaveChannelByName",
     "EnumerateServerChannels",
-    "GetChannelRosterInfo",
-    "ChannelKick",
-    "ChannelBan",
     "ChannelUnban",
-    "ChannelModerator",
-    "SetChannelOwner",
     "ChatFrame_AddMessageEventFilter",
+    "ChatFrame_RemoveMessageEventFilter",
+    -- The allied guilds' /g drawn as a line of /g (issue #344).
+    "ChatFrame_ContainsMessageGroup",
+    "IsIgnored",
+    "CHAT_GUILD_GET",
+    "CHAT_TIMESTAMP_FORMAT",
+    "BetterDate",
+    "NUM_CHAT_WINDOWS",
+    -- The alliance's hidden channel and the /g it carries (issue #348).
+    "JoinTemporaryChannel",
+    "SwapChatChannelByLocalID",
+    "ChatFrame_RemoveChannel",
+    "GetChatWindowChannels",
+    "ChatFrame1EditBox",
+    "ChatEdit_ParseText",
+    "ChatFrame_MessageEventHandler",
     "ChatFrameUtil",
     "ChatFrame_SendTell",
 
     -- WoW API: Social & Group
     "InviteUnit",
     "InviteByName",
+    "UninviteUnit",
     "TargetUnit",
     "InspectUnit",
     "NotifyInspect",
@@ -173,11 +206,18 @@ read_globals = {
 
     -- WoW API: Guild management
     "IsGuildLeader",
+    "GetCVar",          -- ActionButtonUseKeyDown, for the bulk actions' secure button (#420)
+    "C_CVar",
     "CanGuildRemove",
     "CanGuildPromote",
     "CanGuildDemote",
     "CanEditMOTD",
     "CanEditGuildInfo",
+    "CHAT_FRAMES",              -- the chat windows by name, the temporary ones too (#431)
+    "FCF_OpenTemporaryWindow",  -- a whisper popped out: its chat box is hooked too (#431)
+    "FCF_IsChatWindowIndexActive",  -- whether a chat window is open: Ellesmere Chat shows only those (#540)
+    "FCF_OpenNewWindow",  -- a chat window named for the family or alliance chat (#618)
+    "GetChatWindowInfo",  -- a chat window's name, on the chat route button (#618)
     "GuildPromote",
     "GuildDemote",
     "GuildUninvite",
@@ -187,13 +227,10 @@ read_globals = {
     "GetGuildRosterLastOnline",
     "GuildControlGetNumRanks",
     "GuildControlGetRankName",
+    "GuildControlGetRankFlags",
 
-    -- WoW API: Dropdown menus
-    "UIDropDownMenu_CreateInfo",
-    "UIDropDownMenu_AddButton",
-    "UIDropDownMenu_Initialize",
-    "ToggleDropDownMenu",
-    "CloseDropDownMenus",
+    -- WoW API: Dropdown menus. None: UIDropDownMenu_* / ToggleDropDownMenu / CloseDropDownMenus taint the game's
+    -- shared menu lists (#538); Compat.ShowMenu (MenuUtil or UI:ShowContextMenu) instead. tools/taint-guard.lua.
 
     -- WoW Global strings
     "WHISPER_MESSAGE",
@@ -203,7 +240,7 @@ read_globals = {
     "GUILD_DEMOTE",
     "GUILD_UNINVITE",
     "WHO",
-    "CANCEL",
+    "CANCEL", "OKAY", "CLOSE",
     "YES",
     "NO",
 
@@ -221,6 +258,7 @@ read_globals = {
     -- WoW: Forever: the talent tree, read node by node (issue #41).
     "C_ClassTalents",
     "C_Traits",
+    "Constants",
     "C_SpecializationInfo",                  -- retail's spec (ADR-0026)
     "GetSpecializationInfoForSpecID",
     "C_PaperDollInfo",                       -- retail: an inspected average item level (issue #184)
@@ -242,6 +280,10 @@ read_globals = {
     "FACTION_HORDE",                         -- the client's own words for the two factions
     "FACTION_ALLIANCE",
     "GetGuildLogoInfo",                      -- the guild tabard's colours and emblem (issue #213)
+    -- The officer action queue's binding and the crest's tabard (#449).
+    "GetBindingKey", "GetBindingText", "SetBindingClick", "SaveBindings", "GetCurrentBindingSet",
+    "SetOverrideBindingClick", "ClearOverrideBindings",
+    "SetLargeGuildTabardTextures", "SetSmallGuildTabardTextures", "GetGuildTabardFileNames",
     "GetGuildTabardFiles",                   -- and its six files, where the border's style is (issue #213)
     "C_XMLUtil",
     "GetRealmName",
@@ -250,15 +292,19 @@ read_globals = {
     "Minimap",
     "GetCursorPosition",
     "GetTime",
+    "debugprofilestop", -- the client's milliseconds, for GuildOS.Perf (#324)
     "GetServerTime",
+    "GetCurrentKeyBoardFocus",
+    "IsLoggedIn",
     "ReloadUI",
     "InCombatLockdown",
+    "UnitAffectingCombat",
     "PlaySound",
     "hooksecurefunc",
     "securecallfunction",
     "debugstack",          -- start-up isolation keeps the stack (Core.lua RunStartup)
     "geterrorhandler",     -- and hands it to the client's handler in debug mode
-    "StaticPopup_Show",
+    "StaticPopup_Visible", "StaticPopup_Hide",   -- only Compat.HideChannelPasswordBox, for a hidden channel of ours (#564)
 
     -- WoW API: Instance & Raid
     "GetInstanceInfo",
@@ -266,14 +312,21 @@ read_globals = {
     "GetZoneText",       -- Call to Arms: where the caller is (#108)
     "GetSubZoneText",
     "GetNumGroupMembers",
+    "GetRealZoneText",     -- an instance's name by map id (issue #341)
+    "GetFileIDFromPath",   -- whether the client has a texture file (issue #341)
     "IsInGroup",
     "IsInRaid",
+    "ConvertToRaid",       -- a party for a raid-sized group (issue #378; Compat only)
+    "DoReadyCheck",        -- the leader panel's ready check (issue #378; Compat only)
     "C_InstanceEncounter",
     "IsEncounterInProgress",                 -- the deprecated spelling, as a fallback in Compat
     "UnitIsGroupLeader",
     "UnitIsGroupAssistant",
     "GetRaidRosterInfo",
-    "SetRaidSubgroup",
+    "SetRaidSubgroup",     -- a raid member into a group (Compat only, issue #400)
+    "SwapRaidSubgroup",    -- two raid members trade groups (Compat only, issue #400)
+    "InitiateRolePoll",    -- Raid Tools' role check (Compat only, #449)
+    "SetRaidTarget",       -- Raid Tools' marks (Compat only, #449)
     "CombatLogGetCurrentEventInfo",
 
     -- WoW API: Loot
@@ -282,6 +335,7 @@ read_globals = {
     "GetNumLootItems",
     "GetLootSlotInfo",
     "GetLootSlotLink",
+    "GetLootSourceInfo",    -- a loot slot's source GUID (Compat only, the boss's drops)
     "GiveMasterLoot",
     "GetMasterLootCandidate",
     "GetLootRollItemLink",  -- native group loot roll API
@@ -312,6 +366,12 @@ read_globals = {
     -- WoW API: trading a personal item (retail loot council, issue #185; Core/Compat.lua only)
     "C_TooltipInfo",
     "GetTradePlayerItemLink",
+    -- Craft orders (issue #389; Core/Compat.lua only, but the Anniversary scan reads the reagents)
+    "GetTradeTargetItemLink", "ClickTradeButton", "SetTradeMoney", "NUM_TOTAL_EQUIPPED_BAG_SLOTS",
+    "NUM_BAG_SLOTS", "PickupContainerItem", "SplitContainerItem", "ATTACHMENTS_MAX_SEND", "GetSendMailItem",
+    "ClickSendMailItemButton", "SendMailFrame", "MailFrameTab_OnClick", "MailFrameTab2", "SendMailNameEditBox",
+    "SendMailSubjectEditBox", "SendMailRadioButton_OnClick", "SendMail", "GetInboxHeaderInfo", "TakeInboxItem", "AutoLootMailItem", "GetTradeSkillNumMade", "SendMailMoney", "MoneyInputFrame_SetCopper", "MailFrame",
+    "TradeFrame", "InitiateTrade", "LootFrame", "IsControlKeyDown", "GetTradeSkillNumReagents", "GetTradeSkillReagentInfo", "GetTradeSkillReagentItemLink",
     "LE_GAME_ERR_TRADE_COMPLETE",
     "ERR_TRADE_COMPLETE",
 
@@ -340,10 +400,14 @@ read_globals = {
     "GuildFrame",
     "CommunitiesFrame",   -- modern (LoD) guild/communities UI; we attach a "Guild OS" button
     "FriendsFrame",
-    "WorldMapFrame",      -- live guild map: we parent our own pins to its canvas
+    "WorldMapFrame",      -- the live guild map (#449): our own pins on its canvas, through Compat
+    "CreateVector2D",     -- C_Map's world conversions take a vector (Compat.MapToWorld)
+    "GetPlayerFacing",    -- a rotating minimap's dots (Compat.PlayerFacing)
+    "IsIndoors",          -- the minimap's indoor scale (Compat.MinimapView)
     "ToggleWorldMap",     -- open the world map (loads Blizzard_WorldMap on demand)
     "ShowUIPanel",
     "HideUIPanel",
+    "ToggleGuildFrame",   -- hooked with hooksecurefunc and called; never written (#538)
     "InterfaceOptionsFrame_OpenToCategory",
     "ChatFrame_OpenChat",
 
@@ -360,6 +424,8 @@ read_globals = {
     "GuildRosterSetPublicNote",
     "CanEditPublicNote",
     "CanViewOfficerNote",
+    "GuildRosterSetOfficerNote",   -- issue #429
+    "CanEditOfficerNote",
 
     -- The chat frame's raid-icon words ({skull}, {star}…, localized), issue #64
     "ICON_TAG_LIST",
@@ -394,12 +460,16 @@ read_globals = {
     -- WoW API: Key modifiers
     "IsAltKeyDown",
     "IsShiftKeyDown",
+    "GameTooltip_ShowCompareItem",   -- shift-hover compares an item (#543)
     "HandleModifiedItemClick",
     "SetItemRef",
 
     -- Tooltip frames
     "GameTooltipTemplate",
     "ItemRefTooltip",
+    -- The game's link handlers: Guild OS's own chat links (Compat.AddonLinks)
+    "LinkUtil",
+    "LinkTypes",
     "ShoppingTooltip1",
     "ShoppingTooltip2",
 
@@ -417,6 +487,7 @@ read_globals = {
 -- Third-party libraries — skip
 exclude_files = {
     "Libs/**",
+    ".claude/**",   -- agent worktrees, local only
     "Data/ProfCatalogForever.lua",  -- generated data (tools/prof_catalog.py)
     -- Host-side harnesses. They run under lua5.1 outside the game and their whole
     -- job is to define the WoW API themselves, so every stub reads to luacheck as
