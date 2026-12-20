@@ -231,6 +231,7 @@ function Form:Section(title, shown, opts)
 end
 
 -- A paragraph in Sans 11, textSoft, wrapped to the page.
+-- opts.ink: another colour (C.danger for a refusal said in words).
 function Form:Note(text, opts)
     opts = opts or {}
     -- Before the page's first card it is on the wood: the wood's soft ink there.
@@ -241,7 +242,6 @@ function Form:Note(text, opts)
     return self:Row(fs, { gap = opts.gap or 2, indent = opts.indent, wide = true, shown = opts.shown })
 end
 
--- opts.ink: another colour (C.danger for a refusal said in words).
 -- A checkbox, its explanation under the label. `set` gets true or false; the page re-syncs after it,
 -- so a sub-option greys out with its parent. opts: indent, enabled (a function), shown, disabledReason (a string,
 -- shown in a tooltip while the box is greyed out).
