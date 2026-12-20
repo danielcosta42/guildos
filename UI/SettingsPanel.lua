@@ -234,13 +234,14 @@ end
 function Form:Note(text, opts)
     opts = opts or {}
     -- Before the page's first card it is on the wood: the wood's soft ink there.
-    local ink = self.hasCard and C.textSoft or WOOD.textSoft
+    local ink = opts.ink or (self.hasCard and C.textSoft or WOOD.textSoft)
     local fs = UI:CreateText(self.content, text, 11, ink.r, ink.g, ink.b)
     fs:SetJustifyH("LEFT")
     fs:SetWordWrap(true)
     return self:Row(fs, { gap = opts.gap or 2, indent = opts.indent, wide = true, shown = opts.shown })
 end
 
+-- opts.ink: another colour (C.danger for a refusal said in words).
 -- A checkbox, its explanation under the label. `set` gets true or false; the page re-syncs after it,
 -- so a sub-option greys out with its parent. opts: indent, enabled (a function), shown, disabledReason (a string,
 -- shown in a tooltip while the box is greyed out).
@@ -625,7 +626,7 @@ PAGES.profile = function(F)
     if TK then
         F:Section(L["Ask the officers"])
         F:Note(L["A question, a concern or an idea for your guild's officers only. It goes with the companion's next upload to guildos.me and the officers get it on Discord. Their answer comes to you as a Discord DM from the GuildOS bot, so link this character to your Discord on guildos.me first."], { gap = 4 })
-        local kind = "question"
+        local kind, errText = "question", ""
         local KIND_TEXT = { question = L["Question"], concern = L["Concern"], idea = L["Idea"] }
         local kindRow = CreateFrame("Frame", nil, F.content)
         kindRow:SetSize(1, 26)
@@ -634,7 +635,7 @@ PAGES.profile = function(F)
         local kindPills = {}
         for _, id in ipairs(TK.KINDS) do
             local pill = UI:CreateButton(kindRow, KIND_TEXT[id], 40, UI.SP.HIT)
-            pill:SetScript("OnClick", function() kind = id; F:Refresh() end)
+            pill:SetScript("OnClick", function() kind = id; errText = ""; F:Refresh() end)
             UI:SetButtonVariant(pill, "chip")
             pill:SetWidth(math.ceil(tonumber(pill.label:GetStringWidth()) or 30) + 22)
             pill.kind = id
@@ -651,7 +652,6 @@ PAGES.profile = function(F)
             return 26
         end })
 
-        local errText = ""
         local WHY = {
             guild = L["You are not in a guild."], kind = L["Pick a kind."], subject = L["Write a subject."],
             body = L["Write your message."],
@@ -670,8 +670,10 @@ PAGES.profile = function(F)
             end
             F:Refresh()
         end
-        subjectBox = F:Field(L["Subject"], { w = 260, max = TK.SUBJECT_MAX, save = send })
+        -- Enter in the subject goes on to the message; only the button sends (a half-written ticket never leaves).
+        subjectBox = F:Field(L["Subject"], { w = 260, max = TK.SUBJECT_MAX, save = function() end })
         if subjectBox.saveButton then subjectBox.saveButton:Hide() end
+        subjectBox:SetScript("OnEnterPressed", function() bodyArea.edit:SetFocus() end)
 
         local bodyRow = CreateFrame("Frame", nil, F.content)
         bodyRow:SetSize(1, 96)
@@ -679,6 +681,12 @@ PAGES.profile = function(F)
         bodyLabel:SetPoint("TOPLEFT", 0, -4)
         bodyLabel:SetJustifyH("LEFT")
         bodyArea = UI:CreateTextArea(bodyRow, 260, 96, { max = TK.BODY_MAX })
+        -- Typing again clears the last refusal.
+        local function typed(_, user)
+            if user and errText ~= "" then errText = ""; F:Refresh() end
+        end
+        subjectBox:HookScript("OnTextChanged", typed)
+        bodyArea.edit:HookScript("OnTextChanged", typed)
         F:Row(bodyRow, { wide = true, place = function(_, w)
             local lw = labelColumn(w)
             bodyLabel:SetWidth(lw)
@@ -688,7 +696,7 @@ PAGES.profile = function(F)
             return 96
         end })
 
-        local err = F:Note("", { gap = 2, shown = function() return errText ~= "" end })
+        local err = F:Note("", { gap = 2, ink = C.danger, shown = function() return errText ~= "" end })
         F:Sync(function() err:SetText(errText) end)
         F:Buttons({ { L["Send to the officers"], send, w = 170 } }, { gap = 4 })
 
