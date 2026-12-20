@@ -52,7 +52,9 @@ nossa (sem rebase), com o autor preservado.
 - `Confirmation Dialogs`: o botão diz o verbo ("Promote", não "OK"); remover segue com confirmação de perigo.
 - `Confirmation Messages` / feedback: "sent" e depois "Promoted to X" no cartão, com ícone (nunca só cor).
 - Alvo de clique: botões de 24 px de altura (piso do addon), 8 px entre ação e Cancel.
-- O cartão abre um pouco acima e à esquerda do cursor, para o clique do menu não cair no botão.
+- O botão do cartão nunca abre sob o cursor (um duplo clique no menu não pode promover): o cartão pende de 20 px acima
+  do cursor; perto da borda de baixo (menos que a altura do cartão + 20 px), fica inteiro 20 px acima dele
+  (`RankCard.Anchor`, pedido da revisão de layout). Com o resultado, Cancel vira Close.
 - Sem dado novo para o site nem para outros clientes.
 
 ## Textos novos (10 idiomas)

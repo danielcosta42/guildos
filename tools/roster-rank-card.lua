@@ -244,9 +244,22 @@ check(card.status.kind == "ok" and card.status.text == "Promoted to Veteran", "t
 runTimers()
 check(not card.shown and RC:Step() == nil and BN.Borrowed() == nil, "a moment later the card closes, the button given back")
 
+check(card.cancel.label.text == "Close", "with the result in, Cancel reads Close")
+
+-- Where the card opens: never with its button under the cursor (a double click on the menu line must not promote).
+local pt = { RC.Anchor(140) }
+check(pt[1] == "TOPLEFT" and pt[5] == 420, "mid-screen: hanging from just above the cursor")
+function GetCursorPosition() return 500, 100 end
+pt = { RC.Anchor(140) }
+check(pt[1] == "BOTTOMLEFT" and pt[5] == 120, "near the bottom edge: standing 20 px above the cursor, all of it")
+function GetCursorPosition() return 500, 159 end
+check(RC.Anchor(140) == "BOTTOMLEFT", "still within a card's height and 20 px of the edge")
+function GetCursorPosition() return 500, 400 end
+
 -- Demote on the same card: its own button at the same place, the other one hidden.
 roster = { { "Tester", 1 }, { "Low", 3 } }
 check(RC:Show(GM:MenuRankStep("demote", "Low")) and card.title == "Demote Low?", "Demote opens the same card")
+check(card.cancel.label.text ~= "Close", "a new card: Cancel again")
 local dface = card.faces.demote
 check(dface and dface ~= face and dface.shown and not face.shown and dface.label.text == "Demote", "with its own Demote button")
 dface.hooks.OnEnter(dface)

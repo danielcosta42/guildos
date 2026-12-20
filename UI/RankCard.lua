@@ -118,16 +118,29 @@ function RankCard:Show(s)
     local face = faceFor(f, s.action)
     face:Show()
     face.label:SetText(promote and L["Promote"] or L["Demote"])
-    -- At the cursor, a little up and left, so the button is not under it at once (no slip into a click).
+    -- At the cursor, never with its button under it (a double click on the menu line must not promote):
+    -- hanging from just above the cursor, or, too near the bottom of the screen for that (the clamp would push the
+    -- card up over the cursor), standing 20 px above it.
+    f.cancel.label:SetText(CANCEL or L["Cancel"])
     f:ClearAllPoints()
-    local cx, cy = 0, 0
-    if GetCursorPosition then cx, cy = GetCursorPosition() end
-    local scale = (UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
-    f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", cx / scale - 20, cy / scale + 20)
+    f:SetPoint(RankCard.Anchor(f:GetHeight() or 0))
+
     f:Show()
     GuildOS.RankButtons:Set(face, { fullName = s.fullName, key = s.key, rankIndex = s.from, name = s.name })
     self:Refresh()
     return true
+end
+
+--- Where the card goes for the cursor now: SetPoint's arguments. Pure but for the cursor and the scale.
+function RankCard.Anchor(height)
+    local cx, cy = 0, 0
+    if GetCursorPosition then cx, cy = GetCursorPosition() end
+    local scale = (UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
+    local x, y = cx / scale - 20, cy / scale
+    if y < (tonumber(height) or 0) + 20 then
+        return "BOTTOMLEFT", UIParent, "BOTTOMLEFT", x, y + 20
+    end
+    return "TOPLEFT", UIParent, "BOTTOMLEFT", x, y + 20
 end
 
 --- Read the row's state again (sent, done, not confirmed) and say it; done, the card closes a moment later.
@@ -152,6 +165,8 @@ function RankCard:Refresh()
         face:Disable()
         UI:SetDisabledReason(face, text)
     end
+    -- With the result in, nothing is left to cancel: the second button only closes the card.
+    f.cancel.label:SetText(L["Close"])
     if kind == "green" and not closing then
         closing = step
         GuildOS.Compat.After(GM().ROW_DONE_SHOWN, function()
