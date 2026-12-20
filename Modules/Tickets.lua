@@ -57,8 +57,10 @@ end
 function Tickets.Tidy(text, max, oneLine)
     if type(text) ~= "string" then return "" end
     local s = text:gsub("\r\n?", "\n")
+    -- A typed bar comes as "||": kept aside first, so no escape pattern starts on its second half.
+    s = s:gsub("||", "\1")
     s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h(.-)|h", "%1"):gsub("|T.-|t", ""):gsub("|A.-|a", "")
-    s = s:gsub("||", "\1"):gsub("|", ""):gsub("\1", "|")
+    s = s:gsub("|", ""):gsub("\1", "|")
     s = s:gsub("[%z\2-\9\11-\31\127]", "")
     local lines = {}
     for line in (s .. "\n"):gmatch("(.-)\n") do
@@ -122,6 +124,8 @@ function Tickets:Send(kind, subject, body)
     local item = { id = Tickets.NewId(t), key = myKey(), kind = kind, subject = subject, body = body, at = t,
                    locale = Tickets.LocaleTag(GetLocale and GetLocale() or nil) }
     store()[item.id] = item
+    -- The export warmed up earlier this session is built again, or the ticket waits for another session's.
+    if GuildOS.Companion and GuildOS.Companion.MarkChanged then GuildOS.Companion:MarkChanged() end
     return item
 end
 
@@ -143,6 +147,7 @@ end
 --- The tickets written on this client, the oldest first. The site takes each id once, and only for characters
 --- of the Discord person who uploads, so the officer export and the member's own pack carry the same list.
 function Tickets:ForExport()
+    self:Prune()
     local out = {}
     for _, item in ipairs(self:Waiting()) do
         out[#out + 1] = { id = item.id, key = item.key, kind = item.kind, subject = item.subject, body = item.body,

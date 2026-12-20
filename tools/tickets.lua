@@ -29,6 +29,8 @@ function GetLocale() return gameLocale end
 local inGuild = true
 GuildOS = { L = setmetatable({}, { __index = function(_, k) return k end }), db = {} }
 GuildOS.Compat = { PlayerName = function() return "Mira" end }
+local marked = 0
+GuildOS.Companion = { MarkChanged = function() marked = marked + 1 end }
 function GuildOS:GetPlayerKey(n) return n .. "-Forever" end
 function GuildOS:IsOnGuildDB() return inGuild end
 
@@ -48,6 +50,7 @@ check(T.Refusal("idea", "a", "b", T.WAIT_MAX - 1) == nil, "one under the limit p
 -- Tidy: escapes, bars, control characters, lines, the cut.
 check(T.Tidy("|cffff0000Red|r text", 100, true) == "Red text", "colours dropped")
 check(T.Tidy("a || b", 100, true) == "a | b", "a typed bar kept as one")
+check(T.Tidy("a||really ||cffffffff", 100, true) == "a|really |cffffffff", "a typed bar never starts an escape")
 check(T.Tidy("|Hitem:19019|h[Thunderfury]|h here", 100, true) == "[Thunderfury] here", "a link keeps its text")
 check(T.Tidy("a\tb\0c", 100, true) == "abc", "control characters gone")
 check(T.Tidy("  \n\nline one\r\nline two  \n\n", 100, false) == "line one\nline two", "blank ends gone, lines kept")
@@ -77,6 +80,7 @@ check(item and not why, "a ticket is written")
 check(item.key == "Mira-Forever" and item.kind == "concern" and item.subject == "Loot rules", "key, kind, subject")
 check(item.body == "Why was\n\nthe sword given away?" and item.locale == "pt-BR" and item.at == NOW, "body, language, time")
 check(GuildOS.db.tickets[item.id] == item, "kept in this guild's data")
+check(marked == 1, "the warmed-up export is built again")
 local _, w2 = T:Send("idea", "", "x")
 check(w2 == "subject", "an empty subject is refused on send")
 local _, w3 = T:Send("nope", "a", "b")
