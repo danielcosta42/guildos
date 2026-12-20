@@ -135,6 +135,9 @@ local IN_UI = {
   whatsnew    = { { "UI/HelpPanel.lua", "GuildOS:ShowWhatsNew(true)" } },
   -- The join, leave and alt popups' switches (#539): Settings › Profile › Popups.
   popups      = { { "UI/SettingsPanel.lua", "GuildOS:SetPopupOn(kind, checked)" } },
+  -- In-game soft reserves (#544): Loot › Lists › Soft Reserves' Open, Close, Pick and Post buttons.
+  sr          = { { "UI/LootWindow.lua", "GuildOS:ShowSoftResHost()" }, { "UI/LootWindow.lua", "GuildOS.SoftResGame:Close()" },
+                  { "UI/LootWindow.lua", "GuildOS:ShowSoftResPicker()" }, { "UI/LootWindow.lua", "GuildOS.SoftResGame:PostToRaid()" } },
 }
 local ALIAS = {
   points = { "dkp" }, equity = { "lootequity" }, bulletin = { "board" }, polls = { "poll" },

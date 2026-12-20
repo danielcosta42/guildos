@@ -1175,10 +1175,30 @@ local function buildLists(panel)
     srView:SetPoint("TOPLEFT", PAD, -viewTop)
     srView:SetPoint("BOTTOMRIGHT", -PAD + GAP, 10)
     srView:Hide()
-    local srImportBtn = UI:CreateButton(srView, L["Import from softres.it"], 160, 22)
-    srImportBtn:SetPoint("TOPLEFT", 0, 0)
-    local srClearBtn = UI:CreateButton(srView, L["Clear"], 70, 22)
-    srClearBtn:SetPoint("LEFT", srImportBtn, "RIGHT", 6, 0)
+    -- The in-game window (#544): the host opens, closes and posts it; every raider picks while it is open.
+    local function fitBtn(text)
+        local b = UI:CreateButton(srView, text, 60, 22)
+        b:SetWidth(math.ceil(b.label and b.label:GetStringWidth() or 60) + 24)
+        return b
+    end
+    local srOpenBtn = fitBtn(L["Open reserves"])
+    UI:SetButtonVariant(srOpenBtn, "primary")
+    local srCloseBtn = fitBtn(L["Close reserves"])
+    local srPickBtn = fitBtn(L["Pick my reserves"])
+    local srPostBtn = fitBtn(L["Post to raid"])
+    local srImportBtn = fitBtn(L["Import (Gargul / CSV)"])
+    local srClearBtn = fitBtn(L["Clear"])
+    local srBar = { srOpenBtn, srCloseBtn, srPickBtn, srPostBtn, srImportBtn, srClearBtn }
+    local function layoutBar()
+        local prev
+        for _, b in ipairs(srBar) do
+            b:ClearAllPoints()
+            if b:IsShown() then
+                if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("TOPLEFT", 0, 0) end
+                prev = b
+            end
+        end
+    end
     local srFromSite = UI:CreateText(srView, L["Tonight the reserves come from the site."], 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
     srFromSite:Hide()
     local srCount = UI:CreateText(srView, "", 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
@@ -1210,6 +1230,14 @@ local function buildLists(panel)
         local officer = GuildOS:IsOfficer()
         srImportBtn:SetShown(officer)
         srClearBtn:SetShown(officer)
+        local G = GuildOS.SoftResGame
+        local canHost = G and G:CanHost() or false
+        local isOpen = G and G:IsOpen() or false
+        srOpenBtn:SetShown(canHost and not (isOpen and G:AmHost()))
+        srCloseBtn:SetShown(isOpen and G:AmHost() or false)
+        srPickBtn:SetShown(G and G:InForce() or false)
+        srPostBtn:SetShown(canHost)
+        layoutBar()
         local items = GuildOS.SoftRes:GetAllItems()
         -- A sheet the site hides from the raiders: everyone but the loot master reads only their own.
         local ownOnly = not GuildOS.SoftRes:OthersVisible()
@@ -1287,6 +1315,13 @@ local function buildLists(panel)
     end
     GuildOS.softResRefresh = refreshSR
     srImportBtn:SetScript("OnClick", function() GuildOS:ShowSoftResImportPopup() end)
+    srOpenBtn:SetScript("OnClick", function() GuildOS:ShowSoftResHost() end)
+    srCloseBtn:SetScript("OnClick", function() GuildOS.SoftResGame:Close() end)
+    srPickBtn:SetScript("OnClick", function() GuildOS:ShowSoftResPicker() end)
+    srPostBtn:SetScript("OnClick", function()
+        local ok, why = GuildOS.SoftResGame:PostToRaid()
+        if not ok then GuildOS:Print(why) end
+    end)
     srClearBtn:SetScript("OnClick", function()
         if GuildOS.SoftRes then GuildOS.SoftRes:Clear() end
         refreshSR()
