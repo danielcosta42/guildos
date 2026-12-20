@@ -902,7 +902,7 @@ do
   end
   local payload = GuildOS.Companion:BuildPayload()
   local why = payload.loot[1].why
-  assert(payload.v == 17, "additive: the payload's version does not move")
+  assert(payload.v == 18, "additive: the payload's version does not move")
   assert(GuildOS.Companion.EncodeJson(why) == '{"candidates":[{"answer":"MS","bid":0,"name":"Chehul","roll":41,'
     .. '"values":{"account:plus1":0,"attendance":96,"softres":1}},{"answer":"MS","bid":0,"name":"Rias","roll":12},'
     .. '{"answer":"OS","asked":"MS","bid":0,"name":"Kawa","roll":7}],'
@@ -958,7 +958,7 @@ do
     .. '"stay":false},{"at":0,"class":"WARRIOR","name":"Yan","role":"rdps","stay":true}],"guests":["Pugzão","Yan"],"importedAt":1754390000,"members":3,'
     .. '"name":"Núcleo Alfa","size":20,"tag":"nucleo-alfa"},{"fromDiscord":0,"guests":[],"importedAt":0,"members":1,'
     .. '"name":"So no jogo","size":10,"tag":""}],"linkedAt":1754390000}', "the receipt's documented shape: " .. json)
-  assert(payload.v == 17, "additive: the payload's version does not move")
+  assert(payload.v == 18, "additive: the payload's version does not move")
   -- A reader from before never looks at it: without it the payload is the one it always got.
   local withJson = GuildOS.Companion.EncodeJson(payload)
   payload.coreReceipt = nil
