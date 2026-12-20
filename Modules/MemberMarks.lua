@@ -370,6 +370,30 @@ local function untilWord(word, now)
     return (MemberMarks.UntilOf("date", word, now))
 end
 
+--- The Inactivity list's "Keep" menu for a member (#682): the safe list's durations and for good, and taking a hand
+--- mark off. `add` takes Compat.ShowMenu's entries; `after` runs once a choice changed the mark. A member safe only by
+--- the tag in a note has nothing to take off here: the note is the officers' to edit. Officers only.
+function MemberMarks:KeepMenu(add, key, name, after)
+    if type(add) ~= "function" or type(key) ~= "string" or not GuildOS:IsOfficer() then return end
+    local function pick(on, untilT)
+        if self:SetSafe(key, on, untilT) and after then after() end
+    end
+    add({ text = name or short(key), title = true })
+    for _, d in ipairs(self.DURATIONS) do
+        add({ text = string.format(L["Safe for %d days"], d), func = function() pick(true, (self.UntilOf(tostring(d)))) end })
+    end
+    add({ text = L["Safe for good"], func = function() pick(true, nil) end })
+    if self:IsMarkedSafe(key) then add({ text = L["Off the safe list"], func = function() pick(false) end }) end
+end
+
+--- How the Inactivity list says a member is safe (#682), in words beside the colour: "Safe until 15/01", "Safe", or
+--- "Safe (tag in the note)"; "" when not.
+function MemberMarks:SafeLabel(m)
+    if type(m) ~= "table" or not m.safe then return "" end
+    if m.marked then return m.safeUntil and string.format(L["Safe until %s"], self:UntilDate(m.safeUntil)) or L["Safe"] end
+    return L["Safe (tag in the note)"]
+end
+
 --- `/gos safe [<name> [7d|14d|30d|<date>]]`: no name lists the safe list; a name marks or unmarks them (`untilT`, or
 --- the word after the name, the end of a new mark). A name with an end always marks (a new end on a marked member).
 function MemberMarks:CommandSafe(rest, untilT)
