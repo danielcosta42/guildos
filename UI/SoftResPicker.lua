@@ -162,6 +162,9 @@ local function refreshPicker()
         f.hint:SetText(string.format(L["Pick up to %d items. The loot master closes the window."], room))
     end
     f.status:SetText(string.format(L["Your reserves: %d/%d"], #picks, room))
+    -- At the limit the count reads in gold, with the words that say so beside the disabled buttons' reason.
+    local ink = #picks >= room and room > 0 and C.gold or C.textSoft
+    f.status:SetTextColor(ink.r, ink.g, ink.b)
 
     local want = strlower(f.search:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", "")
     local SR = GuildOS.SoftRes
@@ -247,7 +250,6 @@ local function buildHost()
     end
     local raidLabel = label(L["Raid"], f.hint, -14)
     local raidDD = UI:CreateDropdown(f, 230, UI.SP.FIELD)
-    raidDD:SetPoint("LEFT", raidLabel, "LEFT", 140, 0)
     local opts = {}
     for _, r in ipairs(G:Raids()) do opts[#opts + 1] = { value = r.key, text = r.name } end
     raidDD:SetOptions(opts)
@@ -255,7 +257,6 @@ local function buildHost()
 
     local maxLabel = label(L["Reserves a player"], raidLabel, -20)
     local maxDD = UI:CreateDropdown(f, 80, UI.SP.FIELD)
-    maxDD:SetPoint("LEFT", maxLabel, "LEFT", 140, 0)
     local mopts = {}
     for i = 1, G.MAX_PICKS do mopts[i] = { value = i, text = tostring(i) } end
     maxDD:SetOptions(mopts)
@@ -264,7 +265,17 @@ local function buildHost()
 
     local timeLabel = label(L["Open for"], maxLabel, -20)
     local timeDD = UI:CreateDropdown(f, 160, UI.SP.FIELD)
-    timeDD:SetPoint("LEFT", timeLabel, "LEFT", 140, 0)
+    -- The fields start past the widest label (de "Reservierungen pro Spieler"), and the popup grows to hold them.
+    local labelW = 0
+    for _, fs in ipairs({ raidLabel, maxLabel, timeLabel }) do labelW = math.max(labelW, math.ceil(fs:GetStringWidth() or 0)) end
+    local x = math.max(100, labelW + 12)
+    raidDD:SetPoint("LEFT", raidLabel, "LEFT", x, 0)
+    maxDD:SetPoint("LEFT", maxLabel, "LEFT", x, 0)
+    timeDD:SetPoint("LEFT", timeLabel, "LEFT", x, 0)
+    local width = math.max(400, 12 + x + 230 + 24)
+    f:SetWidth(width)
+    f.title:SetWidth(width - 60)
+    f.hint:SetWidth(width - 24)
     local topts = {}
     for _, m in ipairs(G.DURATIONS) do
         topts[#topts + 1] = { value = m, text = m > 0 and string.format(L["%d min"], m) or L["Until I close it"] }
