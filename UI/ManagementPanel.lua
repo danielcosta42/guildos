@@ -362,6 +362,10 @@ local function BuildInactiveSub(panel)
     local RM = GuildOS.RosterMaint
     local altsCB = RM and card:Check(L["Count the player's alts"],
         L["A character is not inactive while its main or another alt of the same player was seen within the days."])
+    -- The safe list (#429) where the purge is done (#682): hidden by default, so the list is who may go.
+    local MM = GuildOS.MemberMarks
+    local hideCB = MM and card:Check(L["Hide the safe list"],
+        L["Members on the safe list are never removed by Bulk actions. Keep on a row adds someone to it."])
     -- How many matched: secondary text, not gold (#371).
     local summary = card:Note("")
 
@@ -373,7 +377,7 @@ local function BuildInactiveSub(panel)
     empty:SetPoint("TOPLEFT", 0, -4)
     empty:Hide()
 
-    local canKick = false
+    local canKick, canKeep = false, false
     -- Two lines: the member, and under the name which other character of the player was seen last.
     local INACTIVE_ROW_H = 36
     local function createRow(parent)
@@ -387,6 +391,17 @@ local function BuildInactiveSub(panel)
         row.kickBtn = UI:CreateButton(row, L["Remove"], 70, 20)
         row.kickBtn:SetWidth(math.ceil(row.kickBtn.label:GetStringWidth() or 40) + 16)
         row.kickBtn:SetPoint("RIGHT", -2, 0)
+        -- Keep: the safe list's durations in a menu (#682), left of Remove so the safe choice comes first.
+        row.keepBtn = UI:CreateButton(row, L["Keep"], 60, 20)
+        row.keepBtn:SetWidth(math.ceil(row.keepBtn.label:GetStringWidth() or 30) + 16)
+        row.keepBtn:SetPoint("RIGHT", row.kickBtn, "LEFT", -6, 0)
+        row.keepBtn:SetScript("OnClick", function(self)
+            local m = row.member
+            if not (m and MM) then return end
+            GuildOS.Compat.ShowMenu("GuildOSKeepMenu", self, function(add)
+                MM:KeepMenu(add, m.key, m.name, function() if panel.refreshInactive then panel.refreshInactive() end end)
+            end)
+        end)
         -- Which other character of the player was seen last ("main Xyz seen 2d ago").
         row.seenFS = UI:CreateText(row, "", UI.SP.META, C.textSoft.r, C.textSoft.g, C.textSoft.b)
         row.seenFS:SetPoint("LEFT", COL_NAME, -8)
@@ -395,7 +410,7 @@ local function BuildInactiveSub(panel)
         row.seenFS:SetWordWrap(false)
         -- One click and its confirmation (ADR-0068): the first click asks, the secure Confirm then removes.
         row.statusFS = UI:CreateText(row, "", UI.SP.META)
-        row.statusFS:SetPoint("RIGHT", row.kickBtn, "LEFT", -8, 0)
+        row.statusFS:SetPoint("RIGHT", row.keepBtn, "LEFT", -8, 0)
         row.statusFS:SetJustifyH("RIGHT")
         GuildOS.RankButtons:Attach(row.kickBtn, "remove", function(asking)
             if row.member then
@@ -415,10 +430,25 @@ local function BuildInactiveSub(panel)
         row.daysFS:SetText(m.daysOffline .. L["d offline"])
         row.daysFS:SetTextColor(daysColor.r, daysColor.g, daysColor.b)
         local GM = GuildOS.GuildManager
-        row.kickBtn:SetShown(canKick and not (GM.RowBusy and GM:RowBusy(m.fullName)))
+        -- On the safe list: said in words (not only green), and no Remove: Bulk actions would skip them anyway.
+        local safeText = MM and MM:SafeLabel(m) or ""
+        row.kickBtn:SetShown(canKick and safeText == "" and not (GM.RowBusy and GM:RowBusy(m.fullName)))
+        row.keepBtn:SetShown(canKeep)
         GuildOS.RankButtons:Set(row.kickBtn, m)
-        row.statusFS:SetText(GuildOS.RankButtons:Confirming(row.kickBtn) and L["Remove from guild"] or RowStatus(m.fullName))
-        local seen = RM and m.seen and RM.SeenText(m.seen) or ""
+        if safeText ~= "" then
+            row.statusFS:SetText(safeText)
+            row.statusFS:SetTextColor(C.green.r, C.green.g, C.green.b)
+        else
+            row.statusFS:SetText(GuildOS.RankButtons:Confirming(row.kickBtn) and L["Remove from guild"] or RowStatus(m.fullName))
+            row.statusFS:SetTextColor(C.text.r, C.text.g, C.text.b)
+        end
+        -- The second line: the alt seen last, then the notes (#682), cut to the row by the game's own ellipsis.
+        local parts = {}
+        local seenText = RM and m.seen and RM.SeenText(m.seen)
+        if seenText and seenText ~= "" then parts[#parts + 1] = seenText end
+        if m.note and m.note ~= "" then parts[#parts + 1] = format(L["Note: %s"], m.note) end
+        if m.onote and m.onote ~= "" then parts[#parts + 1] = format(L["Officer note: %s"], m.onote) end
+        local seen = table.concat(parts, "  ·  ")
         row.seenFS:SetText(seen)
         row.nameFS:ClearAllPoints()
         row.nameFS:SetPoint("LEFT", COL_NAME, seen ~= "" and 7 or 0)
@@ -429,11 +459,22 @@ local function BuildInactiveSub(panel)
     refresh = function()
         local GM = GuildOS.GuildManager
         canKick = GM:CanKick() and true or false
+        canKeep = MM ~= nil and GuildOS:IsOfficer() and true or false
         if altsCB then altsCB.checkbox:SetChecked(RM:CountAlts()) end
+        local hide = MM ~= nil and GM:InactiveHideSafe()
+        if hideCB then hideCB.checkbox:SetChecked(hide) end
         panel.threshold = GM:InactiveDays()
         if not daysBox:HasFocus() then daysBox:SetText(tostring(panel.threshold)) end
-        local list = GM:GetInactiveMembers(panel.threshold)
-        summary:SetText(format(L["%d member(s)"], #list))
+        local all = GM:GetInactiveMembers(panel.threshold)
+        local list, hidden = all, 0
+        if hide then
+            list = {}
+            for _, m in ipairs(all) do
+                if m.safe then hidden = hidden + 1 else list[#list + 1] = m end
+            end
+        end
+        summary:SetText(format(L["%d member(s)"], #list)
+            .. (hidden > 0 and ("  ·  " .. format(L["%d on the safe list, hidden"], hidden)) or ""))
         empty:SetShown(#list == 0)
         rows:SetData(list)
     end
@@ -451,6 +492,8 @@ local function BuildInactiveSub(panel)
     daysBox:SetScript("OnEnterPressed", apply)   -- Escape is the field's own (UI:CreateInput)
     applyBtn:SetScript("OnClick", apply)
     if altsCB then altsCB.checkbox.onChanged = function(_, on) RM:SetCountAlts(on); refresh() end end
+    if hideCB then hideCB.checkbox.onChanged = function(_, on) GuildOS.GuildManager:SetInactiveHideSafe(on); refresh() end end
+    panel.refreshInactive = function() refresh() end
 
     return refresh
 end

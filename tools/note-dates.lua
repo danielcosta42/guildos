@@ -742,4 +742,55 @@ printed = {}
 MM:CommandSafe("")
 check(said("Ana (until 30/11)"), "the list says until when")
 
+-- ── 11. The Inactivity list's notes and Keep (#682) ─────────────────────
+GuildOS.db.memberMarks = nil
+roster = {
+  { "Arthas", 1, 70, true, 0, "", "" },
+  { "Ana", 3, 70, false, 60, "healer alt", "trial, ask Bob" },
+  { "Bob", 3, 70, false, 60, "[safe] tank", "" },
+  { "Cid", 3, 70, false, 60, "", "" },
+}
+local function inactiveBy()
+  local o = {}
+  for _, m in ipairs(GuildOS.GuildManager:GetInactiveMembers(30, false)) do o[m.name] = m end
+  return o
+end
+local im = inactiveBy()
+check(im.Ana.note == "healer alt" and im.Ana.onote == "trial, ask Bob", "the list carries both notes")
+viewOfficer = false
+check(inactiveBy().Ana.onote == "" and inactiveBy().Ana.note == "healer alt", "no officer note without the right to see it")
+viewOfficer = true
+check(im.Bob.safe and not im.Bob.marked and MM:SafeLabel(im.Bob) == "Safe (tag in the note)", "safe by the tag, said in words")
+check(MM:SafeLabel(im.Cid) == "", "not safe: no label")
+local entries = {}
+MM:KeepMenu(function(e) entries[#entries + 1] = e end, K("Cid"), "Cid", function() entries.after = true end)
+check(entries[1].title and entries[1].text == "Cid" and #entries == 1 + #MM.DURATIONS + 1, "Keep: the name, 7/14/30 days, for good")
+entries[2].func()
+im = inactiveBy()
+check(entries.after and im.Cid.safe and im.Cid.marked and im.Cid.safeUntil == MM.UntilOf("7", nil, NOW)
+  and MM:SafeLabel(im.Cid) == "Safe until 30/11", "Keep > 7 days: safe until the end of the 7th day")
+local again = {}
+MM:KeepMenu(function(e) again[#again + 1] = e end, K("Cid"), "Cid")
+check(again[#again].text == "Off the safe list", "a marked member can be taken off")
+again[#again - 1].func()
+check(MM:IsMarkedSafe(K("Cid")) and MM:SafeUntil(K("Cid")) == nil and MM:SafeLabel(inactiveBy().Cid) == "Safe", "for good: no end")
+again[#again].func()
+check(not MM:IsMarkedSafe(K("Cid")), "off the safe list")
+local bobMenu = {}
+MM:KeepMenu(function(e) bobMenu[#bobMenu + 1] = e end, K("Bob"), "Bob")
+check(bobMenu[#bobMenu].text == "Safe for good", "safe by the tag only: nothing to take off here (the note is the officers')")
+myRank = 3
+local none = {}
+MM:KeepMenu(function(e) none[#none + 1] = e end, K("Cid"), "Cid")
+check(#none == 0, "not an officer: no menu")
+myRank = 1
+check(GuildOS.GuildManager:InactiveHideSafe(), "the list hides the safe list by default")
+GuildOS.GuildManager:SetInactiveHideSafe(false)
+check(not GuildOS.GuildManager:InactiveHideSafe(), "and the officer can show it")
+local panelSrc = io.open(ADDON .. "/UI/ManagementPanel.lua"):read("*a")
+local inactSrc = panelSrc:match("local function BuildInactiveSub(.-)local function BuildSuggestSub")
+check(inactSrc:find("MM:KeepMenu", 1, true) and inactSrc:find("MM:SafeLabel(m)", 1, true)
+  and inactSrc:find('safeText == ""', 1, true) and inactSrc:find("InactiveHideSafe", 1, true),
+  "the Inactivity screen draws Keep, the safe label (no Remove for them) and the filter")
+
 print(("note-dates: %d checks passed"):format(checks))
