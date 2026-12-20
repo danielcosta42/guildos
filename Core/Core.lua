@@ -1072,6 +1072,8 @@ local MODULE_START = {
     { "JoinRequests" },
     -- Leaves the channel of a /gos probe channel that a /reload cut short, a moment after login.
     { "Probe" },
+    -- Who the scanner whispered and the do-not-whisper list, shared among officers (#686).
+    { "RecruitContacts" },
     { "RecruitScanner" },
     -- Recruitment participation runs for EVERY player (the officer-only
     -- Initialize in OFFICER_START handles just the auto-post/welcome flow).
