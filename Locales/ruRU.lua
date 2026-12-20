@@ -5962,3 +5962,5 @@ L["Your nemesis: %s, who killed you %d times."] = "Ваш заклятый вр�
 L["Your place"] = "Ваше место"
 L["Your points"] = "Ваши очки"
 L["claimed by you"] = "получена вами"
+L["%d+ points"] = "%d+ очков"
+L["%s · %d to %s"] = "%s · %d до «%s»"

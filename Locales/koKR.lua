@@ -5962,3 +5962,5 @@ L["Your nemesis: %s, who killed you %d times."] = "당신의 숙적: %s, 당신�
 L["Your place"] = "내 순위"
 L["Your points"] = "내 점수"
 L["claimed by you"] = "내가 획득"
+L["%d+ points"] = "%d점 이상"
+L["%s · %d to %s"] = "%s · %d점 더 모으면 %s"

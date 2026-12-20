@@ -5962,3 +5962,5 @@ L["Your nemesis: %s, who killed you %d times."] = "你的宿敌：%s，击杀你
 L["Your place"] = "你的名次"
 L["Your points"] = "你的分数"
 L["claimed by you"] = "你已领取"
+L["%d+ points"] = "%d+ 积分"
+L["%s · %d to %s"] = "%s · 再%d分到%s"

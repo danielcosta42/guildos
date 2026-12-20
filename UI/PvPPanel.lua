@@ -8,6 +8,9 @@ local UI = GuildOS.UI
 local L  = GuildOS.L
 local SP = UI.SP
 local Forms = GuildOS.Forms
+local Compat = GuildOS.Compat
+local CONFIRM_FOR = 4   -- seconds a Cancel stays armed as Confirm
+local MONTHS = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" }
 
 local VIEWS = { { key = "board", label = "Leaderboard" }, { key = "bounties", label = "Bounties" }, { key = "nemesis", label = "Nemesis" } }
 
@@ -40,6 +43,19 @@ function GuildOS:CreatePvPPanel(container, _win)
     local killChip = UI:CreateMetricChip(top, "—", L["Kills"])
     local kdChip = UI:CreateMetricChip(top, "—", L["K/D"])
     top.chips = { ptsChip, posChip, killChip, kdChip }
+    -- The lead chip says the tier and the next step; its tooltip lists every tier's floor (#703 UX review).
+    ptsChip:EnableMouse(true)
+    ptsChip:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine(L["Tier"], 1, 1, 1)
+        for i = #P.TIERS, 1, -1 do
+            local t = P.TIERS[i]
+            GameTooltip:AddDoubleLine(L[t.key], string.format(L["%d+ points"], t.at), 0.8, 0.8, 0.8, 0.8, 0.8, 0.8)
+        end
+        GameTooltip:Show()
+    end)
+    ptsChip:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
     top.buttons = {}
     local draw
 
@@ -84,6 +100,7 @@ function GuildOS:CreatePvPPanel(container, _win)
             if not (r and GameTooltip) then return end
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:AddLine(K.shortName(P.NameOf(r.key)), 1, 1, 1)
+            GameTooltip:AddLine(L[r.tier], 1, 0.82, 0)
             GameTooltip:AddLine(string.format(L["%d kills + %d bounty points = %d points"], r.k, r.b, r.pts), 0.8, 0.8, 0.8)
             if r.lk then GameTooltip:AddLine(string.format(L["Last kill: %s, %s"], r.lk, GuildOS:TimeAgo(r.lt or 0)), 0.8, 0.8, 0.8) end
             GameTooltip:Show()
@@ -117,7 +134,7 @@ function GuildOS:CreatePvPPanel(container, _win)
     local form = K.formRow(bountyCard, { gap = SP.SECTION, shown = function() return GuildOS:IsOfficer() end })
     local target = form:Field(L["Enemy"], UI:CreateInput(form, 200, SP.FIELD, { placeholder = L["Their name, as the game shows it"], max = P.NAME_MAX }),
         { grow = 2, min = 160 })
-    local ptsBox = form:Field(L["Bonus"], UI:CreateInput(form, 60, SP.FIELD, { numeric = true, max = 2 }), { min = 60 })
+    local ptsBox = form:Field(L["Bonus"], UI:CreateInput(form, 60, SP.FIELD, { numeric = true, max = 2, placeholder = "1-20" }), { min = 60 })
     local post = Forms:Button(form, L["Post bounty"], "primary")
     form.buttons = { post }
     local function submit()
@@ -128,7 +145,7 @@ function GuildOS:CreatePvPPanel(container, _win)
     end
     post:SetScript("OnClick", submit)
     ptsBox:HookScript("OnEnterPressed", submit)
-    local probe = K.buttonFor(bountyCard, { L["Cancel"] }, nil, SP.HIT)
+    local probe = K.buttonFor(bountyCard, { L["Cancel"], L["Confirm"] }, nil, SP.HIT)
     local actW = math.ceil(probe:GetWidth())
     probe:Hide()
     local _, ncols = K.tableHead(bountyCard, {
@@ -141,8 +158,28 @@ function GuildOS:CreatePvPPanel(container, _win)
     local nby = ncols.by
     local nList = K.listBody(bountyCard, K.ROW_H, function(row)
         for _, k in ipairs({ "t", "pts", "by", "til" }) do row[k] = UI:CreateText(row, "", k == "t" and 12 or 11) end
-        row.act = K.buttonFor(row, { L["Cancel"] }, nil, SP.HIT)
-        row.act:SetScript("OnClick", function() if row.data then P:CancelBounty(row.data.id) end end)
+        row.act = K.buttonFor(row, { L["Cancel"], L["Confirm"] }, nil, SP.HIT)
+        -- Cancelling is one-way: the first click turns the button into Confirm for CONFIRM_FOR seconds (#703 UX review).
+        local function disarm()
+            row.armed = nil
+            row.act.label:SetText(L["Cancel"])
+            UI:SetButtonVariant(row.act, "secondary")
+        end
+        row.disarm = disarm
+        row.act:SetScript("OnClick", function()
+            local b = row.data
+            if not b then return end
+            if row.armed == b.id then
+                disarm()
+                P:CancelBounty(b.id)
+                return
+            end
+            row.armed = b.id
+            row.act.label:SetText(L["Confirm"])
+            UI:SetButtonVariant(row.act, "danger")
+            local id = b.id
+            Compat.After(CONFIRM_FOR, function() if row.armed == id then disarm() end end)
+        end)
     end, function(row, b)
         if row.colsV ~= ncols.v then
             row.colsV = ncols.v
@@ -153,6 +190,7 @@ function GuildOS:CreatePvPPanel(container, _win)
             row.act:ClearAllPoints()
             row.act:SetPoint("RIGHT", row, "LEFT", nby.act.x + nby.act.cw, 0)
         end
+        if row.armed and row.armed ~= b.id then row.disarm() end
         local mine = P:Mine().claimed[b.id]
         row.t:SetText(b.t .. (mine and (" · " .. L["claimed by you"]) or ""))
         row.pts:SetText("+" .. tostring(b.pts))
@@ -192,14 +230,18 @@ function GuildOS:CreatePvPPanel(container, _win)
     draw = function()
         local season = P.SeasonOf()
         local y, m = season:match("^(%d+)%-(%d+)$")
-        local monthName = string.format("%s/%s", m, y)
+        local monthName = string.format("%s %s", L[MONTHS[tonumber(m)] or "?"] or m, y)
         local days = P.DaysLeft(season)
         seasonFS:SetText(string.format(L["Season: %s. Ends in %d days."], monthName, days))
         local rows = P:Leaderboard(season)
         local me
         for _, r in ipairs(rows) do if r.me then me = r end end
         local mine = P:MyLine(season)
-        ptsChip:SetValue(tostring(mine.k + mine.b))
+        local myPts = mine.k + mine.b
+        ptsChip:SetValue(tostring(myPts))
+        local nextKey, gap = P.NextTier(myPts)
+        ptsChip.label:SetText(nextKey and string.format(L["%s · %d to %s"], L[P.TierOf(myPts)], gap, L[nextKey])
+            or L[P.TierOf(myPts)])
         posChip:SetValue(me and ("#" .. me.pos) or "—")
         killChip:SetValue(tostring(mine.k))
         kdChip:SetValue(P.CountsDeaths() and kdText(P.KD(mine.k, mine.d)) or "—")

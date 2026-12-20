@@ -3741,3 +3741,5 @@ L["Your nemesis: %s, who killed you %d times."] = "Your nemesis: %s, who killed 
 L["Your place"] = "Your place"
 L["Your points"] = "Your points"
 L["claimed by you"] = "claimed by you"
+L["%d+ points"] = "%d+ points"
+L["%s · %d to %s"] = "%s · %d to %s"

@@ -111,6 +111,12 @@ check(P.SeasonEnd("2026-12") == 1798761600, "December ends at 2027-01-01 00:00 U
 check(P.DaysLeft("2026-12", NOW) == 12, "12 days left on the 20th at noon: " .. P.DaysLeft("2026-12", NOW))
 check(P.TierOf(0) == "Bronze" and P.TierOf(24) == "Bronze" and P.TierOf(25) == "Silver" and P.TierOf(75) == "Gold"
   and P.TierOf(150) == "Champion", "the tiers by points")
+do
+  local k, gap = P.NextTier(42)
+  local k0, g0 = P.NextTier(0)
+  check(k == "Gold" and gap == 33 and k0 == "Silver" and g0 == 25 and P.NextTier(150) == nil,
+    "the next tier and the points still missing (none past Champion)")
+end
 check(P.KD(10, 0) == 10 and P.KD(9, 2) == 4.5, "K/D: kills with no death")
 check(P.VictimOf("Grimbash dies, honorable kill Rank: Scout (Estimated Honor Points: 12)") == "Grimbash", "the victim of the honor line")
 check(P.VictimOf("Zug Zug dies, honorable kill Rank: Grunt (Estimated Honor Points: 5)") == "Zug Zug", "a Forever name with a space")

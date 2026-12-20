@@ -80,6 +80,16 @@ function PvP.DaysLeft(season, t)
 end
 
 --- The tier for `points`: its key ("Bronze"...), never nil.
+--- The next tier up from `points` and the points still missing, or nil at Champion.
+function PvP.NextTier(points)
+    local nextT
+    for _, tier in ipairs(PvP.TIERS) do
+        if (points or 0) < tier.at then nextT = tier else break end
+    end
+    if not nextT then return nil end
+    return nextT.key, nextT.at - (points or 0)
+end
+
 function PvP.TierOf(points)
     for _, tier in ipairs(PvP.TIERS) do
         if (points or 0) >= tier.at then return tier.key end
