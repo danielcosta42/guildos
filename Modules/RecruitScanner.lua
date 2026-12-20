@@ -1625,7 +1625,7 @@ function RecruitScanner:BuildInto(container)
                 if not reused then zoneFS:SetJustifyH("LEFT"); zoneFS:SetWordWrap(false) end
                 zoneFS:SetText(info)
                 zoneFS:SetPoint("TOPLEFT", 410, -ty)
-                zoneFS:SetPoint("RIGHT", child, "RIGHT", -120, 0)
+                zoneFS:SetPoint("TOPRIGHT", child, "TOPRIGHT", -120, -ty)
 
                 if RC then rowAction(L["Don't whisper"], y, function() RC:SetBlocked(who, true) end) end
                 y = y + ROW_HEIGHT
