@@ -404,7 +404,8 @@ function Link.ReadSiteGuilds(v)
     for i = 1, math.min(#v, Link.MAX_GUILDS) do
         local g = v[i]
         local name = type(g) == "table" and Link.ReadGuildName(g.name) or nil
-        if name then out[#out + 1] = { name = name, self = g.self == true or nil } end
+        -- `short`: the name the guild chose for the chat (#685); one out of shape is passed over, never the guild.
+        if name then out[#out + 1] = { name = name, self = g.self == true or nil, short = GuildOS.Alliance.ReadShort(g.short) } end
     end
     return out
 end

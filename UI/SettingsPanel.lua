@@ -829,7 +829,7 @@ PAGES.chat = function(F, isOfficer)
     if CT and CT.ROLES then
         local ROLE_LABEL = { gm = L["Guild Master tag:"], officer = L["Officer tag:"], rl = L["Raid lead tag:"] }
         for _, role in ipairs(CT.ROLES) do
-            F:Field(ROLE_LABEL[role], { w = 80, max = 24, indent = 2 * SUB_INDENT,
+            F:Field(ROLE_LABEL[role], { w = 80, max = CT.ROLE_MAX, indent = 2 * SUB_INDENT,
                 get = function() return CT.RoleText(role, ct()) end,
                 save = function(box) CT:SetRoleText(role, box:GetText()) end,
                 shown = function() return annotating() and ct().roleTag ~= false end })

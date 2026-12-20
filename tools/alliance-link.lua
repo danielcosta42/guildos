@@ -673,7 +673,24 @@ do
   local fam = Link.TagText("Guilda B", "family")
   check(fam:find("[GB]", 1, true) and not fam:find(GuildOS.L["Family"], 1, true),
     "short: a family line carries only the guild, no word in front (#666)")
+  -- The guild's own short name, chosen on guildos.me (#685, guildos-web#1633): it wins over the initials.
+  local A = GuildOS.Alliance
+  check(A.ReadShort("MMW") == "MMW" and A.ReadShort("Ñandú") == "Ñandú" and A.ReadShort("공대길드") == "공대길드",
+    "a short name of 2 to 6 whole characters is read")
+  for _, bad in ipairs({ "A", "Seven77", "A|B", "A#B", "[AB]", " AB", "AB ", "A\nB", 12 }) do
+    check(A.ReadShort(bad) == nil, "refused: " .. tostring(bad))
+  end
+  local got = Link.ReadSiteGuilds({ { name = "Guilda B", short = "GdB" }, { name = "Guilda C", short = "C|C" }, { name = "Guilda D" } })
+  check(got[1].short == "GdB" and got[2].name == "Guilda C" and got[2].short == nil and got[3].short == nil,
+    "the site's guilds carry their short name; one out of shape is passed over, never the guild")
+  local heldSite = GuildOS.db.allianceLinkSite
+  GuildOS.db.allianceLinkSite = { guilds = got }
+  check(A.SiteShort("Guilda B") == "GdB" and A.SiteShort("Guilda D") == nil, "the short name is looked up by guild")
+  check(Link.TagText("Guilda B"):find("[GdB]", 1, true), "short: the guild's own name instead of its initials")
+  check(Link.TagText("Guilda D"):find("[GD]", 1, true), "a guild that chose none keeps its initials")
   prefs.guildTag = "full"
+  check(Link.TagText("Guilda B"):find("Guilda B]", 1, true), "full: the whole name still")
+  GuildOS.db.allianceLinkSite = heldSite
   check(AC:NextGuildTag() == "short" and AC:NextGuildTag() == "off" and AC:NextGuildTag() == "full", "the button cycles full, short, off")
   check(AC:GuildTagLabel() ~= "" , "the button names the choice")
   prefs.guildTag = was

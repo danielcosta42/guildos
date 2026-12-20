@@ -258,6 +258,14 @@ check(fam.full and fam.recruitTo == BRANCH and fam.ranks[BRANCH][3] == 1, "full,
 check(F.Read(contract(), "netos da horda") ~= nil, "our guild by SameGuildName, capitals aside")
 check(F.Read(contract(), "Outra Guilda") == nil, "a family that does not name our guild is not ours")
 check(F.Read(contract(), MAIN) == nil, "nor one whose `self` is another guild than ours")
+-- The name each guild chose for the chat on guildos.me (#685): read where it fits, passed over (never the block) where not.
+do
+  local c = contract()
+  c.guilds[1].short, c.guilds[2].short = "FdH", "bad|one"
+  local withShort = F.Read(c, BRANCH)
+  check(withShort and withShort.guilds[1].short == "FdH" and withShort.guilds[2].short == nil,
+    "a guild's short name rides the family; one out of shape is left out, the block kept")
+end
 local again = F.Read(fam, BRANCH)
 check(again and F.Same(again, fam), "a read family reads again as itself (the officers' relay sends it so)")
 

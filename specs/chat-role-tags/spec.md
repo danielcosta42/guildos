@@ -24,3 +24,17 @@ tag de alt:
 
 `tools/chat-role-tags.lua`: quem recebe qual tag, texto limpo e cortado em caractere, tag escondida, chave desligada, e
 de ponta a ponta pelo filtro do chat (GM, oficial, líder de core, patente de líder, membro comum e estranho).
+
+---
+
+# Nome curto escolhido pela guilda (issue #685)
+
+madmathwizard (sugestão 1583264891366547640): com nome longo, cada linha da aliança/família quebra. Daniel escolheu
+(20/12): a guilda define a sigla no guildos.me (guildos-web#1633, `Guild.chatShort`), e ela chega como `short` em cada
+guilda de `GOSGILD1.alliance.guilds` e `.family.guilds`.
+
+- `Alliance.ReadShort`: 2 a 6 caracteres UTF-8 inteiros, sem `|`, `#`, colchetes, controle ou espaço nas pontas.
+  Fora do formato é ignorado (nunca a guilda nem o bloco).
+- `Alliance.ShortFor(guild)`: a sigla da guilda (bloco da aliança em `db.allianceLinkSite`, depois a família), senão as
+  iniciais (`ShortTag`). Usada no estilo "código curto" do addon completo e do Lite. "Nome inteiro" e "nada" não mudam.
+- Testes: `tools/alliance-link.lua` (leitura, recusa, troca no chat) e `tools/family.lua` (bloco da família).
