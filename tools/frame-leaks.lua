@@ -908,6 +908,24 @@ do
       refresh()
       check(shownText(host, "Recruit1"), "the scanner lists the candidates")
       steady("Recruit scanner", refresh)
+      -- Every view of #686 repaints without making anything new; a player put on the do-not-whisper list leaves New.
+      local RC = GuildOS.RecruitContacts
+      if RC then
+        RC:SetBlocked("Recruit3", true)
+        refresh()
+        check(not shownText(host, "Recruit3"), "a player on the do-not-whisper list leaves New")
+        RC:Record({ "Recruit2" })
+        for _, v in ipairs({ "contacted", "blocked", "inbox", "results" }) do
+          RS._view = v
+          refresh()
+          steady("Recruit scanner (" .. v .. ")", refresh)
+        end
+        RS._view = "contacted"; refresh()
+        check(shownText(host, "Recruit2"), "a player contacted shows under Contacted")
+        RS._view = "blocked"; refresh()
+        check(shownText(host, "Recruit3"), "the do-not-whisper list shows its players")
+        RS._view = "results"; refresh()
+      end
       -- Closing the panel pauses the sweep (#467), opening it goes on: the button still says the next slice.
       local sw = RS:_NewSweep()
       host:Hide()

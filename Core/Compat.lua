@@ -1665,6 +1665,24 @@ function Compat.CanReadCombatLog()
     return GuildOS.Client.isAnniversary == true
 end
 
+-- The PvP board (#694): the game's honor-kill lines as format strings, those this client has (a client may lack one).
+function Compat.HonorGainFormats()
+    local out = {}
+    for _, g in ipairs({ "COMBATLOG_HONORGAIN", "COMBATLOG_HONORGAIN_NO_RANK", "COMBATLOG_HONORGAIN_EXHAUSTION1" }) do
+        local f = rawget(_G, g)
+        if type(f) == "string" and f ~= "" then out[#out + 1] = f end
+    end
+    return out
+end
+
+-- A combat log flag test (#694): bit.band where the client has it, the same sum by hand where not.
+function Compat.HasFlag(flags, mask)
+    if type(flags) ~= "number" or type(mask) ~= "number" then return false end
+    local lib = rawget(_G, "bit")
+    if lib and lib.band then return lib.band(flags, mask) ~= 0 end
+    return math.floor(flags / mask) % 2 == 1
+end
+
 function Compat.InCombat()
     return (InCombatLockdown and InCombatLockdown()) and true or false
 end
@@ -1847,6 +1865,34 @@ function Compat.AverageItemLevel()
     equipped = tonumber(equipped)
     if not equipped or equipped <= 0 then return nil end
     return math.floor(equipped)
+end
+
+-- The slots a transmog can change. Neck, rings and trinkets never show on the character.
+local TRANSMOG_SLOTS = { [1] = true, [3] = true, [5] = true, [6] = true, [7] = true, [8] = true, [9] = true,
+    [10] = true, [15] = true, [16] = true, [17] = true, [18] = true }
+
+-- What one of my slots shows when it is not the item's own look (issue #201): the applied transmog's
+-- source id, an ItemModifiedAppearance id that guildos.me can draw, or true for a slot hidden by
+-- transmog. Nil with no transmog, where the game has none (TBC Anniversary), or when the client
+-- keeps it secret. The table argument is TransmogLocationMixin:GetData's shape, so Blizzard's
+-- load-on-demand transmog UI never has to be loaded; pcall because the call is unread on Forever
+-- until its launch.
+function Compat.Transmog(slotId)
+    if GuildOS.Client.isAnniversary or not TRANSMOG_SLOTS[slotId] then return nil end
+    local T, E = C_Transmog, Enum
+    if not (T and T.GetSlotVisualInfo and E and E.TransmogType and E.TransmogModification) then return nil end
+    local ok, info = pcall(T.GetSlotVisualInfo, {
+        slotID = slotId, type = E.TransmogType.Appearance, modification = E.TransmogModification.Main,
+    })
+    if not ok or type(info) ~= "table" then return nil end
+    local hidden, applied, base = info.isHideVisual, info.appliedSourceID, info.baseSourceID
+    -- Before any comparison: a secret value raises on `==`, and in an instance the client may keep these secret.
+    if Compat.IsSecret(hidden, applied, base) then return nil end
+    if hidden == true then return true end
+    applied = tonumber(applied)
+    -- 0 is Constants.Transmog.NoTransmogID: the item's own look.
+    if not applied or applied <= 0 or applied == tonumber(base) then return nil end
+    return applied
 end
 
 -- An inspected unit's equipped average as the game computes it, on retail (issue #184): the item
@@ -2475,6 +2521,7 @@ end
 --
 -- `drawMenu(add)` is asked each time the menu is drawn and calls add(entry) for each line, in order:
 --   { text, title = true }                      a heading
+--   { divider = true }                          a dividing line (never first or last, never two in a row)
 --   { text, func }                              a button (no func: a line that only closes, "Cancel")
 --   { text, func, checked = bool|fn, radio?, keepOpen? }   a tick (a radio with `radio`): `checked` read at each
 --     draw, func on a click; `keepOpen` leaves the menu open (the tick redrawn)
@@ -2485,6 +2532,19 @@ local function checkedOf(e)
     if type(c) == "function" then c = c() end
     return c and true or false
 end
+--- The entries `drawMenu(add)` gives, in order, with its dividers tidied: none first or last, never two in a row (a
+--- section that drew nothing leaves no empty fence). Non-tables are dropped. Pure but for drawMenu.
+function Compat.MenuEntries(drawMenu)
+    local out = {}
+    drawMenu(function(e)
+        if type(e) ~= "table" then return end
+        if e.divider and (#out == 0 or out[#out].divider) then return end
+        out[#out + 1] = e
+    end)
+    if #out > 0 and out[#out].divider then out[#out] = nil end
+    return out
+end
+
 function Compat.ShowMenu(_name, anchor, drawMenu, x, y)
     if type(drawMenu) ~= "function" then return false end
     local MU = rawget(_G, "MenuUtil")
@@ -2492,9 +2552,10 @@ function Compat.ShowMenu(_name, anchor, drawMenu, x, y)
         local resp = rawget(_G, "MenuResponse")
         local owner = type(anchor) == "table" and anchor or UIParent
         local ok = pcall(MU.CreateContextMenu, owner, function(_, root)
-            drawMenu(function(e)
-                if type(e) ~= "table" then return end
-                if e.title then
+            for _, e in ipairs(Compat.MenuEntries(drawMenu)) do
+                if e.divider then
+                    if root.CreateDivider then root:CreateDivider() end
+                elseif e.title then
                     root:CreateTitle(e.text)
                 elseif e.checked ~= nil then
                     local function isOn() return checkedOf(e) end
@@ -2508,7 +2569,7 @@ function Compat.ShowMenu(_name, anchor, drawMenu, x, y)
                     local func = e.func
                     root:CreateButton(e.text, function() if func then GuildOS:SafeCall(func) end end)
                 end
-            end)
+            end
         end)
         if ok then return true end
     end

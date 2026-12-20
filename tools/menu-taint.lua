@@ -85,6 +85,28 @@ check(elems[3].a2() == MenuResponse.Close, "a radio closes the menu")
 elems[5].a1()   -- Cancel: nothing happens, no error
 check(Compat.ShowMenu("GuildOSTestMenu", "cursor", draw) and owner == UIParent, "at the cursor its owner is UIParent")
 
+-- Dividers (the roster menu's Rank section, #470): tidied first, then the game's CreateDivider.
+local divs = Compat.MenuEntries(function(add)
+  add({ divider = true }); add({ text = "A" }); add({ divider = true }); add({ divider = true })
+  add({ text = "B" }); add({ divider = true })
+end)
+check(#divs == 3 and divs[1].text == "A" and divs[2].divider and divs[3].text == "B",
+  "a divider is never first, last or doubled")
+local divided = 0
+local keepMU = MenuUtil
+MenuUtil = { CreateContextMenu = function(o, gen)
+  local r = { CreateTitle = elem("title"), CreateButton = elem("button"), CreateDivider = function() divided = divided + 1 end }
+  gen(o, r)
+end }
+check(Compat.ShowMenu("GuildOSTestMenu", btn, function(add)
+  add({ text = "A" }); add({ divider = true }); add({ text = "B" })
+end) and divided == 1, "with MenuUtil a divider is the game's own")
+MenuUtil = { CreateContextMenu = function(o, gen) gen(o, { CreateButton = elem("button") }) end }
+check(Compat.ShowMenu("GuildOSTestMenu", btn, function(add)
+  add({ text = "A" }); add({ divider = true }); add({ text = "B" })
+end), "a Menu without CreateDivider still opens")
+MenuUtil = keepMU
+
 -- 2. No Menu system: the addon's own menu, the same lines; the client's UIDropDownMenu is there and never called.
 MenuUtil, MenuResponse = nil, nil
 on = false

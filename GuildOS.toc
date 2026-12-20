@@ -94,6 +94,7 @@ Modules\LootCouncil.lua
 Modules\RecipeTracker.lua
 Modules\CraftOrders.lua
 Modules\Wanted.lua
+Modules\PvPBoard.lua
 Data\WinterVeilQuests.lua
 Modules\WinterVeil.lua
 Data\ProfCatalogForever.lua
@@ -104,6 +105,7 @@ Modules\Look.lua
 Modules\ProfDirectory.lua
 Modules\GuildFinder.lua
 Modules\JoinRequests.lua
+Modules\RecruitContacts.lua
 Modules\RecruitScanner.lua
 Modules\OfficerNotes.lua
 Modules\RaiderRoster.lua
@@ -214,6 +216,7 @@ UI\HelpPanel.lua
 UI\LootWindow.lua
 UI\GuildBankPanel.lua
 UI\WantedPanel.lua
+UI\PvPPanel.lua
 UI\OfficerSheet.lua
 UI\RosterFrame.lua
 UI\MemberDetail.lua
@@ -225,6 +228,7 @@ UI\BulkPanel.lua
 UI\BulkCopyBox.lua
 UI\BulkGuildMarks.lua
 UI\RankButtons.lua
+UI\RankCard.lua
 UI\ActionQueue.lua
 UI\RemindPanel.lua
 UI\AbsencesPanel.lua

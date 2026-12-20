@@ -660,12 +660,16 @@ do
   check(not SL:ListsFromSite("ana"), "one place of the night with no map id: the game's list plays there, so it stays editable")
   siteNight({ instanceKey = "kara", instanceKeys = { "kara", "gruul" } })
   check(SL:ListsFromSite("ana"), "every place known: the site's")
-  -- WoW: Forever has its own table: Onyxia is known, Barrow Deeps and Hyjal are not yet.
+  -- WoW: Forever has its own table: its three raids are known (#690), TBC's are not.
   local was = { c.isAnniversary, c.isRetail }
   c.isAnniversary, c.isRetail = false, false
   siteNight({ instanceKey = "forever-onyxia" })
   check(SL:ListsFromSite("ana"), "Forever: Onyxia's Lair has its map id")
-  for _, key in ipairs({ "barrow-deeps", "forever-hyjal", "kara" }) do
+  for _, key in ipairs({ "barrow-deeps", "forever-hyjal" }) do
+    siteNight({ instanceKey = key })
+    check(SL:ListsFromSite("ana"), "Forever: " .. key .. " has its map id")
+  end
+  for _, key in ipairs({ "kara", "hyjal" }) do
     siteNight({ instanceKey = key })
     check(not SL:ListsFromSite("ana"), "Forever: " .. key .. " cannot be stamped here")
   end
