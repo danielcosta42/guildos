@@ -39,7 +39,7 @@ A importação do softres.it continua (é leitura), mas o caminho principal pass
 - Folha do site escondida (R8): o jogo não abre janela por cima dela (o site decide quem vê o quê).
 
 ### Lista de itens
-`Data/SoftResLootForever.lua` e `Data/SoftResLootAnniversary.lua`, gerados por `tools/softres-loot-gen.py` a partir
+`Data/SoftResLootForever.lua` e `Data/SoftResLootAnniversary.lua`, gerados por `tools/softres_loot.py` a partir
 do catálogo do site (guildos-web `apps/web/lib/data/loot-forever.json` + itens do jogo, `loot-anniversary.json`).
 Nome em inglês e qualidade de cada item: no Forever os itens ficam ofuscados no cliente até alguém ver cair, então o
 nome do arquivo é o que aparece até o cliente conhecer o item; quando conhece, vale o nome do cliente (no idioma dele).
