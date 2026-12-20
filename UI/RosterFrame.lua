@@ -88,6 +88,37 @@ GuildOS.Dialogs["GUILDOS_OFFICER_NOTE"] = {
     timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
 }
 
+-- A member's name, selected in a box for Ctrl+C: an addon has no clipboard of its own.
+GuildOS.Dialogs["GUILDOS_COPY_NAME"] = {
+    text = L["Ctrl+C copies the name"],
+    button1 = L["Done"], button2 = CANCEL,
+    hasEditBox = true,
+    OnShow = function(self, data)
+        local box = GuildOS.Compat.PopupEditBox(self)
+        if not (box and data and data.text) then return end
+        box:SetText(data.text)
+        box:SetFocus()
+        box:HighlightText()
+        box.__copyText = data.text
+        if not box.__copyHooked then
+            box.__copyHooked = true
+            box:HookScript("OnTextChanged", function(b, userInput)
+                if userInput and b.__copyText and b:GetText() ~= b.__copyText then
+                    b:SetText(b.__copyText)
+                    b:HighlightText()
+                end
+            end)
+        end
+    end,
+    OnHide = function(self)
+        local box = GuildOS.Compat.PopupEditBox(self)
+        if box then box.__copyText = nil end
+    end,
+    EditBoxOnEnterPressed = function(editBox) editBox:GetParent():Hide() end,
+    EditBoxOnEscapePressed = function(editBox) editBox:GetParent():Hide() end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+
 -- The public note everybody sees, from the same menu (issue #162). data = { name, realm }; the
 -- module writes it, and an empty box clears it. No text at all is a box that could not be read, not
 -- an empty one: the member's note stays.
@@ -2602,43 +2633,13 @@ local function buildMemberMenu(add, data)
         add(info)
     end
 
-    -- Rank management (gated on actual guild permission, not just GM)
-    if not isMe and GuildOS.GuildManager then
-        local GM = GuildOS.GuildManager
-        local canPromote, canDemote = GM:CanPromote(), GM:CanDemote()
-
-        if canPromote then
-            info = {}
-            info.text = "|cff66FF66" .. (GUILD_PROMOTE or L["Promote"]) .. "|r"
-            -- Queued in Bulk actions, one click of Next (audit M11): the game takes it from no other button.
-            info.func = function()
-                GuildOS.GuildManager:Promote(data.fullName or data.name, data.key)
-                GuildOS.GuildManager:RefreshUI()
-            end
-            add(info)
-        end
-
-        if canDemote then
-            info = {}
-            info.text = "|cffFFCC66" .. (GUILD_DEMOTE or L["Demote"]) .. "|r"
-            info.func = function()
-                GuildOS.GuildManager:Demote(data.fullName or data.name, data.key)
-                GuildOS.GuildManager:RefreshUI()
-            end
-            add(info)
-        end
-
+    -- Copy the name: online or not, one's own included.
+    info = {}
+    info.text = L["Copy name"]
+    info.func = function()
+        GuildOS:ShowDialog("GUILDOS_COPY_NAME", nil, nil, { text = data.name })
     end
-
-    -- Guild remove (with confirmation + action logging)
-    if not isMe and GuildOS.GuildManager and GuildOS.GuildManager:CanKick() then
-        info = {}
-        info.text = "|cffFF6666" .. (GUILD_UNINVITE or L["Remove from guild"]) .. "|r"
-        info.func = function()
-            GuildOS.GuildManager:ConfirmKick(data.fullName or data.name, data.key)
-        end
-        add(info)
-    end
+    add(info)
 
     -- Who
     info = {}
@@ -2709,10 +2710,45 @@ local function buildMemberMenu(add, data)
         end
     end
 
-    -- Cancel
-    info = {}
-    info.text = CANCEL or L["Cancel"]
-    add(info)
+    -- Rank and membership, last and fenced off from the everyday lines (promote used to sit between Inspect
+    -- and Remove, and read "Promote to Guildmaster"). Our own labels, never the game's
+    -- GUILD_PROMOTE: on some clients that is the leadership hand-over, and this moves one rank.
+    -- Gated on the game's own permission, not on being GM.
+    local GM = GuildOS.GuildManager
+    if not isMe and GM then
+        local canPromote, canDemote, canKick = GM:CanPromote(), GM:CanDemote(), GM:CanKick()
+        if canPromote or canDemote or canKick then
+            add({ divider = true })
+            add({ text = L["Rank"], title = true })
+        end
+
+        if canPromote then
+            -- Queued in Bulk actions, one click of Next (audit M11): the game takes it from no other button.
+            add({ text = "|cff66FF66" .. L["Promote one rank"] .. "|r", func = function()
+                GM:Promote(data.fullName or data.name, data.key)
+                GM:RefreshUI()
+            end })
+        end
+
+        if canDemote then
+            add({ text = "|cffFFCC66" .. L["Demote one rank"] .. "|r", func = function()
+                GM:Demote(data.fullName or data.name, data.key)
+                GM:RefreshUI()
+            end })
+        end
+
+        -- Remove, alone under its own line (it still asks to confirm, and is logged).
+        if canKick then
+            add({ divider = true })
+            add({ text = "|cffFF6666" .. L["Remove from guild"] .. "|r", func = function()
+                GM:ConfirmKick(data.fullName or data.name, data.key)
+            end })
+        end
+    end
+
+    -- Cancel, apart from Remove so a slip past it closes the menu instead.
+    add({ divider = true })
+    add({ text = CANCEL or L["Cancel"] })
 end
 
 function GuildOS:ShowMemberContextMenu(_anchor, memberData)

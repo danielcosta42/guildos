@@ -1659,6 +1659,7 @@ end
 -- keepOpen: the menu stays and redraws). `anchor` a frame (the menu opens under it) or "cursor".
 ----------------------------------------------------------------------
 local MENU_MIN_W = 140   -- px: the narrowest the menu draws
+local MENU_DIVIDER_H = 9 -- px: a divider's line, with its room above and below
 local ctxMenu
 local function closeContextMenu()
     if ctxMenu then ctxMenu:Hide(); ctxMenu.catcher:Hide() end
@@ -1693,10 +1694,16 @@ local function contextChecked(e)
 end
 
 local function drawContextMenu(m)
-    local entries = {}
-    m.draw(function(e) if type(e) == "table" then entries[#entries + 1] = e end end)
+    -- Dividers tidied as on the game's Menu (Compat.MenuEntries): none first or last, never two in a row.
+    local tidy = GuildOS.Compat and GuildOS.Compat.MenuEntries
+    local entries
+    if tidy then entries = tidy(m.draw) else
+        entries = {}
+        m.draw(function(e) if type(e) == "table" then entries[#entries + 1] = e end end)
+    end
     m.entries = entries
     local w = MENU_MIN_W
+    local y = DROPDOWN_PAD
     for i, e in ipairs(entries) do
         local row = m.rows[i]
         if not row then
@@ -1724,22 +1731,37 @@ local function drawContextMenu(m)
             row.rule = rule
             m.rows[i] = row
         end
+        -- A divider: a short row with only its line across the middle, no text, no click.
+        local h = e.divider and MENU_DIVIDER_H or DROPDOWN_ROW_H
         row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", m, "TOPLEFT", DROPDOWN_PAD, -(DROPDOWN_PAD + (i - 1) * DROPDOWN_ROW_H))
-        row:SetPoint("TOPRIGHT", m, "TOPRIGHT", -DROPDOWN_PAD, -(DROPDOWN_PAD + (i - 1) * DROPDOWN_ROW_H))
+        row:SetPoint("TOPLEFT", m, "TOPLEFT", DROPDOWN_PAD, -y)
+        row:SetPoint("TOPRIGHT", m, "TOPRIGHT", -DROPDOWN_PAD, -y)
+        row:SetHeight(h)
+        y = y + h
         row.label:SetText(e.text or "")
-        local on = (not e.title and e.checked ~= nil) and contextChecked(e) or false
+        local on = (not e.title and not e.divider and e.checked ~= nil) and contextChecked(e) or false
         row.mark:SetShown(on)
         row.tick:SetShown(on)
-        row.rule:SetShown(e.title and i < #entries or false)
+        row.rule:ClearAllPoints()
+        if e.divider then
+            row.rule:SetPoint("LEFT", row, "LEFT", 4, 0)
+            row.rule:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+        else
+            row.rule:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 4, 0)
+            row.rule:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -4, 0)
+        end
+        -- A heading's rule under it, unless a divider follows (one line, not two).
+        local nextE = entries[i + 1]
+        row.rule:SetShown(e.divider or (e.title and nextE ~= nil and not nextE.divider) or false)
         row.ink = e.title and C.gold2 or C.text
-        -- A heading: the soft gold, no wash under the cursor, no click.
+        -- A heading or a divider: no wash under the cursor, no click.
+        local inert = e.title or e.divider
         row:Enable()
         row.__over = false
-        if row.EnableMouse then row:EnableMouse(not e.title) end
+        if row.EnableMouse then row:EnableMouse(not inert) end
         row:SetChosen(on)
         row:SetScript("OnClick", function()
-            if e.title then return end
+            if inert then return end
             if e.checked ~= nil and e.keepOpen then
                 if e.func then GuildOS:SafeCall(e.func) end
                 if m:IsShown() and m.entries == entries then drawContextMenu(m) end
@@ -1753,7 +1775,7 @@ local function drawContextMenu(m)
         w = math.max(w, math.ceil(tonumber(row.label:GetStringWidth()) or 0) + 30 + ((e.checked ~= nil) and 20 or 0))
     end
     for i = #entries + 1, #m.rows do m.rows[i]:Hide() end
-    m:SetSize(w + 2 * DROPDOWN_PAD, math.max(1, #entries) * DROPDOWN_ROW_H + 2 * DROPDOWN_PAD)
+    m:SetSize(w + 2 * DROPDOWN_PAD, math.max(DROPDOWN_ROW_H, y - DROPDOWN_PAD) + 2 * DROPDOWN_PAD)
     return #entries
 end
 
