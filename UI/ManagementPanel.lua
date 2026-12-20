@@ -404,8 +404,9 @@ local function BuildInactiveSub(panel)
         end)
         -- Which other character of the player was seen last ("main Xyz seen 2d ago").
         row.seenFS = UI:CreateText(row, "", UI.SP.META, C.textSoft.r, C.textSoft.g, C.textSoft.b)
-        row.seenFS:SetPoint("LEFT", COL_NAME, -8)
-        row.seenFS:SetWidth(COL_DAYS - COL_NAME - 8)
+        -- Under the whole top line, as far as the buttons (#682: the notes need the room); the cells above move up.
+        row.seenFS:SetPoint("BOTTOMLEFT", COL_NAME, 4)
+        row.seenFS:SetPoint("RIGHT", row.keepBtn, "LEFT", -8, 0)
         row.seenFS:SetJustifyH("LEFT")
         row.seenFS:SetWordWrap(false)
         -- One click and its confirmation (ADR-0068): the first click asks, the secure Confirm then removes.
@@ -450,8 +451,18 @@ local function BuildInactiveSub(panel)
         if m.onote and m.onote ~= "" then parts[#parts + 1] = format(L["Officer note: %s"], m.onote) end
         local seen = table.concat(parts, "  ·  ")
         row.seenFS:SetText(seen)
+        -- Two lines: every cell of the top line moves up together, so the second line runs under them, never through.
+        local up = seen ~= "" and 7 or 0
         row.nameFS:ClearAllPoints()
-        row.nameFS:SetPoint("LEFT", COL_NAME, seen ~= "" and 7 or 0)
+        row.nameFS:SetPoint("LEFT", COL_NAME, up)
+        row.rankFS:ClearAllPoints()
+        row.rankFS:SetPoint("LEFT", COL_RANK, up)
+        row.lvlFS:ClearAllPoints()
+        row.lvlFS:SetPoint("LEFT", COL_LVL, up)
+        row.daysFS:ClearAllPoints()
+        row.daysFS:SetPoint("LEFT", COL_DAYS, up)
+        row.statusFS:ClearAllPoints()
+        row.statusFS:SetPoint("RIGHT", row.keepBtn, "LEFT", -8, up)
     end
     local rows = MakeVirtualList(listHolder, "GuildOSMgmtInactiveScroll", INACTIVE_ROW_H + 2, createRow, fillRow)
 
