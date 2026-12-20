@@ -901,6 +901,8 @@ local function lootTable()
     for _, o in ipairs(f.move.to.options) do names[#names + 1] = o.value end
     check(table.concat(names, ",") == "Kawa,Lead", "the raid's others to pick from, never Chehul: " .. table.concat(names, ","))
     check(not f.move.go:IsEnabled(), "Move waits for a pick")
+    check(line.wash:IsShown(), "the line whose change is open stays marked")
+    check(f.move.err.text == "", "an officer is told no refusal before the pick")
     f.move.to:Select("Kawa")
     check(f.move.go:IsEnabled() and f.move.go.label.text == "Move to Kawa", "picked: Move to Kawa")
     click(f.move, "Move to Kawa")

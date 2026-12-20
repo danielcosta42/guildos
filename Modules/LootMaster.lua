@@ -4971,32 +4971,36 @@ function LootMaster:BuildLootTable()
     mv:SetAllPoints(right)
     mv:EnableMouse(true)
     mv:Hide()
-    local mvTitle = UI:CreateHeaderText(mv, L["Change who got it"], 12)
+    -- Its contents sit 10 px inside the card's edge (UX review of #691).
+    local body = CreateFrame("Frame", nil, mv)
+    body:SetPoint("TOPLEFT", 10, -10)
+    body:SetPoint("BOTTOMRIGHT", -10, 10)
+    local mvTitle = UI:CreateHeaderText(body, L["Change who got it"], 12)
     mvTitle:SetPoint("TOPLEFT", 0, 0)
-    mv.item = tableText(mv, 13)
+    mv.item = tableText(body, 13)
     mv.item:SetPoint("TOPLEFT", 0, -22)
-    mv.item:SetPoint("RIGHT", mv, "RIGHT", 0, 0)
-    mv.now = tableText(mv, 11, C.silver)
+    mv.item:SetPoint("RIGHT", body, "RIGHT", 0, 0)
+    mv.now = tableText(body, 11, C.silver)
     mv.now:SetPoint("TOPLEFT", 0, -42)
-    local toLabel = tableText(mv, 11, C.label)
+    local toLabel = tableText(body, 11, C.label)
     toLabel:SetPoint("TOPLEFT", 0, -68)
     toLabel:SetText(L["Who has it now"])
-    mv.to = UI:CreateDropdown(mv, 200, 24)
+    mv.to = UI:CreateDropdown(body, 200, 24)
     mv.to:SetPoint("TOPLEFT", 0, -84)
     mv.to:SetPlaceholder(L["Pick a raid member"])
-    mv.what = tableText(mv, 11, C.labelDim)
+    mv.what = tableText(body, 11, C.labelDim)
     mv.what:SetPoint("TOPLEFT", 0, -118)
-    mv.what:SetPoint("RIGHT", mv, "RIGHT", 0, 0)
+    mv.what:SetPoint("RIGHT", body, "RIGHT", 0, 0)
     if mv.what.SetWordWrap then mv.what:SetWordWrap(true) end
-    mv.err = tableText(mv, 11, C.danger)
+    mv.err = tableText(body, 11, C.danger)
     mv.err:SetPoint("BOTTOMLEFT", 0, 34)
-    mv.err:SetPoint("RIGHT", mv, "RIGHT", 0, 0)
-    local mvGo = UI:CreateButton(mv, L["Move"], 170, 26)
+    mv.err:SetPoint("RIGHT", body, "RIGHT", 0, 0)
+    local mvGo = UI:CreateButton(body, L["Move"], 170, 26)
     UI:SetButtonVariant(mvGo, "primary")
     mvGo:SetPoint("BOTTOMLEFT", 0, 0)
-    local mvCancel = UI:CreateButton(mv, L["Cancel"], 90, 26)
+    local mvCancel = UI:CreateButton(body, L["Cancel"], 90, 26)
     mvCancel:SetPoint("BOTTOMLEFT", 176, 0)
-    mvCancel:SetScript("OnClick", function() mv:Hide() end)
+    mvCancel:SetScript("OnClick", function() mv:Hide(); LootMaster:RefreshRollFrame() end)
     mv.go = mvGo
     f.move = mv
     -- What moving `award` to `to` does, in one line.
@@ -5013,14 +5017,15 @@ function LootMaster:BuildLootTable()
         local award, to = mv.award, mv.to:GetValue()
         mvGo.label:SetText(to and string.format(L["Move to %s"], to) or L["Move"])
         mv.what:SetText(award and whatMoves(award, to) or "")
-        local why = award and to and LootMaster:WhyNotMove(award, to)
-        mv.err:SetText(why or "")
+        local why = award and LootMaster:WhyNotMove(award, to or "\1")
+        mv.err:SetText(to and why or "")
         if award and to and not why then mvGo:Enable() else mvGo:Disable() end
     end
     mv.to.onSelect = function() refreshMove() end
     mvGo:SetScript("OnClick", function()
         local award, to = mv.award, mv.to:GetValue()
         local moved, why = LootMaster:MoveAward(award, to)
+        if moved then mv.award = nil end
         if not moved then mv.err:SetText(why or "") return end
         mv:Hide()
         f.status:SetText(string.format(L["|cff4CFF4CMoved to %s.|r"], to))
@@ -5039,8 +5044,10 @@ function LootMaster:BuildLootTable()
         end
         mv.to:SetOptions(opts)
         mv.to:SetValue(nil)
-        mv.err:SetText(#opts == 0 and L["Nobody else is in the raid."] or "")
         refreshMove()
+        -- What refuses this award whoever is picked (not an officer, charged by the officers), said at once.
+        local why = LootMaster:WhyNotMove(award, "\1")
+        mv.err:SetText(why or (#opts == 0 and L["Nobody else is in the raid."]) or "")
         mv:Show()
     end
 
@@ -5274,6 +5281,9 @@ function LootMaster:RefreshRollFrame()
             line.text:SetText(string.format("%s \226\134\146 %s", GuildOS.Compat.GetItemInfo(a.link) or a.link or "?", a.player or "?"))
             line.text:SetTextColor(C.silver.r, C.silver.g, C.silver.b)
             if canMove then line:Enable() else line:Disable() end
+            -- The line whose change is open stays marked (UX review of #691).
+            line.open = f.move and f.move:IsShown() and f.move.award == a or nil
+            line.wash:SetShown(line.open and true or false)
             line:Show()
         else
             line:Hide()
@@ -5282,7 +5292,8 @@ function LootMaster:RefreshRollFrame()
     if #night == 0 and nightOpen then
         local line = f.nightLines[1] or self:NightLine(f)
         f.nightLines[1] = line
-        line.award = nil
+        line.award, line.open = nil, nil
+        line.wash:Hide()
         line:ClearAllPoints()
         line:SetPoint("TOPLEFT", 0, -y)
         line.text:SetText(L["Nothing given yet."])
@@ -5689,6 +5700,7 @@ function LootMaster:NightLine(f)
     wash:SetAllPoints()
     wash:SetVertexColor(C.well.r, C.well.g, C.well.b, 1)
     wash:Hide()
+    line.wash = wash
     line:SetScript("OnEnter", function(self)
         if not (self.award and self:IsEnabled()) then return end
         wash:Show()
@@ -5698,8 +5710,8 @@ function LootMaster:NightLine(f)
             GameTooltip:Show()
         end
     end)
-    line:SetScript("OnLeave", function()
-        wash:Hide()
+    line:SetScript("OnLeave", function(self)
+        wash:SetShown(self.open and true or false)
         if GameTooltip then GameTooltip:Hide() end
     end)
     line:SetScript("OnClick", function(self)
