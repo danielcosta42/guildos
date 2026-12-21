@@ -641,7 +641,8 @@ end
 ----------------------------------------------------------------------
 -- A whisper from a member of an allied guild carries its tag: knowing a
 -- stranger is from an allied guild is exactly the moment you need it. A chat
--- filter, so the author link is never rewritten (only a prefix is added).
+-- filter, so the author link is never rewritten (only a prefix is added). The
+-- tag follows "Guild name on allied /g" (full, short code or hidden, #705).
 ----------------------------------------------------------------------
 function AllianceChat:_MakeWhisperFilter()
     return function(_, _, msg, author, ...)
@@ -653,7 +654,12 @@ function AllianceChat:_MakeWhisperFilter()
         if not guild then
             return false
         end
-        return false, AllianceChat.Decorate(msg, author, guild), author, ...
+        -- The same name the player chose for allied /g lines (#589): full, short, or none at all (#705).
+        local tag = AllianceChat:TagFor(guild)
+        if not tag then
+            return false
+        end
+        return false, AllianceChat.Decorate(msg, author, tag), author, ...
     end
 end
 

@@ -495,6 +495,16 @@ ignored["Bob-Realm"] = true
 hear("G" .. Link.Code("Guilda B") .. " ignorado", "Bob-Realm")
 check(#replayed[1] == 0, "an ignored speaker is not shown")
 ignored["Bob-Realm"] = nil
+-- The game answers no for the spelling chat gives, the list holds the name alone (#705): read from the list.
+local ignoreList = { "Zeca", "bob" }
+C_FriendList.GetNumIgnores = function() return #ignoreList end
+C_FriendList.GetIgnoreName = function(i) return ignoreList[i] end
+reset()
+hear("G" .. Link.Code("Guilda B") .. " ignorado pela lista", "Bob-Realm")
+check(#replayed[1] == 0, "an ignored speaker is not shown when only the list's spelling names them (#705)")
+check(GuildOS.Compat.IsIgnored("Bob-OutroReino") == false, "the same name of another realm is somebody else")
+check(GuildOS.Compat.IsIgnored("Cid-Realm") == false, "a name off the list is not ignored")
+ignoreList = {}
 check(Chat:Prefs().guildBridge == true, "the shared /g is on by default")
 printed = {}
 A:HandleCommand("gchat off")
@@ -698,6 +708,15 @@ wf = filters.CHAT_MSG_WHISPER[1]
 local _, tagged = wf(nil, "CHAT_MSG_WHISPER", "oi", "Bob-Realm")
 check(tagged and tagged:find("Guilda B]", 1, true), "an allied speaker's whisper carries their guild")
 check(not wf(nil, "CHAT_MSG_WHISPER", "oi", "Estranho-Realm"), "a stranger's is left alone")
+-- The whisper's tag follows "Guild name on allied /g" (#705).
+Chat:Prefs().guildTag = "short"
+_, tagged = wf(nil, "CHAT_MSG_WHISPER", "oi", "Bob-Realm")
+local shortB = Chat.ShortTag("Guilda B")
+check(tagged and tagged:find("[" .. shortB .. "]", 1, true) and not tagged:find("Guilda B]", 1, true),
+  "with the short code, a whisper carries the short code (#705)")
+Chat:Prefs().guildTag = "off"
+check(not wf(nil, "CHAT_MSG_WHISPER", "oi", "Bob-Realm"), "with the name hidden, a whisper is left alone (#705)")
+Chat:Prefs().guildTag = "full"
 -- GOSALLY1 (alianca.md §3.2): empty until the site sends it, and what reads it works once it does.
 check(#A:Directory() == 0 and #A:OpenRaids() == 0 and #A:FindCrafters(1234) == 0 and A:MemberInfo("Zeca") == nil,
   "the directory and the open raids answer nothing yet")
