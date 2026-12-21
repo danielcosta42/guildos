@@ -166,7 +166,7 @@ read_globals = {
     "ChatFrame_RemoveMessageEventFilter",
     -- The allied guilds' /g drawn as a line of /g (issue #344).
     "ChatFrame_ContainsMessageGroup",
-    "IsIgnored",
+    "IsIgnored", "GetNumIgnores", "GetIgnoreName",
     "CHAT_GUILD_GET",
     "CHAT_TIMESTAMP_FORMAT",
     "BetterDate",
