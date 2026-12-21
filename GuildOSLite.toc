@@ -2,7 +2,7 @@
 ## Title: |cffC0C8D8GuildOS|r |cff6FA8DCLite|r
 ## Notes: GuildOS for officers and raiders who keep their addons small: the guild's data and guildos.me, without the in-game extras
 ## Author: Chehul (danielcosta42)
-## Version: 2.16.14
+## Version: 2.17.0
 ## SavedVariables: GuildOSLiteDB
 ## OptionalDeps: GuildOS
 ## DefaultState: enabled
