@@ -11,8 +11,9 @@ Two characters with the addon help (A at the bank, B anywhere). `/gos errors` af
 4. **Organize (A, at the bank).** The bar under the game's bank shows. On a tab where A's rank
    withdraws **without limit**: Organize tab → stacks merge, the tab sorts, the chat says how many
    moves. Try Pause/Resume and Stop mid-run; close the bank mid-run (it stops); enter combat
-   (it stops). On a tab with **limited** withdrawals the button is off, with the reason.
-   **Check:** after a run on a limited rank as GM, did the rank's daily withdrawals change?
+   (it stops). As an officer with a **number** of withdrawals (say 20) the button works (#712).
+   **Check:** did "withdrawals left today" change after the run? If it did, the run stopped and said
+   so. With 0 withdrawals the button is off, with the reason.
 5. **Ledger.** Deposit and withdraw a few items and some gold; reopen the bank: the lines appear
    once each, also on B. Filters and the member search; the gold bars and the top contributors.
 6. **Needs (officer).** Shift-click an item into the field, set a target: B sees it (tab and
