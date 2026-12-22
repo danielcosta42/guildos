@@ -2974,6 +2974,7 @@ L["Open the guild bank first."] = "Сначала откройте банк ги
 L["You cannot see this tab."] = "Вы не видите эту вкладку."
 L["Your rank cannot deposit in this tab."] = "Ваше звание не может класть в эту вкладку."
 L["Your rank's withdrawals here are limited, and the game counts each move as one."] = "Снятия для вашего звания здесь ограничены, а игра считает каждое перемещение снятием."
+L["Your rank has no withdrawals left in this tab today. The guild master sets how many in Guild Control."] = "У вашего звания на сегодня не осталось снятий в этой вкладке. Их число задаёт глава гильдии в управлении гильдией."
 L["No tab here you may organize."] = "Здесь нет вкладок, которые вы можете упорядочить."
 L["Not in combat."] = "Не в бою."
 L["Tab %d organized: %d moves, %d slots freed."] = "Вкладка %d упорядочена: %d перемещений, освобождено ячеек: %d."

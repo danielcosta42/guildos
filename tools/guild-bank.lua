@@ -277,6 +277,9 @@ dropNow = function(tab, slot)
   end
   moves = moves + 1
   cursor = nil
+  -- A server that counts a move inside the tab as a withdrawal (#712).
+  local t = BANK.tabs[tab]
+  if BANK.countsMoves and t.remaining > 0 then t.remaining = t.remaining - 1 end
 end
 function SplitGuildBankItem(tab, slot, count)
   if BANK.breath and CLOCK - (BANK.lastDone or -99) < BANK.breath then
@@ -501,7 +504,7 @@ check(Bank:Request(22832, 5, "heals") and Bank:IsMe(last("gbankreq", "new").data
 -- ── Organizing a real tab ───────────────────────────────────────────────
 fresh()
 local free = addTab("Raid", -1)
-local limited = addTab("Mats", 5)
+local limited = addTab("Mats", 0)
 local t1 = BANK.tabs[free].slots
 t1[3] = { id = 23445, c = 7 }
 t1[10] = { id = 22854, c = 5 }
@@ -524,7 +527,7 @@ check(last("gbank", "snap") ~= nil, "and shares them")
 
 check(select(1, Bank:CanOrganize(free)) == true, "a tab with no withdrawal limit may be organized")
 local ok, why = Bank:CanOrganize(limited)
-check(not ok and why and why ~= "", "a tab with limited withdrawals may not, with a reason")
+check(not ok and why and why ~= "", "a tab with no withdrawals left today may not, with a reason")
 BANK.leader = true
 check(select(1, Bank:CanOrganize(limited)) == true, "except by the guild master")
 BANK.leader = false
@@ -550,6 +553,34 @@ check(BANK.tabs[limited].slots[1].c == 20, "a tab the rank may not organize is l
 check(moves > 0 and cursor == nil, "the moves were made and nothing is left on the cursor")
 local said = table.concat(printed, "\n")
 check(said:find("Tab 1 organized", 1, true) ~= nil, "the run says what it did")
+
+-- An officer has a number of withdrawals, never "no limit": they may organize (#712).
+local function mess(tab)
+  BANK.tabs[tab].slots = { [9] = { id = 22854, c = 5 }, [4] = { id = 28555, c = 1 }, [30] = { id = 22854, c = 3 }, [50] = { id = 23440, c = 4 } }
+end
+mess(limited)
+BANK.tabs[limited].remaining = 10
+check(Bank:CanOrganize(limited) == true, "a rank with withdrawals left may organize")
+check(Bank:StartSort(limited), "and its run starts")
+runTimers()
+check(BANK.tabs[limited].slots[1].id == 22854 and BANK.tabs[limited].slots[1].c == 8, "and puts the tab in order")
+check(BANK.tabs[limited].remaining == 10 and Bank:CanOrganize(limited) == true, "at no cost, so it may again")
+-- A server that does count a move as a withdrawal: the run stops after the first one it sees.
+mess(limited)
+BANK.countsMoves, printed = true, {}
+check(Bank:StartSort(limited), "a run starts where moves turn out to count")
+runTimers()
+check(BANK.tabs[limited].remaining == 9, "it stops after one withdrawal spent")
+check(table.concat(printed, "\n"):find("counts each move as one", 1, true) ~= nil, "and says why")
+check(not Bank:CanOrganize(limited), "a low allowance no longer organizes this session")
+BANK.tabs[limited].remaining = 5000
+check(Bank:CanOrganize(limited) == true, "one that covers the longest run still does")
+check(Bank:StartSort(limited), "and starts")
+runTimers()
+check(BANK.tabs[limited].slots[1].id == 22854 and BANK.tabs[limited].slots[1].c == 8 and BANK.tabs[limited].remaining < 5000,
+  "and finishes, spending from it")
+BANK.countsMoves = nil
+BANK.current = free
 
 -- Closing the bank mid-run stops it.
 t1 = BANK.tabs[free].slots
