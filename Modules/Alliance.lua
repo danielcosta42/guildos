@@ -123,6 +123,40 @@ function Alliance.ShortTag(name)
     return table.concat(out)
 end
 
+-- Pure. The short name a guild chose on guildos.me for the game's chat (#685, guildos-web#1633), as the site sends it
+-- (`short` on each guild of GOSGILD1's alliance and family): 2 to 6 characters, one line, no bar (the chat's escape),
+-- no "#" (the channel's frame), no brackets (the tag's own). nil for anything else: the guild keeps its initials.
+Alliance.SHORT_MIN, Alliance.SHORT_MAX = 2, 6
+function Alliance.ReadShort(v)
+    if type(v) ~= "string" or v:find("[|#%[%]%c]") or v:match("^%s") or v:match("%s$") then return nil end
+    local n = 0
+    for _ in v:gmatch(CHAR) do n = n + 1 end
+    if n < Alliance.SHORT_MIN or n > Alliance.SHORT_MAX then return nil end
+    return v
+end
+
+-- The short name the guild chose (Alliance.ReadShort), from the site's blocks this client holds: the alliance's
+-- guilds (db.allianceLinkSite) and the family's (Family:Get). nil when it chose none or no block names it.
+function Alliance.SiteShort(guildName)
+    if type(guildName) ~= "string" or guildName == "" then return nil end
+    local same = GuildOS.SameGuildName or function(a, b) return a == b end
+    local site = GuildOS.db and GuildOS.db.allianceLinkSite
+    for _, g in ipairs((type(site) == "table" and type(site.guilds) == "table") and site.guilds or {}) do
+        if type(g) == "table" and g.short and same(g.name, guildName) then return g.short end
+    end
+    local F = GuildOS.Family
+    local fam = F and F.Get and F:Get()
+    for _, g in ipairs((type(fam) == "table" and type(fam.guilds) == "table") and fam.guilds or {}) do
+        if type(g) == "table" and g.short and same(g.name, guildName) then return g.short end
+    end
+    return nil
+end
+
+-- The tag a guild reads as in "short" style: the name it chose on the site, else its initials (ShortTag).
+function Alliance.ShortFor(guildName)
+    return Alliance.SiteShort(guildName) or Alliance.ShortTag(guildName)
+end
+
 function Alliance.GuildColorHex(guildName)
     local r, g, b = Alliance.GuildColor(guildName)
     return string.format("%02x%02x%02x", r * 255, g * 255, b * 255)
