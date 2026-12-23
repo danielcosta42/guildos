@@ -1612,6 +1612,35 @@ end
 -- The last line heard from each guild this session, for /gos ally status: { [guild] = { t, who, kind, proto } }.
 Link.last = {}
 
+-- The class a GUID names, or nil: none given, or one this client has not learnt yet.
+local function classOfGuid(guid)
+    if not guid or not GetPlayerInfoByGUID or GuildOS.Compat.IsSecret(guid) then return nil end
+    local _, c = GetPlayerInfoByGUID(guid)
+    if type(c) == "string" and c ~= "" and not GuildOS.Compat.IsSecret(c) then return c end
+    return nil
+end
+
+-- The class of `who` (as Speaker names them) of `guild`, for the colour of their name (#708). The line's GUID says it,
+-- but a line a guildmate carried (ChatRelay) has none, and the game does not know every GUID yet: then what an
+-- earlier line of theirs said this session, then the site's directory, when it has them in the same guild.
+Link._classes = {}
+function Link.ClassOf(who, guild, guid)
+    local key = tostring(who or ""):lower()
+    local class = classOfGuid(guid)
+    if class then
+        Link._classes[key] = class
+        return class
+    end
+    if Link._classes[key] then return Link._classes[key] end
+    local A = GuildOS.Alliance
+    local row, of
+    if A and A._DirectoryRow then row, of = A:_DirectoryRow(who) end
+    if row and type(row.class) == "string" and type(guild) == "string" and GuildOS.SameGuildName(of, guild) then
+        return row.class
+    end
+    return nil
+end
+
 -- `relayed`: a guildmate of the speaker carried the line (Modules/ChatRelay.lua), already counted there.
 function Link:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName,
                          _, lineID, guid, relayed)
@@ -1677,13 +1706,9 @@ function Link:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName
         return
     end
     self.stats.shown = self.stats.shown + 1
-    -- The speaker's class, from the line's GUID: the plain line names them in their class colour as /g does (#449:
-    -- on WoW: Forever the game's handler never takes the replay, so every allied name came out in plain green).
-    local class
-    if guid and GetPlayerInfoByGUID and not GuildOS.Compat.IsSecret(guid) then
-        local _, c = GetPlayerInfoByGUID(guid)
-        if type(c) == "string" and not GuildOS.Compat.IsSecret(c) then class = c end
-    end
+    -- The speaker's class: the plain line names them in their class colour as /g does (#449: on WoW: Forever the
+    -- game's handler never takes the replay, so every allied name came out in plain green).
+    local class = Link.ClassOf(who, guild, guid)
     Link.DrawGuildLine(guild, author, text, class, lang, target, flags, lineID, guid, which)
     if GuildOS.GuildChat and GuildOS.GuildChat.AddAllied then
         GuildOS.GuildChat:AddAllied(guild, { n = who, m = text, c = class })
@@ -1757,6 +1782,12 @@ end
 
 local function drawIn(f, plain, guild, author, text, class, lang, target, flags, lineID, guid, which)
     if not f then return false end
+    -- The game's handler colours a name by its GUID alone: with a class it cannot find there, on a client that colours
+    -- /g by class, the line is ours to write (#708), with the clock the player's chat shows.
+    local stamp = ""
+    if not plain and class and f.AddMessage and not classOfGuid(guid) and GuildOS.Compat.GuildChatByClass() then
+        plain, stamp = true, GuildOS.Compat.ChatTimestamp()
+    end
     if not plain then
         local tagged = Link.TagText(guild, which) .. text
         if GuildOS.Compat.ReplayChatEvent(f, "CHAT_MSG_GUILD", tagged, author, lang, "", target, flags,
@@ -1768,7 +1799,7 @@ local function drawIn(f, plain, guild, author, text, class, lang, target, flags,
     -- In the guild chat's own colour: AddMessage without one prints white (#449, the allied lines showed white
     -- under green guild lines where the game's handler would not take the replay).
     local r, g, b = Link.GuildChatColor()
-    return (pcall(f.AddMessage, f, Link.FormatPlain(guild, author, text, class, which), r, g, b))
+    return (pcall(f.AddMessage, f, stamp .. Link.FormatPlain(guild, author, text, class, which), r, g, b))
 end
 
 ----------------------------------------------------------------------
@@ -1948,7 +1979,7 @@ function Link.GuildChatColor()
     return 0.25, 1.0, 0.25
 end
 
--- `class` (a class file name, from the line's GUID) colours the name as the game's /g does; without it, the line's own.
+-- `class` (a class file name, Link.ClassOf) colours the name as the game's /g does; without it, the line's own.
 -- The guild's tag in front of an allied line, in its colour, as the player chose (#589): "[Guild] ", "[GdH] " or "".
 -- In front of it, for the alliance's lines, the alliance's tag (#618), so they read apart from the family's even mixed
 -- with /g: "[PDN · Corvos] " or "[PDN] " with the guild hidden. The family's carry only the guild: "[Netos] ", or

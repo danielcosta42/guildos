@@ -2714,6 +2714,30 @@ function Compat.ReplayChatEvent(frame, event, ...)
     return (pcall(handler, frame, event, ...))
 end
 
+-- Whether the player's chat names guild speakers in their class colour (the chat settings' own switch).
+function Compat.GuildChatByClass()
+    local info = type(ChatTypeInfo) == "table" and ChatTypeInfo.GUILD
+    if type(info) ~= "table" then return false end
+    if type(Chat_ShouldColorChatByClass) == "function" then
+        local ok, yes = pcall(Chat_ShouldColorChatByClass, info)
+        if ok then return yes and true or false end
+    end
+    return info.colorNameByClass and true or false
+end
+
+-- The clock the player's chat puts in front of a line ("20:15 "), or "" when their settings show none.
+function Compat.ChatTimestamp()
+    local get = (type(ChatFrameUtil) == "table" and ChatFrameUtil.GetTimestampFormat) or GetChatTimestampFormat
+    local fmt = CHAT_TIMESTAMP_FORMAT
+    if type(get) == "function" then
+        local ok, f = pcall(get)
+        if ok then fmt = f end
+    end
+    if type(fmt) ~= "string" or fmt == "" or fmt == "none" then return "" end
+    local ok, text = pcall(BetterDate or date, fmt, time())
+    return ok and type(text) == "string" and text or ""
+end
+
 -- The spelling the ignore list is compared in: the roster's whole name ("Ana Lima" on WoW: Forever, out of a chat
 -- "Ana-Lima"), without this client's own realm elsewhere, lower-case. Chat and the ignore list do not write a name
 -- the same way, so the game's own answer alone missed allied speakers on the list (#705).

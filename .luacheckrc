@@ -86,6 +86,7 @@ read_globals = {
     "C_SuperTrack",       -- the map pin the player follows (Compat.SetUserWaypoint, campfires)
     "UiMapPoint",         -- a map point for C_Map.SetUserWaypoint (Compat.SetUserWaypoint)
     "C_QuestLog",
+    "Chat_ShouldColorChatByClass", "GetChatTimestampFormat",
     "C_Item",        -- Compat wrappers, preferred over the old globals (issue #10)
     "C_Spell",
     "C_UnitAuras",

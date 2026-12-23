@@ -359,6 +359,46 @@ do
   got = nil
   hear("G" .. Link.Code("Guilda B") .. " cor2", "Bob-Realm", nil, "Player-1-B")
   check(got and got.r and got.g == 1.0, "and in the game's guild green without chat settings")
+  -- #708: a line a guildmate carried has no GUID, and the game does not know every GUID: the class still colours the
+  -- name, with the guild's tag shown or hidden.
+  local mage = "|cff" .. GuildOS:GetClassColorHex("MAGE")
+  local A = GuildOS.Alliance
+  local keepRow = A._DirectoryRow
+  A._DirectoryRow = function(_, who)
+    if who == "Zeca" then return { name = "Zeca", class = "MAGE" }, "Guilda B" end
+    if who == "Outro" then return { name = "Outro", class = "MAGE" }, "Guilda C" end
+  end
+  for _, style in ipairs({ "full", "off" }) do
+    Chat:Prefs().guildTag = style
+    got = nil
+    hear("G" .. Link.Code("Guilda B") .. " semguid " .. style, "Bob-Realm")
+    check(got and got.text:find(mage .. "Bob|r", 1, true), style .. ": no GUID, the class an earlier line said")
+    got = nil
+    hear("G" .. Link.Code("Guilda B") .. " diretorio " .. style, "Zeca-Realm", nil, "Player-1-Unknown")
+    check(got and got.text:find(mage .. "Zeca|r", 1, true), style .. ": a GUID the game does not know, the directory's class")
+  end
+  Chat:Prefs().guildTag = "full"
+  check(Link.ClassOf("Outro", "Guilda B") == nil, "a namesake of another guild gives no class")
+  check(Link.ClassOf("Ninguem", "Guilda B") == nil, "nobody known: no class, no error")
+  -- The game's chat, which colours by GUID alone: the line is ours when only we know the class, with the chat's clock.
+  ChatFrame_MessageEventHandler = keep
+  ChatTypeInfo = { GUILD = { r = 0.1, g = 0.9, b = 0.2, colorNameByClass = true } }
+  CHAT_TIMESTAMP_FORMAT, BetterDate = "%H:%M ", function() return "20:15 " end
+  reset(); got = nil
+  hear("G" .. Link.Code("Guilda B") .. " nossa", "Zeca-Realm")
+  check(#replayed[1] == 0 and got and got.text:find("20:15 ", 1, true) == 1 and got.text:find(mage .. "Zeca|r", 1, true),
+    "class known, GUID not: printed in the class colour, with the clock")
+  reset(); got = nil
+  hear("G" .. Link.Code("Guilda B") .. " do jogo", "Bob-Realm", nil, "Player-1-B")
+  check(#replayed[1] == 1 and got == nil, "a GUID the game knows is still the game's to draw")
+  ChatTypeInfo.GUILD.colorNameByClass = false
+  reset(); got = nil
+  hear("G" .. Link.Code("Guilda B") .. " sem cor", "Zeca-Realm")
+  check(#replayed[1] == 1 and got == nil, "and so is every line when the player's /g has no class colours")
+  ChatTypeInfo, CHAT_TIMESTAMP_FORMAT, BetterDate = nil, nil, nil
+  A._DirectoryRow = keepRow
+  A:Gone("Zeca")
+  reset()
   ChatFrame_MessageEventHandler, ChatFrame1.AddMessage = keep, nil
 end
 -- A chat addon with its own window (#540): the line is printed where it reads the game's frames, never replayed.

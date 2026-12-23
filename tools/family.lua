@@ -414,6 +414,12 @@ local a = env.added[#env.added]
 check(a and a.r == 0.1 and a.g == 0.9 and a.b == 0.2, "a frame that takes no replay prints it in the guild chat's colour")
 check(a.m:find(MAIN .. "]", 1, true) and a.m:find("|cff" .. GuildOS:GetClassColorHex("MAGE"), 1, true), "tagged, the speaker in their class colour")
 check(F.stats.shown == shown + 1, "counted")
+env.replayFails = true
+channelLine(CH, line:gsub("ola netos", "sem guid"), "Bob-Realm")
+env.replayFails = false
+a = env.added[#env.added]
+check(a.m:find("sem guid", 1, true) and a.m:find("|cff" .. GuildOS:GetClassColorHex("MAGE"), 1, true),
+  "a line with no GUID keeps the class colour an earlier one gave (#708)")
 
 -- The addon messages.
 local function famMsg(kind, gi_, rank_, fields_, sender, version)

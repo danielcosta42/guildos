@@ -77,6 +77,11 @@ chat (causas C1 a C8, U1 a U3): https://claude.ai/artifact/TzHCcWhHmAnqtHPqH9MTu
   ("Ana-Lima" no WoW: Forever, "Nome-Reino" nos outros) e a lista de outro: `Compat.IsIgnored` pergunta ao jogo pelas
   duas grafias e, se ele disser não, lê a lista e compara cada entrada na grafia do roster, sem o reino deste cliente.
   No WoW: Forever, uma entrada só com o primeiro nome vale para esse primeiro nome.
+- **Cor da classe (#708).** O nome de quem fala sai na cor da classe, com a tag da guilda visível ou escondida. A classe
+  vem do GUID da linha; sem GUID (linha carregada por um colega) ou com um GUID que o jogo ainda não conhece, vem de
+  uma linha anterior da mesma pessoa na sessão e, por fim, do diretório do site, se ele a tem na mesma guilda
+  (`Link.ClassOf`). Quando só nós sabemos a classe e o chat do jogador colore por classe, a linha é escrita pelo addon,
+  com o relógio do chat. Sem nenhuma das três fontes, o nome sai sem cor.
 
 ## 3. A aba Aliança (#617)
 

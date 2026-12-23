@@ -1405,11 +1405,7 @@ function Family:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseNa
         self:_Drop("duplicate")
         return
     end
-    local class
-    if guid and GetPlayerInfoByGUID and not GuildOS.Compat.IsSecret(guid) then
-        local _, c = GetPlayerInfoByGUID(guid)
-        if type(c) == "string" and not GuildOS.Compat.IsSecret(c) then class = c end
-    end
+    local class = Link.ClassOf(who, guild, guid)
     -- Where the player reads /g (#540). None of the chat windows shows /g: the line is undrawn, said once.
     local drawn = Link.DrawGuildLine(guild, author, text, class, lang, target, flags, lineID, guid, "family")
     if (tonumber(drawn) or 0) > 0 then
