@@ -32,6 +32,10 @@ frente. Nada de amarelo, verde ou vermelho puros.
   o Undo volta ao item desfeito.
 - O botão More acompanha a largura do botão principal (um nome comprido em "Give to" passava por cima dele).
 
+- **Clique que chega tarde:** quando o botão principal muda sozinho (o tempo acabou, veio o próximo item, mudou quem
+  leva), ele ignora cliques por 0,6 s. Escolher item ou jogador na lista não tem espera.
+- O contraste da linha escolhida é medido sobre a faixa dourada, não sobre o fundo da janela.
+
 ## Mensagem
 `TIME|sid|segundos`, no RAID, do master looter: quanto falta da rolagem `sid`. Só vale para a rolagem que o popup está
 respondendo, do master looter dela, de 1 a 300. Um cliente de antes ignora: o popup dele fecha no tempo antigo e o

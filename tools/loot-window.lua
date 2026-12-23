@@ -148,6 +148,7 @@ end
 local function click(root, label, nth)
   local b = buttons(root, label)[nth or 1]
   check(b ~= nil and b.scripts.OnClick ~= nil, "there is a button \"" .. label .. "\" to click")
+  CLOCK = CLOCK + 1   -- a click a second: the loot table lets one go right after its button changed (#722)
   b.scripts.OnClick(b)
   return b
 end
@@ -180,7 +181,8 @@ local function load(style)
   function UnitName(unit) if unit == "player" then return "Lead" end end
   function UnitClass() return "Mage", "MAGE" end
   function GetServerTime() return 1791000000 end
-  function GetTime() return 100 end
+  CLOCK = 100
+  function GetTime() return CLOCK end
   time, date = os.time, os.date
   function strtrim(s) return (tostring(s):gsub("^%s+", ""):gsub("%s+$", "")) end
   format, strlower = string.format, string.lower
@@ -993,6 +995,47 @@ local function lootTable()
     check(f.selected.link == LINK1, "Undo goes back to it")
     LM.lootWindowOpen, LM.activeLoot, GetLootSlotLink = false, keepLoot, keepLink
     f.itemRows[2].scripts.OnClick(f.itemRows[2])
+  end
+  -- The main button changed by itself: a click already on its way does nothing (issue #722).
+  do
+    local clock = GetTime
+    local now = GetTime() + 10
+    GetTime = function() return now end
+    f.itemRows[2].scripts.OnClick(f.itemRows[2])
+    f.openBtn.scripts.OnClick(f.openBtn)
+    check(LM.activeLoot and LM.activeLoot.link == LINK2, "a click right after picking an item counts")
+    f.endBtn.scripts.OnClick(f.endBtn)
+    check(not LM.activeLoot.ended, "a double click on Start roll does not end the roll")
+    LM.rolls[K("Kawa")] = { name = "Kawa", class = "MAGE", rollType = "MS", roll = 93 }
+    LM:EndRolling()
+    now = now + 0.5
+    f.awardBtn.scripts.OnClick(f.awardBtn)
+    check(LM.activeLoot and not LM.activeLoot.delivered, "time ran out under End roll now: the click gives nothing")
+    now = now + 0.2
+    f.awardBtn.scripts.OnClick(f.awardBtn)
+    check(f.itemRows[2].stateKey == "awarded", "a moment later Give gives")
+    f.openBtn.scripts.OnClick(f.openBtn)
+    check(LM.activeLoot == nil, "and a second click does not start the next item's roll")
+    f.act.undo()
+    GetTime = clock
+    f.itemRows[2].scripts.OnClick(f.itemRows[2])
+  end
+  -- What is picked reads on its gold wash too: 4.5:1 for the item's name and the line under it.
+  do
+    local function lum(c)
+      local function l(v) return v <= 0.03928 and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4 end
+      return 0.2126 * l(c[1]) + 0.7152 * l(c[2]) + 0.0722 * l(c[3])
+    end
+    local g = GuildOS.Colors.gold2
+    local body = { 0x1d / 255, 0x13 / 255, 0x0a / 255 }
+    local wash = { body[1] + (g.r - body[1]) * 0.16, body[2] + (g.g - body[2]) * 0.16, body[3] + (g.b - body[3]) * 0.16 }
+    for i, ground in ipairs({ body, wash }) do
+      for _, part in ipairs({ "name", "state" }) do
+        local ink = f.itemRows[i][part].color
+        local ratio = ink and (lum(ink) + 0.05) / (lum(ground) + 0.05) or 0
+        check(ratio >= 4.5, string.format("item %d's %s reads at 4.5:1: %.2f", i, part, ratio))
+      end
+    end
   end
   -- Two copies of one item: one given, the other is still to give.
   do

@@ -4663,6 +4663,7 @@ local TABLE_BTN_W            = 170
 local TABLE_PAD              = 10
 local TABLE_FOOT             = 40    -- the buttons' row
 local ROLL_TIMES             = { 10, 15, 20, 30, 45, 60 }   -- the seconds a click picks (issue #722)
+local SETTLE                 = 0.6   -- seconds the main button lets clicks go after it changed by itself
 local UNDO_TOAST             = 10    -- seconds Undo stays beside the line that says an item was given
 local NIGHT_ROW_H            = 24    -- a line of "Delivered tonight": a button an officer clicks (issue #681)
 
@@ -4749,17 +4750,23 @@ local function tableText(parent, size, col, role)
     return fs
 end
 
--- An item's or a class's colour as the table reads it (issue #722): hue kept, lightened until it reads at 5:1
--- on the window's dark body. The game's epic purple and shaman blue sit near 3:1 there.
+-- An item's or a class's colour as the table reads it (issue #722): hue kept, lightened until it reads at 5:1 on
+-- the window's dark body or, `chosen`, on the gold wash of the row that is picked. The game's epic purple and
+-- shaman blue sit near 3:1 there.
+local BODY, WASH = { r = 0x1d / 255, g = 0x13 / 255, b = 0x0a / 255 }, 0.16
 local inkOf = {}
-local function light(v) return v <= 0.03928 and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4 end
-local function onDark(c)
-    local key = string.format("%.3f,%.3f,%.3f", c.r, c.g, c.b)
+local function luminance(r, g, b)
+    local function light(v) return v <= 0.03928 and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4 end
+    return 0.2126 * light(r) + 0.7152 * light(g) + 0.0722 * light(b)
+end
+local function onDark(c, chosen)
+    local key = string.format("%.3f,%.3f,%.3f%s", c.r, c.g, c.b, chosen and "*" or "")
     if not inkOf[key] then
+        local g2, a = GuildOS.Colors.gold2, chosen and WASH or 0
+        local ground = luminance(BODY.r + (g2.r - BODY.r) * a, BODY.g + (g2.g - BODY.g) * a, BODY.b + (g2.b - BODY.b) * a)
         local r, g, b = c.r, c.g, c.b
-        for _ = 1, 40 do
-            -- 0.0085: the luminance of the body, #1d130a.
-            if (0.2126 * light(r) + 0.7152 * light(g) + 0.0722 * light(b) + 0.05) / 0.0585 >= 5 then break end
+        for _ = 1, 60 do
+            if (luminance(r, g, b) + 0.05) / (ground + 0.05) >= 5 then break end
             r, g, b = r + (1 - r) * 0.06, g + (1 - g) * 0.06, b + (1 - b) * 0.06
         end
         inkOf[key] = { r = r, g = g, b = b }
@@ -4793,7 +4800,7 @@ local function markRow(row, on)
         row.edge:SetWidth(3)
         row.edge:SetVertexColor(C.gold2.r, C.gold2.g, C.gold2.b, 1)
     end
-    row.wash:SetVertexColor(C.gold2.r, C.gold2.g, C.gold2.b, on and 0.16 or 0.07)
+    row.wash:SetVertexColor(C.gold2.r, C.gold2.g, C.gold2.b, on and WASH or 0.07)
     row.wash:SetShown(on or row.hovered or false)
     row.edge:SetShown(on or false)
 end
@@ -5070,6 +5077,7 @@ function LootMaster:BuildLootTable()
     UI:SetButtonVariant(endBtn, "primary")
     endBtn:SetPoint("BOTTOMLEFT", 0, 0)
     endBtn:SetScript("OnClick", function()
+        if GetTime() < (f.settledAt or 0) then return end
         LootMaster:EndRolling(true)    -- a click: the winner line goes out on Forever too (#63)
         LootMaster:RefreshRollFrame()
     end)
@@ -5224,7 +5232,11 @@ function LootMaster:BuildLootTable()
         end
         return LootMaster:SetActiveLoot(item.link, item.slot, tonumber(item.link:match("item:(%d+)")))
     end
+    -- Start roll, End roll now and Give share one place: when what the button does changes under the cursor (the
+    -- time ran out, the next item came), a click already on its way is let go. Give cannot be taken back.
+    local function settling() return GetTime() < (f.settledAt or 0) end
     awardBtn:SetScript("OnClick", function()
+        if settling() then return end
         local item, who = f.selected, f.chosen
         if not (item and who) then return end
         if not takeItem(item) then return end
@@ -5252,7 +5264,7 @@ function LootMaster:BuildLootTable()
         LootMaster:AnnounceItem(item.link, item.slot)
         LootMaster:ShowRollFrame()
     end
-    openBtn:SetScript("OnClick", f.act.open)
+    openBtn:SetScript("OnClick", function() if not settling() then f.act.open() end end)
     f.act.de = function()
         local item = f.selected
         if not item then return end
@@ -5399,7 +5411,7 @@ function LootMaster:RefreshRollFrame()
             row.name = tableText(row, 12)
             row.state = tableText(row, 11, C.labelDim)
             row:SetScript("OnClick", function(self)
-                f.selected, f.picked = self.item, nil
+                f.selected, f.picked, f.clicked = self.item, nil, true
                 if not f.undoTimer then f:Say("") end
                 LootMaster:RefreshRollFrame()
             end)
@@ -5430,12 +5442,14 @@ function LootMaster:RefreshRollFrame()
         local gone = state == "awarded"
         row.state:SetText((gone and "\226\156\147 " or "") .. text)
         local qc = GuildOS.QualityColors[item.quality] or GuildOS.QualityColors[4]
-        local nameInk = gone and C.labelDim or onDark(qc)
+        local on = f.selected == item
+        local quiet = on and C.label or C.labelDim   -- on the gold wash the dim one falls under 4.5:1
+        local nameInk = gone and quiet or onDark(qc, on)
         row.name:SetTextColor(nameInk.r, nameInk.g, nameInk.b)
         row.icon:SetAlpha(gone and 0.45 or 1)
-        local ink = (gone and C.ok) or ((state == "rolling" or state == "ended") and C.gold2) or C.labelDim
+        local ink = (gone and C.ok) or ((state == "rolling" or state == "ended") and C.gold2) or quiet
         row.state:SetTextColor(ink.r, ink.g, ink.b)
-        markRow(row, f.selected == item)
+        markRow(row, on)
         row:Show()
         y = y + itemH
     end
@@ -5575,7 +5589,7 @@ function LootMaster:RefreshRollFrame()
             end
             row:SetScript("OnClick", function(self)
                 if self.candidate and self.candidate.rollType ~= "PASS" then
-                    f.picked = self.candidate.name
+                    f.picked, f.clicked = self.candidate.name, true
                     LootMaster:RefreshRollFrame()
                 end
             end)
@@ -5650,7 +5664,7 @@ function LootMaster:RefreshRollFrame()
             row.classIcon:Hide()
         end
         -- Colour is the class's alone here (issue #722): the order of the list already says who is ahead.
-        local inks = { rank = C.labelDim, name = cc and onDark(cc) or C.text, answer = C.text, why = C.textSoft, roll = C.text }
+        local inks = { rank = chosen and C.label or C.labelDim, name = cc and onDark(cc, chosen) or C.text, answer = C.text, why = C.textSoft, roll = C.text }
         for key, ink in pairs(inks) do
             if faint then ink = C.labelDim end
             row.cells[key]:SetTextColor(ink.r, ink.g, ink.b)
@@ -5699,12 +5713,19 @@ function LootMaster:RefreshRollFrame()
     f.endBtn:SetShown(step == 2)
     f.awardBtn:SetShown(step == 3)
     f.openBtn:SetShown(step == 1)
+    -- What the button does, for whom and with what: changed by anything but a pick in the lists, its clicks wait.
+    if step ~= f.nowStep or item ~= f.nowItem or awardTo ~= f.nowFor then
+        if not f.clicked then f.settledAt = GetTime() + SETTLE end
+        f.nowStep, f.nowItem, f.nowFor = step, item, awardTo
+    end
+    f.clicked = nil
     UI:SetButtonVariant(f.openBtn, gone and "secondary" or "primary")   -- given: a new roll is not the next thing to do
     local primary = (step == 1 and f.openBtn) or (step == 2 and f.endBtn) or f.awardBtn
     f.moreBtn:ClearAllPoints()
     f.moreBtn:SetPoint("LEFT", primary, "RIGHT", 8, 0)
     -- The roll time to pick from, and the time asked for by the rule when it is none of them.
-    f.times:SetShown(item ~= nil and isML and not rolling and not ended)
+    local canTime = item ~= nil and isML and not rolling and not ended
+    f.times:SetShown(canTime)
     f.moreTime:SetShown(rolling and true or false)
     local secs, own, set = {}, self:DefaultRollTime(LR:Active()), self:TimeFor(LR:Active())
     local listed = false
@@ -5743,8 +5764,8 @@ function LootMaster:RefreshRollFrame()
         f.undoNow:SetPoint("BOTTOMRIGHT", 0, TABLE_FOOT + 30)
     end
     f.decision:SetShown(beside or not told)
-    -- Over the roll time's line; right over the buttons once that line has nothing left to say.
-    local foot = TABLE_FOOT + (step == 3 and 6 or 30)
+    -- Over the roll time's line or +10 seconds; right over the buttons when neither is there.
+    local foot = TABLE_FOOT + ((canTime or rolling) and 30 or 6)
     f.decision:ClearAllPoints()
     f.decision:SetPoint("BOTTOMLEFT", 0, foot)
     f.decision:SetPoint("BOTTOMRIGHT", 0, foot)
