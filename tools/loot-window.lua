@@ -148,6 +148,7 @@ end
 local function click(root, label, nth)
   local b = buttons(root, label)[nth or 1]
   check(b ~= nil and b.scripts.OnClick ~= nil, "there is a button \"" .. label .. "\" to click")
+  CLOCK = CLOCK + 1   -- a click a second: the loot table lets one go right after its button changed (#722)
   b.scripts.OnClick(b)
   return b
 end
@@ -180,7 +181,8 @@ local function load(style)
   function UnitName(unit) if unit == "player" then return "Lead" end end
   function UnitClass() return "Mage", "MAGE" end
   function GetServerTime() return 1791000000 end
-  function GetTime() return 100 end
+  CLOCK = 100
+  function GetTime() return CLOCK end
   time, date = os.time, os.date
   function strtrim(s) return (tostring(s):gsub("^%s+", ""):gsub("%s+$", "")) end
   format, strlower = string.format, string.lower
@@ -732,7 +734,8 @@ local function lootTable()
     GuildOS.UI:CloseContextMenu()
     return found
   end
-  check(f.itemText.points[2][1] == "RIGHT" and f.itemText.points[2][2] == f.steps[1], "the item stops short of the steps")
+  check(f.itemText.w and f.itemText.w <= f.w - 214 - 34 - 50 and shows(f, "Crown of the Abyssal Wind") and f.itemBtn:IsShown(),
+    "the item by its icon and its name, inside the column")
   local stripW = -6   -- a 6px gap between the controls, none after the last
   for _, c in ipairs(f.strip.children) do
     if c.kind ~= "Texture" then stripW = stripW + (c.kind == "FontString" and c:GetStringWidth() or c.w) + 6 end
@@ -746,7 +749,7 @@ local function lootTable()
   check(f.openBtn:IsShown() and f.openBtn:IsEnabled() and not f.endBtn:IsShown() and not f.awardBtn:IsShown(),
     "before its roll: Start roll, the one button")
   check(f.steps[1].text == "1 Pick item" and f.steps[2].text == "2 Rolling" and f.steps[3].text == "3 Give", "the three steps")
-  check(not f.strip:IsShown() and #buttons(f, "Your roll:") == 0 and not f.mine[1]:IsShown(), "no strip and no Your roll at first")
+  check(not f.strip:IsShown() and #buttons(f, "Your roll:") == 0, "no strip and no Your roll at first")
   check(menu("Answer for someone") and f.strip:IsShown(), "More opens Answer for someone")
   check(menu("Answer for someone") and not f.strip:IsShown(), "and closes it")
   check(not f.layout.byKey.att and not f.layout.byKey.plus, "no +1 and no Att% columns: the row's tooltip has them")
@@ -878,8 +881,11 @@ local function lootTable()
   check(f.awardBtn.label.text == "Give to Chehul \194\183 trade", "a pass cannot be picked")
   click(f, "Give to Chehul \194\183 trade")
   check(LM.activeLoot == nil and said[#said]:find("delivered to Chehul", 1, true), "Give gives it: " .. tostring(said[#said]))
-  check(f.itemRows[1].stateKey == "awarded" and f.itemRows[1].state.text == "to Chehul", "the item says who got it")
-  check(f.nightHdr.text == "Delivered tonight (1) \226\150\184" and not shows(f, "\226\134\146 Chehul"),
+  check(f.itemRows[1].stateKey == "awarded" and f.itemRows[1].state.text == "\226\156\147 to Chehul", "the item says who got it")
+  -- On to the next item (issue #722), with the line that says who got the last one and its Undo.
+  check(f.selected and f.selected.link == LINK2 and f.openBtn:IsShown(), "after Give, the next item is picked")
+  check(f.status.text == "\226\156\147 Crown of the Abyssal Wind \226\134\146 Chehul", "and the line says what went to whom: " .. tostring(f.status.text))
+  check(f.nightHdr.text == "Delivered tonight (1) \226\150\184" and not (f.nightLines[1] and f.nightLines[1]:IsShown()),
     "the night's awards folded on one line: " .. tostring(f.nightHdr.text))
   f.nightToggle.scripts.OnClick(f.nightToggle)
   check(GuildOS.db.lootMaster.nightOpen == true and f.nightHdr.text:find("\226\150\190", 1, true), "a click opens it, kept")
@@ -918,6 +924,7 @@ local function lootTable()
   check(f.undoNow:IsShown() and inMenu("Undo last award"), "Undo right there, and in More")
   click(f, "Undo")
   check(f.itemRows[1].stateKey == "queued" and not shows(f, "\226\134\146 Chehul") and not f.undoNow:IsShown(), "Undo takes it back")
+  check(f.selected.link == LINK1, "and picks the item it took back")
 
   -- Disenchant and Cancel.
   f.itemRows[2].scripts.OnClick(f.itemRows[2])
@@ -929,6 +936,117 @@ local function lootTable()
   check(inMenu("Cancel roll"), "a roll can be cancelled")
   menu("Cancel roll")
   check(LM.activeLoot == nil and f.openBtn:IsShown(), "and Cancel roll cancels it")
+
+  -- The roll time (issue #722): a click a time, the rule's own first; more time while a roll is open.
+  do
+    local sent = {}
+    LM.SafeSendAddon = function(_, _, msg) sent[#sent + 1] = msg end
+    local function lit()
+      local out = {}
+      for _, b in ipairs(f.timeBtns) do if b:IsShown() then out[#out + 1] = b.label.text .. (b.secs == LM:TimeFor(LR:Active()) and "*" or "") end end
+      return table.concat(out, " ")
+    end
+    check(f.times:IsShown() and lit() == "10 15 20 30* 45 60" and not f.moreTime:IsShown(), "the times to pick, the rule's own lit: " .. lit())
+    f.timeBtns[2].scripts.OnClick(f.timeBtns[2])
+    check(LM:PickedRollTime() == 15 and lit() == "10 15* 20 30 45 60", "a click picks 15 seconds: " .. lit())
+    click(f, "Start roll")
+    local loot = LM.activeLoot
+    check(loot.rollTime == 15 and loot.endTime - GetServerTime() == 15 and LM:RollTime() == 15, "and the roll is open for 15")
+    check(f.clock.text == "0:15" and f.bar:IsShown() and f.moreTime:IsShown() and not f.times:IsShown(), "the clock says so: " .. tostring(f.clock.text))
+    click(f, "+10 seconds")
+    check(loot.endTime - GetServerTime() == 25 and f.clock.text == "0:25" and sent[#sent] == "TIME|" .. loot.sid .. "|25",
+      "ten seconds more, for the raid too: " .. tostring(sent[#sent]))
+    for _ = 1, 40 do LM:ExtendRoll() end
+    check(loot.endTime - GetServerTime() == 300, "never past five minutes")
+    LM:PickRollTime(45)
+    check(LM:RollTime() == 300 and LM:TimeFor(LR:Active()) == 45, "a time picked meanwhile is the next roll's")
+    LM:EndRolling(true)
+    check(LM:ExtendRoll() == nil, "a closed roll gets no more time")
+    LM:CancelRolling()
+    LM:PickRollTime(30)
+    check(GuildOS.db.lootMaster.rollPick == nil and LM:TimeFor(LR:Active()) == 30, "the rule's own time takes the pick back")
+    check(LM:PickRollTime(3) == false and LM:PickRollTime(301) == false, "never out of the rule's bounds")
+    LM:PickRollTime(20)
+    GuildOS.db.lootMaster.rollPick.at = GetServerTime() - 13 * 3600
+    check(LM:PickedRollTime() == nil, "last night's pick is not tonight's")
+    GuildOS.db.lootMaster.rollPick = { secs = 20, at = GetServerTime(), core = "another" }
+    check(LM:PickedRollTime() == nil, "nor another core's")
+    GuildOS.db.lootMaster.rollPick = nil
+    LM.SafeSendAddon = function() end
+    LM:RefreshRollFrame()
+  end
+  -- Given from the corpse: the table waits for the game's word, then goes on (issue #722).
+  do
+    local keepLink, keepLoot = GetLootSlotLink, LM.activeLoot
+    local onCorpse = { [1] = LINK1, [2] = LINK2 }
+    GetLootSlotLink = function(slot) return onCorpse[slot] end
+    LM.lootWindowOpen = true
+    f.itemRows[1].scripts.OnClick(f.itemRows[1])
+    LM:SetActiveLoot(LINK1, 1, 28770)
+    f.goNext = { link = LINK1, had = #LM:AwardsOf(LINK1) }
+    LM:AwaitGive(1, LINK1, "Kawa")
+    LM:RefreshRollFrame()
+    check(f.selected.link == LINK1 and f.itemRows[1].stateKey ~= "awarded", "still on the corpse: still picked, not given")
+    onCorpse[1] = nil
+    LM:OnLootSlotCleared(1)
+    check(f.itemRows[1].stateKey == "awarded" and f.selected.link == LINK2 and f.undoNow:IsShown(),
+      "the slot clears: given, and the next item is picked with nothing clicked")
+    f.act.undo()
+    check(f.selected.link == LINK1, "Undo goes back to it")
+    LM.lootWindowOpen, LM.activeLoot, GetLootSlotLink = false, keepLoot, keepLink
+    f.itemRows[2].scripts.OnClick(f.itemRows[2])
+  end
+  -- The main button changed by itself: a click already on its way does nothing (issue #722).
+  do
+    local clock = GetTime
+    local now = GetTime() + 10
+    GetTime = function() return now end
+    f.itemRows[2].scripts.OnClick(f.itemRows[2])
+    f.openBtn.scripts.OnClick(f.openBtn)
+    check(LM.activeLoot and LM.activeLoot.link == LINK2, "a click right after picking an item counts")
+    f.endBtn.scripts.OnClick(f.endBtn)
+    check(not LM.activeLoot.ended, "a double click on Start roll does not end the roll")
+    LM.rolls[K("Kawa")] = { name = "Kawa", class = "MAGE", rollType = "MS", roll = 93 }
+    LM:EndRolling()
+    now = now + 0.5
+    f.awardBtn.scripts.OnClick(f.awardBtn)
+    check(LM.activeLoot and not LM.activeLoot.delivered, "time ran out under End roll now: the click gives nothing")
+    now = now + 0.2
+    f.awardBtn.scripts.OnClick(f.awardBtn)
+    check(f.itemRows[2].stateKey == "awarded", "a moment later Give gives")
+    f.openBtn.scripts.OnClick(f.openBtn)
+    check(LM.activeLoot == nil, "and a second click does not start the next item's roll")
+    f.act.undo()
+    GetTime = clock
+    f.itemRows[2].scripts.OnClick(f.itemRows[2])
+  end
+  -- What is picked reads on its gold wash too: 4.5:1 for the item's name and the line under it.
+  do
+    local function lum(c)
+      local function l(v) return v <= 0.03928 and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4 end
+      return 0.2126 * l(c[1]) + 0.7152 * l(c[2]) + 0.0722 * l(c[3])
+    end
+    local g = GuildOS.Colors.gold2
+    local body = { 0x1d / 255, 0x13 / 255, 0x0a / 255 }
+    local wash = { body[1] + (g.r - body[1]) * 0.16, body[2] + (g.g - body[2]) * 0.16, body[3] + (g.b - body[3]) * 0.16 }
+    for i, ground in ipairs({ body, wash }) do
+      for _, part in ipairs({ "name", "state" }) do
+        local ink = f.itemRows[i][part].color
+        local ratio = ink and (lum(ink) + 0.05) / (lum(ground) + 0.05) or 0
+        check(ratio >= 4.5, string.format("item %d's %s reads at 4.5:1: %.2f", i, part, ratio))
+      end
+    end
+  end
+  -- Two copies of one item: one given, the other is still to give.
+  do
+    local keep, sel = LM.lootItems, f.selected
+    local a, b = { link = LINK3, name = "Shard of the Bond", quality = 4 }, { link = LINK3, name = "Shard of the Bond", quality = 4 }
+    LM.lootItems = { a, b }
+    local realAwards = LM.NightAwards
+    LM.NightAwards = function() return { { link = LINK3, player = "Kawa", timestamp = GetServerTime() } } end
+    check(LM:ItemState(a) == "awarded" and LM:ItemState(b) == "queued", "of two copies, the first is given and the second is not")
+    LM.NightAwards, LM.lootItems, f.selected = realAwards, keep, sel
+  end
 
   -- The answer for someone: a dropdown of the rule's answers.
   check(f.forAnswer.options[1].value == "MS" and f.forAnswer.options[2].value == "OS", "the answer for someone is the rule's answers")
@@ -1006,6 +1124,21 @@ local function popup()
   check(f.parts.itemNameHit.h >= 12 * 2 + 3 + 12, "the target covers both name lines and the item line: " .. tostring(f.parts.itemNameHit.h))
   Frame.GetStringHeight = realH
   LM:ShowRollPopup(LINK1, 30, 28770, ask)
+  -- More time from the loot master (issue #722): only for the roll on screen, from the one who opened it.
+  do
+    local keepHeard = LM.heard
+    LM.heard = { sender = "Boss", sid = "ab12", link = LINK1 }
+    LM:OnTimeMessage("ab12|90", "Stranger")
+    LM:OnTimeMessage("ab13|90", "Boss")
+    LM:OnTimeMessage("ab12|301", "Boss")
+    LM:OnTimeMessage("ab12|0", "Boss")
+    LM:OnTimeMessage("junk", "Boss")
+    check(f.clock.text == "0:30", "a stranger, another roll or a bad figure changes nothing: " .. tostring(f.clock.text))
+    LM:OnTimeMessage("ab12|90", "Boss")
+    check(f.clock.text == "1:30" and f:IsShown(), "the loot master's gives the popup the time: " .. tostring(f.clock.text))
+    LM.heard = keepHeard
+    LM:ShowRollPopup(LINK1, 30, 28770, ask)
+  end
   check(f.standing[1] == "Reserved the item" and f.standing[2] == "Wishlist #2" and f.standing[3] == "+1 tonight: 0",
     "where they stand: the reserve, the wishlist place, the counter: " .. table.concat(f.standing, ", "))
   check(#buttons(f, "Main spec") == 1 and #buttons(f, "Off spec") == 1 and #buttons(f, "Transmog") == 1 and #buttons(f, "Pass") == 1,

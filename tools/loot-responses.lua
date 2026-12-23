@@ -1238,7 +1238,7 @@ GuildOS:SetLootSystem("dkpbid")
 widgets, buttons = {}, {}
 ok, err = pcall(function() sid = announce() end)
 check(ok, "the roll frame draws: " .. tostring(err))
-check(button("Enter answer") and button("MS") and button("OS"), "with the strip to type an answer in, and the loot master's own buttons")
+check(button("Enter answer") and not button("Your roll:"), "with the strip to type an answer in; the loot master's own answer is the popup's")
 local strip = boxes()
 strip[1].text, strip[2].text = "Bo", "33"
 click("Enter answer")

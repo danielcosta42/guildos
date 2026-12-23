@@ -397,7 +397,7 @@ LM:RegisterRoll("Cy", "MS", 95)
 check(order() == "Ana,Cy,Bo", "70 + 30 beats 95 + 0; an off spec roll is not added to: " .. order())
 local rows = LM.rolls
 check(LR:BonusOf(rows[K("Ana")], LM:Rule()) == 30 and LR:BonusOf(rows[K("Bo")], LM:Rule()) == 0, "the bonus is the answer's that counts")
-check(LM:RollText(rows[K("Ana")], LM:Rule()) == "70 |cffFF9900+30|r = 100" and LM:RollText(rows[K("Bo")], LM:Rule()) == "99",
+check(LM:RollText(rows[K("Ana")], LM:Rule()) == "70 |cffffd77a+30|r = 100" and LM:RollText(rows[K("Bo")], LM:Rule()) == "99",
   "the roll frame shows the roll and the bonus apart: " .. LM:RollText(rows[K("Ana")], LM:Rule()))
 check(LM:AccountsText(rows[K("Bo")], LM:Rule()):find("Karma 80", 1, true), "and what each one holds on the account")
 check(all(said):find("Ana - MS (70 + 30)", 1, true), "the winner line too")
