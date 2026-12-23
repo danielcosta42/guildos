@@ -1,4 +1,88 @@
-## [2.16.14] - 2026-12-15
+## [2.17.0] - 2026-12-21
+
+### Added
+- New Chronicle › PvP board: monthly world PvP ranking of honorable kills, officer bounties and nemeses.
+- WoW: Forever: your transmog now reaches guildos.me, so your character is drawn with the look you chose.
+- Links to guildos.me copied from the addon now tell the site they came from the addon.
+- Raids opens on Tonight: the next raid, your answer, your tasks per boss, the loot rule and core sign-up in one screen (#604)
+- Groups has its own room; Guild Map, Do I know this pug? and Join requests are in the window's rooms (and its search); Export is on the members list and Raids › Sessions (#599)
+- The Workshop and the Officers' Room list their entries in groups, and a screen switched off in Settings shows dimmed with where to turn it on (#599)
+- The side bars' groups fold under their headings, and the Officers' Room starts with Maintenance and Guild folded (#599)
+- GuildOS popups now wait until you leave a dungeon, raid or battleground, and every popup switch is on the new Settings › Notifications page.
+- For you counts join requests, chat alerts, bank requests and craft orders (#602) (#608)
+- Dialogs that remove, delete or reset now have a red confirm button that names the action ("Remove 12"), and Enter no longer confirms them; Enter confirms the other dialogs. Data audit's "Merge duplicate sessions" and "Zero the counters" ask first.
+- Dialogs whose action cannot be undone now say so, and their red confirm button sits apart from Cancel.
+- An action's result now shows on the card you clicked (green when it worked, red when it did not), empty Sessions, Points and Craft orders say what to do, and Bulk actions' preview says how many of the guild it picks.
+- After a bulk promotion or demotion, Bulk actions offers Undo for a few seconds, which queues the same members back.
 
 ### Fixed
-- The Hall's Notice board shows each notice as a pinned note, like the Notices tab: who posted it and when, and no more text cut at the bottom.
+- Accounts no longer saves "*" (or any non-name) as a player; type one name, or use Award Raid for the whole raid. A "*" row saved by 2.16.14 disappears by itself.
+- Members > From the alliance hides offline allies when Show Offline is unchecked.
+- In the Officers' Room, Promote, Demote and Remove on a member's row now act in one click instead of sending you to Bulk actions (#573)
+- Officers' Room: Promote, Demote and Remove on a member's row act in one click, using the same Next button as Bulk actions and presets.
+- A guild loot rule saved on guildos.me is now the guild's rule in game too, shown read-only in the Loot window's Rule tab.
+- When the guild's loot rule comes from guildos.me, the Rule tab shows the address of its page (Loot > Rule) to copy.
+- Loot: The roll popup's countdown now follows real time at low FPS, so it no longer stays open after the roll has ended.
+- Sync: A malformed multi-part message from another player is now dropped and counted in /guildos errors instead of being pieced together.
+- WoW: Forever: Whisper on a crafter (the recipe card, the Craft Finder, an order) now reaches them by their whole name instead of failing with "No player named ...".
+- Workshop › Enchanting now lists each enchant's materials on the recipe card.
+- No more Lua error when hovering Cooldown Manager spells.
+- Guild OS no longer uses the game's shared drop-down menus or fade animation on any client, two ways an addon can get blamed for "Interface action failed because of an AddOn".
+- The roster's and the other small menus show a tick on the chosen line and a line under their heading.
+- Officers' Engagement screen now shows how many people each member recruited (this week and over 90 days), read from the game's guild log, for every member, including invites made with /ginvite and members who don't run Guild OS (#572)
+
+### Other
+- Allied and family chat: players on your Ignore list are hidden there too, whatever way the game spells their name.
+- A whisper from an allied guild member shows the guild the way you chose for allied /g (full name, short code or hidden).
+- Ask the officers: send your officers a private question, concern or idea from Settings > Profile (or /gos ticket); the answer comes by Discord DM.
+- Copy a member's name from the roster's right-click menu; rank actions now sit in their own section at the bottom.
+- Promote or demote straight from the roster's right-click menu: a small card opens and one click makes the change.
+- WoW: Forever — Barrow Deeps and Hyjal Summit nights now match the planned raid; professions catalog updated to the live game.
+- Recruit Scanner remembers who you (or any officer) already whispered, splits results into New and Contacted, and lets you choose when a player may be contacted again.
+- Recruit Scanner: a do-not-whisper list for players who decline, shared with your officers.
+- Recruit Scanner: saved filters, several message templates with {NAME} and {GUILD}, several classes at once, and a Whisper + invite mode.
+- The officers' tour now points to Hall › Alliance for the Alliance.
+- Officers' Room > Inactivity shows each member's public and officer note, says who is on the safe list (and until when) instead of offering Remove, and a Keep button puts a member on the safe list for 7, 14 or 30 days or for good.
+- New Workshop › Wanted: ask your guildmates for any item (crafted, farmed or bought); they send it by mail or trade from the list, and your want goes down by itself as items arrive.
+- Beta notes: say the beta is on CurseForge and Wago's beta channel (#677)
+- Roll popup (EPGP): shows your EP, GP and priority, and what the item adds to your GP for each answer (MS +75 GP · OS free).
+- Loot › Accounts: while a loot rule from guildos.me is in force, its EP per boss and base GP are used (shown read-only), boss EP is given even with Auto-award off, and the site shows the pool as EPGP.
+- EPGP: with no price set, items cost GP by slot from a chest price of 100 (ring 50, two-hander 200); the loot master sees the price when a roll opens.
+- Form a group shows the right group size for Barrow Deeps (10) and Hyjal Summit (20) on WoW: Forever.
+- Accounts says EPGP (EP / GP / PR) when the loot rule is EPGP, and the loot table shows each candidate's PR.
+- GuildOS Lite: a long raid name on the guild window strip no longer covers your attendance; hover it to see the full name.
+- Family chat lines show only the guild tag, without "Family" in front.
+- Sync now tells you when the game refused GuildOS's sync channel, and re-registers it when a Sync hears nobody.
+- Loot › Rule: with a loot rule from guildos.me, officers can set the disenchanter, bank character, loot threshold and announce options again.
+- Master loot: opening a corpse lists its items in raid chat, once per corpse.
+- Loot popup: the item now shows its icon in its quality colour, a bigger name and the game's tooltip on hover.
+- SoftRes import reads softres.it's current CSV and Gargul exports; the import windows show their title and hint again.
+- The Loot window keeps its Accounts tab when points are switched off on your character and the guild's rule uses them, with a button to turn them back on.
+- The DKP switch in Settings › Modules is now "Points (DKP / EPGP)" and no longer disappears once turned off.
+- A character with no talent points read no longer shows as the class's first spec (an Enhancement shaman as Elemental), and WoW: Forever reads the talent tree more reliably.
+- GuildOS Lite gets the new logo, the runic G in silver, on its minimap button and in the AddOns list.
+- New official GuildOS logo on the minimap button and in the AddOns list.
+- GuildOS Lite is packaged and uploaded to CurseForge again (the packager needs an absolute release directory).
+- GuildOS Lite, a lighter separate addon, now ships with the main addon's features from 2.16.
+- GuildOS Lite shows a small strip under the game's guild window (next raid, sign up, attendance, menu); /gos lite hide removes it.
+- GuildOS Lite tags allied guilds in chat with their short code, a dot or nothing.
+- Cores made in game reach the members (#643)
+- The roll countdown in raid warnings now also shows on WoW Forever.
+- Raid chat during a roll is now just the item and a 5-3-2-1 countdown; everything else is in the GuildOS popup.
+- Master loot table is simpler: three steps, one main button, extra actions under More.
+- The loot popup now stays open and shows everyone's answers and rolls live, how the item is decided, and who won; the master looter gets it too.
+- Officers with the permission on guildos.me can now manage the alliance from the game.
+- one place in the Salão, managed from the game, and two chats that arrive (#626)
+- a key binding opens GuildOS with the search focused (#598)
+- The companion export now says who is online in the guild, so the GuildOS bot's /online can list them on Discord.
+- Settings › Guild chat: choose how allied and family /g lines name their guild: full name, a short code or nothing, with a preview.
+- A core's Config tab in a guild linked to guildos.me now says where its name and description are edited, with the site's address to copy.
+- Forming a group: start it at a time on your clock (e.g. 21:30), not only in 15, 30 or 60 minutes; the group shows the clock time it starts.
+- The guild bank tax lets the Guild Master choose how items are priced (auction, else vendor; auction only; vendor only), and the ledger says which price each withdrawal was taxed at.
+- The loot rule now says plainly that the master looter still clicks Award to hand an item over: in the rule as players read it, under "Who decides", on the roll frame and on the raid's winner line.
+- Hovering an item in the loot lists (history, wishlists, priorities, the loot council, the guild bank) and in the Hall's guild chat now shows its tooltip; hold Shift to compare.
+- Hall › Family shows how the shared /g is doing: who of your guild is on the family channel and who is missing, the last /g heard from each guild, why lines were not shown or delivered, and whether your own /g reached the others. A long /g that loses its second line switches to one line automatically.
+- WoW: Forever's welcome popup now comes to every officer online, and the first welcome sent closes the others; /gos welcome why says why a welcome did not come.
+- Members can now see a guildmate's alts and main on the member card, not only officers.
+- Members can declare an absence (Settings › Profile › Absence): while it runs they are never removed or demoted for inactivity and the missed raids do not count against them. Officers see it on the roster and in Officers' Room › Absences.
+- Core roles and raid groups follow the talent spec on the classic clients (#577)

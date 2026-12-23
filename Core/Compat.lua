@@ -1665,6 +1665,24 @@ function Compat.CanReadCombatLog()
     return GuildOS.Client.isAnniversary == true
 end
 
+-- The PvP board (#694): the game's honor-kill lines as format strings, those this client has (a client may lack one).
+function Compat.HonorGainFormats()
+    local out = {}
+    for _, g in ipairs({ "COMBATLOG_HONORGAIN", "COMBATLOG_HONORGAIN_NO_RANK", "COMBATLOG_HONORGAIN_EXHAUSTION1" }) do
+        local f = rawget(_G, g)
+        if type(f) == "string" and f ~= "" then out[#out + 1] = f end
+    end
+    return out
+end
+
+-- A combat log flag test (#694): bit.band where the client has it, the same sum by hand where not.
+function Compat.HasFlag(flags, mask)
+    if type(flags) ~= "number" or type(mask) ~= "number" then return false end
+    local lib = rawget(_G, "bit")
+    if lib and lib.band then return lib.band(flags, mask) ~= 0 end
+    return math.floor(flags / mask) % 2 == 1
+end
+
 function Compat.InCombat()
     return (InCombatLockdown and InCombatLockdown()) and true or false
 end
@@ -2503,6 +2521,7 @@ end
 --
 -- `drawMenu(add)` is asked each time the menu is drawn and calls add(entry) for each line, in order:
 --   { text, title = true }                      a heading
+--   { divider = true }                          a dividing line (never first or last, never two in a row)
 --   { text, func }                              a button (no func: a line that only closes, "Cancel")
 --   { text, func, checked = bool|fn, radio?, keepOpen? }   a tick (a radio with `radio`): `checked` read at each
 --     draw, func on a click; `keepOpen` leaves the menu open (the tick redrawn)
@@ -2513,6 +2532,19 @@ local function checkedOf(e)
     if type(c) == "function" then c = c() end
     return c and true or false
 end
+--- The entries `drawMenu(add)` gives, in order, with its dividers tidied: none first or last, never two in a row (a
+--- section that drew nothing leaves no empty fence). Non-tables are dropped. Pure but for drawMenu.
+function Compat.MenuEntries(drawMenu)
+    local out = {}
+    drawMenu(function(e)
+        if type(e) ~= "table" then return end
+        if e.divider and (#out == 0 or out[#out].divider) then return end
+        out[#out + 1] = e
+    end)
+    if #out > 0 and out[#out].divider then out[#out] = nil end
+    return out
+end
+
 function Compat.ShowMenu(_name, anchor, drawMenu, x, y)
     if type(drawMenu) ~= "function" then return false end
     local MU = rawget(_G, "MenuUtil")
@@ -2520,9 +2552,10 @@ function Compat.ShowMenu(_name, anchor, drawMenu, x, y)
         local resp = rawget(_G, "MenuResponse")
         local owner = type(anchor) == "table" and anchor or UIParent
         local ok = pcall(MU.CreateContextMenu, owner, function(_, root)
-            drawMenu(function(e)
-                if type(e) ~= "table" then return end
-                if e.title then
+            for _, e in ipairs(Compat.MenuEntries(drawMenu)) do
+                if e.divider then
+                    if root.CreateDivider then root:CreateDivider() end
+                elseif e.title then
                     root:CreateTitle(e.text)
                 elseif e.checked ~= nil then
                     local function isOn() return checkedOf(e) end
@@ -2536,7 +2569,7 @@ function Compat.ShowMenu(_name, anchor, drawMenu, x, y)
                     local func = e.func
                     root:CreateButton(e.text, function() if func then GuildOS:SafeCall(func) end end)
                 end
-            end)
+            end
         end)
         if ok then return true end
     end
@@ -2681,13 +2714,53 @@ function Compat.ReplayChatEvent(frame, event, ...)
     return (pcall(handler, frame, event, ...))
 end
 
--- Is `name` on the player's ignore list? C_FriendList where it exists, the old global elsewhere (issue #344).
+-- The spelling the ignore list is compared in: the roster's whole name ("Ana Lima" on WoW: Forever, out of a chat
+-- "Ana-Lima"), without this client's own realm elsewhere, lower-case. Chat and the ignore list do not write a name
+-- the same way, so the game's own answer alone missed allied speakers on the list (#705).
+local function ignoreForm(name)
+    if type(name) ~= "string" then return nil end
+    local n = GuildOS.SenderName and GuildOS:SenderName(name) or name
+    if not (GuildOS.Client and GuildOS.Client.has and GuildOS.Client.has.surnames) then
+        local base, realm = n:match("^([^-]+)%-(.+)$")
+        local mine = (GetNormalizedRealmName and GetNormalizedRealmName()) or (GetRealmName and GetRealmName())
+        if base and type(mine) == "string" and realm:gsub("%s", ""):lower() == mine:gsub("%s", ""):lower() then n = base end
+    end
+    return (n:gsub("^%s+", ""):gsub("%s+$", "")):lower()
+end
+Compat.IgnoreForm = ignoreForm
+
+-- Is `name` on the player's ignore list? C_FriendList where it exists, the old global elsewhere (issue #344). The
+-- game is asked for the name as chat gave it and as the roster writes it; then the list itself is read and each
+-- entry compared in one spelling (#705). On WoW: Forever an entry of a first name alone matches that first name.
 function Compat.IsIgnored(name)
     if type(name) ~= "string" or name == "" or Compat.IsSecret(name) then return false end
-    local is = (C_FriendList and C_FriendList.IsIgnored) or IsIgnored
-    if not is then return false end
-    local ok, yes = pcall(is, name)
-    return ok and yes and true or false
+    local FL = C_FriendList
+    local is = (FL and FL.IsIgnored) or IsIgnored
+    if is then
+        local ok, yes = pcall(is, name)
+        if ok and yes then return true end
+        local whole = GuildOS.SenderName and GuildOS:SenderName(name)
+        if type(whole) == "string" and whole ~= name then
+            ok, yes = pcall(is, whole)
+            if ok and yes then return true end
+        end
+    end
+    local count = (FL and FL.GetNumIgnores) or GetNumIgnores
+    local nameOf = (FL and FL.GetIgnoreName) or GetIgnoreName
+    if not (count and nameOf) then return false end
+    local okN, n = pcall(count)
+    if not okN or type(n) ~= "number" or Compat.IsSecret(n) then return false end
+    local want = ignoreForm(name)
+    if not want or want == "" then return false end
+    local first = GuildOS.Client and GuildOS.Client.has and GuildOS.Client.has.surnames and want:match("^(%S+) ")
+    for i = 1, math.min(n, 100) do
+        local okE, entry = pcall(nameOf, i)
+        if okE and type(entry) == "string" and entry ~= "" and not Compat.IsSecret(entry) then
+            local got = ignoreForm(entry)
+            if got == want or (first and got == first) then return true end
+        end
+    end
+    return false
 end
 
 ----------------------------------------------------------------------

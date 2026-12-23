@@ -1341,6 +1341,10 @@ function Companion:BuildPayload()
     -- Additive and unversioned: an older site never reads it. Absent with none.
     partAt("absences")
     payload.absences = GuildOS.Absences and optional("absences", GuildOS.Absences.ForExport, GuildOS.Absences) or nil
+    -- Ask the officers (#700, guildos-web#1646): the tickets written on this client, waiting. The site takes each id
+    -- once and only for the uploader's own characters. Additive and unversioned; absent with none.
+    partAt("tickets")
+    payload.tickets = GuildOS.Tickets and optional("tickets", GuildOS.Tickets.ForExport, GuildOS.Tickets) or nil
     partAt("veil")
     payload.veil = GuildOS.WinterVeil and optional("veil", GuildOS.WinterVeil.ForExport, GuildOS.WinterVeil) or nil
     -- Within 17 (#407): the guild's rules, from any client that holds them, with their stamp so the site
@@ -1866,6 +1870,8 @@ function Companion:BuildSelf()
     payload.loot = {}
     -- My own declared absences (guildos-web#1400): the site takes from a member only their own characters'.
     payload.absences = GuildOS.Absences and optional("absences", GuildOS.Absences.ForExport, GuildOS.Absences, true) or nil
+    -- My tickets to the officers (#700): the same list as the officer export, the site takes each once.
+    payload.tickets = GuildOS.Tickets and optional("tickets", GuildOS.Tickets.ForExport, GuildOS.Tickets) or nil
 
     local text, why = onTheWire(payload)
     if not text then return nil, why end

@@ -406,7 +406,10 @@ check(not drawer:IsShown(), "and closes it")
 check(docked.enabled == true, "on a tab whose rank withdraws without limit")
 TABS[1][2] = 5
 Bank:Refresh()
-check(docked.enabled == false, "and not on one with a limit")
+check(docked.enabled == true, "and on one with some left today (#712)")
+TABS[1][2] = 0
+Bank:Refresh()
+check(docked.enabled == false, "and not on one with none left")
 -- The bar sits over the game's bank, never over its bottom (the bank's own log tabs are there).
 local barFrame
 walk(UIParent, function(f) if f.Place and f.Draw then barFrame = f end end)

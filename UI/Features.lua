@@ -69,6 +69,13 @@ UI:RegisterFeature({
     build = function(c, win) return GuildOS:CreateWantedPanel(c, win) end,
 })
 
+-- The PvP board (issue #694, specs/pvp-board): the season's world PvP leaderboard, bounties and nemeses.
+UI:RegisterFeature({
+    id = "pvp", label = L["PvP"], order = 43,
+    restart = true,
+    build = function(c, win) return GuildOS:CreatePvPPanel(c, win) end,
+})
+
 -- Journal and Achievements are its last two sub-tabs on WoW: Forever (issue #367), each where its
 -- feature is present and switched on.
 UI:RegisterFeature({

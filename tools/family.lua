@@ -944,6 +944,21 @@ env.roster = { { "Ana", 0 } }
 fire("PLAYER_ENTERING_WORLD")
 runTimers(130)
 check(F:Active(), "the family on WoW: Forever")
+-- #705: chat writes "First-Surname", the ignore list the roster's "First Surname" (or the first name alone).
+do
+  local had = GuildOS.Client.has.surnames
+  GuildOS.Client.has.surnames = true   -- the client with surnames, whatever this stub's build reads as
+  local list = { "Ana Lima" }
+  C_FriendList.GetNumIgnores = function() return #list end
+  C_FriendList.GetIgnoreName = function(i) return list[i] end
+  check(GuildOS.Compat.IsIgnored("Ana-Lima"), "WoW: Forever: the chat spelling of an ignored whole name is ignored")
+  list = { "Ana" }
+  check(GuildOS.Compat.IsIgnored("Ana-Lima"), "WoW: Forever: an entry of the first name alone matches it")
+  list = { "Bia Lima" }
+  check(not GuildOS.Compat.IsIgnored("Ana-Lima"), "WoW: Forever: another name is not ignored")
+  C_FriendList.GetNumIgnores, C_FriendList.GetIgnoreName = nil, nil
+  GuildOS.Client.has.surnames = had
+end
 -- #466: WoW: Forever refuses addon messages on custom channels, and each refusal is a line in the player's chat. With
 -- no /gos debug probe channel measuring one through, nothing goes on the channel: not the hello at HI_DELAY, not the
 -- watchdog's, not a job's.

@@ -11,7 +11,7 @@
 --     paired with an equal kept line a few hours apart, and only the unpaired ones are added, so a
 --     read never counts a line twice and two equal deposits in one hour stay two.
 --   * Organize: one move at a time on the bank's real state (GuildBankPlan), waiting for the server,
---     only on a tab where the rank withdraws without limit (a move counts as a withdrawal) or by the GM.
+--     only on a tab the rank may deposit in and still withdraws from today, or by the GM.
 --   * Needs: officers set how many of an item the bank should hold (domain "gbankneed").
 --   * Requests: a member asks for an item; an officer fills or declines it (domain "gbankreq").
 ----------------------------------------------------------------------
@@ -1441,15 +1441,22 @@ end
 -- Organizing (at the bank)
 ----------------------------------------------------------------------
 
--- Whether this player may organize `tab`: they see it, may deposit, and withdraw without limit (to
--- the game a move is a withdrawal), or lead the guild. Returns ok, reason.
+-- Whether this player may organize `tab`: they see it, may deposit and have withdrawals left today, or
+-- lead the guild. Only the guild master reads -1 (no limit); Guild Control gives every other rank a
+-- number (#712). A move inside one tab should cost none of them; once a run has seen one spent
+-- (state().movesCost), a rank needs enough for the longest run. Returns ok, reason.
 function GuildBank:CanOrganize(tab)
     if not state().open then return false, L["Open the guild bank first."] end
     local _, _, viewable, canDeposit, _, remaining = GuildOS.Compat.GuildBankTabInfo(tab)
     if not viewable then return false, L["You cannot see this tab."] end
     if GuildOS.Compat.IsGuildLeader() then return true end
     if not canDeposit then return false, L["Your rank cannot deposit in this tab."] end
-    if tonumber(remaining) ~= -1 then
+    remaining = tonumber(remaining) or 0
+    if remaining == -1 then return true end
+    if remaining <= 0 then
+        return false, L["Your rank has no withdrawals left in this tab today. The guild master sets how many in Guild Control."]
+    end
+    if state().movesCost and remaining < MAX_MOVES then
         return false, L["Your rank's withdrawals here are limited, and the game counts each move as one."]
     end
     return true
@@ -1510,6 +1517,7 @@ function GuildBank:NextSortTab()
     if not tab then return self:StopSort("done") end
     run.tab, run.moves, run.merged, run.lockedSince, run.fails, run.holding = tab, 0, 0, nil, 0, nil
     run.pending, run.busy, run.cap, run.clean, run.model, run.rank, run.stack = {}, {}, CAP_START, 0, nil, {}, {}
+    run.allowance = nil   -- this tab's withdrawals left, as last read (SpendsWithdrawals)
     run.cooldown = run.cooldown or COOLDOWN_START   -- kept across the tabs of one run
     s.touched[tab] = true
     GuildOS.Compat.SetGuildBankCurrentTab(tab)
@@ -1565,6 +1573,20 @@ function GuildBank:Resync(run, p)
     run.cap, run.clean, run.pending, run.busy = 1, 0, {}, {}
     if GuildOS.Compat.CursorHasItem() then GuildOS.Compat.ClearCursor() end
     schedule(run, backoff(run.fails or 0))
+end
+
+-- Whether the moves of `run` cost this rank its withdrawals: fewer are left than at the last read.
+-- Remembered for the session, so CanOrganize asks for more of them.
+function GuildBank:SpendsWithdrawals(run)
+    local _, _, _, _, _, left = GuildOS.Compat.GuildBankTabInfo(run.tab)
+    left = tonumber(left)
+    if not left or left < 0 then return false end
+    local before = run.allowance
+    run.allowance = left
+    if not before or left >= before then return false end
+    state().movesCost = true
+    self:Keep(string.format("withdrawals left in tab %d went from %d to %d", run.tab, before, left))
+    return true
 end
 
 -- One step of an organize run. Moves go out back to back, without waiting for the server's answer
@@ -1783,7 +1805,12 @@ function GuildBank:SortStep()
     if now_ < (run.readyAt or 0) then return again(run.readyAt - now_) end
 
     -- 1. The pickup.
-    if GuildOS.Compat.GuildBankCurrentTab() ~= tab then GuildOS.Compat.SetGuildBankCurrentTab(tab) end
+    if GuildOS.Compat.GuildBankCurrentTab() ~= tab then
+        -- The withdrawals left are only sure for the tab the bank shows: read them on the next step.
+        GuildOS.Compat.SetGuildBankCurrentTab(tab)
+    elseif self:SpendsWithdrawals(run) and not self:CanOrganize(tab) then
+        return self:StopSort("limit")
+    end
     if move.op == "split" then
         GuildOS.Compat.GuildBankSplit(tab, move.from, move.count)
         run.merged = run.merged + 1
@@ -1827,6 +1854,7 @@ local STOP_TEXT = {
     combat = "Stopped: you entered combat.",
     cancel = "Stopped.",
     stuck = "Stopped: the bank did not answer the moves. Try again in a moment.",
+    limit = "Your rank's withdrawals here are limited, and the game counts each move as one.",
     refused = "Stopped: the bank refused the moves. Your rank may not move items in this tab.",
 }
 

@@ -212,7 +212,8 @@ function ALLOC_HARNESS(H)
     -- recipes: the Workshop is a side room since #599, so its first opening also makes the window's side bar (its
     -- rows and headings, ~20 frames made once and kept for every side room): 61 + 20 measured.
     -- settings: 80 on main once #608 landed, at its budget; 82 with the rooms of #599 (the window's pills).
-    home = 260, roster = 100, guild = 50, raids = 50, recipes = 100, management = 120, settings = 90, loot = 100,
+    -- settings: 91 with Profile's Ask the officers (#700: its kind pills, subject and message boxes, Send).
+    home = 260, roster = 100, guild = 50, raids = 50, recipes = 100, management = 120, settings = 100, loot = 100,
     groups = 140,
   }
   local firstBuild = {}
