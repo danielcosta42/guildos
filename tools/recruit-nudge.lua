@@ -38,7 +38,7 @@ dofile(ADDON .. "/Modules/RecruitNudge.lua")
 dofile(ADDON .. "/UI/Agora.lua")
 local N, A = GuildOS.RecruitNudge, GuildOS.UI.Agora
 
-local LINE = "Your guild is not on the guildos.me recruiting list"
+local LINE = "Not on the guildos.me recruiting list"
 local function line()
   for _, item in ipairs(A:NeedsMe()) do if item.text == LINE then return item end end
 end
@@ -53,6 +53,12 @@ local item = line()
 check(item and item.id == "recruitment" and item.sub == "recruiting" and not item.urgent, "For you has the line, and it opens the Recruiting sheet")
 check(item.count == nil and select(1, A:OfficerCounts()) == 0, "and it is on no red count")
 check(N:Url() == "https://guildos.me/guild/us%3Anormal%3AAshen%20Vow/recruiting?from=addon&utm_source=addon", "the address of the short screen, the key encoded")
+
+-- People wait on a bank request; Home keeps only the first lines, so the reminder is the last one.
+GuildOS.GuildBank = { OpenRequestCount = function() return 2 end }
+local all = A:NeedsMe()
+check(#all == 2 and all[1].id == "bank" and all[2].text == LINE, "with a bank request open, the reminder comes after it")
+GuildOS.GuildBank = nil
 
 OFFICER = false
 check(not N:Due(NOW) and not line(), "a member never sees it")

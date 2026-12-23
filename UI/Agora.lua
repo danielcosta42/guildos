@@ -196,13 +196,6 @@ function Agora:NeedsMe()
             end
             if n > 0 then add(normal, string.format(L["%d applicants waiting"], n), "recruitment", "scanner", nil, n) end
         end
-
-        -- guildos.me says the guild is off its recruiting list (Modules/RecruitNudge.lua): the sheet has the card
-        -- with the address. No count: nobody is waiting on it, so it stays off the officers' red numbers.
-        local nudge = GuildOS.RecruitNudge
-        if nudge and nudge:Due(now()) then
-            add(normal, L["Your guild is not on the guildos.me recruiting list"], "recruitment", "recruiting")
-        end
     end
 
     -- What members asked the guild bank for, still open: an officer fills it (Modules/GuildBank.lua).
@@ -221,6 +214,14 @@ function Agora:NeedsMe()
             add(normal, string.format(L["%d craft order(s) you can make"], n), "recipes", "forme", nil, n,
                 { officer = false })
         end
+    end
+
+    -- guildos.me says the guild is off its recruiting list (Modules/RecruitNudge.lua): the sheet has the card with
+    -- the address. Last, since Home keeps only the first few and nobody is waiting on this one; no count either, so
+    -- it stays off the officers' red numbers. Due() is officers only.
+    local nudge = GuildOS.RecruitNudge
+    if nudge and nudge:Due(now()) then
+        add(normal, L["Not on the guildos.me recruiting list"], "recruitment", "recruiting")
     end
 
     for _, item in ipairs(normal) do urgent[#urgent + 1] = item end
