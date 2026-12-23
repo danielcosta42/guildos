@@ -1161,6 +1161,7 @@ end
 function CoreManager:SetRaidLeaderRank(rankName, enabled)
     local t = self:GetRaidLeaderRanks()
     if enabled then t[rankName] = true else t[rankName] = nil end
+    if GuildOS.ChatTweaks then GuildOS.ChatTweaks._rosterDirty = true end   -- the chat's raid lead tags (#683)
 end
 
 function CoreManager:IsRaidLeader()

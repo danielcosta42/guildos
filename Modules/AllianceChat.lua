@@ -102,7 +102,8 @@ function AllianceChat:TagFor(guild)
     if style == "off" then return nil end
     guild = tostring(guild or "")
     if style == "short" then
-        local short = AllianceChat.ShortTag(guild)
+        -- The name the guild chose on guildos.me (#685), else its initials.
+        local short = GuildOS.Alliance.ShortFor(guild)
         return short ~= "" and short or guild
     end
     return guild

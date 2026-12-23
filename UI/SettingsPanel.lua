@@ -908,6 +908,24 @@ PAGES.chat = function(F, isOfficer)
     -- The officers' nickname, and the same prefix in whispers, party and raid from guild members (#429).
     F:Check(L["Nickname (officers)"], nil, function() return ct().nick ~= false end, setCt("nick"),
         { indent = SUB_INDENT, enabled = annotating })
+    -- The guild's leaders tagged (#683): one tag a member, the highest; each tag's text the player's own.
+    F:Check(L["Role tag: Guild Master, officer, raid lead"], L["From the guild's ranks and the cores' leaders. Empty a tag's text to hide it."],
+        function() return ct().roleTag ~= false end,
+        function(checked)
+            if GuildOS.db.chatTweaks then GuildOS.db.chatTweaks.roleTag = checked end
+            if GuildOS.ChatTweaks then GuildOS.ChatTweaks:Invalidate() end
+        end,
+        { indent = SUB_INDENT, enabled = annotating })
+    local CT = GuildOS.ChatTweaks
+    if CT and CT.ROLES then
+        local ROLE_LABEL = { gm = L["Guild Master tag:"], officer = L["Officer tag:"], rl = L["Raid lead tag:"] }
+        for _, role in ipairs(CT.ROLES) do
+            F:Field(ROLE_LABEL[role], { w = 80, max = CT.ROLE_MAX, indent = 2 * SUB_INDENT,
+                get = function() return CT.RoleText(role, ct()) end,
+                save = function(box) CT:SetRoleText(role, box:GetText()) end,
+                shown = function() return annotating() and ct().roleTag ~= false end })
+        end
+    end
     F:Check(L["Also in whispers from guild members"], nil, function() return ct().whisper == true end, setCt("whisper"),
         { indent = SUB_INDENT, enabled = annotating })
     F:Check(L["Also in party and raid chat"], nil, function() return ct().group == true end, setCt("group"),
