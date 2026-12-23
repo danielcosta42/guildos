@@ -1030,6 +1030,8 @@ local MODULE_START = {
     { "Birthdays" },
     -- A member's declared absence (guildos-web#1400): kept out of removals and the attendance denominator while away.
     { "Absences" },
+    -- Ask the officers (issue #700): a member's ticket, waiting for the companion's next export.
+    { "Tickets" },
     { "Milestones" },
     -- WoW: Forever only (issue #205): what happened to me, for the guild's feed on guildos.me.
     { "Journal", feature = "journal" },
@@ -1061,6 +1063,8 @@ local MODULE_START = {
     { "CraftOrders", feature = "recipes", ui = "recipes", drop = true },
     -- Wanted (issue #678): a member asks guildmates for any item; what arrives lowers it by itself.
     { "Wanted", feature = "wanted", ui = "wanted", drop = true },
+    -- The PvP board (issue #694): world honorable kills, bounties and nemeses, by season.
+    { "PvPBoard", feature = "pvp", ui = "pvp", drop = true },
     -- Winter Veil's Secret Santa (issue #437): shown while the site sends this year's event.
     { "WinterVeil", ui = "winterveil" },
     -- WoW: Forever only (issue #31); on Anniversary the module does not exist and is skipped.
@@ -1072,6 +1076,8 @@ local MODULE_START = {
     { "JoinRequests" },
     -- Leaves the channel of a /gos probe channel that a /reload cut short, a moment after login.
     { "Probe" },
+    -- Who the scanner whispered and the do-not-whisper list, shared among officers (#686).
+    { "RecruitContacts" },
     { "RecruitScanner" },
     -- Recruitment participation runs for EVERY player (the officer-only
     -- Initialize in OFFICER_START handles just the auto-post/welcome flow).

@@ -68,6 +68,15 @@ chat (causas C1 a C8, U1 a U3): https://claude.ai/artifact/TzHCcWhHmAnqtHPqH9MTu
 - Chattynator e Ellesmere Chat continuam como no #540/#551/#559: o número é a janela deles.
 - Migração: quem tinha escondido o /g aliado ou o da família continua com `off`; quem tinha escolhido uma janela
   continua nela.
+- O sussurro de um membro de guilda aliada leva a mesma etiqueta da escolha "Nome da guilda no /g aliado" (#589):
+  nome completo, código curto ou nada (#705).
+
+### 2.8 Lista de ignorados (#705)
+
+- A linha de um autor na lista de ignorados não aparece, na aliança e na família. O chat escreve o nome de um jeito
+  ("Ana-Lima" no WoW: Forever, "Nome-Reino" nos outros) e a lista de outro: `Compat.IsIgnored` pergunta ao jogo pelas
+  duas grafias e, se ele disser não, lê a lista e compara cada entrada na grafia do roster, sem o reino deste cliente.
+  No WoW: Forever, uma entrada só com o primeiro nome vale para esse primeiro nome.
 
 ## 3. A aba Aliança (#617)
 

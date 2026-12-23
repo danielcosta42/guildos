@@ -93,6 +93,8 @@ UI.ROOMS = {
         { id = "achievements", label = L["Achievements"], feature = "guild", sub = "achievements", needs = "achievements" },
         { id = "journal",      label = L["Journal"],      feature = "guild", sub = "journal", needs = "journal" },
         { id = "activity",     label = L["Activity"],     feature = "guild", sub = "activity" },
+        -- The guild's world PvP: leaderboard, bounties and nemeses by season (#694).
+        { id = "pvp",          label = L["PvP"],          feature = "pvp" },
     } },
     -- Twenty-one entries: a side bar in groups instead of the row (`side`, UI/Window.lua). Members is the care of the
     -- members, Maintenance the rare clean-up (#599).

@@ -56,6 +56,7 @@ SyncService.OFFICER_DOMAINS = {
     marks     = true,  -- the officers' safe list and nicknames (issue #429)
     trial     = true,  -- one trial and its evaluation notes, or a pruned trial's tombstone (audit N5)
     trialg    = true,  -- the same without its notes, over GUILD, where the client has no OFFICER channel (Forever)
+    rcontact  = true,  -- who the recruit scanner whispered and the do-not-whisper list (#686), over GUILD (Forever)
     veilev    = true,  -- Winter Veil's event, its public part, from an officer's inbox to members without the companion
 }
 
@@ -71,6 +72,7 @@ SyncService.GUILD_ONLY_DOMAINS = {
     gbankreq       = true,   -- a member's request for an item; officers close it (#380)
     craftorder     = true,   -- a member's craft order and its crafter's answers (#389)
     wanted         = true,   -- a member's want for an item and guildmates' mails on the way (#678)
+    pvp            = true,   -- a member's world PvP line for the season, and officers' bounties (#694)
 }
 
 -- Officer domains that travel only over the game's OFFICER addon channel (issue #427): free text about a person,

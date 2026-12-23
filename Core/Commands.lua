@@ -223,6 +223,7 @@ local function printHelp()
     helpLine("/gos craft <item>",  L["Who can craft an item"])
     helpLine("/gos order <item>",  L["Ask the guild's crafters to make an item"])
     if GuildOS.Wanted then helpLine("/gos want <item> [count]", L["Ask your guildmates for an item"]) end
+    if GuildOS.Tickets then helpLine("/gos ticket", L["Ask your officers a question, privately"]) end
     if GuildOS.Companion then helpLine("/gos web [on|off]", L["Copy your guild into the web companion"]) end
 
     helpHeader(L["Raid and loot"])
@@ -592,6 +593,9 @@ local function handleCommand(msg)
         else
             GuildOS.UI:OpenWindow("recipes", "mine")
         end
+    elseif msg == "ticket" and GuildOS.Tickets then
+        -- /guildos ticket — Ask the officers (issue #700): Settings › Profile, where the ticket is written.
+        GuildOS.UI:OpenWindow("settings", "profile")
     elseif (msg == "want" or msg:match("^want%s")) and GuildOS.Wanted then
         -- /guildos want [item link or id] [how many] [note] — ask the guild for an item (issue #678); no item
         -- opens the Wanted screen.

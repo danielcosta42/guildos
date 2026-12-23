@@ -125,6 +125,8 @@ Probe.APIS = {
     "C_AddOns.IsAddOnLoaded", "IsAddOnLoaded",
     -- The guild's event log (who invited, removed, promoted or demoted while this officer was away).
     "QueryGuildEventLog", "GetNumGuildEvents", "GetGuildEventInfo",
+    -- Forever and retail (issue #201): the transmog a slot shows, for guildos.me to draw.
+    "C_Transmog.GetSlotVisualInfo", "Enum.TransmogType", "Enum.TransmogModification",
 }
 
 -- Templates the addon inherits, with the frame type each one needs.
@@ -151,17 +153,21 @@ Probe.EVENTS = {
     "MERCHANT_CLOSED", "MERCHANT_SHOW",   -- the guild bank cleanup sells at a vendor (#380)
     "CHANNEL_PASSWORD_REQUEST",   -- the game's password box for a hidden channel of ours, closed (#564)
     "CHANNEL_UI_UPDATE", "CHARACTER_POINTS_CHANGED", "CHAT_MSG_ADDON", "CHAT_MSG_CHANNEL", "CHAT_MSG_CHANNEL_JOIN", "CHAT_MSG_CHANNEL_LEAVE", "CHAT_MSG_CHANNEL_NOTICE",
+    "CHAT_MSG_COMBAT_HONOR_GAIN",   -- the PvP board's honorable kills (#694)
     "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER", "CHAT_MSG_SKILL", "CHAT_MSG_SYSTEM", "CHAT_MSG_WHISPER", "CLUB_MESSAGE_ADDED",
     "CLUB_MESSAGE_HISTORY_RECEIVED", "CLUB_STREAM_ADDED", "CLUB_STREAM_REMOVED", "CLUB_STREAMS_LOADED",
     "COMBAT_LOG_EVENT_UNFILTERED", "CRAFT_SHOW", "EJ_LOOT_DATA_RECIEVED", "ENCOUNTER_END", "ENCOUNTER_LOOT_RECEIVED", "ENCOUNTER_START", "GET_ITEM_INFO_RECEIVED",
     "GLOBAL_MOUSE_DOWN",   -- a click outside the minimap menu closes it (#449)
     "GROUP_ROSTER_UPDATE", "GUILD_EVENT_LOG_UPDATE", "GUILD_ROSTER_UPDATE", "INSPECT_READY", "LOOT_CLOSED", "LOOT_OPENED", "LOOT_SLOT_CLEARED",
     "MACRO_ACTION_BLOCKED", "MACRO_ACTION_FORBIDDEN", "PARTY_LOOT_METHOD_CHANGED", "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_GUILD_UPDATE", "PLAYER_LEVEL_UP",
+    "PLAYER_DEAD",   -- the PvP board's deaths (#694)
     "PLAYER_LOGIN", "PLAYER_LOGOUT", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_SPECIALIZATION_CHANGED", "PLAYER_TALENT_UPDATE",
     "PLAYER_TARGET_CHANGED", "QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "RAID_ROSTER_UPDATE", "READY_CHECK", "READY_CHECK_FINISHED",
     "SKILL_LINES_CHANGED",
-    "TRADE_ACCEPT_UPDATE", "TRADE_PLAYER_ITEM_CHANGED", "TRADE_SHOW", "TRADE_SKILL_SHOW", "UI_INFO_MESSAGE",
+    "TRADE_ACCEPT_UPDATE", "TRADE_PLAYER_ITEM_CHANGED", "TRADE_SHOW", "TRADE_SKILL_SHOW",
+    "TRANSMOG_DISPLAYED_OUTFIT_CHANGED", "TRANSMOGRIFY_SUCCESS", "UI_INFO_MESSAGE",
     "UI_ERROR_MESSAGE",   -- the game's "too fast": holds the officers' reminders (#422) and backs the WhisperQueue off (#393)
+    "VIEWED_TRANSMOG_OUTFIT_SLOT_SAVE_SUCCESS",
     "WEEKLY_REWARDS_UPDATE", "WHO_LIST_UPDATE",
     "ZONE_CHANGED_NEW_AREA",
 }
@@ -257,6 +263,18 @@ function Probe:Run()
             extra = extra + #(e.extra or {})
         end
         r.professions = { catalog = GuildOS.ProfCatalog.build, lines = lines, extra = extra }
+    end
+
+    -- The transmog as the game answers it, head, chest and main hand, raw (issue #201): whether a slot
+    -- with no transmog comes back 0 or as its own item, and what a hidden head says.
+    local E = Enum
+    if member(C_Transmog, "GetSlotVisualInfo") and E and E.TransmogType and E.TransmogModification then
+        r.transmog = {}
+        for _, slot in ipairs({ 1, 5, 16 }) do
+            -- `first`, so an error is kept as one and never reads as "answered nothing".
+            r.transmog[slot] = first(capture(C_Transmog.GetSlotVisualInfo, { slotID = slot,
+                type = E.TransmogType.Appearance, modification = E.TransmogModification.Main }))
+        end
     end
 
     r.apis, r.missingApis = {}, {}

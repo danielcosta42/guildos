@@ -74,11 +74,13 @@ RaidTracker.RAID_KEYS = {
 
 -- WoW: Forever's raids, by map id and the site's key (packages/wow, forever.ts), apart from the table
 -- above: Forever reuses Classic's map ids, and 534 there must never be stamped as TBC's Hyjal (issue
--- #291). Onyxia's Lair is the only map the client has yet; Barrow Deeps and Forever's Hyjal Summit get
--- theirs when they open on 9 December, and until then their nights go up with no raidId, which the
--- site matches by the instance's name as it always has.
+-- #291). Barrow Deeps and Forever's Hyjal Summit are the live client's own maps (`Map`, build
+-- 1.60.1.71542, issue #690); a night in any other map goes up with no raidId, which the site matches
+-- by the instance's name as it always has.
 RaidTracker.FOREVER_RAID_KEYS = {
-    [249] = "forever-onyxia",
+    [249]  = "forever-onyxia",
+    [3052] = "barrow-deeps",   -- The Barrow Deeps
+    [2981] = "forever-hyjal",  -- Hyjal Summit
 }
 
 -- This game's own table of the two above.
@@ -94,7 +96,7 @@ function RaidTracker:RaidKeyOf(instanceID)
 end
 
 -- Whether this client can ever stamp a session with the site's `key`: some map id of its table gives it.
--- A raid whose map id nobody has yet (Forever's Barrow Deeps and Hyjal) cannot, and its nights never match.
+-- A raid whose map id nobody has yet cannot, and its nights never match.
 function RaidTracker:MakesKey(key)
     if type(key) ~= "string" then return false end
     for _, k in pairs(raidKeys(self)) do
