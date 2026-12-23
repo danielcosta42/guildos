@@ -1025,6 +1025,17 @@ local function whyNumber(v)
     return n or 0
 end
 
+-- The keys of whoever held a moved award before (issue #681), at most MOVED_MAX of them; nil when none.
+local MOVED_MAX = 5
+local function movedFromOf(list)
+    if type(list) ~= "table" then return nil end
+    local out = {}
+    for _, k in ipairs(list) do
+        if type(k) == "string" and k ~= "" and #k <= 64 and #out < MOVED_MAX then out[#out + 1] = k end
+    end
+    return #out > 0 and out or nil
+end
+
 local function lootWhy(why)
     if type(why) ~= "table" then return nil end
     local out = {
@@ -1279,6 +1290,9 @@ function Companion:BuildPayload()
                 quality = tonumber(e.quality) or 0,
                 timestamp = math.floor(tonumber(e.timestamp) or 0),
                 raid = e.raid or "",
+                -- Who held it before an officer changed who got it (issue #681), oldest first: the site moves
+                -- its row. Absent on an award never moved.
+                movedFrom = movedFromOf(e.movedFrom),
             }
         end
     end

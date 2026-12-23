@@ -872,6 +872,30 @@ do
   -- Kept on for the string below, so the site's fixture decodes a real book.
 end
 
+-- `movedFrom` on a loot entry (issue #681): additive. An entry an officer moved carries who held it before,
+-- oldest first, as keys (at most 5, none empty or over 64); one never moved carries none.
+do
+  local history = GuildOS.LootTracker.GetHistory()
+  assert(not GuildOS.Companion.EncodeJson(GuildOS.Companion:BuildPayload().loot):find('"movedFrom"', 1, true),
+    "no entry moved: no `movedFrom`")
+  local saved = GuildOS.LootTracker.GetHistory
+  GuildOS.LootTracker.GetHistory = function()
+    local out = {}
+    for i, e in ipairs(history) do out[i] = e end
+    local moved = {}
+    for k, v in pairs(history[1]) do moved[k] = v end
+    moved.movedFrom = { "Ana-Firemaw", "", string.rep("x", 65), 7, "Bo-Firemaw", "C-F", "D-F", "E-F", "F-F" }
+    out[1] = moved
+    return out
+  end
+  local loot = GuildOS.Companion:BuildPayload().loot
+  GuildOS.LootTracker.GetHistory = saved
+  local mf = loot[1].movedFrom
+  assert(type(mf) == "table" and #mf == 5 and mf[1] == "Ana-Firemaw" and mf[2] == "Bo-Firemaw" and mf[5] == "E-F",
+    "the moved entry carries who held it before, cleaned and at most 5")
+  assert(loot[2].movedFrom == nil, "and the others none")
+end
+
 -- `why` on a loot entry (issue #336, the site's #517): additive within v16. An entry the history keeps
 -- a record for carries it, in the documented shape and nothing else; an entry without one, and every
 -- other field of the one with it, is exactly what a reader from before was sent.
