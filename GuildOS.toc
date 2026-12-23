@@ -2,7 +2,7 @@
 ## Title: |cffFFD700GuildOS|r |cff888888Guild Manager|r
 ## Notes: Guild manager for WoW: Forever and Retail: roster, raid attendance, cores, recruitment and professions
 ## Author: Chehul (danielcosta42)
-## Version: 2.16.14
+## Version: 2.17.0
 ## SavedVariables: GuildOSDB
 ## DefaultState: enabled
 ## IconTexture: Interface\AddOns\GuildOS\Media\addon-icon
@@ -94,6 +94,7 @@ Modules\LootCouncil.lua
 Modules\RecipeTracker.lua
 Modules\CraftOrders.lua
 Modules\Wanted.lua
+Modules\PvPBoard.lua
 Data\WinterVeilQuests.lua
 Modules\WinterVeil.lua
 Data\ProfCatalogForever.lua
@@ -104,6 +105,8 @@ Modules\Look.lua
 Modules\ProfDirectory.lua
 Modules\GuildFinder.lua
 Modules\JoinRequests.lua
+Modules\RecruitNudge.lua
+Modules\RecruitContacts.lua
 Modules\RecruitScanner.lua
 Modules\OfficerNotes.lua
 Modules\RaiderRoster.lua
@@ -146,6 +149,7 @@ Modules\GameCalendar.lua
 Modules\CalendarSnapshot.lua
 Modules\Birthdays.lua
 Modules\Absences.lua
+Modules\Tickets.lua
 Modules\Milestones.lua
 Modules\Journal.lua
 Modules\Founding.lua
@@ -213,6 +217,7 @@ UI\HelpPanel.lua
 UI\LootWindow.lua
 UI\GuildBankPanel.lua
 UI\WantedPanel.lua
+UI\PvPPanel.lua
 UI\OfficerSheet.lua
 UI\RosterFrame.lua
 UI\MemberDetail.lua
@@ -224,6 +229,7 @@ UI\BulkPanel.lua
 UI\BulkCopyBox.lua
 UI\BulkGuildMarks.lua
 UI\RankButtons.lua
+UI\RankCard.lua
 UI\ActionQueue.lua
 UI\RemindPanel.lua
 UI\AbsencesPanel.lua

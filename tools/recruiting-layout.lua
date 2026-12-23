@@ -211,6 +211,7 @@ dofile(ADDON .. "/UI/Forms.lua")
 dofile(ADDON .. "/UI/Layout.lua")
 dofile(ADDON .. "/Modules/RosterColumns.lua")
 dofile(ADDON .. "/Modules/GearAudit.lua")
+dofile(ADDON .. "/Modules/RecruitNudge.lua")
 dofile(ADDON .. "/UI/RosterFrame.lua")
 dofile(ADDON .. "/UI/FeatureRegistry.lua")
 dofile(ADDON .. "/UI/Features.lua")
@@ -622,6 +623,27 @@ check(plainText(fv.preview.text) == "[2. Trade] Ana: " .. AD and fv.count.text =
 click(fv.toggle)
 check(GuildOS.db.recruitment.enabled == true and fv.state.text == "ON", "Forever: the switch still writes enabled")
 cardsHoldTheirParts(fv.board, "Forever")
+
+-- ── 8. The guildos.me reminder leads the sheet, and leaves it on "Not now" (#714) ───
+check(not fv.cards.nudge.shown, "without a reminder from the site there is no card")
+for _, width in ipairs({ 1000, 620 }) do
+  freshDb()
+  GuildOS.CompanionImport = { GuildBlock = function() return { recruitNudge = { key = "us:normal:Old Guard" } } end }
+  local nd = build(width, true)
+  local card = nd.cards.nudge
+  check(card.shown and laid(card).x == 0 and laid(card).y == 0, width .. ": the reminder leads the sheet")
+  check(laid(nd.cards.post).y > 0 and laid(nd.cards.welcome).y > 0, width .. ": both columns start under it")
+  check(card.linkBtn.variant == "primary" and card.laterBtn.variant ~= "primary", width .. ": the address is its one primary")
+  cardsHoldTheirParts(nd.board, "reminder " .. width)
+  local shown
+  GuildOS.ShowExportPopup = function(_, _, url) shown = url end
+  click(card.linkBtn)
+  check(shown == "https://guildos.me/guild/us%3Anormal%3AOld%20Guard/recruiting?from=addon&utm_source=addon", "the button hands over the page's address")
+  click(card.laterBtn)
+  flush()
+  check(not card.shown and laid(nd.cards.post).y == 0, width .. ": Not now takes the card away and the sheet closes up")
+end
+GuildOS.CompanionImport = nil
 
 flush()
 check(#GuildOS.State.errors == 0, "no click or relayout recorded an error: "

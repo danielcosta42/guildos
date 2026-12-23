@@ -21,9 +21,10 @@ own bank, and a line on item tooltips.
    the tab already in order without moving anything: the same order organizing would reach, with
    the moves it would take and the slots it would free.
 3. **Organize** (at the bank): merges partial stacks and sorts a tab for real, one move at a time,
-   waiting for the server, with progress, pause and stop. Only on a tab where the rank withdraws
-   without limit, or by the guild master: to the game a move is a withdrawal. Stops when the bank
-   closes, in combat, or when a slot stays locked.
+   waiting for the server, with progress, pause and stop. Only on a tab the rank may
+   deposit in and still has withdrawals in today, or by the guild master (the only one the game gives
+   "no limit", #712). A move inside a tab should cost no withdrawal; if a run sees them drop, it stops
+   and says so unless the rank has 400 left (the longest run). Stops when the bank closes, in combat, or when a slot stays locked.
 4. **Ledger**: every tab's log and the money log, kept past the game's 25 lines without counting a
    line twice. Filters by kind and member; the bank's gold over 30 days; the top contributors over
    30 days (items and gold deposited; withdrawals shown to officers only).
@@ -43,7 +44,8 @@ own bank, and a line on item tooltips.
 - [x] The inventory shows to a member who never opened the bank, with the time and reader.
 - [x] Search and sort (category, name, quantity, quality), summed and per tab.
 - [x] Organizing merges stacks and sorts the tab; stops on close, combat, cancel or a stuck slot;
-      never acts on a tab the rank withdraws from with a limit (unless guild master).
+      never acts on a tab the rank has no withdrawals left in today (unless guild master, #712).
+- [x] A run whose moves spend a limited rank's withdrawals stops and says why (#712).
 - [x] The ledger never repeats a line across reads; two equal deposits in one hour stay two.
 - [x] Only officers change needs; everyone sees have / short.
 - [x] A request belongs to its sender; only an officer fills or declines it, only its author
@@ -59,8 +61,8 @@ Moving items between tabs; a bank alt's own bags; per-tab layout templates; pric
 
 ## To verify in game
 
-- Whether a move inside one tab counts against a limited rank's withdrawals (assumed yes, so
-  organizing is offered only without a limit).
+- Whether a move inside one tab counts against a limited rank's withdrawals. Assumed no since #712
+  (TrinityCore spends one only when the item leaves the tab); the run watches the number either way.
 - That the swap of two different items within a tab happens in one drop on every client.
 - Whether WoW: Forever's servers open a guild bank.
 - The money log's length.

@@ -75,7 +75,9 @@ GuildOS.LiteChatTag = {
         local style = GW:TagStyle()
         if style == "off" then return nil end
         guild = tostring(guild or "")
-        local short = GuildOS.Alliance and GuildOS.Alliance.ShortTag and GuildOS.Alliance.ShortTag(guild) or ""
+        -- The name the guild chose on guildos.me (#685), else its initials.
+        local A = GuildOS.Alliance
+        local short = A and (A.ShortFor and A.ShortFor(guild) or A.ShortTag and A.ShortTag(guild)) or ""
         return short ~= "" and short or guild
     end,
 }

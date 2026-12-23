@@ -1725,6 +1725,13 @@ function LootMaster:OnAddonMessage(prefix, msg, channel, sender)
             LootMaster.ForgetAward(who, tonumber(id), tonumber(at))
         end
 
+    elseif cmd == "MOVE" then
+        -- An officer changed who got an item (issue #681): this client's loot history names the new holder too.
+        local who, id, at, to = rest:match("^([^|]+)|(%d+)|(%d+)|([^|]+)$")
+        if who and #to <= 64 and not fromMe(sender) and GuildOS:IsOfficerByName(sender) then
+            LootMaster.MoveAwardRow(who, tonumber(id), tonumber(at), to)
+        end
+
     elseif cmd == "AWARD" then
         -- ML awarded item.
         -- Extended format: playerName|itemId|quality|raidName|itemLink
@@ -2829,6 +2836,9 @@ function LootMaster:RecordAward(playerName, silent, free, awarded, other, byEven
         player = playerName,
         timestamp = awardedAt,
         received = awarded,
+        -- What a later change of holder (issue #681) gives the new one by: the answer and the rule.
+        answer = row and row.rollType or nil,
+        ruleFp = rule and LR:Fingerprint(rule) or nil,
     }
     table.insert(awardHistory, 1, award)
     self.lastAwardCore = lootCore
@@ -3374,6 +3384,131 @@ function LootMaster:UndoLastAward()
     end
     self:SafeSendAddon(LootMaster.PREFIX, string.format("UNDO|%s|%d|%d", award.player, award.itemId, award.timestamp), "RAID")
     self:SafeSendChat(string.format(L["[Loot] Award of %s to %s undone"], award.link, award.player), "RAID")
+    return award
+end
+
+----------------------------------------------------------------------
+-- Change who got an item (issue #681): A was given it and traded it on to B (a wrong click, B needed it
+-- more). An officer says so here, and the award becomes B's: what A was charged goes back to A and B is
+-- charged the same; the rule's counters and queue moves come off A and go to B, by the answer the item
+-- was won with; the loot history row, here and on the other officers' clients (MOVE), names B and keeps
+-- who held it before (`movedFrom`), so the site moves its row too. What each roller paid to enter the
+-- roll and the zero-sum shares stay as they were: those were the roll's, not the winner's.
+----------------------------------------------------------------------
+
+-- The loot history row of an award: the newest for `player` and the item within the window.
+local function awardRow(player, itemId, at)
+    for _, e in ipairs(GuildOS.db.lootHistory or {}) do
+        local id = tonumber(e.itemLink and e.itemLink:match("item:(%d+)")) or tonumber(e.itemId)
+        if e.fromML and e.player == player and id == itemId
+            and math.abs((tonumber(e.timestamp) or 0) - at) <= UNDO_MATCH_WINDOW then
+            return e
+        end
+    end
+    return nil
+end
+
+-- The row (or award) now names `to`; `fromKey` joins the keys of whoever held it before, oldest first.
+local function renameHolder(row, to, toKey, fromKey)
+    local before = {}
+    for _, k in ipairs(type(row.movedFrom) == "table" and row.movedFrom or {}) do
+        if k ~= toKey then before[#before + 1] = k end
+    end
+    if fromKey and fromKey ~= toKey then before[#before + 1] = fromKey end
+    row.movedFrom = #before > 0 and before or nil
+    row.player = to
+    if row.playerKey ~= nil or row.fromML then row.playerKey = toKey end
+end
+
+-- Rename the loot history row of an award from `from` to `to` (both short names). True when one was found.
+function LootMaster.MoveAwardRow(from, itemId, at, to)
+    local row = awardRow(from, itemId, at)
+    if not row then return false end
+    renameHolder(row, to, GuildOS:GetPlayerKey(to), row.playerKey or GuildOS:GetPlayerKey(from))
+    if GuildOS.Companion and GuildOS.Companion.MarkChanged then GuildOS.Companion:MarkChanged() end
+    return true
+end
+
+-- The answer to "can this award be moved?": nil when it can, else why not.
+function LootMaster:WhyNotMove(award, to)
+    if not GuildOS:IsOfficer() then return L["Only an officer can change who got an item."] end
+    if type(award) ~= "table" or award.undone then return L["That award is no longer there."] end
+    if not to or to == "" or to == award.player then return L["Pick who has the item now."] end
+    -- Charged by the officers for a master looter who is no officer: the charge is theirs, not this client's.
+    if award.pay then return L["The officers in the raid charged this item: undo it and give it again."] end
+    local CM = GuildOS.CoreManager
+    if CM and CM.HasPool and not CM:HasPool(award.pool or award.core) then
+        return L["The core that item was given in is no longer here: there is nothing to give back into."]
+    end
+    return nil
+end
+
+-- Returns the award, now `to`'s, or nil and why.
+function LootMaster:MoveAward(award, to)
+    to = to and (GuildOS:ShortName(to) or to)
+    local why = self:WhyNotMove(award, to)
+    if why then return nil, why end
+    local from = award.player
+    local fromKey, toKey = GuildOS:GetPlayerKey(from), GuildOS:GetPlayerKey(to)
+    local item = GuildOS.Compat.GetItemInfo(award.link) or award.link or ""
+    local outLabel = string.format(L["Moved to %s: %s"], to, item)
+    local inLabel = string.format(L["From %s: %s"], from, item)
+    local P = GuildOS.Points
+    local function move()
+        -- The price: back to A, onto B, the same figure (in EPGP, off A's GP and onto B's).
+        if award.charged and award.charged > 0 and award.chargedKey then
+            P:Refund(award.chargedKey, award.charged, outLabel)
+            P:Charge(toKey, award.charged, inLabel)
+            award.chargedKey = toKey
+        end
+        -- The counters and the queue: A's moves taken back, as an undo does.
+        local old = award.plus
+        for _, plus in ipairs(old or {}) do
+            P:InCore(plus.core, P.AddCounter, P, plus.acct, plus.key, -plus.value, plus.reset, plus.per, nil, outLabel)
+        end
+        for i = #(award.queue or {}), 1, -1 do P:QueueUndo(award.queue[i]) end
+        award.plus, award.queue = nil, nil
+        -- Then B's, by the rule and the answer the item was won with. An award from before this kept neither:
+        -- the same figures A's counters moved go onto B's.
+        local LR = GuildOS.LootRule
+        local rule = award.ruleFp and self:RuleByFingerprint(award.ruleFp)
+        local response = rule and award.answer and LR:Response(award.answer, rule)
+        if response then
+            self:CounterEffects(rule, response, toKey, nil, award, award.itemId, award.contested, inLabel)
+        else
+            for _, plus in ipairs(old or {}) do
+                local key = (plus.key == fromKey and toKey)
+                    or (type(plus.key) == "string" and plus.key:sub(1, #fromKey + 1) == fromKey .. "#"
+                        and (toKey .. plus.key:sub(#fromKey + 1)))
+                local e = key and P:InCore(plus.core, P.AddCounter, P, plus.acct, key, plus.value, plus.reset, plus.per, nil, inLabel)
+                if e then
+                    award.plus = award.plus or {}
+                    award.plus[#award.plus + 1] = { acct = e.acct, key = key, value = plus.value, reset = e.rs, per = e.per, core = plus.core }
+                end
+            end
+        end
+        -- As an undo: a client from before EPGP's two sides is set right by a snapshot.
+        if P:GetMode() == "epgp" and award.charged and P:OldSidesHeard() then
+            P:BroadcastSnapshot(nil, "sides")
+        end
+    end
+    if P and P.GetDB and P:GetDB() then
+        if award.pool ~= nil and P.InPool then
+            P:InPool(award.pool, move)
+        elseif P.InCore then
+            P:InCore(award.core, move)
+        else
+            move()
+        end
+    end
+    self.MoveAwardRow(from, award.itemId, award.timestamp, to)
+    renameHolder(award, to, toKey, fromKey)
+    -- A trade not made yet goes to B instead.
+    for _, t in ipairs(self.pendingTrades or {}) do
+        if t.player == from and t.itemId == award.itemId then t.player = to break end
+    end
+    self:SafeSendAddon(LootMaster.PREFIX, string.format("MOVE|%s|%d|%d|%s", from, award.itemId or 0, award.timestamp or 0, to), "RAID")
+    self:SafeSendChat(string.format(L["[Loot] %s moved from %s to %s"], award.link, from, to), "RAID")
     return award
 end
 
@@ -4423,6 +4558,7 @@ local TABLE_ITEM_H           = 34
 local TABLE_PAD              = 10
 local TABLE_FOOT             = 40    -- the buttons' row
 local UNDO_TOAST             = 10    -- seconds Undo stays beside the line that says an item was given
+local NIGHT_ROW_H            = 24    -- a line of "Delivered tonight": a button an officer clicks (issue #681)
 local MINE_MIN_W, MINE_MAX_W = 44, 96  -- a button of "Your roll", before the row is fitted to the line
 local MINE_ITEM_W            = 140   -- what the item's name keeps of its line beside them
 
@@ -4829,6 +4965,93 @@ function LootMaster:BuildLootTable()
         end)
     end)
 
+    -- Change who got it (issue #681): over the right side, for an item given tonight. Opened from its line in
+    -- "Delivered tonight"; an officer picks who has it now and moves it.
+    local mv = UI:CreatePanel(right, nil, (right:GetFrameLevel() or 1) + 20)
+    mv:SetAllPoints(right)
+    mv:EnableMouse(true)
+    mv:Hide()
+    -- Its contents sit 10 px inside the card's edge (UX review of #691).
+    local body = CreateFrame("Frame", nil, mv)
+    body:SetPoint("TOPLEFT", 10, -10)
+    body:SetPoint("BOTTOMRIGHT", -10, 10)
+    local mvTitle = UI:CreateHeaderText(body, L["Change who got it"], 12)
+    mvTitle:SetPoint("TOPLEFT", 0, 0)
+    mv.item = tableText(body, 13)
+    mv.item:SetPoint("TOPLEFT", 0, -22)
+    mv.item:SetPoint("RIGHT", body, "RIGHT", 0, 0)
+    mv.now = tableText(body, 11, C.silver)
+    mv.now:SetPoint("TOPLEFT", 0, -42)
+    local toLabel = tableText(body, 11, C.label)
+    toLabel:SetPoint("TOPLEFT", 0, -68)
+    toLabel:SetText(L["Who has it now"])
+    mv.to = UI:CreateDropdown(body, 200, 24)
+    mv.to:SetPoint("TOPLEFT", 0, -84)
+    mv.to:SetPlaceholder(L["Pick a raid member"])
+    mv.what = tableText(body, 11, C.labelDim)
+    mv.what:SetPoint("TOPLEFT", 0, -118)
+    mv.what:SetPoint("RIGHT", body, "RIGHT", 0, 0)
+    if mv.what.SetWordWrap then mv.what:SetWordWrap(true) end
+    mv.err = tableText(body, 11, C.danger)
+    mv.err:SetPoint("BOTTOMLEFT", 0, 34)
+    mv.err:SetPoint("RIGHT", body, "RIGHT", 0, 0)
+    local mvGo = UI:CreateButton(body, L["Move"], 170, 26)
+    UI:SetButtonVariant(mvGo, "primary")
+    mvGo:SetPoint("BOTTOMLEFT", 0, 0)
+    local mvCancel = UI:CreateButton(body, L["Cancel"], 90, 26)
+    mvCancel:SetPoint("BOTTOMLEFT", 176, 0)
+    mvCancel:SetScript("OnClick", function() mv:Hide(); LootMaster:RefreshRollFrame() end)
+    mv.go = mvGo
+    f.move = mv
+    -- What moving `award` to `to` does, in one line.
+    local function whatMoves(award, to)
+        if not to then return "" end
+        local cost = award.charged and award.charged > 0 and award.charged or nil
+        if cost then
+            return string.format(L["%s gets back the %d points it cost. %s is charged %d. Counters and queue move with it."],
+                award.player, cost, to, cost)
+        end
+        return string.format(L["Loot history will show %s. Counters and queue move with it."], to)
+    end
+    local function refreshMove()
+        local award, to = mv.award, mv.to:GetValue()
+        mvGo.label:SetText(to and string.format(L["Move to %s"], to) or L["Move"])
+        mv.what:SetText(award and whatMoves(award, to) or "")
+        local why = award and LootMaster:WhyNotMove(award, to or "\1")
+        mv.err:SetText(to and why or "")
+        if award and to and not why then mvGo:Enable() else mvGo:Disable() end
+    end
+    mv.to.onSelect = function() refreshMove() end
+    mvGo:SetScript("OnClick", function()
+        local award, to = mv.award, mv.to:GetValue()
+        local moved, why = LootMaster:MoveAward(award, to)
+        if moved then mv.award = nil end
+        if not moved then mv.err:SetText(why or "") return end
+        mv:Hide()
+        f.status:SetText(string.format(L["|cff4CFF4CMoved to %s.|r"], to))
+        LootMaster:RefreshRollFrame()
+    end)
+    f.act.move = function(award)
+        mv.award = award
+        mv.item:SetText(award.link or "?")
+        mv.now:SetText(string.format(L["Given to %s"], award.player or "?"))
+        local opts = {}
+        for _, m in ipairs(LootMaster:RaidPeople()) do
+            if m.name ~= award.player then
+                local cc = m.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[m.class]
+                opts[#opts + 1] = { value = m.name, text = m.name, color = cc and { r = cc.r, g = cc.g, b = cc.b } or nil }
+            end
+        end
+        mv.to:SetOptions(opts)
+        mv.to:SetValue(nil)
+        refreshMove()
+        -- What refuses this award whoever is picked (not an officer, charged by the officers), said at once.
+        local why = LootMaster:WhyNotMove(award, "\1")
+        mv.err:SetText(why or (#opts == 0 and L["Nobody else is in the raid."]) or "")
+        mv:Show()
+        LootMaster:RefreshRollFrame()   -- the line stays marked while its change is open
+    end
+
     -- Another item than the one rolling: the open roll is ended, awarded or cancelled first, never
     -- dropped by a click on a second item (audit L4).
     local function takeItem(item)
@@ -5045,32 +5268,42 @@ function LootMaster:RefreshRollFrame()
     f.nightToggle:ClearAllPoints()
     f.nightToggle:SetPoint("TOPLEFT", 0, -(y - 4))
     y = y + 18
-    local room = nightOpen and math.max(0, math.floor((H - 40 - TABLE_PAD - y - 30) / 14)) or 0
+    -- Each line a button (issue #681): an officer clicks it to change who got that item.
+    local room = nightOpen and math.max(0, math.floor((H - 40 - TABLE_PAD - y - 30) / NIGHT_ROW_H)) or 0
+    local canMove = GuildOS:IsOfficer()
     for i = 1, math.max(#f.nightLines, math.min(room, #night)) do
-        local line = f.nightLines[i]
-        if not line then
-            line = tableText(f.left, 10, C.silver)
-            f.nightLines[i] = line
-        end
+        local line = f.nightLines[i] or self:NightLine(f)
+        f.nightLines[i] = line
         local a = i <= room and night[i]
+        line.award = a or nil
         if a then
             line:ClearAllPoints()
-            line:SetPoint("TOPLEFT", 0, -(y + (i - 1) * 14))
-            line:SetWidth(TABLE_LIST_W)
-            line:SetText(string.format("%s \226\134\146 %s", GuildOS.Compat.GetItemInfo(a.link) or a.link or "?", a.player or "?"))
+            line:SetPoint("TOPLEFT", 0, -(y + (i - 1) * NIGHT_ROW_H))
+            line.text:SetText(string.format("%s \226\134\146 %s", GuildOS.Compat.GetItemInfo(a.link) or a.link or "?", a.player or "?"))
+            line.text:SetTextColor(C.silver.r, C.silver.g, C.silver.b)
+            if canMove then line:Enable() else line:Disable() end
+            -- The line whose change is open stays marked (UX review of #691).
+            line.open = f.move and f.move:IsShown() and f.move.award == a or nil
+            line.wash:SetShown(line.open and true or false)
             line:Show()
         else
             line:Hide()
         end
     end
     if #night == 0 and nightOpen then
-        local line = f.nightLines[1] or tableText(f.left, 10, C.labelDim)
+        local line = f.nightLines[1] or self:NightLine(f)
         f.nightLines[1] = line
+        line.award, line.open = nil, nil
+        line.wash:Hide()
         line:ClearAllPoints()
         line:SetPoint("TOPLEFT", 0, -y)
-        line:SetText(L["Nothing given yet."])
+        line.text:SetText(L["Nothing given yet."])
+        line.text:SetTextColor(C.labelDim.r, C.labelDim.g, C.labelDim.b)
+        line:Disable()
         line:Show()
     end
+    -- An award gone from the list (undone, moved past the night) closes its change.
+    if f.move and f.move:IsShown() and (not f.move.award or f.move.award.undone) then f.move:Hide() end
 
     -- ── The item picked ─────────────────────────────────────────────
     local item = f.selected
@@ -5454,6 +5687,57 @@ end
 -- What was given out tonight from this client's award log (the core's, "" the guild's), newest first,
 -- an award taken back left out: the night is the last NIGHT_SPAN seconds.
 local NIGHT_SPAN = 12 * 3600
+-- One line of "Delivered tonight" (issue #681): the item and who got it, a button an officer clicks to
+-- change who got it. Its tooltip says so; a hover wash marks it.
+function LootMaster:NightLine(f)
+    local C = GuildOS.Colors
+    local line = CreateFrame("Button", nil, f.left)
+    line:SetSize(TABLE_LIST_W, NIGHT_ROW_H)
+    line.text = tableText(line, 11, C.silver)
+    line.text:SetPoint("LEFT", 4, 0)
+    line.text:SetPoint("RIGHT", -4, 0)
+    local wash = line:CreateTexture(nil, "BACKGROUND")
+    wash:SetTexture("Interface\\Buttons\\WHITE8x8")
+    wash:SetAllPoints()
+    wash:SetVertexColor(C.well.r, C.well.g, C.well.b, 1)
+    wash:Hide()
+    line.wash = wash
+    line:SetScript("OnEnter", function(self)
+        if not (self.award and self:IsEnabled()) then return end
+        wash:Show()
+        if GameTooltip then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L["Click to change who got it."], 1, 1, 1)
+            GameTooltip:Show()
+        end
+    end)
+    line:SetScript("OnLeave", function(self)
+        wash:SetShown(self.open and true or false)
+        if GameTooltip then GameTooltip:Hide() end
+    end)
+    line:SetScript("OnClick", function(self)
+        if self.award and f.act and f.act.move then f.act.move(self.award) end
+    end)
+    return line
+end
+
+-- Who is in the raid now (issue #681: whom an item given tonight can move to): { { name, class }, ... },
+-- by name. The name as the game's master loot list gives it: without the realm.
+function LootMaster:RaidPeople()
+    local out = {}
+    if not IsInRaid() then return out end
+    for i = 1, GetNumGroupMembers() do
+        local unit = "raid" .. i
+        local nm = UnitExists(unit) and GuildOS.Compat.UnitWholeName(unit)
+        if nm and not GuildOS.Compat.IsSecret(nm) then
+            local _, class = UnitClass(unit)
+            out[#out + 1] = { name = nm, class = class }
+        end
+    end
+    table.sort(out, function(a, b) return a.name < b.name end)
+    return out
+end
+
 function LootMaster:NightAwards(core)
     local CM = GuildOS.CoreManager
     local log = (CM and CM.GetAwardHistory and CM:GetAwardHistory(core or self:ActiveCore()))

@@ -88,6 +88,37 @@ GuildOS.Dialogs["GUILDOS_OFFICER_NOTE"] = {
     timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
 }
 
+-- A member's name, selected in a box for Ctrl+C: an addon has no clipboard of its own.
+GuildOS.Dialogs["GUILDOS_COPY_NAME"] = {
+    text = L["Ctrl+C copies the name"],
+    button1 = L["Done"], button2 = CANCEL,
+    hasEditBox = true,
+    OnShow = function(self, data)
+        local box = GuildOS.Compat.PopupEditBox(self)
+        if not (box and data and data.text) then return end
+        box:SetText(data.text)
+        box:SetFocus()
+        box:HighlightText()
+        box.__copyText = data.text
+        if not box.__copyHooked then
+            box.__copyHooked = true
+            box:HookScript("OnTextChanged", function(b, userInput)
+                if userInput and b.__copyText and b:GetText() ~= b.__copyText then
+                    b:SetText(b.__copyText)
+                    b:HighlightText()
+                end
+            end)
+        end
+    end,
+    OnHide = function(self)
+        local box = GuildOS.Compat.PopupEditBox(self)
+        if box then box.__copyText = nil end
+    end,
+    EditBoxOnEnterPressed = function(editBox) editBox:GetParent():Hide() end,
+    EditBoxOnEscapePressed = function(editBox) editBox:GetParent():Hide() end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+
 -- The public note everybody sees, from the same menu (issue #162). data = { name, realm }; the
 -- module writes it, and an empty box clears it. No text at all is a box that could not be read, not
 -- an empty one: the member's note stays.
@@ -2602,43 +2633,13 @@ local function buildMemberMenu(add, data)
         add(info)
     end
 
-    -- Rank management (gated on actual guild permission, not just GM)
-    if not isMe and GuildOS.GuildManager then
-        local GM = GuildOS.GuildManager
-        local canPromote, canDemote = GM:CanPromote(), GM:CanDemote()
-
-        if canPromote then
-            info = {}
-            info.text = "|cff66FF66" .. (GUILD_PROMOTE or L["Promote"]) .. "|r"
-            -- Queued in Bulk actions, one click of Next (audit M11): the game takes it from no other button.
-            info.func = function()
-                GuildOS.GuildManager:Promote(data.fullName or data.name, data.key)
-                GuildOS.GuildManager:RefreshUI()
-            end
-            add(info)
-        end
-
-        if canDemote then
-            info = {}
-            info.text = "|cffFFCC66" .. (GUILD_DEMOTE or L["Demote"]) .. "|r"
-            info.func = function()
-                GuildOS.GuildManager:Demote(data.fullName or data.name, data.key)
-                GuildOS.GuildManager:RefreshUI()
-            end
-            add(info)
-        end
-
+    -- Copy the name: online or not, one's own included.
+    info = {}
+    info.text = L["Copy name"]
+    info.func = function()
+        GuildOS:ShowDialog("GUILDOS_COPY_NAME", nil, nil, { text = data.name })
     end
-
-    -- Guild remove (with confirmation + action logging)
-    if not isMe and GuildOS.GuildManager and GuildOS.GuildManager:CanKick() then
-        info = {}
-        info.text = "|cffFF6666" .. (GUILD_UNINVITE or L["Remove from guild"]) .. "|r"
-        info.func = function()
-            GuildOS.GuildManager:ConfirmKick(data.fullName or data.name, data.key)
-        end
-        add(info)
-    end
+    add(info)
 
     -- Who
     info = {}
@@ -2709,10 +2710,47 @@ local function buildMemberMenu(add, data)
         end
     end
 
-    -- Cancel
-    info = {}
-    info.text = CANCEL or L["Cancel"]
-    add(info)
+    -- Rank and membership, last and fenced off from the everyday lines (promote used to sit between Inspect
+    -- and Remove, and read "Promote to Guildmaster"). Our own labels, never the game's
+    -- GUILD_PROMOTE: on some clients that is the leadership hand-over, and this moves one rank.
+    -- Offered only where the game's permission and the member's rank allow it (GuildManager:MenuRankStep):
+    -- nobody at or above one's own rank, never a promotion to it (issue #506).
+    local GM = GuildOS.GuildManager
+    if not isMe and GM then
+        local who = data.fullName or data.name
+        local up = GM:CanPromote() and GM:MenuRankStep("promote", who) or nil
+        local down = GM:CanDemote() and GM:MenuRankStep("demote", who) or nil
+        local canKick = GM:CanKick()
+        if up or down or canKick then
+            add({ divider = true })
+            add({ text = L["Rank"], title = true })
+        end
+
+        -- The card at the cursor makes the change on one click of its button (UI/RankCard.lua, ADR-0068's
+        -- secure button); without it, Bulk actions' queue as before (audit M11).
+        local function rankLine(s, label, colour)
+            add({ text = colour .. label .. "...|r", func = function()
+                if not (GuildOS.RankCard and GuildOS.RankCard:Show(s)) then
+                    GM:QueueRankAction(s.action, s.fullName, s.key)
+                    GM:RefreshUI()
+                end
+            end })
+        end
+        if up then rankLine(up, L["Promote one rank"], "|cff66FF66") end
+        if down then rankLine(down, L["Demote one rank"], "|cffFFCC66") end
+
+        -- Remove, alone under its own line (it still asks to confirm, and is logged).
+        if canKick then
+            add({ divider = true })
+            add({ text = "|cffFF6666" .. L["Remove from guild"] .. "|r", func = function()
+                GM:ConfirmKick(data.fullName or data.name, data.key)
+            end })
+        end
+    end
+
+    -- Cancel, apart from Remove so a slip past it closes the menu instead.
+    add({ divider = true })
+    add({ text = CANCEL or L["Cancel"] })
 end
 
 function GuildOS:ShowMemberContextMenu(_anchor, memberData)
@@ -3697,6 +3735,31 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     local GAP_PILL = 6
 
     ----------------------------------------------------------------
+    -- The reminder that the guild is off guildos.me's recruiting list (Modules/RecruitNudge.lua, #714): first on
+    -- the sheet, across both columns, and only while there is one to give.
+    ----------------------------------------------------------------
+    local nudgeCard
+    do
+        local Nudge = GuildOS.RecruitNudge
+        if Nudge then
+            nudgeCard = board:Card(L["Recruiting on guildos.me"], { span = true, shown = function() return Nudge:Due() end })
+            nudgeCard:Note(L["Your guild is not on the recruiting list, so players looking for a guild do not see it there. The page is already filled in: check it and open recruiting. Nothing is published before that."])
+            local laterBtn = Forms:Button(nudgeCard, L["Not now"])
+            laterBtn:SetScript("OnClick", function()
+                Nudge:Hide()
+                relayout()
+            end)
+            local linkBtn = Forms:Button(nudgeCard, L["Copy the page's address"], "primary")
+            linkBtn:SetScript("OnClick", function()
+                local url = Nudge:Url()
+                if url and GuildOS.ShowExportPopup then GuildOS:ShowExportPopup(L["Recruiting on guildos.me"], url) end
+            end)
+            nudgeCard:Actions({ laterBtn, linkBtn })
+            nudgeCard.laterBtn, nudgeCard.linkBtn = laterBtn, linkBtn
+        end
+    end
+
+    ----------------------------------------------------------------
     -- Post in the channels: ON or OFF and its switch, the interval, Send now. There is no "next post in":
     -- the module's ticker (C_Timer.NewTicker) keeps no time of its next popup, and the tab keeps no clock.
     ----------------------------------------------------------------
@@ -4368,7 +4431,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     root.subPanels.recruiting = { panel = recruitingSub, refresh = recruitingRefresh }
     -- What the tests read.
     root.recruitBoard = board
-    root.recruitCards = { post = postCard, message = msgCard, channels = chanCard, help = helpCard,
+    root.recruitCards = { nudge = nudgeCard, post = postCard, message = msgCard, channels = chanCard, help = helpCard,
         welcome = welcomeCard, invite = aiCard }
 
     root:SetScript("OnShow", function()

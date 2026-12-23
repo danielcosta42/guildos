@@ -79,7 +79,10 @@ local FMT = "GOSCOMP1"
 -- `loot`: the ids of what the boss's loot window held at that kill (Uncommon and up, awarded or not; the site's #1081,
 -- WoW: Forever's loot table from GuildOS users' drops). Items only, never who looted; absent when no loot window of
 -- that kill was read, so a reader from before never looks at it.
-local PAYLOAD_VERSION = 17
+-- 18 adds the transmog to a gear entry: `appearance`, the source id the slot shows instead of the item's own look,
+-- or `hidden` (issue #201, the site's #227). Both absent with no transmog, on TBC Anniversary and from a member whose
+-- addon predates it.
+local PAYLOAD_VERSION = 18
 
 ----------------------------------------------------------------------
 -- JSON encoding
@@ -279,6 +282,13 @@ local function gearFor(data)
                     if id and id > 0 then gems[#gems + 1] = id end
                 end
                 if #gems > 0 then entry.gems = gems end
+            end
+            -- What the slot shows, when it is not the item (issue #201): the site draws this one.
+            local transmog = item.transmog
+            if transmog == true then
+                entry.hidden = true
+            elseif tonumber(transmog) and tonumber(transmog) > 0 then
+                entry.appearance = tonumber(transmog)
             end
             out[#out + 1] = entry
         end
@@ -1015,6 +1025,17 @@ local function whyNumber(v)
     return n or 0
 end
 
+-- The keys of whoever held a moved award before (issue #681), at most MOVED_MAX of them; nil when none.
+local MOVED_MAX = 5
+local function movedFromOf(list)
+    if type(list) ~= "table" then return nil end
+    local out = {}
+    for _, k in ipairs(list) do
+        if type(k) == "string" and k ~= "" and #k <= 64 and #out < MOVED_MAX then out[#out + 1] = k end
+    end
+    return #out > 0 and out or nil
+end
+
 local function lootWhy(why)
     if type(why) ~= "table" then return nil end
     local out = {
@@ -1269,6 +1290,9 @@ function Companion:BuildPayload()
                 quality = tonumber(e.quality) or 0,
                 timestamp = math.floor(tonumber(e.timestamp) or 0),
                 raid = e.raid or "",
+                -- Who held it before an officer changed who got it (issue #681), oldest first: the site moves
+                -- its row. Absent on an award never moved.
+                movedFrom = movedFromOf(e.movedFrom),
             }
         end
     end
@@ -1331,6 +1355,10 @@ function Companion:BuildPayload()
     -- Additive and unversioned: an older site never reads it. Absent with none.
     partAt("absences")
     payload.absences = GuildOS.Absences and optional("absences", GuildOS.Absences.ForExport, GuildOS.Absences) or nil
+    -- Ask the officers (#700, guildos-web#1646): the tickets written on this client, waiting. The site takes each id
+    -- once and only for the uploader's own characters. Additive and unversioned; absent with none.
+    partAt("tickets")
+    payload.tickets = GuildOS.Tickets and optional("tickets", GuildOS.Tickets.ForExport, GuildOS.Tickets) or nil
     partAt("veil")
     payload.veil = GuildOS.WinterVeil and optional("veil", GuildOS.WinterVeil.ForExport, GuildOS.WinterVeil) or nil
     -- Within 17 (#407): the guild's rules, from any client that holds them, with their stamp so the site
@@ -1856,6 +1884,8 @@ function Companion:BuildSelf()
     payload.loot = {}
     -- My own declared absences (guildos-web#1400): the site takes from a member only their own characters'.
     payload.absences = GuildOS.Absences and optional("absences", GuildOS.Absences.ForExport, GuildOS.Absences, true) or nil
+    -- My tickets to the officers (#700): the same list as the officer export, the site takes each once.
+    payload.tickets = GuildOS.Tickets and optional("tickets", GuildOS.Tickets.ForExport, GuildOS.Tickets) or nil
 
     local text, why = onTheWire(payload)
     if not text then return nil, why end

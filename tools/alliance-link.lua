@@ -495,6 +495,16 @@ ignored["Bob-Realm"] = true
 hear("G" .. Link.Code("Guilda B") .. " ignorado", "Bob-Realm")
 check(#replayed[1] == 0, "an ignored speaker is not shown")
 ignored["Bob-Realm"] = nil
+-- The game answers no for the spelling chat gives, the list holds the name alone (#705): read from the list.
+local ignoreList = { "Zeca", "bob" }
+C_FriendList.GetNumIgnores = function() return #ignoreList end
+C_FriendList.GetIgnoreName = function(i) return ignoreList[i] end
+reset()
+hear("G" .. Link.Code("Guilda B") .. " ignorado pela lista", "Bob-Realm")
+check(#replayed[1] == 0, "an ignored speaker is not shown when only the list's spelling names them (#705)")
+check(GuildOS.Compat.IsIgnored("Bob-OutroReino") == false, "the same name of another realm is somebody else")
+check(GuildOS.Compat.IsIgnored("Cid-Realm") == false, "a name off the list is not ignored")
+ignoreList = {}
 check(Chat:Prefs().guildBridge == true, "the shared /g is on by default")
 printed = {}
 A:HandleCommand("gchat off")
@@ -673,7 +683,24 @@ do
   local fam = Link.TagText("Guilda B", "family")
   check(fam:find("[GB]", 1, true) and not fam:find(GuildOS.L["Family"], 1, true),
     "short: a family line carries only the guild, no word in front (#666)")
+  -- The guild's own short name, chosen on guildos.me (#685, guildos-web#1633): it wins over the initials.
+  local A = GuildOS.Alliance
+  check(A.ReadShort("MMW") == "MMW" and A.ReadShort("Ñandú") == "Ñandú" and A.ReadShort("공대길드") == "공대길드",
+    "a short name of 2 to 6 whole characters is read")
+  for _, bad in ipairs({ "A", "Seven77", "A|B", "A#B", "[AB]", " AB", "AB ", "A\nB", 12 }) do
+    check(A.ReadShort(bad) == nil, "refused: " .. tostring(bad))
+  end
+  local got = Link.ReadSiteGuilds({ { name = "Guilda B", short = "GdB" }, { name = "Guilda C", short = "C|C" }, { name = "Guilda D" } })
+  check(got[1].short == "GdB" and got[2].name == "Guilda C" and got[2].short == nil and got[3].short == nil,
+    "the site's guilds carry their short name; one out of shape is passed over, never the guild")
+  local heldSite = GuildOS.db.allianceLinkSite
+  GuildOS.db.allianceLinkSite = { guilds = got }
+  check(A.SiteShort("Guilda B") == "GdB" and A.SiteShort("Guilda D") == nil, "the short name is looked up by guild")
+  check(Link.TagText("Guilda B"):find("[GdB]", 1, true), "short: the guild's own name instead of its initials")
+  check(Link.TagText("Guilda D"):find("[GD]", 1, true), "a guild that chose none keeps its initials")
   prefs.guildTag = "full"
+  check(Link.TagText("Guilda B"):find("Guilda B]", 1, true), "full: the whole name still")
+  GuildOS.db.allianceLinkSite = heldSite
   check(AC:NextGuildTag() == "short" and AC:NextGuildTag() == "off" and AC:NextGuildTag() == "full", "the button cycles full, short, off")
   check(AC:GuildTagLabel() ~= "" , "the button names the choice")
   prefs.guildTag = was
@@ -698,6 +725,15 @@ wf = filters.CHAT_MSG_WHISPER[1]
 local _, tagged = wf(nil, "CHAT_MSG_WHISPER", "oi", "Bob-Realm")
 check(tagged and tagged:find("Guilda B]", 1, true), "an allied speaker's whisper carries their guild")
 check(not wf(nil, "CHAT_MSG_WHISPER", "oi", "Estranho-Realm"), "a stranger's is left alone")
+-- The whisper's tag follows "Guild name on allied /g" (#705).
+Chat:Prefs().guildTag = "short"
+_, tagged = wf(nil, "CHAT_MSG_WHISPER", "oi", "Bob-Realm")
+local shortB = Chat.ShortTag("Guilda B")
+check(tagged and tagged:find("[" .. shortB .. "]", 1, true) and not tagged:find("Guilda B]", 1, true),
+  "with the short code, a whisper carries the short code (#705)")
+Chat:Prefs().guildTag = "off"
+check(not wf(nil, "CHAT_MSG_WHISPER", "oi", "Bob-Realm"), "with the name hidden, a whisper is left alone (#705)")
+Chat:Prefs().guildTag = "full"
 -- GOSALLY1 (alianca.md §3.2): empty until the site sends it, and what reads it works once it does.
 check(#A:Directory() == 0 and #A:OpenRaids() == 0 and #A:FindCrafters(1234) == 0 and A:MemberInfo("Zeca") == nil,
   "the directory and the open raids answer nothing yet")

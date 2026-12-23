@@ -166,7 +166,7 @@ read_globals = {
     "ChatFrame_RemoveMessageEventFilter",
     -- The allied guilds' /g drawn as a line of /g (issue #344).
     "ChatFrame_ContainsMessageGroup",
-    "IsIgnored",
+    "IsIgnored", "GetNumIgnores", "GetIgnoreName",
     "CHAT_GUILD_GET",
     "CHAT_TIMESTAMP_FORMAT",
     "BetterDate",
@@ -262,6 +262,7 @@ read_globals = {
     "C_SpecializationInfo",                  -- retail's spec (ADR-0026)
     "GetSpecializationInfoForSpecID",
     "C_PaperDollInfo",                       -- retail: an inspected average item level (issue #184)
+    "C_Transmog",                            -- the appearance a slot shows (issue #201)
     -- Retail: the character sheet's ratings (Compat.SecondaryStats, issue #184).
     "GetCritChance", "GetRangedCritChance", "GetSpellCritChance", "GetHaste", "GetMasteryEffect",
     "GetCombatRatingBonus", "GetVersatilityBonus", "CR_VERSATILITY_DAMAGE_DONE",
