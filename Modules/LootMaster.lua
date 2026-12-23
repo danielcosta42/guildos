@@ -5772,7 +5772,8 @@ function LootMaster:RefreshRollFrame()
     local names = { L["Pick item"], L["Rolling"], L["Give"] }
     local started = ours or (mode == "lists" and awardTo)
     for i, st in ipairs(f.steps) do
-        local done = gone or ((i < step) and (i > 1 or started or ended))
+        -- Given straight from the lists: nothing was rolled, so Rolling has no tick.
+        local done = gone or (i < step and (i == 1 and (started or ended) or i == 2 and ended))
         local now = i == step and item ~= nil and not gone
         st:SetText((done and "\226\156\147 " or "") .. string.format("%d %s", i, names[i]))
         local ink = (now and C.gold2) or (done and C.textSoft) or C.labelDim
