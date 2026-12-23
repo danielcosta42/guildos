@@ -610,9 +610,11 @@ end
 -- Combines GuildOS-only data (trial progress, raid attendance) into
 -- actionable leadership prompts.
 ----------------------------------------------------------------------
--- Returns { trialsReady = { ... }, promoteCandidates = { ... }, stuckInRank = { ... } }.
+-- Returns { trialsReady = { ... }, promoteCandidates = { ... }, stuckInRank = { ... }, rankKept = { ... } }: the last,
+-- by name, those of the two lists before it an officer said to keep in their rank (MemberMarks:RankKept, #707).
 function GuildManager:GetSuggestions()
-    local trialsReady, promoteCandidates = {}, {}
+    local trialsReady, promoteCandidates, kept = {}, {}, {}
+    local MM = GuildOS.MemberMarks
 
     -- Trials ready to review (their end, from the guild's length, has passed) → officer should approve / deny.
     if GuildOS.TrialTracker then
@@ -648,7 +650,10 @@ function GuildManager:GetSuggestions()
                 if not isTrial and not isOfficer then
                     local att = GuildOS.RaidTracker:GetAttendance25ManPercent(key)
                     if att and att >= promoAttendanceMin() then
-                        table.insert(promoteCandidates, {
+                        local markKey = GuildOS:KeyOfRosterName(name)
+                        local list = MM and MM:RankKept(markKey, rankIndex) and kept or promoteCandidates
+                        table.insert(list, {
+                            markKey    = markKey,
                             key        = key,
                             name       = short,
                             fullName   = name,
@@ -666,7 +671,22 @@ function GuildManager:GetSuggestions()
 
     -- Long in their rank (specs/salao/manutencao-roster.md): only where this rank may promote.
     local RM = GuildOS.RosterMaint
-    local stuckInRank = RM and RM:StuckInRank() or {}
+    local stuckInRank, stuckKept = {}, {}
+    if RM then stuckInRank, stuckKept = RM:StuckInRank() end
+
+    -- Kept in their rank: one line a member, though both lists would have them.
+    local rankKept, seen = {}, {}
+    for _, list in ipairs({ kept, stuckKept or {} }) do
+        for _, m in ipairs(list) do
+            local k = m.markKey or m.key
+            if not seen[k] then
+                seen[k] = true
+                m.markKey, m.keptBy = k, select(2, MM:RankKept(k, m.rankIndex))
+                rankKept[#rankKept + 1] = m
+            end
+        end
+    end
+    table.sort(rankKept, function(a, b) return a.name:lower() < b.name:lower() end)
 
     -- A member promoted from a row's one click leaves the candidates once the row said so (ADR-0068).
     for _, list in ipairs({ promoteCandidates, stuckInRank }) do
@@ -675,7 +695,8 @@ function GuildManager:GetSuggestions()
         end
     end
 
-    return { trialsReady = trialsReady, promoteCandidates = promoteCandidates, stuckInRank = stuckInRank }
+    return { trialsReady = trialsReady, promoteCandidates = promoteCandidates, stuckInRank = stuckInRank,
+             rankKept = rankKept }
 end
 
 ----------------------------------------------------------------------

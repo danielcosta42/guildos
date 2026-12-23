@@ -531,7 +531,7 @@ end
 -- Two cards (the mockup's): the trials ready for a decision and the members to promote, a row each with
 -- the member, why, and the decision at the row's right.
 local function BuildSuggestSub(panel)
-    local Forms = GuildOS.Forms
+    local Forms, MM = GuildOS.Forms, GuildOS.MemberMarks
     local board = UI:CreateBoard(panel, { name = "GuildOSMgmtSuggestBoard" })
     local refresh
 
@@ -560,14 +560,27 @@ local function BuildSuggestSub(panel)
     end, { empty = L["No trials due."] })
 
     local promoCard = board:Card("", { col = 2 })
-    local canPromote = false
+    local canPromote, canKeep = false, false
+    -- "Keep rank" (#707), left of Promote: their rank is right, so they leave the lists and the officers' count until
+    -- it changes. Done at once, taken back from the card below.
+    local function keepButton(row)
+        row.keep = Forms:SmallButton(row.right, L["Keep rank"])
+        row.keep:SetScript("OnClick", function()
+            local m = row.member
+            if m and MM then MM:SetRankKept(m.markKey or m.key, m.rankIndex) end
+        end)
+        UI:AddTooltip(row.keep, L["Keep rank"],
+            { L["Their rank is right: they leave this list and the red count until their rank changes."] })
+    end
     local promos = promoCard:Rows(function(holder)
         local row = Forms:TodoRow(holder)
         row.promo = Forms:SmallButton(row.right, L["Promote"], "primary")
         GuildOS.RankButtons:Attach(row.promo, "promote")   -- one click (ADR-0068)
-        row:Right({ row.promo })
+        keepButton(row)
+        row:Right({ row.promo, row.keep })
         return row
     end, function(row, m)
+        row.member = m
         row.av:SetMember(m.name, m.class)
         local cr, cg, cb = classInk(m.class)
         row.title:SetText(m.name)
@@ -575,7 +588,9 @@ local function BuildSuggestSub(panel)
         local status = RowStatus(m.fullName)
         row.sub:SetText(status ~= "" and status or ((m.rankName or "?") .. "  ·  " .. format(L["%d%% attendance"], m.attendance)))
         local GM = GuildOS.GuildManager
-        row.promo:SetShown(canPromote and not (GM.RowBusy and GM:RowBusy(m.fullName)))
+        local busy = GM.RowBusy and GM:RowBusy(m.fullName)
+        row.promo:SetShown(canPromote and not busy)
+        row.keep:SetShown(canKeep and not busy)
         row:Right()
         GuildOS.RankButtons:Set(row.promo, m)
     end, { empty = L["No candidates (high attendance) right now."] })
@@ -587,9 +602,11 @@ local function BuildSuggestSub(panel)
         local row = Forms:TodoRow(holder)
         row.promo = Forms:SmallButton(row.right, L["Promote"], "primary")
         GuildOS.RankButtons:Attach(row.promo, "promote")   -- one click (ADR-0068)
-        row:Right({ row.promo })
+        keepButton(row)
+        row:Right({ row.promo, row.keep })
         return row
     end, function(row, m)
+        row.member = m
         row.av:SetMember(m.name, m.class)
         local cr, cg, cb = classInk(m.class)
         row.title:SetText(m.name)
@@ -598,14 +615,38 @@ local function BuildSuggestSub(panel)
         row.sub:SetText(status ~= "" and status
             or ((m.rankName or "?") .. "  ·  " .. (m.est and "~" or "") .. format(L["%d days in rank"], m.rankDays)))
         local GM = GuildOS.GuildManager
-        row.promo:SetShown(not (GM.RowBusy and GM:RowBusy(m.fullName)))
+        local busy = GM.RowBusy and GM:RowBusy(m.fullName)
+        row.promo:SetShown(not busy)
+        row.keep:SetShown(canKeep and not busy)
         row:Right()
         GuildOS.RankButtons:Set(row.promo, m)
     end, { empty = L["Nobody has been in their rank that long."] })
 
+    -- Kept in their rank (#707): here only while there is somebody, each with its way back.
+    local keptOn = false
+    local keptCard = board:Card("", { span = true, shown = function() return keptOn end })
+    local kept = keptCard:Rows(function(holder)
+        local row = Forms:TodoRow(holder)
+        row.undo = Forms:SmallButton(row.right, L["Undo"])
+        row.undo:SetScript("OnClick", function()
+            if row.member and MM then MM:SetRankKept(row.member.markKey, nil) end
+        end)
+        row:Right({ row.undo })
+        return row
+    end, function(row, m)
+        row.member = m
+        row.av:SetMember(m.name, m.class)
+        local cr, cg, cb = classInk(m.class)
+        row.title:SetText(m.name)
+        row.title:SetTextColor(cr, cg, cb)
+        row.sub:SetText((m.rankName or "?") .. (m.keptBy and ("  ·  " .. format(L["Kept by %s"], m.keptBy)) or ""))
+        row:Right()
+    end)
+
     refresh = function()
         local data = GuildOS.GuildManager:GetSuggestions()
         canPromote = GuildOS.GuildManager:CanPromote() and true or false
+        canKeep = MM ~= nil and GuildOS:IsOfficer() and true or false
         GuildOS:SetTitleText(trialsCard.title, format(L["Trials ready for a decision (%d)"], #data.trialsReady))
         GuildOS:SetTitleText(promoCard.title, format(L["Promotion candidates (%d)"], #data.promoteCandidates))
         trials:SetData(data.trialsReady)
@@ -617,8 +658,13 @@ local function BuildSuggestSub(panel)
                 #(data.stuckInRank or {})))
         end
         stuck:SetData(data.stuckInRank or {})
+        local list = canKeep and data.rankKept or {}
+        keptOn = #list > 0
+        GuildOS:SetTitleText(keptCard.title, format(L["Kept in their rank (%d)"], #list))
+        kept:SetData(list)
         board:Layout()
     end
+    if MM then MM.rankRefresh = function() if panel:IsVisible() then refresh() end end end
 
     return refresh
 end

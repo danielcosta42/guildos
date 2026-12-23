@@ -3875,3 +3875,7 @@ L["Not on the guildos.me recruiting list"] = "Not on the guildos.me recruiting l
 L["Recruiting on guildos.me"] = "Recruiting on guildos.me"
 L["Your guild is not on the recruiting list, so players looking for a guild do not see it there. The page is already filled in: check it and open recruiting. Nothing is published before that."] = "Your guild is not on the recruiting list, so players looking for a guild do not see it there. The page is already filled in: check it and open recruiting. Nothing is published before that."
 L["Copy the page's address"] = "Copy the page's address"
+L["Keep rank"] = "Keep rank"
+L["Their rank is right: they leave this list and the red count until their rank changes."] = "Their rank is right: they leave this list and the red count until their rank changes."
+L["Kept by %s"] = "Kept by %s"
+L["Kept in their rank (%d)"] = "Kept in their rank (%d)"

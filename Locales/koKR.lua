@@ -6112,3 +6112,7 @@ L["Not on the guildos.me recruiting list"] = "guildos.me 모집 목록에 없음
 L["Recruiting on guildos.me"] = "guildos.me 모집"
 L["Your guild is not on the recruiting list, so players looking for a guild do not see it there. The page is already filled in: check it and open recruiting. Nothing is published before that."] = "길드가 모집 목록에 없어서 길드를 찾는 플레이어에게 보이지 않습니다. 페이지는 이미 채워져 있습니다. 확인하고 모집을 여세요. 그 전에는 아무것도 공개되지 않습니다."
 L["Copy the page's address"] = "페이지 주소 복사"
+L["Keep rank"] = "계급 유지"
+L["Their rank is right: they leave this list and the red count until their rank changes."] = "현재 계급이 맞습니다. 계급이 바뀔 때까지 이 목록과 빨간 숫자에서 빠집니다."
+L["Kept by %s"] = "%s 님이 유지함"
+L["Kept in their rank (%d)"] = "계급 유지 중 (%d)"

@@ -6297,3 +6297,7 @@ L["Not on the guildos.me recruiting list"] = "Recrutamento fechado no guildos.me
 L["Recruiting on guildos.me"] = "Recrutamento no guildos.me"
 L["Your guild is not on the recruiting list, so players looking for a guild do not see it there. The page is already filled in: check it and open recruiting. Nothing is published before that."] = "Sua guilda não está na lista de recrutamento, então quem procura uma guilda não a vê ali. A página já vem preenchida: confira e abra o recrutamento. Nada é publicado antes disso."
 L["Copy the page's address"] = "Copiar o endereço da página"
+L["Keep rank"] = "Manter rank"
+L["Their rank is right: they leave this list and the red count until their rank changes."] = "O rank está certo: a pessoa sai desta lista e do contador vermelho até o rank dela mudar."
+L["Kept by %s"] = "Mantido por %s"
+L["Kept in their rank (%d)"] = "Mantidos no rank (%d)"

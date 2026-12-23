@@ -290,6 +290,25 @@ local stuck = RM:StuckInRank()
 -- Dino (Initiate) has been one since 2024 too: both, the longest first; Eva (Veteran) is a step from officer: never.
 check(#stuck == 2 and stuck[1].name == "Dino" and stuck[2].name == "Cara" and stuck[2].rankDays == 200, "long in rank, the longest first")
 check(GM:GetSuggestions().stuckInRank[2].name == "Cara", "in the suggestions")
+-- Keep rank (#707): out of both lists and the login digest's count, listed apart, back when the rank changes.
+do
+  local keepRT = GuildOS.RaidTracker
+  GuildOS.RaidTracker = { GetAttendance25ManPercent = function(_, k) return k == K("Cara") and 95 or 10 end }
+  local s = GM:GetSuggestions()
+  check(#s.promoteCandidates == 1 and s.promoteCandidates[1].name == "Cara" and #s.rankKept == 0, "Cara is a candidate")
+  check(MM:SetRankKept(s.promoteCandidates[1].markKey, s.promoteCandidates[1].rankIndex), "an officer keeps her rank")
+  s = GM:GetSuggestions()
+  check(#s.promoteCandidates == 0 and #s.stuckInRank == 1 and s.stuckInRank[1].name == "Dino", "she leaves both lists")
+  check(#RM:StuckInRank(nil, true) == 1, "and the login digest's count")
+  check(#s.rankKept == 1 and s.rankKept[1].name == "Cara" and s.rankKept[1].keptBy, "one line among the kept, with who")
+  local was = roster[3][2]
+  roster[3][2] = was + 1
+  s = GM:GetSuggestions()
+  check(#s.promoteCandidates == 1 and #s.rankKept == 0, "her rank changed: a candidate again")
+  roster[3][2] = was
+  check(MM:SetRankKept(K("Cara"), nil) and #GM:GetSuggestions().promoteCandidates == 1, "Undo brings her back")
+  GuildOS.RaidTracker = keepRT
+end
 canPromote = false
 check(#RM:StuckInRank() == 0 and #GM:GetSuggestions().stuckInRank == 0, "only for a rank that may promote")
 canPromote = true

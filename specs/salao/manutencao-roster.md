@@ -60,6 +60,11 @@ não muda de tamanho; as ações e "Atualizar" invalidam (`RosterMaint:Invalidat
 - **Sugestões:** card "No rank há N+ dias" (`RosterMaint:StuckInRank`, padrão 90 dias, até 25, o mais antigo
   primeiro), só para quem pode promover; nunca trial, oficial, nem quem subiria para um rank de oficial. Botão
   Promover = `GuildManager:Promote` (fila, um clique).
+- **Manter rank (#707):** nas duas listas de promoção (presença alta e tempo no rank), cada linha tem "Manter rank" à
+  esquerda de Promover. O oficial diz que o rank está certo e a pessoa sai das listas, do contador vermelho da Sala
+  dos Oficiais e do resumo de login, até o rank dela mudar. Vale para todos os oficiais: é uma marca
+  (`MemberMarks:SetRankKept`, tipo `rank`, o índice do rank), sincronizada como a lista segura. O card "Mantidos no
+  rank (N)" só aparece quando há alguém, com quem manteve e "Desfazer". Um cliente antigo ignora a marca.
 
 ## 3. Inatividade por jogador
 

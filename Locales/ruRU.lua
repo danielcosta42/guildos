@@ -6112,3 +6112,7 @@ L["Not on the guildos.me recruiting list"] = "Набор на guildos.me зак�
 L["Recruiting on guildos.me"] = "Набор на guildos.me"
 L["Your guild is not on the recruiting list, so players looking for a guild do not see it there. The page is already filled in: check it and open recruiting. Nothing is published before that."] = "Вашей гильдии нет в списке набора, и те, кто ищет гильдию, её там не видят. Страница уже заполнена: проверьте её и откройте набор. До этого ничего не публикуется."
 L["Copy the page's address"] = "Скопировать адрес страницы"
+L["Keep rank"] = "Оставить звание"
+L["Their rank is right: they leave this list and the red count until their rank changes."] = "Звание верное: участник исчезнет из этого списка и из красного счётчика, пока его звание не изменится."
+L["Kept by %s"] = "Оставлено: %s"
+L["Kept in their rank (%d)"] = "Звание оставлено (%d)"

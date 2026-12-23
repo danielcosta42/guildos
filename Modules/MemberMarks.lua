@@ -5,6 +5,10 @@
 -- ("[safe]" by default, the officers' choice), is never put in a bulk removal or demotion (BulkActions,
 -- #420), neither in the preview nor when their click comes. A promotion still may.
 --
+-- A kept rank (#707): an officer looked at a member the Suggestions list for a promotion and said their rank is
+-- right. `v` is the rank's index: the member leaves the lists and the officers' count while they hold that rank,
+-- and comes back by themselves once it changes. A client older than the kind drops the entry (Valid).
+--
 -- A nickname: what the officers call a member ("Big Bob" for Bobthetank), shown on the roster's tooltip
 -- and, with Chat Tweaks on, before their lines in chat.
 --
@@ -27,14 +31,15 @@
 --
 --   db.memberMarks = { safe = { [key] = { v = true|false, at, by, u = until|nil } },
 --                      nick = { [key] = { v = "text"|"", at, by } },
---                      rev = { safe = { [key] = at }, nick = { [key] = at } } }
+--                      rank = { [key] = { v = rankIndex|false, at, by } },
+--                      rev = { safe = { [key] = at }, nick = { [key] = at }, rank = { [key] = at } } }
 ----------------------------------------------------------------------
 local MemberMarks = {}
 GuildOS.MemberMarks = MemberMarks
 local L = GuildOS.L
 
 MemberMarks.DOMAIN = "marks"
-MemberMarks.KINDS = { safe = true, nick = true }
+MemberMarks.KINDS = { safe = true, nick = true, rank = true }
 MemberMarks.DEFAULT_TAG = "[safe]"
 MemberMarks.TAG_MAX = 16          -- bytes of the safe tag: room in a 31-byte note for something else
 MemberMarks.NICK_MAX = 24         -- bytes of a nickname
@@ -42,6 +47,7 @@ MemberMarks.BATCH = 40            -- entries per envelope of the login backfill
 MemberMarks.BATCH_GAP = 2         -- seconds between them (#324)
 MemberMarks.TOMBSTONE_TTL = 90 * 86400
 local KEY_MAX = 80                -- bytes of a key off the network
+local RANK_MAX = 9                -- the last rank index a guild has
 local BY_MAX = 48                 -- bytes of an author off the network
 local FUTURE_SLACK = 300          -- a time off the network may run this far past this client's clock
 MemberMarks.UNTIL_MAX = 5 * 365 * 86400   -- a safe mark's end is at most this far ahead of its time
@@ -50,14 +56,16 @@ local DAY = 86400
 
 local function store()
     local d = GuildOS.db
-    if type(d) ~= "table" then return { safe = {}, nick = {} } end
+    if type(d) ~= "table" then return { safe = {}, nick = {}, rank = {}, rev = { safe = {}, nick = {}, rank = {} } } end
     if type(d.memberMarks) ~= "table" then d.memberMarks = {} end
     local s = d.memberMarks
     if type(s.safe) ~= "table" then s.safe = {} end
     if type(s.nick) ~= "table" then s.nick = {} end
+    if type(s.rank) ~= "table" then s.rank = {} end
     if type(s.rev) ~= "table" then s.rev = {} end
     if type(s.rev.safe) ~= "table" then s.rev.safe = {} end
     if type(s.rev.nick) ~= "table" then s.rev.nick = {} end
+    if type(s.rev.rank) ~= "table" then s.rev.rank = {} end
     return s
 end
 
@@ -183,6 +191,13 @@ function MemberMarks:Nick(key)
     return nil
 end
 
+--- Whether an officer said the rank `rankIndex` is right for the member, and who. Another rank since: no.
+function MemberMarks:RankKept(key, rankIndex)
+    local e = key and store().rank[key]
+    if type(e) ~= "table" or type(e.v) ~= "number" or e.v ~= rankIndex then return false end
+    return true, e.by
+end
+
 ----------------------------------------------------------------------
 -- Writing (officers)
 ----------------------------------------------------------------------
@@ -208,6 +223,7 @@ function MemberMarks:_Write(kind, key, v, u)
     list[key] = e
     publish({ wire(kind, key, e) })
     self:Refresh()
+    if kind == "rank" then self:RankChanged() end
     return true
 end
 
@@ -229,6 +245,15 @@ function MemberMarks:SetNick(key, text)
     local v = GuildOS:SanitizeUserText(text or "", self.NICK_MAX)
     if (self:Nick(key) or "") == v then return false end
     return self:_Write("nick", key, v)
+end
+
+--- The rank the member holds now is right (`rankIndex`), or nil to take that back. Officers only. Whether it changed.
+function MemberMarks:SetRankKept(key, rankIndex)
+    local v = rankIndex ~= nil and GuildOS.Finite(rankIndex) or false
+    if v and (v < 0 or v > RANK_MAX or v ~= math.floor(v)) then return false end
+    local e = key and store().rank[key]
+    if (type(e) == "table" and e.v or false) == v then return false end
+    return self:_Write("rank", key, v)
 end
 
 --- Drop tombstones older than TOMBSTONE_TTL, and safe marks past their end. Their time stays in `rev` (audit N6).
@@ -271,6 +296,12 @@ function MemberMarks.Valid(it, now, sender)
             u = math.floor(u)
             if not v then u = nil end
         end
+    elseif it.s == "rank" then
+        v = it.v
+        if v ~= false then
+            v = type(v) == "number" and GuildOS.Finite(v) or nil
+            if not v or v < 0 or v > RANK_MAX or v ~= math.floor(v) then return nil end
+        end
     else
         if type(it.v) ~= "string" then return nil end
         v = GuildOS:SanitizeUserText(it.v, MemberMarks.NICK_MAX)
@@ -282,7 +313,7 @@ end
 --- Entries from an officer (SyncService checked the officer and the OFFICER channel): applied on an officer's client only. How many.
 function MemberMarks:Apply(items, sender)
     if type(items) ~= "table" or not GuildOS:IsOfficer() then return 0 end
-    local s, now, n = store(), GetServerTime(), 0
+    local s, now, n, ranks = store(), GetServerTime(), 0, false
     for _, it in ipairs(items) do
         local kind, key, e = self.Valid(it, now, sender)
         -- No entry held: a pruned tombstone's time still refuses anything no newer (audit N6).
@@ -290,8 +321,10 @@ function MemberMarks:Apply(items, sender)
         if kind and self.Wins(e, s[kind][key]) then
             s[kind][key] = e
             n = n + 1
+            ranks = ranks or kind == "rank"
         end
     end
+    if ranks then self:RankChanged() end
     if n > 0 then self:Prune(now) end   -- a mark that arrived already past its end goes at once, its time in rev
     return n
 end
@@ -448,6 +481,19 @@ function MemberMarks:CommandNick(rest)
     local now = self:Nick(key)
     GuildOS:Print(now and string.format(L["%s's nickname: %s"], short(key), now)
         or string.format(L["%s has no nickname."], short(key)))
+end
+
+--- A kept rank changed: the officers' counts are taken again and the Suggestions, when open, redrawn (`rankRefresh`,
+--- set by UI/ManagementPanel.lua).
+function MemberMarks:RankChanged()
+    local A = GuildOS.UI and GuildOS.UI.Agora
+    if A and A.ResetRosterCounts then A:ResetRosterCounts() end
+    local w = GuildOS.RosterFrame
+    if w and w.InvalidateOfficerCounts then
+        w:InvalidateOfficerCounts()
+        if w.RefreshTitle and w:IsShown() then GuildOS:SafeCall(w.RefreshTitle, w) end
+    end
+    if self.rankRefresh then GuildOS:SafeCall(self.rankRefresh) end
 end
 
 function MemberMarks:Refresh()

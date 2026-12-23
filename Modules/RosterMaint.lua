@@ -369,15 +369,16 @@ end
 --- Members in their rank for StuckDays or more, the longest first, at most STUCK_MAX: never a trial, an officer, nor
 --- one whose next step up is an officer's rank (that is the officers' own decision, not a suggestion);
 --- { key, name, fullName, class, rankName, rankIndex, rankDays, est }. Only for a rank that may promote. `all`: every
---- one, not only the first STUCK_MAX (the login digest's count).
+--- one, not only the first STUCK_MAX (the login digest's count). Second: those left out because an officer said their
+--- rank is right (MemberMarks:RankKept, #707), in the same shape.
 function RosterMaint:StuckInRank(now, all)
     local GM = GuildOS.GuildManager
-    if not (GuildOS:IsOfficer() and GM and GM:CanPromote() and GuildOS.MemberHistory) then return {} end
+    if not (GuildOS:IsOfficer() and GM and GM:CanPromote() and GuildOS.MemberHistory) then return {}, {} end
     now = now or GetServerTime()
     local min = self:StuckDays()
     local officerMaxRank = GuildOS:GetSetting("officerMaxRank") or 1
-    local TT = GuildOS.TrialTracker
-    local out = {}
+    local TT, MM = GuildOS.TrialTracker, GuildOS.MemberMarks
+    local out, kept = {}, {}
     for i = 1, GuildOS.RosterCount() or 0 do
         local full, rankName, rankIndex, _, _, _, _, _, _, _, classFile = GuildOS.RosterInfo(i)
         if full and rankIndex and rankIndex > officerMaxRank + 1 then
@@ -385,7 +386,8 @@ function RosterMaint:StuckInRank(now, all)
             if not (TT and TT:IsTrial(key)) then
                 local days, est = self:RankDays(key, now)
                 if days and days >= min then
-                    out[#out + 1] = { key = key, name = short(full), fullName = full, class = classFile or "",
+                    local list = MM and MM:RankKept(key, rankIndex) and kept or out
+                    list[#list + 1] = { key = key, name = short(full), fullName = full, class = classFile or "",
                         rankName = rankName or "?", rankIndex = rankIndex, rankDays = days, est = est }
                 end
             end
@@ -398,5 +400,5 @@ function RosterMaint:StuckInRank(now, all)
     if not all then
         for i = #out, self.STUCK_MAX + 1, -1 do out[i] = nil end
     end
-    return out
+    return out, kept
 end
