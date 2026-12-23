@@ -258,6 +258,14 @@ check(fam.full and fam.recruitTo == BRANCH and fam.ranks[BRANCH][3] == 1, "full,
 check(F.Read(contract(), "netos da horda") ~= nil, "our guild by SameGuildName, capitals aside")
 check(F.Read(contract(), "Outra Guilda") == nil, "a family that does not name our guild is not ours")
 check(F.Read(contract(), MAIN) == nil, "nor one whose `self` is another guild than ours")
+-- The name each guild chose for the chat on guildos.me (#685): read where it fits, passed over (never the block) where not.
+do
+  local c = contract()
+  c.guilds[1].short, c.guilds[2].short = "FdH", "bad|one"
+  local withShort = F.Read(c, BRANCH)
+  check(withShort and withShort.guilds[1].short == "FdH" and withShort.guilds[2].short == nil,
+    "a guild's short name rides the family; one out of shape is left out, the block kept")
+end
 local again = F.Read(fam, BRANCH)
 check(again and F.Same(again, fam), "a read family reads again as itself (the officers' relay sends it so)")
 
@@ -936,6 +944,21 @@ env.roster = { { "Ana", 0 } }
 fire("PLAYER_ENTERING_WORLD")
 runTimers(130)
 check(F:Active(), "the family on WoW: Forever")
+-- #705: chat writes "First-Surname", the ignore list the roster's "First Surname" (or the first name alone).
+do
+  local had = GuildOS.Client.has.surnames
+  GuildOS.Client.has.surnames = true   -- the client with surnames, whatever this stub's build reads as
+  local list = { "Ana Lima" }
+  C_FriendList.GetNumIgnores = function() return #list end
+  C_FriendList.GetIgnoreName = function(i) return list[i] end
+  check(GuildOS.Compat.IsIgnored("Ana-Lima"), "WoW: Forever: the chat spelling of an ignored whole name is ignored")
+  list = { "Ana" }
+  check(GuildOS.Compat.IsIgnored("Ana-Lima"), "WoW: Forever: an entry of the first name alone matches it")
+  list = { "Bia Lima" }
+  check(not GuildOS.Compat.IsIgnored("Ana-Lima"), "WoW: Forever: another name is not ignored")
+  C_FriendList.GetNumIgnores, C_FriendList.GetIgnoreName = nil, nil
+  GuildOS.Client.has.surnames = had
+end
 -- #466: WoW: Forever refuses addon messages on custom channels, and each refusal is a line in the player's chat. With
 -- no /gos debug probe channel measuring one through, nothing goes on the channel: not the hello at HI_DELAY, not the
 -- watchdog's, not a job's.

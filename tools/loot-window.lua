@@ -884,6 +884,37 @@ local function lootTable()
   f.nightToggle.scripts.OnClick(f.nightToggle)
   check(GuildOS.db.lootMaster.nightOpen == true and f.nightHdr.text:find("\226\150\190", 1, true), "a click opens it, kept")
   check(shows(f, "Crown of the Abyssal Wind \226\134\146 Chehul"), "and the night's awards list it")
+  -- Change who got it (issue #681): the line is a button; the raid's others to pick from; Move moves it.
+  do
+    local keepRaid, keepNum, keepUN, keepWhole = IsInRaid, GetNumGroupMembers, UnitName, GuildOS.Compat.UnitWholeName
+    local raid = { "Lead", "Chehul", "Kawa" }
+    IsInRaid = function() return true end
+    GetNumGroupMembers = function() return #raid end
+    UnitExists = UnitExists or function() return true end
+    GuildOS.Compat.UnitWholeName = function(unit) local i = tonumber(tostring(unit):match("^raid(%d+)$")); return i and raid[i] end
+    local line
+    for _, l in ipairs(f.nightLines) do if l:IsVisible() and l.award then line = l end end
+    check(line and line.award.player == "Chehul" and line.scripts.OnClick, "the night's line is a button")
+    line.scripts.OnClick(line)
+    check(f.move:IsShown() and shows(f.move, "Given to Chehul"), "a click opens Change who got it: " .. texts(f.move))
+    local names = {}
+    for _, o in ipairs(f.move.to.options) do names[#names + 1] = o.value end
+    check(table.concat(names, ",") == "Kawa,Lead", "the raid's others to pick from, never Chehul: " .. table.concat(names, ","))
+    check(not f.move.go:IsEnabled(), "Move waits for a pick")
+    check(line.wash:IsShown(), "the line whose change is open stays marked")
+    check(f.move.err.text == "", "an officer is told no refusal before the pick")
+    f.move.to:Select("Kawa")
+    check(f.move.go:IsEnabled() and f.move.go.label.text == "Move to Kawa", "picked: Move to Kawa")
+    click(f.move, "Move to Kawa")
+    check(not f.move:IsShown() and said[#said]:find("moved from Chehul to Kawa", 1, true), "Move moves it: " .. tostring(said[#said]))
+    check(shows(f, "Crown of the Abyssal Wind \226\134\146 Kawa") and not shows(f, "\226\134\146 Chehul"), "the night's list names Kawa")
+    officer = false
+    LM:RefreshRollFrame()
+    check(not line:IsEnabled(), "a raider who is no officer cannot click it")
+    officer = true
+    LM:RefreshRollFrame()
+    IsInRaid, GetNumGroupMembers, UnitName, GuildOS.Compat.UnitWholeName = keepRaid, keepNum, keepUN, keepWhole
+  end
   check(f.undoNow:IsShown() and inMenu("Undo last award"), "Undo right there, and in More")
   click(f, "Undo")
   check(f.itemRows[1].stateKey == "queued" and not shows(f, "\226\134\146 Chehul") and not f.undoNow:IsShown(), "Undo takes it back")

@@ -84,7 +84,9 @@ ignore:
   - Modules/Groups.lua
   - Modules/GuildAnalytics.lua
   - Modules/GuildBank.lua
+  - Modules/Tickets.lua
   - Modules/Wanted.lua
+  - Modules/PvPBoard.lua
   - Modules/GuildBankCleanup.lua
   - Modules/GuildBankPlan.lua
   - Modules/GuildMap.lua
@@ -109,6 +111,8 @@ ignore:
   - Modules/RaiderRoster.lua
   - Modules/RecipeTracker.lua
   - Modules/RecruitEngagement.lua
+  - Modules/RecruitContacts.lua
+  - Modules/RecruitNudge.lua
   - Modules/RecruitScanner.lua
   - Modules/RecruitmentSystem.lua
   - Modules/RosterColumns.lua

@@ -231,10 +231,11 @@ function Form:Section(title, shown, opts)
 end
 
 -- A paragraph in Sans 11, textSoft, wrapped to the page.
+-- opts.ink: another colour (C.danger for a refusal said in words).
 function Form:Note(text, opts)
     opts = opts or {}
     -- Before the page's first card it is on the wood: the wood's soft ink there.
-    local ink = self.hasCard and C.textSoft or WOOD.textSoft
+    local ink = opts.ink or (self.hasCard and C.textSoft or WOOD.textSoft)
     local fs = UI:CreateText(self.content, text, 11, ink.r, ink.g, ink.b)
     fs:SetJustifyH("LEFT")
     fs:SetWordWrap(true)
@@ -618,6 +619,96 @@ PAGES.profile = function(F)
         }, { gap = 4, shown = function() return mine() ~= nil end })
     end
 
+    -- Ask the officers (#700, guildos-web#1646): a question, a concern or an idea, only for the officers. It waits for
+    -- the companion's next upload; the site posts it in the guild's ticket channel and the answer comes by a Discord
+    -- DM, never back here. The kind is a pill, the message a box of its own; the refusal is said in words.
+    local TK = GuildOS.Tickets
+    if TK then
+        F:Section(L["Ask the officers"])
+        F:Note(L["A question, a concern or an idea for your guild's officers only. It goes with the companion's next upload to guildos.me and the officers get it on Discord. Their answer comes to you as a Discord DM from the GuildOS bot, so link this character to your Discord on guildos.me first."], { gap = 4 })
+        local kind, errText = "question", ""
+        local KIND_TEXT = { question = L["Question"], concern = L["Concern"], idea = L["Idea"] }
+        local kindRow = CreateFrame("Frame", nil, F.content)
+        kindRow:SetSize(1, 26)
+        local kindLabel = UI:CreateText(kindRow, L["Kind"], 12, C.text.r, C.text.g, C.text.b)
+        kindLabel:SetPoint("LEFT", 0, 0)
+        local kindPills = {}
+        for _, id in ipairs(TK.KINDS) do
+            local pill = UI:CreateButton(kindRow, KIND_TEXT[id], 40, UI.SP.HIT)
+            pill:SetScript("OnClick", function() kind = id; errText = ""; F:Refresh() end)
+            UI:SetButtonVariant(pill, "chip")
+            pill:SetWidth(math.ceil(tonumber(pill.label:GetStringWidth()) or 30) + 22)
+            pill.kind = id
+            kindPills[#kindPills + 1] = pill
+        end
+        F:Sync(function() for _, pill in ipairs(kindPills) do UI:SetSelected(pill, pill.kind == kind) end end)
+        F:Row(kindRow, { wide = true, place = function(_, w)
+            local x = labelColumn(w) + 8
+            for _, pill in ipairs(kindPills) do
+                pill:ClearAllPoints()
+                pill:SetPoint("LEFT", kindRow, "LEFT", x, 0)
+                x = x + num(pill:GetWidth(), 60) + 6
+            end
+            return 26
+        end })
+
+        local WHY = {
+            guild = L["You are not in a guild."], kind = L["Pick a kind."], subject = L["Write a subject."],
+            body = L["Write your message."],
+            many = string.format(L["You sent %d tickets in the last two days. Wait for the officers' answer on Discord."], TK.WAIT_MAX),
+        }
+        local subjectBox, bodyArea
+        local function send()
+            local item, why = TK:Send(kind, subjectBox:GetText(), bodyArea.edit:GetText())
+            errText = item and "" or (WHY[why] or WHY.body)
+            if item then
+                subjectBox:SetText("")
+                bodyArea.edit:SetText("")
+                subjectBox:ClearFocus()
+                bodyArea.edit:ClearFocus()
+                GuildOS:Print(L["Your ticket is waiting for the companion's next upload. The officers' answer comes as a Discord DM."])
+            end
+            F:Refresh()
+        end
+        -- Enter in the subject goes on to the message; only the button sends (a half-written ticket never leaves).
+        subjectBox = F:Field(L["Subject"], { w = 260, max = TK.SUBJECT_MAX, save = function() end })
+        if subjectBox.saveButton then subjectBox.saveButton:Hide() end
+        subjectBox:SetScript("OnEnterPressed", function() bodyArea.edit:SetFocus() end)
+
+        local bodyRow = CreateFrame("Frame", nil, F.content)
+        bodyRow:SetSize(1, 96)
+        local bodyLabel = UI:CreateText(bodyRow, L["Message"], 12, C.text.r, C.text.g, C.text.b)
+        bodyLabel:SetPoint("TOPLEFT", 0, -4)
+        bodyLabel:SetJustifyH("LEFT")
+        bodyArea = UI:CreateTextArea(bodyRow, 260, 96, { max = TK.BODY_MAX })
+        -- Typing again clears the last refusal.
+        local function typed(_, user)
+            if user and errText ~= "" then errText = ""; F:Refresh() end
+        end
+        subjectBox:HookScript("OnTextChanged", typed)
+        bodyArea.edit:HookScript("OnTextChanged", typed)
+        F:Row(bodyRow, { wide = true, place = function(_, w)
+            local lw = labelColumn(w)
+            bodyLabel:SetWidth(lw)
+            bodyArea:ClearAllPoints()
+            bodyArea:SetPoint("TOPLEFT", bodyRow, "TOPLEFT", lw + 8, 0)
+            bodyArea:SetWidth(math.max(120, w - lw - 8))
+            return 96
+        end })
+
+        local err = F:Note("", { gap = 2, ink = C.danger, shown = function() return errText ~= "" end })
+        F:Sync(function() err:SetText(errText) end)
+        F:Buttons({ { L["Send to the officers"], send, w = 170 } }, { gap = 4 })
+
+        local function waiting() return GuildOS:IsOnGuildDB() and TK:Waiting() or {} end
+        local list = F:Note("", { gap = 4, shown = function() return #waiting() > 0 end })
+        F:Sync(function()
+            local lines = { L["Sent in the last two days (they reach the officers with the companion's next upload):"] }
+            for _, item in ipairs(waiting()) do lines[#lines + 1] = "- " .. item.subject end
+            list:SetText(table.concat(lines, "\n"))
+        end)
+    end
+
     -- Where the welcome's replay was: the help hub (Settings › Help, the title bar's "?") holds the tours,
     -- What's new and "Show tips again" now.
     if UI.RegisterTourAnchor then UI:RegisterTourAnchor("settings.roles", picker) end
@@ -817,6 +908,24 @@ PAGES.chat = function(F, isOfficer)
     -- The officers' nickname, and the same prefix in whispers, party and raid from guild members (#429).
     F:Check(L["Nickname (officers)"], nil, function() return ct().nick ~= false end, setCt("nick"),
         { indent = SUB_INDENT, enabled = annotating })
+    -- The guild's leaders tagged (#683): one tag a member, the highest; each tag's text the player's own.
+    F:Check(L["Role tag: Guild Master, officer, raid lead"], L["From the guild's ranks and the cores' leaders. Empty a tag's text to hide it."],
+        function() return ct().roleTag ~= false end,
+        function(checked)
+            if GuildOS.db.chatTweaks then GuildOS.db.chatTweaks.roleTag = checked end
+            if GuildOS.ChatTweaks then GuildOS.ChatTweaks:Invalidate() end
+        end,
+        { indent = SUB_INDENT, enabled = annotating })
+    local CT = GuildOS.ChatTweaks
+    if CT and CT.ROLES then
+        local ROLE_LABEL = { gm = L["Guild Master tag:"], officer = L["Officer tag:"], rl = L["Raid lead tag:"] }
+        for _, role in ipairs(CT.ROLES) do
+            F:Field(ROLE_LABEL[role], { w = 80, max = CT.ROLE_MAX, indent = 2 * SUB_INDENT,
+                get = function() return CT.RoleText(role, ct()) end,
+                save = function(box) CT:SetRoleText(role, box:GetText()) end,
+                shown = function() return annotating() and ct().roleTag ~= false end })
+        end
+    end
     F:Check(L["Also in whispers from guild members"], nil, function() return ct().whisper == true end, setCt("whisper"),
         { indent = SUB_INDENT, enabled = annotating })
     F:Check(L["Also in party and raid chat"], nil, function() return ct().group == true end, setCt("group"),

@@ -195,7 +195,9 @@ function Family.Read(v, mine)
             if g[flag] ~= nil and type(g[flag]) ~= "boolean" then return nil end
         end
         local og = { name = name, realm = realm, members = members, cap = cap,
-                     main = g.main == true or nil, self = g.self == true or nil, recruits = g.recruits == true or nil }
+                     main = g.main == true or nil, self = g.self == true or nil, recruits = g.recruits == true or nil,
+                     -- the name the guild chose for the chat (#685); one out of shape is passed over, never the block
+                     short = GuildOS.Alliance and GuildOS.Alliance.ReadShort and GuildOS.Alliance.ReadShort(g.short) or nil }
         if og.main then mains = mains + 1 end
         if og.self then selves = selves + 1 end
         if og.recruits then recruits = recruits + 1 end

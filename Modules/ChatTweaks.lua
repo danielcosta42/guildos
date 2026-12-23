@@ -23,7 +23,65 @@ ChatTweaks.DEFAULTS = {
     nick      = true,    -- the officers' nickname for the member (#429; only an officer's client has them)
     whisper   = false,   -- a guild member's whispers too (#429)
     group     = false,   -- a guild member's party and raid lines too (#429)
+    roleTag   = true,    -- [GM] / [O] / [RL] in front of the guild's leaders (#683)
+    roleGM    = "GM",    -- each tag's text, the player's own (#683: "Ideally the tags could be customized"); "" hides it
+    roleOfficer = "O",
+    roleRL    = "RL",
 }
+
+----------------------------------------------------------------------
+-- Role tags (#683, Discord max_morgan): who leads the guild, at a glance, like the alt tag. One tag a member, the
+-- highest: the Guild Master (rank 0), an officer (the guild's officer threshold, GuildOS:IsOfficer's), a raid lead (a
+-- core's leader, or a rank the officers count as raid leaders, CoreManager:GetRaidLeaderRanks). Read from the roster
+-- and the cores this client already holds: nothing is sent.
+----------------------------------------------------------------------
+ChatTweaks.ROLE_MAX = 6   -- characters of a tag's text
+ChatTweaks.ROLES = { "gm", "officer", "rl" }
+local ROLE_KEY = { gm = "roleGM", officer = "roleOfficer", rl = "roleRL" }
+local ROLE_COLOR = { gm = "ffe6a23c", officer = "ff5fb0ff", rl = "ffe05a47" }
+ChatTweaks.ROLE_KEY = ROLE_KEY
+
+-- Pure. A member's role tag: "gm", "officer", "rl" or nil. `rankIndex` the roster's (0 the Guild Master), `officerMax`
+-- the officer threshold, `rlRanks` { [rankName] = true }, `isCoreLeader` whether a core names them its leader.
+function ChatTweaks.RoleOf(rankIndex, rankName, officerMax, rlRanks, isCoreLeader)
+    rankIndex = tonumber(rankIndex)
+    if rankIndex == 0 then return "gm" end
+    if rankIndex and rankIndex <= (tonumber(officerMax) or 1) then return "officer" end
+    if isCoreLeader then return "rl" end
+    if type(rankName) == "string" and type(rlRanks) == "table" and rlRanks[rankName] == true then return "rl" end
+    return nil
+end
+
+-- Pure. A tag's text as the player set it: trimmed, no chat escapes or brackets, at most ROLE_MAX characters; the
+-- default where they never set one, "" where they emptied it (that tag hidden).
+function ChatTweaks.RoleText(role, cfg)
+    local k = ROLE_KEY[role]
+    if not k then return "" end
+    local v = cfg and cfg[k]
+    if v == nil then v = ChatTweaks.DEFAULTS[k] end
+    v = tostring(v):gsub("[|%[%]%c]", ""):gsub("^%s+", ""):gsub("%s+$", "")
+    return GuildOS.Utf8Head and GuildOS:Utf8Head(v, ChatTweaks.ROLE_MAX) or v:sub(1, ChatTweaks.ROLE_MAX)
+end
+
+-- A tag's text was edited: kept clean, and every sender's prefix built again at their next line.
+function ChatTweaks:SetRoleText(role, text)
+    local cfg = GuildOS.db and GuildOS.db.chatTweaks
+    local k = ROLE_KEY[role]
+    if not (cfg and k) then return end
+    cfg[k] = ChatTweaks.RoleText(role, { [k] = text or "" })
+    self:Invalidate()
+end
+
+-- The cores' leaders, as cache keys: { [key] = true }.
+local function coreLeaders()
+    local out = {}
+    for _, core in pairs((GuildOS.db and GuildOS.db.cores) or {}) do
+        local who = type(core) == "table" and core.leader
+        local key = type(who) == "string" and who ~= "" and ChatTweaks.KeyOf(who)
+        if key then out[key] = true end
+    end
+    return out
+end
 
 -- Which setting turns each chat event on (#429): guild and officer are read once at login, as before.
 local EVENT_SETTING = {
@@ -92,18 +150,23 @@ function ChatTweaks:_RefreshCache()
     local gen = passGen
     local cache = self._cache
     if not cache then cache = {}; self._cache = cache end
-    local function put(key, classFile, level)
+    -- The role each member's tag reads (#683), worked out here, once a pass.
+    local officerMax = (GuildOS.db and GuildOS.db.settings and GuildOS.db.settings.officerMaxRank) or 1
+    local rlRanks = (GuildOS.db and GuildOS.db.raidLeaderRanks) or {}
+    local leaders = coreLeaders()
+    local function put(key, classFile, level, rankIndex, rankName)
         local e = cache[key]
         if not e then e = {}; cache[key] = e end
         e.classFile, e.level, e.fullKey, e.gen = classFile, level, key, gen
+        e.role = rankIndex and ChatTweaks.RoleOf(rankIndex, rankName, officerMax, rlRanks, leaders[key]) or nil
         e.prefix, e.sig = nil, nil
     end
     local n = GuildOS.RosterCount() or 0
     for i = 1, n do
-        local name, _, _, level, _, _, _, _, _, _, classFile = GuildOS.RosterInfo(i)
+        local name, rankName, rankIndex, level, _, _, _, _, _, _, classFile = GuildOS.RosterInfo(i)
         if name then
             local key = ChatTweaks.KeyOf(name)
-            if key then put(key, classFile, level) end
+            if key then put(key, classFile, level, rankIndex, rankName) end
         end
     end
     -- A guild member's linked character outside the guild (an alt on the bank's account, a main who left): known
@@ -124,7 +187,7 @@ end
 ChatTweaks.epoch = 0
 local function cfgSig(cfg)
     return (cfg.classIcon and 1 or 0) + (cfg.level and 2 or 0) + (cfg.altTag and 4 or 0) + (cfg.altShort and 8 or 0)
-        + (cfg.nick ~= false and 16 or 0) + 32 * ChatTweaks.epoch
+        + (cfg.nick ~= false and 16 or 0) + (cfg.roleTag ~= false and 32 or 0) + 64 * ChatTweaks.epoch
 end
 
 -- A nickname or an alt link changed: every sender's prefix is built again at its next line.
@@ -138,7 +201,7 @@ function ChatTweaks:_PrefixFor(cached, cfg, sig)
     if cached.sig == sig and cached.prefix then return cached.prefix end
     local info = self._info or {}
     self._info = info
-    info.classFile, info.level = cached.classFile, cached.level
+    info.classFile, info.level, info.role = cached.classFile, cached.level, cached.role
     info.altTag = (GuildOS.GetAltTag and cached.fullKey) and GuildOS:GetAltTag(cached.fullKey) or nil
     info.shortTag = (cfg.altShort and GuildOS.AltRoster and cached.fullKey) and GuildOS.AltRoster:ShortTag(cached.fullKey) or nil
     info.nick = (cfg.nick ~= false and GuildOS.MemberMarks and cached.fullKey) and GuildOS.MemberMarks:Nick(cached.fullKey) or nil
@@ -163,6 +226,11 @@ function ChatTweaks:_BuildPrefix(info, cfg)
     if cfg.classIcon and info.classFile then
         local ic = self:_ClassIcon(info.classFile)
         if ic ~= "" then parts[#parts + 1] = ic end
+    end
+    -- The role tag (#683): before the name's other marks, in the role's colour.
+    if cfg.roleTag ~= false and info.role then
+        local text = ChatTweaks.RoleText(info.role, cfg)
+        if text ~= "" then parts[#parts + 1] = "|c" .. ROLE_COLOR[info.role] .. "[" .. text .. "]|r" end
     end
     if cfg.nick ~= false and info.nick then
         parts[#parts + 1] = "|cffd8b34a\"" .. info.nick .. "\"|r"

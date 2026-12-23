@@ -64,7 +64,7 @@ GuildOS.Client.isAnniversary = true
 room, entry = UI:RoomOf("guild")
 check(room.id == "raids" and entry.sub == "calendar", "and the calendar where there are no achievements")
 check(not UI:EntryAllowed(UI:RoomEntries("chronicle", true)[1]), "Anniversary has no Achievements entry")
-check(ids(UI:RoomEntries("chronicle")) == "activity", "so its Chronicle holds the activity alone")
+check(ids(UI:RoomEntries("chronicle")) == "activity,pvp", "so its Chronicle holds the activity and the PvP board (#694)")
 GuildOS.Client.isAnniversary = false
 room = UI:RoomOf("management", "inactive")
 check(room.id == "officers", "Leadership's sub-tabs are the Officers' Room's")
