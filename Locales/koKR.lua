@@ -6115,3 +6115,8 @@ L["Already given to %s."] = "이미 %s에게 지급했습니다."
 L["For every roll of tonight, until you pick another."] = "다른 시간을 고를 때까지 오늘 밤의 모든 주사위에 적용됩니다."
 L["Roll time (seconds)"] = "주사위 시간(초)"
 L["The loot rule's own time."] = "전리품 규칙에 정해진 시간입니다."
+
+-- Accounts: which pool is open (#724)
+L["Guild pool"] = "길드 풀"
+L["%s pool"] = "%s 풀"
+L["%s by the loot rule"] = "전리품 규칙에 따른 %s"

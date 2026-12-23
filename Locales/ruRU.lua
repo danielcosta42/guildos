@@ -6115,3 +6115,8 @@ L["Already given to %s."] = "Уже отдано: %s."
 L["For every roll of tonight, until you pick another."] = "Для всех бросков этого вечера, пока вы не выберете другое."
 L["Roll time (seconds)"] = "Время броска (секунды)"
 L["The loot rule's own time."] = "Время, заданное правилом добычи."
+
+-- Accounts: which pool is open (#724)
+L["Guild pool"] = "Пул гильдии"
+L["%s pool"] = "Пул %s"
+L["%s by the loot rule"] = "%s по правилу добычи"

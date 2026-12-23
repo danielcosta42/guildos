@@ -108,5 +108,9 @@ do site, ou regra da guilda vs regra do core). Pergunta se a config por core dev
   item e as configs, com `*` no que um oficial definiu; diz em qual pool a aba Accounts abre e quando um core usa o
   pool do elenco. Não grava nada. Em inglês, como os outros diagnósticos. Serve ao suporte antes de qualquer reset.
 
+- A linha de resumo da aba Accounts começa pelo pool aberto ("Guild pool" ou "<core> pool") e, quando o EPGP vem só
+  da regra (modo salvo do pool é outro), diz "EPGP by the loot rule". Pedido do coordenador: a tela enganava qualquer
+  oficial. Só texto na linha que já existe; o layout não muda.
+
 ### Aceite
-- `tools/points-config-keep.lua` passa nos dois jogos; todos os tools/*.lua passam.
+- `tools/points-config-keep.lua` passa nos dois jogos; `tools/loot-rare.lua` cobre o resumo; todos os tools/*.lua passam.

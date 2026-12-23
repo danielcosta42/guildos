@@ -432,7 +432,14 @@ function GuildOS:BuildLootAccounts(panel)
         local cfg = inScope(function() return P:Pool().config end) or {}
         local MODE_NAME = { dkp = "DKP", epgp = "EPGP", council = L["Loot Council"] }
         local bossAward, byRule = P:Setting("bossAward", scope)
-        summary:SetText(string.format(L["%s · Boss award: %d · Decay: %d%% · Auto-award: %s"], MODE_NAME[mode] or tostring(mode),
+        -- Which pool this is, and a mode that only the loot rule makes (#724: outside a raid the guild's pool
+        -- read "EPGP" from the site rule, and its settings looked like the core's gone).
+        local owner = P:PoolOf(scope)
+        local modeText = MODE_NAME[mode] or tostring(mode)
+        if inScope(P.SavedMode, P) ~= mode then modeText = string.format(L["%s by the loot rule"], modeText) end
+        modeText = string.format("%s · %s", (owner == nil or owner == "") and L["Guild pool"]
+            or string.format(L["%s pool"], owner), modeText)
+        summary:SetText(string.format(L["%s · Boss award: %d · Decay: %d%% · Auto-award: %s"], modeText,
             tonumber(bossAward) or 0, cfg.decayPct or 0, (byRule or cfg.autoAward) and L["on"] or L["off"]))
 
         if settingsOpen then
