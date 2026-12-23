@@ -250,6 +250,31 @@ check(beta_dispatch and "for (const workflow_id of ['beta.yml', 'publish.yml'])"
       and "ref: '${{ steps.tag.outputs.tag }}'" in beta_dispatch["with"]["script"]
       and "release_plan.py beta" in beta_job_text,
       "it tags the next beta and dispatches, on that tag, beta.yml and publish.yml (the stores' beta channel)")
+# A commit a newer beta already holds gets no tag and no dispatch (issue #716): the step runs under bash with
+# stubs of python3 and git that say what they were asked.
+tag_step = step(rjobs["beta"], "Tag the beta")
+check(beta_dispatch.get("if") == "steps.tag.outputs.tag != ''", "it dispatches only when a beta was tagged")
+for answer in ("", "v1.0.0-beta.2"):
+    work = tempfile.mkdtemp(prefix="guildos-tag-")
+    try:
+        stubs = 'python3() { printf "%s" "$ANSWER"; }; git() { echo "git $*" >> calls.txt; }\n'
+        env = dict(os.environ, ANSWER=answer, GITHUB_OUTPUT="out.txt", GITHUB_STEP_SUMMARY="summary.txt")
+        done = subprocess.run([bash, "-e", "-c", stubs + tag_step["run"]], cwd=work, env=env, capture_output=True, text=True)
+        said = {}
+        for n in ("calls.txt", "out.txt", "summary.txt"):
+            said[n] = ""
+            if os.path.exists(os.path.join(work, n)):
+                with open(os.path.join(work, n), encoding="utf-8") as fh:
+                    said[n] = fh.read()
+        check(done.returncode == 0, "the tag step passes when the plan answers %r: %s" % (answer, done.stderr))
+        if answer:
+            check("git push origin v1.0.0-beta.2" in said["calls.txt"] and said["out.txt"] == "tag=v1.0.0-beta.2\n",
+                  "a new beta is tagged, pushed and handed on")
+        else:
+            check(said["calls.txt"] == "" and said["out.txt"] == "" and "No beta" in said["summary.txt"],
+                  "with no beta to cut nothing is tagged, and the summary says why")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 check('release_plan.py version "$KIND"' in yaml.safe_dump(rjobs["release"])
       and step(rjobs["release"], "Compute next version").get("env") == {"KIND": "${{ needs.plan.outputs.kind }}"}
       and rjobs["plan"]["outputs"].get("kind") == "${{ steps.decide.outputs.kind }}",
