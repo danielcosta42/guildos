@@ -105,6 +105,7 @@ Modules\Look.lua
 Modules\ProfDirectory.lua
 Modules\GuildFinder.lua
 Modules\JoinRequests.lua
+Modules\RecruitNudge.lua
 Modules\RecruitContacts.lua
 Modules\RecruitScanner.lua
 Modules\OfficerNotes.lua
