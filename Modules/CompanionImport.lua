@@ -1236,7 +1236,7 @@ end
 -- read before, while a new one is read): never the whole read in one frame during play (2.9.5). The Hall and the
 -- alliance's chat are told when it is in (AllianceChat's refresh).
 Import.ALLY_WARM_DELAY = 12
-Import.ALLY_PACE_MS = 4
+Import.ALLY_PACE_MS = 2
 local warm             -- { raw, co, started } while the read ahead runs
 local warmer = CreateFrame("Frame")
 

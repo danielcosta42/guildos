@@ -6,6 +6,7 @@
 -- client, with a synthetic guild of the same shape and size (generated here, nothing of anybody's), and holds, in work
 -- units (the same on every machine, not the clock):
 --   * the warm-up builds the export over frames, no frame over 2 * Companion.WARM_UNITS units, and finishes;
+--   * a warm-up under way stops when a fight ends within WARM_REST seconds, and goes on after them (#720);
 --   * a logout compresses nothing and builds nothing: it writes the warm-up's string as it is ("reused"), its pieces
 --     list and the guild's own copy with it; with no warm-up finished this session it leaves the last one ("kept");
 --   * a change makes the next warm-up (WARM_EVERY later), which compresses at most a tenth of the JSON for one member;
@@ -160,6 +161,27 @@ function ALLOC_HARNESS(H)
   local EVERY = C.WARM_EVERY
   C.WARM_EVERY = 0
   local strict = os.getenv("LOGOUT_STRICT") == "1"
+
+  -- The seconds after a fight are the player's: a warm-up under way does nothing in them, then goes on to its end.
+  do
+    C.MarkChanged(C)
+    C._StartWarm()
+    H.stepFrame(); H.stepFrame()
+    check(C._Warming(), "a warm-up is under way")
+    H.FIRE("PLAYER_REGEN_ENABLED")
+    local at, steps, early, resume = GetTime(), 0, 0, coroutine.resume
+    coroutine.resume = function(...)
+      steps = steps + 1
+      if GetTime() - at < C.WARM_REST then early = early + 1 end
+      return resume(...)
+    end
+    local n = 0
+    while GetTime() - at < C.WARM_REST and n < 60000 do H.stepFrame(); n = n + 1 end
+    check(early == 0, "no step of the warm-up in the " .. C.WARM_REST .. " s after a fight: " .. early)
+    while C._Warming() and n < 60000 do H.stepFrame(); n = n + 1 end
+    coroutine.resume = resume
+    check(steps > 0 and not C._Warming(), "the warm-up went on after the rest, to its end")
+  end
 
   -- A logout after a change: the warm-up's string as it is, nothing built or compressed. A warm-up first with the
   -- data held still, so its JSON is known.

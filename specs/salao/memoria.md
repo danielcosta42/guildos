@@ -219,3 +219,19 @@ parado 600, aba Membros 1.500, raide com o Salão aberto 4.000; a memória retid
 mais que 256 KB. Também confere que o que agora é reaproveitado responde igual ao que era novo (roster, marcas,
 índice do card, contagens, inativos, níveis, roster do mapa) e que uma tempestade de 20 eventos de grupo num minuto
 grava no máximo 3 fotos da raide.
+
+## Trabalho de fundo por quadro (#720)
+
+O perfil de um oficial numa guilda grande (2.18.0-beta.1) somou 3.255 ms nos primeiros 2min15 depois do login, com 998
+quadros acima de 1 ms, 145 acima de 5 e 28 acima de 10. No teste com uma guilda de 1.000, 87% do trabalho do login é a
+preparação do export do companion (`Modules/CompanionExport.lua`), que começa 30 s depois do login e se repete quando os
+dados mudam. Regras:
+
+- Até 2 ms por quadro (`WARM_MS`, `WARM_UNITS`); a leitura adiantada da aliança também (`ALLY_PACE_MS`).
+- Nada em luta, nem nos 5 s depois dela (`WARM_REST`): esse tempo é do saque e do próximo pull.
+- Um passo que não pode parar no meio é pequeno: o dicionário de cada pedaço tem 8 KB na preparação (`WARM_DICT_MAX`),
+  e a codificação anda de 6 em 6 KB (`PRINT_CHUNK`).
+
+Medido no Lua 5.1, export inteiro a frio: 1.734 para 1.118 ms no total, 76 para 5 quadros acima de 5 ms, 12 para 1
+acima de 10 ms, 142 para 112 MB de lixo. Leva o dobro de quadros (uns 25 s a 55 quadros por segundo) e o texto fica
+cerca de 2% maior. Teste: `tools/companion-logout.lua`.
