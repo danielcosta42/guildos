@@ -1280,26 +1280,26 @@ function Points:InfoLines()
     local lines = { string.format("GuildOS %s points info: raid's core %s, Accounts opens on %s",
         tostring(GuildOS.VERSION or "?"), active ~= "" and active or "none", opens ~= "" and opens or "the guild") }
     local function settings(pool)
-        local cfg, at, keys = pool.config or {}, type(pool.configAt) == "table" and pool.configAt or {}, {}
-        for k, v in pairs(cfg) do
+        local conf, at, keys = pool.config or {}, type(pool.configAt) == "table" and pool.configAt or {}, {}
+        for k, v in pairs(conf) do
             if (CONFIG_NUMBERS[k] or CONFIG_PERCENTS[k] or CONFIG_SWITCHES[k] or k == "decayRound") and type(v) ~= "table" then
                 keys[#keys + 1] = k .. "=" .. tostring(v) .. (at[k] and "*" or "")
             end
         end
         table.sort(keys)
         local prices = 0
-        for _ in pairs(type(cfg.itemPrices) == "table" and cfg.itemPrices or {}) do prices = prices + 1 end
+        for _ in pairs(type(conf.itemPrices) == "table" and conf.itemPrices or {}) do prices = prices + 1 end
         return table.concat(keys, " "), prices
     end
     local function line(label, name, pool)
         local n = 0
         for _ in pairs(type(pool.standings) == "table" and pool.standings or {}) do n = n + 1 end
         local okMode, inForce = pcall(self.GetMode, self, name)
-        local cfg, prices = settings(pool)
+        local said, prices = settings(pool)
         lines[#lines + 1] = string.format("%s: saved %s%s, in force %s, %d accounts, %d item prices", label,
             modeOf(pool.mode), type(pool.configAt) == "table" and pool.configAt.mode and "*" or "",
             okMode and tostring(inForce) or "?", n, prices)
-        lines[#lines + 1] = "  " .. (cfg ~= "" and cfg or "no settings")
+        lines[#lines + 1] = "  " .. (said ~= "" and said or "no settings")
         local okFig, fig = pcall(self.RuleFiguresFor, self, name)
         if okFig and type(fig) == "table" and next(fig) then
             local f = {}
