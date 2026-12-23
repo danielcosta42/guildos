@@ -437,6 +437,29 @@ as("OffB", function()
   check(s.safe[K("OffB")].at > cleared + 1, "a write after it stamps past every time known")
 end)
 
+-- A kept rank (#707): the other officers have it, for that rank only, and it is taken back everywhere.
+wire = {}
+local ranked = 0
+GuildOS.MemberMarks.rankRefresh = function() ranked = ranked + 1 end
+check(as("OffA", function() return MM:SetRankKept(MAIN, 4) end), "officer A says the member's rank is right")
+check(not as("OffA", function() return MM:SetRankKept(MAIN, 4) end), "once")
+flush()
+check(as("OffB", function() return MM:RankKept(MAIN, 4) end) == true and select(2, as("OffB", function() return MM:RankKept(MAIN, 4) end)) ~= "",
+  "officer B has it")
+check(ranked >= 2, "and both screens are told")
+check(as("OffB", function() return MM:RankKept(MAIN, 3) end) == false, "another rank since: it no longer counts")
+check(clients.Mem.db.memberMarks == nil or next(clients.Mem.db.memberMarks.rank or {}) == nil, "a member's client keeps none")
+as("OffB", function() return MM:SetRankKept(MAIN, nil) end)
+flush()
+check(as("OffA", function() return MM:RankKept(MAIN, 4) end) == false, "taken back by B, gone at A")
+as("OffA", function()
+  for _, v in ipairs({ -1, 10, 1.5, "4", true, 0 / 0 }) do
+    check(MM.Valid({ s = "rank", k = MAIN, v = v, t = now, b = "OffB" }, now, "OffB") == nil, "no rank: " .. tostring(v))
+  end
+  check(MM:SetRankKept(MAIN, 12) == false, "nor written")
+end)
+MM.rankRefresh = nil
+
 -- ── 8. A rank that may not speak in officer chat (#427) ─────────────────
 check(GuildOS.Compat.CanSpeakOfficerChat() == nil and GuildOS.Compat.OfficerAddonChannel() == "OFFICER",
   "a client that answers no rank flags goes on as before")

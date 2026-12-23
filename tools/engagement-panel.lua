@@ -463,4 +463,70 @@ do
   check(logRows()[1].entry.action ~= nil and #logRows() > 0, "All again")
 end
 
+-- ── Suggestions: Keep rank and its Undo (#707) ──────────────────────────
+do
+  local cand = { key = "Cara-R", markKey = "Cara-R", name = "Cara", fullName = "Cara", rankName = "Member", rankIndex = 4, class = "MAGE", attendance = 95 }
+  local keptNow, calls = false, {}
+  local gm = GuildOS.GuildManager
+  GuildOS.GuildManager = setmetatable({ CanPromote = function() return false end, RowBusy = function() return false end,
+    GetSuggestions = function() return { trialsReady = {}, stuckInRank = {}, promoteCandidates = keptNow and {} or { cand },
+      rankKept = keptNow and { cand } or {} } end }, { __index = function() return function() end end })
+  local marks, rm = GuildOS.MemberMarks, GuildOS.RosterMaint
+  GuildOS.RosterMaint = { StuckDays = function() return 90 end }
+  GuildOS.MemberMarks = { SetRankKept = function(self, k, v)
+    calls[#calls + 1] = { k, v }
+    keptNow = v ~= nil
+    self.rankRefresh()
+    return true
+  end }
+  -- Buttons with a hover and a rest of their own, as UI:CreateButton sets them, and hooks that run after a script.
+  local realHook, realButton, realTip = Frame.HookScript, rawget(GuildOS.UI, "CreateButton"), GameTooltip
+  local tip = {}
+  GameTooltip = { SetOwner = function() end, AddLine = function() end, Show = function() tip.shown = true end,
+    Hide = function() tip.shown = false end }
+  function Frame:HookScript(name, fn)
+    local was = (rawget(self, "scripts") or {})[name]
+    self:SetScript(name, function(...) if was then was(...) end; fn(...) end)
+  end
+  rawset(GuildOS.UI, "CreateButton", function(_, holder)
+    local b = Frame.new(holder)
+    b.label = setmetatable({ children = {} }, Frame)
+    b.look = "rest"
+    b:SetScript("OnEnter", function(self) self.look = "hover" end)
+    b:SetScript("OnLeave", function(self) self.look = "rest" end)
+    return b
+  end)
+  local p3 = Frame.new(nil)
+  GuildOS:CreateManagementPanel(p3, nil)
+  p3.SelectSub("suggest")
+  check(not p3.subPanels.suggest.failed, "Suggestions builds")
+  p3.subPanels.suggest.refresh()
+  local function find(field)
+    local hit
+    local function walk(f)
+      for _, c in ipairs(f.children or {}) do
+        if rawget(c, field) and rawget(c, "member") then hit = hit or c end
+        walk(c)
+      end
+    end
+    walk(p3.subPanels.suggest.panel)
+    return hit
+  end
+  local row = find("keep")
+  check(row and row.member == cand and row.keep.shown, "a candidate's row has Keep rank, for an officer who may not promote too")
+  row.keep.scripts.OnEnter(row.keep)
+  check(row.keep.look == "hover" and tip.shown, "the pointer on it lights it up and shows why")
+  row.keep.scripts.OnLeave(row.keep)
+  check(row.keep.look == "rest" and not tip.shown, "off it, the button rests and the tooltip goes")
+  row.keep.scripts.OnClick(row.keep)
+  check(calls[1][1] == "Cara-R" and calls[1][2] == 4, "its click keeps the rank they hold now")
+  local kept = find("undo")
+  check(kept and kept.member == cand, "the member goes to the kept card at once")
+  kept.undo.scripts.OnClick(kept.undo)
+  check(calls[2][1] == "Cara-R" and calls[2][2] == nil and not keptNow, "Undo takes it back")
+  Frame.HookScript, GameTooltip = realHook, realTip
+  rawset(GuildOS.UI, "CreateButton", realButton)
+  GuildOS.GuildManager, GuildOS.MemberMarks, GuildOS.RosterMaint = gm, marks, rm
+end
+
 print("engagement-panel: " .. checks .. " checks passed")

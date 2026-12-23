@@ -259,6 +259,11 @@ function MemberRename:Apply(old, new, how)
             if not MM:Nick(new) then SC(MM.SetNick, MM, new, nick) end
             SC(MM.SetNick, MM, old, ""); did("nick")
         end
+        -- The rank an officer said is right (#707).
+        local mark = type(db.memberMarks) == "table" and type(db.memberMarks.rank) == "table" and db.memberMarks.rank[old]
+        if type(mark) == "table" and type(mark.v) == "number" then
+            SC(MM.SetRankKept, MM, new, mark.v); SC(MM.SetRankKept, MM, old, nil); did("rank")
+        end
     end
 
     -- The officers' dated notes (this client's list) and the sheet (domain "osheet").
