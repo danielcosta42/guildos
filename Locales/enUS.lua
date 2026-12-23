@@ -3886,3 +3886,8 @@ L["Already given to %s."] = "Already given to %s."
 L["For every roll of tonight, until you pick another."] = "For every roll of tonight, until you pick another."
 L["Roll time (seconds)"] = "Roll time (seconds)"
 L["The loot rule's own time."] = "The loot rule's own time."
+
+-- Accounts: which pool is open (#724)
+L["Guild pool"] = "Guild pool"
+L["%s pool"] = "%s pool"
+L["%s by the loot rule"] = "%s by the loot rule"

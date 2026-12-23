@@ -6300,3 +6300,8 @@ L["Already given to %s."] = "Já foi entregue para %s."
 L["For every roll of tonight, until you pick another."] = "Para todas as rolagens de hoje, até você escolher outro."
 L["Roll time (seconds)"] = "Tempo da rolagem (segundos)"
 L["The loot rule's own time."] = "O tempo da própria regra de loot."
+
+-- Accounts: which pool is open (#724)
+L["Guild pool"] = "Reserva da guilda"
+L["%s pool"] = "Reserva de %s"
+L["%s by the loot rule"] = "%s pela regra de loot"

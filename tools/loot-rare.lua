@@ -27,7 +27,7 @@ local function check(cond, what)
 end
 
 -- ── A client: frames that take any call, a raid, a clock ────────────
-local widgets, buttons = {}, {}
+local widgets, buttons, texts = {}, {}, {}
 local function widget(fields)
   local w = fields or {}
   w.scripts = {}
@@ -582,7 +582,7 @@ GuildOS.UI = setmetatable({
   end,
   CreateCheckbox = function() return widget({ checkbox = widget() }) end,
   CreateScrollFrame = function() return widget(), widget() end,
-  CreateText = function(_, _, text) return widget({ text = text }) end,
+  CreateText = function(_, _, text) local t = widget({ text = text }); texts[#texts + 1] = t; return t end,
   AttachSaveButton = function(_, box, onSave)
     box.saveButton = widget({ text = "Save" })
     box.save = function(text) box.text = text; onSave(box) end
@@ -652,6 +652,22 @@ picker:Select("sk")
 check(picker.value == "sk", "a choice shows the rule's queue")
 picker:Select(false)
 check(picker.value == false, "and another goes back to the points")
+-- Which pool is open (#724): the guild's says so, and a mode only the loot rule makes says that too.
+local function summaryText()
+  for i = #texts, 1, -1 do
+    local t = texts[i].text
+    if type(t) == "string" and t:find("Boss award", 1, true) then return t end
+  end
+end
+check(summaryText() and summaryText():find("^Guild pool · "), "the summary names the guild's pool (" .. tostring(summaryText()) .. ")")
+P:SetMode("dkp")
+GuildOS.db.settings.lootSystem = "epgp"
+LR:Set(nil)
+P:Refresh()
+check(summaryText():find("^Guild pool · EPGP by the loot rule · "), "an EPGP only the rule makes says so (" .. tostring(summaryText()) .. ")")
+P:SetMode("epgp")
+P:Refresh()
+check(summaryText():find("^Guild pool · EPGP · "), "a pool saved in EPGP is just EPGP")
 LR:Set(nil)
 GuildOS.db.settings.lootSystem = "rolls"
 P:Refresh()

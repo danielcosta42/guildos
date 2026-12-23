@@ -6115,3 +6115,8 @@ L["Already given to %s."] = "已分配給 %s。"
 L["For every roll of tonight, until you pick another."] = "用於今晚的所有擲骰,直到你另選時間。"
 L["Roll time (seconds)"] = "擲骰時間(秒)"
 L["The loot rule's own time."] = "拾取規則自帶的時間。"
+
+-- Accounts: which pool is open (#724)
+L["Guild pool"] = "公會點數池"
+L["%s pool"] = "%s 點數池"
+L["%s by the loot rule"] = "%s（拾取規則）"

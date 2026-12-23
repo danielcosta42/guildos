@@ -431,7 +431,7 @@ local KEYWORD_PAIRS = {
     ["probe chat"] = true, ["probe channel"] = true, ["probe invite"] = true, ["perf reset"] = true, ["lm undo"] = true,
     ["lm announce"] = true, ["raid start"] = true, ["attune debug"] = true, ["attunements debug"] = true,
     ["attune dumpquests"] = true, ["record term"] = true, ["web on"] = true, ["web off"] = true,
-    ["companion on"] = true, ["companion off"] = true, ["points correct"] = true,
+    ["companion on"] = true, ["companion off"] = true, ["points correct"] = true, ["points info"] = true,
 }
 
 -- The verb in any case: "/gos Help" is "/gos help" (audit C16). After /gos debug, every word is a keyword.
@@ -517,6 +517,11 @@ local function handleCommand(msg)
     elseif msg == "points" or msg == "dkp" then
         if GuildOS.ShowPointsFrame then
             GuildOS:ShowPointsFrame()
+        end
+    elseif msg == "points info" then
+        -- /gos points info: every pool here, its mode and settings (#724), for support.
+        if GuildOS.Points and GuildOS.Points.InfoLines then
+            for _, line in ipairs(GuildOS.Points:InfoLines()) do GuildOS:Print(line) end
         end
     elseif msg:match("^points correct") then
         -- /gos points correct <ep|gp> <name> <amount> [reason]: EPGP corrections (#511).

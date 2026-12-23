@@ -1267,6 +1267,65 @@ function Points:SetConfigKey(key, value, coreName)
     return value
 end
 
+-- `/gos points info` (#724): every pool this client keeps, for support to tell a setting shown from
+-- another pool (Accounts opens on the raid's core, else the guild's) from one really gone, before anyone
+-- resets anything. It writes no setting and makes no pool: a core with no pool yet says so. In English, like the other
+-- diagnostics, so support reads the same words from every client. A key with `*` was set by an officer
+-- (here or heard by sync, StampKey); one without came from the defaults or the guild's settings.
+function Points:InfoLines()
+    local CM = GuildOS.CoreManager
+    local cores = (GuildOS.db and GuildOS.db.cores) or {}
+    local active = CM and CM.GetActiveName and CM:GetActiveName() or ""
+    local opens = GuildOS.DefaultLootScope and GuildOS:DefaultLootScope() or ""
+    local lines = { string.format("GuildOS %s points info: raid's core %s, Accounts opens on %s",
+        tostring(GuildOS.VERSION or "?"), active ~= "" and active or "none", opens ~= "" and opens or "the guild") }
+    local function settings(pool)
+        local conf, at, keys = pool.config or {}, type(pool.configAt) == "table" and pool.configAt or {}, {}
+        for k, v in pairs(conf) do
+            if (CONFIG_NUMBERS[k] or CONFIG_PERCENTS[k] or CONFIG_SWITCHES[k] or k == "decayRound") and type(v) ~= "table" then
+                keys[#keys + 1] = k .. "=" .. tostring(v) .. (at[k] and "*" or "")
+            end
+        end
+        table.sort(keys)
+        local prices = 0
+        for _ in pairs(type(conf.itemPrices) == "table" and conf.itemPrices or {}) do prices = prices + 1 end
+        return table.concat(keys, " "), prices
+    end
+    local function line(label, name, pool)
+        local n = 0
+        for _ in pairs(type(pool.standings) == "table" and pool.standings or {}) do n = n + 1 end
+        local okMode, inForce = pcall(self.GetMode, self, name)
+        local said, prices = settings(pool)
+        lines[#lines + 1] = string.format("%s: saved %s%s, in force %s, %d accounts, %d item prices", label,
+            modeOf(pool.mode), type(pool.configAt) == "table" and pool.configAt.mode and "*" or "",
+            okMode and tostring(inForce) or "?", n, prices)
+        lines[#lines + 1] = "  " .. (said ~= "" and said or "no settings")
+        local okFig, fig = pcall(self.RuleFiguresFor, self, name)
+        if okFig and type(fig) == "table" and next(fig) then
+            local f = {}
+            for k, v in pairs(fig) do f[#f + 1] = k .. "=" .. tostring(v) end
+            table.sort(f)
+            lines[#lines + 1] = "  site rule sets " .. table.concat(f, " ")
+        end
+    end
+    line("The guild", "", GuildOS.db.points or {})
+    for _, name in ipairs(CM and CM.GetSortedNames and CM:GetSortedNames() or {}) do
+        local core = cores[name]
+        if type(core) == "table" then
+            local owner = CM.PoolOwner and CM:PoolOwner(name) or name
+            local label = string.format("Core %s (%s)", name, core.discordTag and ("site " .. core.discordTag) or "game")
+            if owner ~= name then
+                lines[#lines + 1] = label .. ": points in " .. tostring(owner) .. "'s pool"
+            elseif type(core.points) ~= "table" then
+                lines[#lines + 1] = label .. ": no pool yet"
+            else
+                line(label, name, core.points)
+            end
+        end
+    end
+    return lines
+end
+
 ----------------------------------------------------------------------
 -- EP for what members give the guild bank (Snuchyboochy): an officer's switch, off by default, in the
 -- guild's own pool (""). Each deposit in the bank's ledger (Modules/GuildBank.lua) after the switch went on
