@@ -569,8 +569,16 @@ local function BuildSuggestSub(panel)
             local m = row.member
             if m and MM then MM:SetRankKept(m.markKey or m.key, m.rankIndex) end
         end)
-        UI:AddTooltip(row.keep, L["Keep rank"],
-            { L["Their rank is right: they leave this list and the red count until their rank changes."] })
+        -- Hooked, not UI:AddTooltip: that one sets the scripts, and the button would lose its own hover and rest.
+        row.keep:HookScript("OnEnter", function(self)
+            local ink = GuildOS.Colors.text   -- the tooltip is dark: C is the paper's ink here
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(L["Keep rank"], ink.r, ink.g, ink.b)
+            GameTooltip:AddLine(L["Their rank is right: they leave this list and the red count until their rank changes."],
+                1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        row.keep:HookScript("OnLeave", function() GameTooltip:Hide() end)
     end
     local promos = promoCard:Rows(function(holder)
         local row = Forms:TodoRow(holder)

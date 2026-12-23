@@ -479,6 +479,23 @@ do
     self.rankRefresh()
     return true
   end }
+  -- Buttons with a hover and a rest of their own, as UI:CreateButton sets them, and hooks that run after a script.
+  local realHook, realButton, realTip = Frame.HookScript, rawget(GuildOS.UI, "CreateButton"), GameTooltip
+  local tip = {}
+  GameTooltip = { SetOwner = function() end, AddLine = function() end, Show = function() tip.shown = true end,
+    Hide = function() tip.shown = false end }
+  function Frame:HookScript(name, fn)
+    local was = (rawget(self, "scripts") or {})[name]
+    self:SetScript(name, function(...) if was then was(...) end; fn(...) end)
+  end
+  rawset(GuildOS.UI, "CreateButton", function(_, holder)
+    local b = Frame.new(holder)
+    b.label = setmetatable({ children = {} }, Frame)
+    b.look = "rest"
+    b:SetScript("OnEnter", function(self) self.look = "hover" end)
+    b:SetScript("OnLeave", function(self) self.look = "rest" end)
+    return b
+  end)
   local p3 = Frame.new(nil)
   GuildOS:CreateManagementPanel(p3, nil)
   p3.SelectSub("suggest")
@@ -497,12 +514,18 @@ do
   end
   local row = find("keep")
   check(row and row.member == cand and row.keep.shown, "a candidate's row has Keep rank, for an officer who may not promote too")
+  row.keep.scripts.OnEnter(row.keep)
+  check(row.keep.look == "hover" and tip.shown, "the pointer on it lights it up and shows why")
+  row.keep.scripts.OnLeave(row.keep)
+  check(row.keep.look == "rest" and not tip.shown, "off it, the button rests and the tooltip goes")
   row.keep.scripts.OnClick(row.keep)
   check(calls[1][1] == "Cara-R" and calls[1][2] == 4, "its click keeps the rank they hold now")
   local kept = find("undo")
   check(kept and kept.member == cand, "the member goes to the kept card at once")
   kept.undo.scripts.OnClick(kept.undo)
   check(calls[2][1] == "Cara-R" and calls[2][2] == nil and not keptNow, "Undo takes it back")
+  Frame.HookScript, GameTooltip = realHook, realTip
+  rawset(GuildOS.UI, "CreateButton", realButton)
   GuildOS.GuildManager, GuildOS.MemberMarks, GuildOS.RosterMaint = gm, marks, rm
 end
 
