@@ -122,7 +122,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.channel == 'beta'
     # One beta at a time, so two merges do not cut the same beta number. A run still waiting is
-    # replaced by a newer one, whose beta holds both merges.
+    # replaced by a newer one, whose beta holds both merges. The jobs come in the order the lints finish,
+    # not the merges': a commit that a later one's beta already holds gets no beta of its own (#716).
     concurrency: addon-beta
     runs-on: ubuntu-latest
     permissions:
@@ -138,6 +139,10 @@ jobs:
         id: tag
         run: |
           TAG=$(python3 tools/release_plan.py beta)
+          if [ -z "$TAG" ]; then
+            echo "No beta: a newer one already holds this commit." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git tag -a "$TAG" -m "Beta $TAG"
@@ -146,6 +151,7 @@ jobs:
           echo "Beta $TAG: GitHub pre-release and the stores' beta channel. Stable on Monday." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Trigger the beta workflows
+        if: steps.tag.outputs.tag != ''
         # A tag pushed with the job token starts no workflow, so both are dispatched on it: beta.yml
         # makes the GitHub pre-release, publish.yml uploads to CurseForge's and Wago's beta channel
         # (Daniel, 2026-12-15). publish.yml's GitHub Release job skips a beta tag, so the companion

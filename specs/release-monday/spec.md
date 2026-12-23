@@ -18,6 +18,9 @@ então merge era release e a regra dependia de ninguém fazer merge fora da segu
    `publish.yml` grava a versão do beta no TOC e em `GuildOS.VERSION` e troca o RELEASE_NOTES.md pelo que
    mudou desde a última estável. O companion nunca vê beta (o job do GitHub Release recusa tag com
    sufixo). Merge pode acontecer em qualquer dia.
+   Os jobs `beta` rodam um por vez, na ordem em que os lints terminam, que pode não ser a dos merges. Um
+   commit que já está dentro de uma versão publicada a partir de um commit posterior não gera beta: o número
+   maior nunca leva código mais antigo (issue #716).
 2. **Agendamento de segunda** (15:00 UTC, 12:00 em Brasília) → estável, se entrou algo em `main` desde a
    última estável (o commit de bump não conta). Sem nada novo, nada sai.
 3. **`workflow_dispatch`** → estável numa segunda (horário de Brasília, UTC-3), sem motivo. Fora da

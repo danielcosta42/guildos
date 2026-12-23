@@ -7,6 +7,8 @@ Automático: `python3 tools/release_plan_test.py` e `python3 tools/beta-workflow
    Wago com a versão do beta e as notas desde a última estável; o GitHub Release estável é pulado e o
    companion não muda de versão.
 2. **Segundo merge** no mesmo dia: o beta seguinte é `beta.N+1`.
+   Se os dois merges saem quase juntos e o lint do segundo termina antes, só ele gera beta, e o resumo da
+   execução do primeiro diz "No beta: a newer one already holds this commit." (issue #716).
 3. **Dispatch sem motivo** fora da segunda: `plan` falha com "The addon is released on Mondays only".
 4. **Dispatch com motivo**: `release` sobe a versão, cria `vX.Y.Z` com o motivo na mensagem da tag,
    `Publish to CurseForge` roda e o GitHub Release estável sai.

@@ -2,7 +2,8 @@
 unless it is an important hotfix (Daniel's rule, 2026-12-15).
 
     python3 tools/release_plan.py version [hotfix] the next stable version, X.Y.Z: the next weekly, or a hotfix's
-    python3 tools/release_plan.py beta             the next beta tag, vX.Y.0-beta.N (of the next weekly)
+    python3 tools/release_plan.py beta             the next beta tag, vX.Y.0-beta.N (of the next weekly); nothing
+                                                   when a later commit's version already holds this commit
     python3 tools/release_plan.py decide           beta, stable or none (reads the env below)
 
 `decide` reads EVENT (github.event_name), HOTFIX_REASON (the dispatch input), HOTFIX_PR (the merged pull
@@ -28,6 +29,7 @@ import subprocess
 import sys
 
 STABLE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+VERSION = re.compile(r"^v\d+\.\d+\.\d+(-beta\.\d+)?$")
 BRASILIA = datetime.timezone(datetime.timedelta(hours=-3))
 MONDAY = 0
 # A version bump commit is release.yml's own: it is not something to release.
@@ -60,6 +62,15 @@ def next_beta(version, tags):
     rx = re.compile(r"^v%s-beta\.(\d+)$" % re.escape(version))
     taken = [int(m.group(1)) for m in (rx.match(t.strip()) for t in tags) if m]
     return "v%s-beta.%d" % (version, max(taken, default=0) + 1)
+
+
+def shipped_in(tags):
+    """The version tags, beta or stable, cut from a commit after HEAD: each already holds HEAD's code. Two merges
+    a minute apart reach the beta job in the order their lints finish, so the older one can come last, and a
+    beta cut then would give older code the higher number. A tag on HEAD itself does not count: a re-run cuts
+    the same code again."""
+    head = git("rev-parse", "HEAD").strip()
+    return [t for t in tags if VERSION.match(t) and git("rev-parse", "%s^{commit}" % t).strip() != head]
 
 
 def unreleased(subjects):
@@ -112,7 +123,11 @@ def main(argv):
     if cmd == "version":
         print(next_version(latest, subjects, hotfix=argv[2:3] == ["hotfix"]))
     elif cmd == "beta":
-        print(next_beta(next_version(latest, subjects), tags))
+        shipped = shipped_in(git("tag", "--contains", "HEAD").splitlines())
+        if shipped:
+            sys.stderr.write("No beta: this commit is already in %s.\n" % ", ".join(shipped))
+        else:
+            print(next_beta(next_version(latest, subjects), tags))
     else:
         now = os.environ.get("NOW")
         now = datetime.datetime.fromisoformat(now) if now else datetime.datetime.now(datetime.timezone.utc)

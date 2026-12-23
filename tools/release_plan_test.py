@@ -128,6 +128,25 @@ try:
     g("tag", "v1.4.3")
     check(run("beta").stdout.strip() == "v1.5.0-beta.2" and run("version").stdout.strip() == "1.5.0",
           "a hotfix (1.4.3) leaves the next weekly 1.5.0, and its betas go on from where they were")
+    # Two merges, the newer one's beta cut first: the older one gets none, or older code would carry the
+    # higher number (v2.18.0-beta.6 was cut from the commit before v2.18.0-beta.5's).
+    g("commit", "-q", "--allow-empty", "-m", "fix: merged first")
+    g("commit", "-q", "--allow-empty", "-m", "fix: merged second")
+    newer = subprocess.run([git, "rev-parse", "HEAD"], cwd=work, capture_output=True, text=True).stdout.strip()
+    g("tag", "-a", "v1.5.0-beta.2", "-m", "Beta")
+    check(run("beta").stdout.strip() == "v1.5.0-beta.3", "a re-run on the tagged commit itself still cuts a beta")
+    g("checkout", "-q", "HEAD~1")
+    out = run("beta")
+    check(out.returncode == 0 and out.stdout == "" and "v1.5.0-beta.2" in out.stderr,
+          "a commit a later one's beta already holds gets no beta: %r %r" % (out.stdout, out.stderr))
+    g("tag", "-d", "v1.5.0-beta.2")
+    check(run("beta").stdout.strip() == "v1.5.0-beta.2", "with no such beta it gets the next one")
+    g("tag", "v1.5.0", newer)
+    check(run("beta").stdout == "", "nor one that a stable release cut after it already holds")
+    g("tag", "-d", "v1.5.0")
+    g("tag", "nightly", newer)
+    check(run("beta").stdout.strip() == "v1.5.0-beta.2", "a tag that is no version does not count")
+    g("checkout", "-q", newer)
     out = run()
     check(out.returncode == 0 and "usage" in out.stdout, "with no arguments (CI's tools loop) it prints usage and passes")
 finally:
