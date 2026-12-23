@@ -83,3 +83,30 @@ MS não cobraram GP; e a importação em Loot › Accounts no site diz DKP.
 - Regra EPGP do site em vigor, pool com 25 / 0 / auto-award desligado: um chefe dá 100 EP; GP = gasto + 100.
 - Sem essa regra, tudo como antes.
 - Testes: tools/loot-points.lua (bloco #672), tools/loot-contract.lua, tools/locales.lua e todos os tools/*.lua.
+
+## #724 — "A config de EPGP sumiu" (dean8888, Forever, 2.17.0)
+
+### Relato
+A aba Accounts mostra EPGP, mas a configuração de EPGP dele sumiu uma vez. Não sabe o gatilho (update do addon, sync
+do site, ou regra da guilda vs regra do core). Pergunta se a config por core deve sobreviver a update e sync.
+
+### O que o código faz (verificado)
+- Cada core tem o próprio pool (`db.cores[nome].points`): modo, config e saldos. Ao nascer, o pool copia da guilda só
+  as chaves que o core nunca definiu (#294).
+- A aba Accounts abre no core da raide atual; fora da raide, ou numa raide que nenhum core reconhece, abre no pool da
+  guilda (`DefaultLootScope`), com a config da guilda. A config do core continua no core (o seletor no topo troca).
+- Com a regra EPGP do site em vigor, a aba diz EPGP (`GetMode`, #661) mesmo com o modo salvo do pool em DKP.
+- Um core que o site passa para o pool do elenco (`pool = parent`, #352) lê a config do elenco; de volta a `own`,
+  a dele reaparece.
+- Sync de config: cada chave tem carimbo (`StampKey`); a mais nova vence. Um addon antigo (sem carimbo) só preenche
+  chave que ninguém nunca definiu aqui.
+
+### Decisão
+- Sem causa de perda real provada: o update, o mesmo pacote do site, o rename do site, snapshots antigos e a troca de
+  pool não apagam nada (teste novo `tools/points-config-keep.lua`).
+- `/gos points info`: lista no chat cada pool (guilda e cores): modo salvo e em vigor, tag do site, contas, preços de
+  item e as configs, com `*` no que um oficial definiu; diz em qual pool a aba Accounts abre e quando um core usa o
+  pool do elenco. Não grava nada. Em inglês, como os outros diagnósticos. Serve ao suporte antes de qualquer reset.
+
+### Aceite
+- `tools/points-config-keep.lua` passa nos dois jogos; todos os tools/*.lua passam.
