@@ -110,6 +110,7 @@ ignore:
   - Modules/RecipeTracker.lua
   - Modules/RecruitEngagement.lua
   - Modules/RecruitContacts.lua
+  - Modules/RecruitNudge.lua
   - Modules/RecruitScanner.lua
   - Modules/RecruitmentSystem.lua
   - Modules/RosterColumns.lua

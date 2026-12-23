@@ -3735,6 +3735,31 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     local GAP_PILL = 6
 
     ----------------------------------------------------------------
+    -- The reminder that the guild is off guildos.me's recruiting list (Modules/RecruitNudge.lua, #714): first on
+    -- the sheet, across both columns, and only while there is one to give.
+    ----------------------------------------------------------------
+    local nudgeCard
+    do
+        local Nudge = GuildOS.RecruitNudge
+        if Nudge then
+            nudgeCard = board:Card(L["Recruiting on guildos.me"], { span = true, shown = function() return Nudge:Due() end })
+            nudgeCard:Note(L["Your guild is not on the recruiting list, so players looking for a guild do not see it there. The page is already filled in: check it and open recruiting. Nothing is published before that."])
+            local laterBtn = Forms:Button(nudgeCard, L["Not now"])
+            laterBtn:SetScript("OnClick", function()
+                Nudge:Hide()
+                relayout()
+            end)
+            local linkBtn = Forms:Button(nudgeCard, L["Copy the page's address"], "primary")
+            linkBtn:SetScript("OnClick", function()
+                local url = Nudge:Url()
+                if url and GuildOS.ShowExportPopup then GuildOS:ShowExportPopup(L["Recruiting on guildos.me"], url) end
+            end)
+            nudgeCard:Actions({ laterBtn, linkBtn })
+            nudgeCard.laterBtn, nudgeCard.linkBtn = laterBtn, linkBtn
+        end
+    end
+
+    ----------------------------------------------------------------
     -- Post in the channels: ON or OFF and its switch, the interval, Send now. There is no "next post in":
     -- the module's ticker (C_Timer.NewTicker) keeps no time of its next popup, and the tab keeps no clock.
     ----------------------------------------------------------------
@@ -4406,7 +4431,7 @@ function GuildOS:CreateRecruitmentPanel(parent, _mainFrame)
     root.subPanels.recruiting = { panel = recruitingSub, refresh = recruitingRefresh }
     -- What the tests read.
     root.recruitBoard = board
-    root.recruitCards = { post = postCard, message = msgCard, channels = chanCard, help = helpCard,
+    root.recruitCards = { nudge = nudgeCard, post = postCard, message = msgCard, channels = chanCard, help = helpCard,
         welcome = welcomeCard, invite = aiCard }
 
     root:SetScript("OnShow", function()

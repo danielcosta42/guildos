@@ -216,6 +216,14 @@ function Agora:NeedsMe()
         end
     end
 
+    -- guildos.me says the guild is off its recruiting list (Modules/RecruitNudge.lua): the sheet has the card with
+    -- the address. Last, since Home keeps only the first few and nobody is waiting on this one; no count either, so
+    -- it stays off the officers' red numbers. Due() is officers only.
+    local nudge = GuildOS.RecruitNudge
+    if nudge and nudge:Due(now()) then
+        add(normal, L["Not on the guildos.me recruiting list"], "recruitment", "recruiting")
+    end
+
     for _, item in ipairs(normal) do urgent[#urgent + 1] = item end
     return urgent
 end
