@@ -85,6 +85,10 @@ Modules\RecruitmentSystem.lua
 Modules\RecruitEngagement.lua
 Modules\WishlistSystem.lua
 Modules\SoftResSystem.lua
+# The raids' loot for the in-game soft reserves (#544): one file per game, each loads only on its own
+Data\SoftResLootForever.lua
+Data\SoftResLootAnniversary.lua
+Modules\SoftResGame.lua
 Modules\CoreManager.lua
 Modules\RaidTracker.lua
 Modules\LootTracker.lua
@@ -215,6 +219,7 @@ UI\FeaturePanels.lua
 UI\SettingsPanel.lua
 UI\HelpPanel.lua
 UI\LootWindow.lua
+UI\SoftResPicker.lua
 UI\GuildBankPanel.lua
 UI\WantedPanel.lua
 UI\PvPPanel.lua

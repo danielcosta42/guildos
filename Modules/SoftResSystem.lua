@@ -1,6 +1,6 @@
 ----------------------------------------------------------------------
 -- Guild OS — SoftRes System
--- Imports soft reservation data from softres.it.
+-- Imports soft reservation data from softres.it; the reserves taken in the game are Modules/SoftResGame.lua (#544).
 -- Supports the Gargul export format (base64 → zlib → JSON) and
 -- softres.it's CSV, its columns found by their header (#652).
 ----------------------------------------------------------------------
@@ -297,12 +297,42 @@ end
 
 -- The reserves in force: the site's while its raid's night lasts (never copied into db.softRes), else
 -- the imported sheet's while its own night lasts. Every reader goes through here.
-function SoftRes:ActiveItems()
+-- The sheet under the game's reserves: the site's while its raid's night lasts, else the imported one's.
+function SoftRes:BaseItems()
     local site = GuildOS.SiteLoot and GuildOS.SiteLoot:Reserves()
     if site then return site.items end
     local db = self:GetDB()
     if not (db and self:SheetInForce()) then return nil end
     return db.items
+end
+
+-- The base sheet with the reserves taken in the game on top (#544, Modules/SoftResGame.lua): a raider named twice
+-- for one item is listed once. Kept until either side changes.
+local merged = { base = nil, version = -1, items = nil }
+function SoftRes:ActiveItems()
+    local base = self:BaseItems()
+    local G = GuildOS.SoftResGame
+    local game = G and G:Items()
+    if not game then return base end
+    if merged.base == base and merged.version == G:Version() and merged.items then return merged.items end
+    local out = {}
+    for id, list in pairs(base or {}) do
+        local copy = {}
+        for i, e in ipairs(list) do copy[i] = e end
+        out[id] = copy
+    end
+    for id, list in pairs(game) do
+        out[id] = out[id] or {}
+        for _, e in ipairs(list) do
+            local dup = false
+            for _, o in ipairs(out[id]) do
+                if G.SameRaider(o.name, e.name) then dup = true; break end
+            end
+            if not dup then table.insert(out[id], e) end
+        end
+    end
+    merged.base, merged.version, merged.items = base, G:Version(), out
+    return out
 end
 
 -- Raw list of reservers for an item (all players, any status)
@@ -405,6 +435,9 @@ end
 function SoftRes:Clear()
     if GuildOS.db then
         GuildOS.db.softRes = { items = {}, meta = {}, distributed = {} }
+        -- This client's copy of the game's reserves too, unless a window is open (#544): its host sends it again.
+        local G = GuildOS.SoftResGame
+        if G and not G:IsOpen() then GuildOS.db.softResGame = nil; G._Changed() end
     end
     GuildOS:Print(L["SoftRes data cleared."])
     if GuildOS.softResRefresh then GuildOS.softResRefresh() end

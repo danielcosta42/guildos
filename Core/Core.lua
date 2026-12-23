@@ -1003,6 +1003,8 @@ local MODULE_START = {
     { "CommSystem", feature = "commSystem" },
     { "Wishlist", ui = "wishlist" },
     { "SoftRes" },
+    -- Soft reserves taken in the game (issue #544): after SoftRes, whose sheet it adds to.
+    { "SoftResGame" },
     { "CoreManager" },
     -- A core's "Invite all" (Raids › Cores): the game's answers to its invites, the groups put right as people join.
     { "CoreInvite" },

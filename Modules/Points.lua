@@ -1899,12 +1899,8 @@ end
 -- when it was imported for this raid (in the night before it began, up to its end). An import is never
 -- cleared by itself: last week's, or another raid's, would grow last week's reserves again or wipe
 -- everybody's (issue #433).
-local function sheetOf(session)
-    local site = GuildOS.SiteLoot and GuildOS.SiteLoot.Reserves and GuildOS.SiteLoot:Reserves()
-    if site then return site.items end
-    local db = GuildOS.SoftRes and GuildOS.SoftRes.GetDB and GuildOS.SoftRes:GetDB()
-    local meta = db and db.meta or {}
-    local at = tonumber(meta.importedAt) or 0
+-- When a raid's night begins for its sheet: NIGHT before it started, or when an earlier raid that evening ended.
+local function nightFrom(session)
     local start = tonumber(session.startTime) or 0
     local from = start - NIGHT
     -- Two raids in one evening: a sheet imported before the earlier one ended was that raid's.
@@ -1913,6 +1909,39 @@ local function sheetOf(session)
         local ended = type(other) == "table" and other ~= session and tonumber(other.endTime)
         if ended and ended <= start and ended > from then from = ended end
     end
+    return from
+end
+
+local baseSheetOf
+-- With the reserves taken in the game that night on top (#544): a window opened in the night's own stretch, for the
+-- same raid when the session knows which.
+local function sheetOf(session)
+    local base = baseSheetOf(session)
+    local G = GuildOS.SoftResGame
+    local book = G and G.Book and G:Book()
+    local RT = GuildOS.RaidTracker
+    local key = RT and RT.RaidKeyOf and session.instanceID and RT:RaidKeyOf(session.instanceID)
+    local game = book and (not key or key == book.raid) and G:ItemsOpenedIn(nightFrom(session),
+        tonumber(session.endTime) or GetServerTime())
+    if not game then return base end
+    local out = {}
+    for id, list in pairs(type(base) == "table" and base or {}) do out[id] = list end
+    for id, list in pairs(game) do
+        local merged = {}
+        for _, e in ipairs(out[id] or {}) do merged[#merged + 1] = e end
+        for _, e in ipairs(list) do merged[#merged + 1] = e end
+        out[id] = merged
+    end
+    return out
+end
+
+baseSheetOf = function(session)
+    local site = GuildOS.SiteLoot and GuildOS.SiteLoot.Reserves and GuildOS.SiteLoot:Reserves()
+    if site then return site.items end
+    local db = GuildOS.SoftRes and GuildOS.SoftRes.GetDB and GuildOS.SoftRes:GetDB()
+    local meta = db and db.meta or {}
+    local at = tonumber(meta.importedAt) or 0
+    local from = nightFrom(session)
     local to = tonumber(session.endTime) or GetServerTime()
     if db and at >= from and at <= to then return db.items end
     return nil

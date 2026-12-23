@@ -25,6 +25,8 @@ ignore:
   - Core/Style.lua
   - Data/GroupActivities.lua
   - Data/ReleaseNotes.lua
+  - Data/SoftResLootAnniversary.lua
+  - Data/SoftResLootForever.lua
   - GuildOS.toc
   - GuildOSM.png
   - LICENSE
@@ -116,6 +118,7 @@ ignore:
   - Modules/RosterColumns.lua
   - Modules/RosterMaint.lua
   - Modules/Search.lua
+  - Modules/SoftResGame.lua
   - Modules/TradeCouncil.lua
   - README.md
   - RELEASE_NOTES.md

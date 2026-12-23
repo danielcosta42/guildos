@@ -228,6 +228,7 @@ local function printHelp()
 
     helpHeader(L["Raid and loot"])
     if GuildOS.LootMaster then helpLine("/gos lm", L["Reopen the loot table, or the Master Loot status"]) end  -- not on retail (ADR-0026)
+    if GuildOS.SoftResGame and GuildOS.ShowSoftResPicker then helpLine("/gos sr [open|close|post]", L["Pick your soft reserves, or host the raid's window"]) end
     if GuildOS.Points then helpLine("/gos points", L["Points and DKP window"]) end
     if GuildOS.TradeCouncil then   -- retail's loot council by trade (issue #185)
         helpLine("/gos offer [item]", L["Offer a tradeable item to the raid, or open the loot council"])
@@ -592,6 +593,20 @@ local function handleCommand(msg)
             GuildOS:ShowCraftFor(itemId)
         else
             GuildOS.UI:OpenWindow("recipes", "mine")
+        end
+    elseif (msg == "sr" or msg:match("^sr%s")) and GuildOS.SoftResGame and GuildOS.ShowSoftResPicker then
+        -- /guildos sr [open|close|post] — soft reserves in the game (issue #544): no word opens the picker.
+        local arg = strlower(strtrim((msg:gsub("^sr%s*", ""))))
+        local G = GuildOS.SoftResGame
+        if arg == "open" then
+            GuildOS:ShowSoftResHost()
+        elseif arg == "close" then
+            if not G:Close() then GuildOS:Print(L["No soft reserve window is open in your raid."]) end
+        elseif arg == "post" then
+            local ok, why = G:PostToRaid()
+            if not ok then GuildOS:Print(why) end
+        else
+            GuildOS:ShowSoftResPicker()
         end
     elseif msg == "ticket" and GuildOS.Tickets then
         -- /guildos ticket — Ask the officers (issue #700): Settings › Profile, where the ticket is written.

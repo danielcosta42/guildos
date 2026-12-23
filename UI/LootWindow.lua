@@ -1175,18 +1175,73 @@ local function buildLists(panel)
     srView:SetPoint("TOPLEFT", PAD, -viewTop)
     srView:SetPoint("BOTTOMRIGHT", -PAD + GAP, 10)
     srView:Hide()
-    local srImportBtn = UI:CreateButton(srView, L["Import from softres.it"], 160, 22)
-    srImportBtn:SetPoint("TOPLEFT", 0, 0)
-    local srClearBtn = UI:CreateButton(srView, L["Clear"], 70, 22)
-    srClearBtn:SetPoint("LEFT", srImportBtn, "RIGHT", 6, 0)
-    local srFromSite = UI:CreateText(srView, L["Tonight the reserves come from the site."], 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
+    -- The in-game window (#544): the host opens, closes and posts it; every raider picks while it is open.
+    local function fitBtn(text)
+        local b = UI:CreateButton(srView, text, 60, 22)
+        b:SetWidth(math.ceil(b.label and b.label:GetStringWidth() or 60) + 24)
+        return b
+    end
+    local srOpenBtn = fitBtn(L["Open reserves"])
+    UI:SetButtonVariant(srOpenBtn, "primary")
+    local srCloseBtn = fitBtn(L["Close reserves"])
+    UI:SetButtonVariant(srCloseBtn, "primary")   -- the window's one action while it is open (Open is hidden then)
+    local srPickBtn = fitBtn(L["Pick my reserves"])
+    local srPostBtn = fitBtn(L["Post to raid"])
+    local srImportBtn = fitBtn(L["Import (Gargul / CSV)"])
+    local srClearBtn = fitBtn(L["Clear"])
+    -- Where the bar does not hold them all (de/fr/it at 800 px), Import and Clear go behind "More".
+    local srMoreBtn = fitBtn(L["More"])
+    local srBar = { srOpenBtn, srCloseBtn, srPickBtn, srPostBtn, srImportBtn, srClearBtn, srMoreBtn }
+    local srHeader   -- placed under the bar, one line lower when the count moves below it
+    local srCount, srFromSite
+    local function layoutBar(officer, fromSite)
+        local room = math.max(1, (srView:GetWidth() or 0) - GAP)
+        local function used()
+            local w, n = 0, 0
+            for _, b in ipairs(srBar) do if b:IsShown() then w = w + b:GetWidth(); n = n + 1 end end
+            return w + math.max(0, n - 1) * 6
+        end
+        srMoreBtn:Hide()
+        srImportBtn:SetShown(officer); srClearBtn:SetShown(officer)
+        if used() > room and officer then
+            srImportBtn:Hide(); srClearBtn:Hide(); srMoreBtn:Show()
+            if fromSite then srMoreBtn:Disable() else srMoreBtn:Enable() end
+        end
+        local prev
+        for _, b in ipairs(srBar) do
+            b:ClearAllPoints()
+            if b:IsShown() then
+                if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("TOPLEFT", 0, 0) end
+                prev = b
+            end
+        end
+        -- The count (and "from the site") beside the bar while they fit, else on a line of their own under it.
+        local tail = (srCount:GetStringWidth() or 0) + (srFromSite:IsShown() and (srFromSite:GetStringWidth() or 0) + 12 or 0) + 12
+        local below = used() + tail > room
+        srCount:ClearAllPoints()
+        if below then srCount:SetPoint("TOPRIGHT", srView, "TOPRIGHT", -GAP, -(TOOLBAR_H + 2)) else srCount:SetPoint("TOPRIGHT", -GAP, -4) end
+        local top = TOOLBAR_H + GAP + (below and 18 or 0)
+        srHeader:ClearAllPoints()
+        srHeader:SetPoint("TOPLEFT", 0, -top)
+        srHeader:SetPoint("TOPRIGHT", -GAP, -top)
+    end
+    srMoreBtn:SetScript("OnClick", function(self)
+        UI:ShowContextMenu(self, function(add)
+            add({ text = L["Import (Gargul / CSV)"], func = function() GuildOS:ShowSoftResImportPopup() end })
+            add({ text = L["Clear"], func = function()
+                if GuildOS.SoftRes then GuildOS.SoftRes:Clear() end
+                if GuildOS.softResRefresh then GuildOS.softResRefresh() end
+            end })
+        end)
+    end)
+    srFromSite = UI:CreateText(srView, L["Tonight the reserves come from the site."], 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
     srFromSite:Hide()
-    local srCount = UI:CreateText(srView, "", 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
+    srCount = UI:CreateText(srView, "", 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
     srCount:SetPoint("TOPRIGHT", -GAP, -4)
     -- Beside the count, which everybody sees (the import and clear buttons are the officers').
     srFromSite:SetPoint("TOPRIGHT", srCount, "TOPLEFT", -12, 0)
     -- The table's header row: the shared one, no fill and a 1px rule under it (#371).
-    local srHeader = UI:CreateTableHeader(srView)
+    srHeader = UI:CreateTableHeader(srView)
     srHeader:SetPoint("TOPLEFT", 0, -(TOOLBAR_H + GAP))
     srHeader:SetPoint("TOPRIGHT", -GAP, -(TOOLBAR_H + GAP))
     local srCols = {
@@ -1208,8 +1263,13 @@ local function buildLists(panel)
     local function refreshSR()
         if not GuildOS.SoftRes then return end
         local officer = GuildOS:IsOfficer()
-        srImportBtn:SetShown(officer)
-        srClearBtn:SetShown(officer)
+        local G = GuildOS.SoftResGame
+        local canHost = G and G:CanHost() or false
+        local isOpen = G and G:IsOpen() or false
+        srOpenBtn:SetShown(canHost and not (isOpen and G:AmHost()))
+        srCloseBtn:SetShown(isOpen and G:AmHost() or false)
+        srPickBtn:SetShown(G and G:InForce() or false)
+        srPostBtn:SetShown(canHost)
         local items = GuildOS.SoftRes:GetAllItems()
         -- A sheet the site hides from the raiders: everyone but the loot master reads only their own.
         local ownOnly = not GuildOS.SoftRes:OthersVisible()
@@ -1227,6 +1287,7 @@ local function buildLists(panel)
             items = mine
         end
         srCount:SetText(#items .. " " .. L["items"])
+        layoutBar(officer, fromSite)
         local layout = UI:ResolveColumns(srCols, math.max(1, srContent:GetWidth() or 0), 8)
         for key, fs in pairs(srHead) do
             local col = layout.byKey[key]
@@ -1287,6 +1348,13 @@ local function buildLists(panel)
     end
     GuildOS.softResRefresh = refreshSR
     srImportBtn:SetScript("OnClick", function() GuildOS:ShowSoftResImportPopup() end)
+    srOpenBtn:SetScript("OnClick", function() GuildOS:ShowSoftResHost() end)
+    srCloseBtn:SetScript("OnClick", function() GuildOS.SoftResGame:Close() end)
+    srPickBtn:SetScript("OnClick", function() GuildOS:ShowSoftResPicker() end)
+    srPostBtn:SetScript("OnClick", function()
+        local ok, why = GuildOS.SoftResGame:PostToRaid()
+        if not ok then GuildOS:Print(why) end
+    end)
     srClearBtn:SetScript("OnClick", function()
         if GuildOS.SoftRes then GuildOS.SoftRes:Clear() end
         refreshSR()
