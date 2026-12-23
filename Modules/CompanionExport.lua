@@ -1436,9 +1436,9 @@ end
 --     fingerprints of the last export written go with it in the SavedVariables (__companionPieces), its pieces being
 --     substrings of __companion: the next session starts with them;
 --   * a warm-up makes the export over frames (WARM_UNITS units a frame, a unit about a KiB compressed at level 9:
---     LibDeflate._pace's call), never in a fight: WARM_DELAY after login, then again whenever the data changed (a raid
---     night, loot, the roster: WARM_SOON; members' own data: WARM_EVERY after the last), compressing only the pieces
---     that are not kept;
+--     LibDeflate._pace's call), never in a fight nor in the WARM_REST seconds after one: WARM_DELAY after login, then
+--     again whenever the data changed (a raid night, loot, the roster: WARM_SOON; members' own data: WARM_EVERY after
+--     the last), compressing only the pieces that are not kept;
 --   * the logout builds nothing (2.15.2: on a real client, with every addon's heap behind it, building there still
 --     took 2.6 s in a guild of ~960): it writes the last export a warm-up finished ("reused"), or leaves the string
 --     the last session wrote ("kept"). What changed after that warm-up goes with the next one.
@@ -1449,7 +1449,11 @@ Companion.PIECE_MIN = 16 * 1024
 Companion.PIECE_MAX = 96 * 1024
 Companion.CUT_ONE_IN = 8           -- of the elements past PIECE_MIN, about one in this many ends a piece
 Companion.DICT_MAX = 32768         -- bytes of the piece before, a piece's dictionary
-Companion.WARM_UNITS = 2           -- units a frame (about 6 ms of the client's Lua)
+-- The same in the warm-up: reading a dictionary in cannot pause midway, and 32 KiB held a frame for 5 to 10 ms, once a
+-- piece (#720). The string is about 2% longer.
+Companion.WARM_DICT_MAX = 8192
+Companion.WARM_UNITS = 1           -- units a frame (about 1 to 2 ms of the client's Lua; 2 took 3 to 8, #720)
+Companion.WARM_REST = 5            -- seconds after a fight before a warm-up starts or goes on
 Companion.WARM_DELAY = 30          -- seconds after login
 Companion.WARM_EVERY = 900         -- seconds between two warm-ups for members' own data (the most frequent change)
 Companion.WARM_SOON = 60           -- for a raid night, a loot record, the roster, the journal, a core, an event
@@ -1457,7 +1461,7 @@ Companion.MEMBER_UNITS = 1 / 8     -- a member's line (its gear, professions and
 Companion.SESSION_UNITS = 1 / 32   -- a raid night's line (its roll-up and its people)
 -- A warm-up frame also ends once it ran this long (2.16.1-perf4): units are an estimate, and a part of the export they
 -- did not count (a big guild's own data the tests have none of) held one frame for 2.6 s.
-Companion.WARM_MS = 8
+Companion.WARM_MS = 2
 Companion.ENCODE_BYTES = 16 * 1024 -- JSON written, a unit
 Companion.HASH_BYTES = 64 * 1024   -- JSON fingerprinted, a unit
 Companion.PRINT_BYTES = 4 * 1024   -- compressed bytes encoded for print, a unit
@@ -1630,7 +1634,7 @@ end
 -- `c` encoded for print, PRINT_CHUNK bytes at a time with the warm-up's pace between (2.16.1-perf4: one piece of a few
 -- megabytes was encoded in one go). Three bytes make four characters, so chunks of a multiple of three join into the
 -- same string as one call.
-Companion.PRINT_CHUNK = 48 * 1024
+Companion.PRINT_CHUNK = 6 * 1024
 local function printOf(LibDeflate, c)
     local size = Companion.PRINT_CHUNK
     if #c <= size then
@@ -1656,7 +1660,8 @@ local function pieceOf(LibDeflate, text, fp, prevText, prevFp, keep)
         else Companion.stats.warmBytes = Companion.stats.warmBytes + #text end
         local dict
         if prevText then
-            local tail = #prevText > Companion.DICT_MAX and prevText:sub(-Companion.DICT_MAX) or prevText
+            local most = spend and Companion.WARM_DICT_MAX or Companion.DICT_MAX
+            local tail = #prevText > most and prevText:sub(-most) or prevText
             ahead(#tail / Companion.DICT_BYTES)
             if spend then phase = "dictionary" end
             dict = LibDeflate:CreateDictionary(tail, #tail, LibDeflate:Adler32(tail))
@@ -1787,6 +1792,8 @@ warmStep = function()
     local co = warm.co
     if not co then return end
     if GuildOS:InCombat() then return GuildOS.Compat.After(1, warmStep) end
+    -- The seconds after a fight are the player's: looting, and the next pull (#720).
+    if warm.fightEnd and GetTime() - warm.fightEnd < Companion.WARM_REST then return GuildOS.Compat.After(1, warmStep) end
     local LibDeflate = LibStub and LibStub("GuildOS-LibDeflate", true)
     warm.left = Companion.WARM_UNITS
     warm.t0 = clock and clock() or nil
@@ -1818,14 +1825,14 @@ Companion._StartWarm = startWarm
 function Companion._Warming() return warm.co ~= nil end
 -- A warm-up run to its end at once (tests): what the next logout writes.
 function Companion._WarmNow()
-    warm.dirty, warm.co = true, nil
+    warm.dirty, warm.co, warm.fightEnd = true, nil, nil
     startWarm()
     while warm.co and not GuildOS:InCombat() do warmStep() end
 end
 -- The tests: a new session (nothing in memory, the SavedVariables read again at the next export).
 function Companion._ForgetPieces()
     pieces, building, seeded, lastWire, textFps, jsonMemo = {}, nil, false, nil, {}, {}
-    warm.done, warm.co, warm.at = nil, nil, nil
+    warm.done, warm.co, warm.at, warm.fightEnd = nil, nil, nil, nil
 end
 
 ----------------------------------------------------------------------
@@ -1991,7 +1998,9 @@ end
 local writer = CreateFrame("Frame")
 writer:RegisterEvent("PLAYER_LOGOUT")
 writer:RegisterEvent("PLAYER_LOGIN")
+writer:RegisterEvent("PLAYER_REGEN_ENABLED")
 writer:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_REGEN_ENABLED" then warm.fightEnd = GetTime(); return end
     if event == "PLAYER_LOGIN" then
         if GuildOS.Compat and GuildOS.Compat.After then GuildOS.Compat.After(Companion.WARM_DELAY, startWarm) end
         return
