@@ -228,10 +228,45 @@ function LootMaster:LootSettings(scope)
     return GuildOS.db.lootMaster or {}
 end
 
--- How long a roll stays open: the loot rule's own time when it names one (issue #334), else the
--- roll duration of the loot settings.
+-- How long a roll stays open: what the loot master picked on the table for tonight (issue #722), else the loot
+-- rule's own time when it names one (issue #334), else the roll duration of the loot settings. An item keeps the
+-- time it was announced with.
 function LootMaster:RollTime()
-    return self:Rule().time or self.ROLL_DURATION or 30
+    local loot = self.activeLoot
+    return (loot and loot.rollTime) or self:TimeFor(self:Rule())
+end
+
+function LootMaster:TimeFor(rule)
+    return self:PickedRollTime() or self:DefaultRollTime(rule)
+end
+
+function LootMaster:DefaultRollTime(rule)
+    return (rule and rule.time) or self.ROLL_DURATION or 30
+end
+
+-- The seconds the loot master picked on the table (issue #722), or nil: this client's own, for the core it was
+-- picked in, for the night (PICK_SPAN). Kept in the saved settings, so a /reload in the middle of a raid keeps it.
+local PICK_SPAN = 12 * 3600
+function LootMaster:PickedRollTime()
+    local db = GuildOS.db and GuildOS.db.lootMaster
+    local pick = type(db) == "table" and db.rollPick
+    if type(pick) ~= "table" or not tonumber(pick.secs) then return nil end
+    if pick.core ~= self:ActiveCore() or GetServerTime() - (tonumber(pick.at) or 0) > PICK_SPAN then return nil end
+    return tonumber(pick.secs)
+end
+
+-- Pick it; the rule's own time takes the pick back. Never touches the rule or the loot settings.
+function LootMaster:PickRollTime(secs)
+    local db = GuildOS.db and GuildOS.db.lootMaster
+    local LR = GuildOS.LootRule
+    secs = tonumber(secs)
+    if type(db) ~= "table" or not secs or secs < LR.TIME_MIN or secs > LR.TIME_MAX then return false end
+    if secs == self:DefaultRollTime(LR:Active()) then
+        db.rollPick = nil
+    else
+        db.rollPick = { secs = secs, at = GetServerTime(), core = self:ActiveCore() }
+    end
+    return true
 end
 
 -- The rule and the loot system of the item being rolled for. An item keeps the ones it was announced
@@ -866,6 +901,12 @@ function LootMaster:OnLootClosed()
         self.pendingGive = nil
         GuildOS:Print("|cffFF9900[LootMaster]|r " .. string.format(L["The loot window closed before %s was confirmed delivered to %s. Nothing was recorded: award it again if they did not get it."],
             p.link or "?", p.player or "?"))
+        local f = self.rollFrame
+        if f then
+            f.goNext = nil
+            f:Say("")
+            self:RefreshRollFrame()
+        end
         return
     end
     if self.activeLoot and not self.activeLoot.delivered then
@@ -1063,6 +1104,36 @@ function LootMaster:StartRollTimer(duration)
     end)
 end
 
+-- More time for the roll that is open (issue #722): its end, its timer, the countdown in the raid's chat and every
+-- raider's popup (TIME). A client from before ignores the message: its popup closes at the old time and a /roll
+-- still counts until the new one. Returns the seconds left now, or nil with no roll open.
+LootMaster.MORE_TIME = 10
+function LootMaster:ExtendRoll(secs)
+    local loot = self.activeLoot
+    if not (loot and loot.sid and loot.endTime and not loot.ended and not loot.delivered and self.rollTimer) then return nil end
+    local LR = GuildOS.LootRule
+    local before = math.max(0, loot.endTime - GetServerTime())
+    local left = math.min(LR.TIME_MAX, before + (tonumber(secs) or self.MORE_TIME))
+    loot.rollTime = math.min(LR.TIME_MAX, (loot.rollTime or before) + (left - before))
+    loot.endTime = GetServerTime() + left
+    loot.grace = nil
+    self:StartRollTimer(left)
+    self:ScheduleCountdownWarnings(left)
+    self:SafeSendAddon(LootMaster.PREFIX, string.format("TIME|%s|%d", loot.sid, left), "RAID")
+    if self.heard and self.heard.mine and self.heard.sid == loot.sid then self:PopupMoreTime(left) end
+    return left
+end
+
+-- The loot master gave the roll more time: only the roll this client is answering, from its own loot master.
+function LootMaster:OnTimeMessage(rest, sender)
+    local sid, left = tostring(rest or ""):match("^(%x+)|(%d+)$")
+    left = tonumber(left)
+    local heard = self.heard
+    if not (heard and not heard.mine and sid and heard.sid == sid and heard.sender == sender) then return end
+    if not left or left < 1 or left > GuildOS.LootRule.TIME_MAX then return end
+    self:PopupMoreTime(left)
+end
+
 -- The answers that wait for their /roll line (ADR-0058): their names, in no order; nil with none.
 function LootMaster:WaitingRolls()
     local out
@@ -1133,7 +1204,8 @@ function LootMaster:AnnounceItem(itemLink, lootSlot)
         link      = itemLink,
         slot      = lootSlot,
         startTime = GetServerTime(),
-        endTime   = GetServerTime() + (rule.time or self.ROLL_DURATION or 30),
+        endTime   = GetServerTime() + self:TimeFor(rule),
+        rollTime  = self:TimeFor(rule),
         sid       = self:NewSessionId(),
         rule      = rule,
         system    = system,
@@ -1171,7 +1243,8 @@ function LootMaster:AnnounceItem(itemLink, lootSlot)
     self:JoinQueues(played)
     if exception then
         self.activeLoot.rule, self.activeLoot.exception = played, exception
-        self.activeLoot.endTime = GetServerTime() + (played.time or self.ROLL_DURATION or 30)
+        self.activeLoot.rollTime = self:TimeFor(played)
+        self.activeLoot.endTime = GetServerTime() + self.activeLoot.rollTime
         self:DoNormalAnnounce(itemLink, lootSlot, itemId, nil, nil)
         return
     end
@@ -1653,6 +1726,9 @@ function LootMaster:OnAddonMessage(prefix, msg, channel, sender)
 
     elseif cmd == "STAND" then
         self:OnStanding(rest, sender)
+
+    elseif cmd == "TIME" then
+        self:OnTimeMessage(rest, sender)
 
     elseif cmd == "CVOTE" then
         -- A council member's vote (issue #336), to the master looter.
@@ -2716,7 +2792,10 @@ end
 
 function LootMaster:OnLootSlotCleared(slot)
     local p = self.pendingGive
-    if p and p.slot == slot then p.finish() end
+    if not (p and p.slot == slot) then return end
+    p.finish()
+    -- The loot table says it arrived and goes on to the next item (issue #722).
+    if self.rollFrame and self.rollFrame:IsShown() then self:RefreshRollFrame() end
 end
 
 function LootMaster:AwardLootNow(playerName, silent, free)
@@ -3618,19 +3697,23 @@ function LootMaster:TimerChatBlocked()
     return run.build == nil or tostring(run.build) == tostring(GuildOS.Client.build)
 end
 
-function LootMaster:ScheduleCountdownWarnings()
+-- `left`: the seconds left, when the roll got more time (issue #722); the warnings of before then stay silent.
+function LootMaster:ScheduleCountdownWarnings(left)
     -- WoW: Forever too (#640): the maintainer sees the raid warnings go out in raids there, so the countdown goes
     -- the same way on every client. Only a `/guildos probe chat` measured on this very build that dropped its timer
     -- line keeps it off; the raiders' popup has its own bar either way.
     if GuildOS.Compat.NeedsClick() and self:TimerChatBlocked() then return end
-    local dur = self:RollTime()
+    local dur = left or self:RollTime()
     local sid = self.activeLoot and self.activeLoot.sid   -- the warnings are this roll's alone
+    local clock = self.activeLoot and (self.activeLoot.clock or 0) + 1   -- and this countdown's
+    if self.activeLoot then self.activeLoot.clock = clock end
     local warnings = { 5, 3, 2, 1 }   -- the numbers alone (issue #638)
     for _, t in ipairs(warnings) do
         if dur > t then
             local secs = t  -- capture for closure
             C_Timer.After(dur - secs, function()
-                if LootMaster.activeLoot and LootMaster.activeLoot.sid == sid and not LootMaster.activeLoot.ended then
+                local loot = LootMaster.activeLoot
+                if loot and loot.sid == sid and loot.clock == clock and not loot.ended then
                     LootMaster:SafeSendChat(tostring(secs), "RAID_WARNING")
                 end
             end)
@@ -4010,8 +4093,6 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
         fs:SetText(value or "")
         return fs
     end
-    local clock = f.clock
-    clock:SetTextColor(f.clockInk.r, f.clockInk.g, f.clockInk.b)
     local y = f.top
 
     -- The item, and what it is.
@@ -4217,6 +4298,18 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
         return bar
     end)
     timerBar:SetPoint("BOTTOM", 0, 1)
+    f.timerBar = timerBar
+    self:StartPopupClock(f, duration)
+
+    f:Show()
+end
+
+-- The popup's clock, from `duration` seconds down; started again when the loot master gives the roll more time.
+function LootMaster:StartPopupClock(f, duration)
+    local C = GuildOS.Colors
+    local clock, timerBar = f.clock, f.timerBar
+    if f.ticker then f.ticker:Cancel(); f.ticker = nil end
+    clock:SetTextColor(f.clockInk.r, f.clockInk.g, f.clockInk.b)
     timerBar:SetStatusBarColor(C.textSoft.r, C.textSoft.g, C.textSoft.b, 0.9)   -- progress, as the shared bars (#371)
     timerBar:SetMinMaxValues(0, duration)
     timerBar:SetValue(duration)
@@ -4246,8 +4339,15 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
             end
         end
     end)
+end
 
-    f:Show()
+-- More time for the roll on screen (issue #722). A popup the raider closed, or one that went by, stays closed.
+function LootMaster:PopupMoreTime(left)
+    local f = self.rollPopup
+    if not (f and f:IsShown()) or f.ended then return end
+    if f.closeTimer then f.closeTimer:Cancel(); f.closeTimer = nil end
+    if f.answered and f.statusText then f.statusText:SetText("") end
+    self:StartPopupClock(f, left)
 end
 
 ----------------------------------------------------------------------
@@ -4553,19 +4653,23 @@ end
 local TABLE_W, TABLE_H       = 800, 480
 local TABLE_MIN_W, TABLE_MIN_H = 600, 360
 local TABLE_LIST_W           = 214   -- the items' column
-local TABLE_ROW_H            = 22
-local TABLE_ITEM_H           = 34
+local TABLE_ROW_H            = 28
+local TABLE_ITEM_H           = 40
+local TABLE_ITEM_ICON        = 28    -- an item's icon in the list
+local TABLE_HEAD_Y           = 56    -- where the candidates start: under the item, its clock and the bar
+local TABLE_STRIP_H          = 32    -- "Answer for someone", over them when it is open
+local TABLE_BTN_H            = 30
+local TABLE_BTN_W            = 170
 local TABLE_PAD              = 10
 local TABLE_FOOT             = 40    -- the buttons' row
+local ROLL_TIMES             = { 10, 15, 20, 30, 45, 60 }   -- the seconds a click picks (issue #722)
 local UNDO_TOAST             = 10    -- seconds Undo stays beside the line that says an item was given
 local NIGHT_ROW_H            = 24    -- a line of "Delivered tonight": a button an officer clicks (issue #681)
-local MINE_MIN_W, MINE_MAX_W = 44, 96  -- a button of "Your roll", before the row is fitted to the line
-local MINE_ITEM_W            = 140   -- what the item's name keeps of its line beside them
 
 -- The candidates' columns, by priority: the player, the answer and the roll stay; the rest drop.
 local TABLE_COLS = {
-    { key = "rank",   min = 20,  weight = 0, priority = 2 },
-    { key = "name",   min = 90,  weight = 2, priority = 9, required = true },
+    { key = "rank",   min = 22,  weight = 0, priority = 2 },
+    { key = "name",   min = 112,  weight = 2, priority = 9, required = true },
     { key = "answer", min = 56,  weight = 1, priority = 8, required = true },
     { key = "why",    min = 110, weight = 4, priority = 6 },
     { key = "roll",   min = 56,  weight = 1, priority = 7, required = true },
@@ -4627,76 +4731,17 @@ function LootMaster:TableCandidates(item)
     return rows, "lists", tied == 1 and top or nil, tied
 end
 
--- "Your roll" on the item's line, right to left: one button for each of the rule's answers, by its
--- label (LootRule:ResponseLabel, as the popup's), each as wide as its label within MINE_MIN_W and
--- MINE_MAX_W, all narrowed alike when the line (`rightW` wide) would leave the item under MINE_ITEM_W.
--- A label cut short is whole in the button's tooltip.
-function LootMaster:LayoutMine(f, answers, rightW)
-    local LR, mine = GuildOS.LootRule, f.mine
-    local n = math.min(#answers, #mine)
-    local widths, total = {}, 0
-    for i, b in ipairs(mine) do
-        local r = answers[i]
-        if i <= n and r then
-            b.label:SetText(LR:ResponseLabel(r))
-            widths[i] = math.max(MINE_MIN_W, math.min(MINE_MAX_W, math.ceil(b.label:GetStringWidth() or 0) + 16))
-            total = total + widths[i] + (i > 1 and 4 or 0)
-        else
-            b:Hide()
-        end
-    end
-    if n == 0 then
-        f.mineLabel:Hide()
-        f.itemText:SetPoint("RIGHT", f.right, "RIGHT", 0, 0)
-        return
-    end
-    local room = (tonumber(rightW) or 0) - (f.mineLabel:GetStringWidth() or 0) - 6 - 8 - MINE_ITEM_W
-    if total > room then
-        local each = math.max(24, math.floor((room - 4 * (n - 1)) / n))
-        for i = 1, n do widths[i] = math.min(widths[i], each) end
-    end
-    for i = n, 1, -1 do
-        local b = mine[i]
-        b:SetWidth(widths[i])
-        b.label:SetWidth(math.max(1, widths[i] - 6))
-        b:ClearAllPoints()
-        if i == n then
-            b:SetPoint("TOPRIGHT", f.right, "TOPRIGHT", 0, 2)
-        else
-            b:SetPoint("RIGHT", mine[i + 1], "LEFT", -4, 0)
-        end
-        b:Show()
-    end
-    f.mineLabel:ClearAllPoints()
-    f.mineLabel:SetPoint("RIGHT", mine[1], "LEFT", -6, 0)
-    f.mineLabel:Show()
-    f.itemText:SetPoint("RIGHT", f.mineLabel, "LEFT", -8, 0)
-end
-
--- A row of the table: painted by a backdrop in the full addon. GuildOS Lite (issue #480) has no skin: the game's
--- own row highlight marks the row under the cursor, and the chosen one stays lit (a backdrop colour drawn opaque).
-local function tableRow(parent, edged)
-    if GuildOS.IS_LITE then
-        local row = CreateFrame("Button", nil, parent)
-        row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-        row.SetBackdropColor = function(self, _, _, _, a)
-            if (a or 0) >= 1 then self:LockHighlight() else self:UnlockHighlight() end
-        end
-        row.SetBackdropBorderColor = function() end
-        return row
-    end
-    local row = CreateFrame("Button", nil, parent, "BackdropTemplate")
-    if edged then
-        row:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = GuildOS.UI:Edge(row) })
-    else
-        row:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8" })
-    end
+-- A row of the table: a button markRow paints. GuildOS Lite (issue #480) has no skin: the game's own row highlight
+-- marks the row under the cursor, and the chosen one stays lit.
+local function tableRow(parent)
+    local row = CreateFrame("Button", nil, parent)
+    if GuildOS.IS_LITE then row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD") end
     return row
 end
 
-local function tableText(parent, size, col)
+local function tableText(parent, size, col, role)
     local fs = parent:CreateFontString(nil, "OVERLAY")
-    GuildOS:ApplyFont(fs, size or 11)
+    GuildOS:ApplyFont(fs, size or 11, role)
     col = col or GuildOS.Colors.text
     fs:SetTextColor(col.r, col.g, col.b)
     fs:SetJustifyH("LEFT")
@@ -4704,9 +4749,61 @@ local function tableText(parent, size, col)
     return fs
 end
 
+-- An item's or a class's colour as the table reads it (issue #722): hue kept, lightened until it reads at 5:1
+-- on the window's dark body. The game's epic purple and shaman blue sit near 3:1 there.
+local inkOf = {}
+local function light(v) return v <= 0.03928 and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4 end
+local function onDark(c)
+    local key = string.format("%.3f,%.3f,%.3f", c.r, c.g, c.b)
+    if not inkOf[key] then
+        local r, g, b = c.r, c.g, c.b
+        for _ = 1, 40 do
+            -- 0.0085: the luminance of the body, #1d130a.
+            if (0.2126 * light(r) + 0.7152 * light(g) + 0.0722 * light(b) + 0.05) / 0.0585 >= 5 then break end
+            r, g, b = r + (1 - r) * 0.06, g + (1 - g) * 0.06, b + (1 - b) * 0.06
+        end
+        inkOf[key] = { r = r, g = g, b = b }
+    end
+    return inkOf[key]
+end
+
+-- `text` in one of the palette's colours.
+local function inked(c, text)
+    return string.format("|cff%02x%02x%02x%s|r", math.floor(c.r * 255 + 0.5), math.floor(c.g * 255 + 0.5),
+        math.floor(c.b * 255 + 0.5), text)
+end
+
+-- The one mark of what is chosen, on an item or a candidate: a soft gold wash and a gold edge at its left. Under
+-- the cursor, the wash alone. Lite: the game's own row highlight (tableRow).
+local function markRow(row, on)
+    row.chosenMark = on and true or false
+    if GuildOS.IS_LITE then
+        if on then row:LockHighlight() else row:UnlockHighlight() end
+        return
+    end
+    local C = GuildOS.Colors
+    if not row.wash then
+        row.wash = row:CreateTexture(nil, "BACKGROUND")
+        row.wash:SetTexture("Interface\\Buttons\\WHITE8x8")
+        row.wash:SetAllPoints()
+        row.edge = row:CreateTexture(nil, "BORDER")
+        row.edge:SetTexture("Interface\\Buttons\\WHITE8x8")
+        row.edge:SetPoint("TOPLEFT")
+        row.edge:SetPoint("BOTTOMLEFT")
+        row.edge:SetWidth(3)
+        row.edge:SetVertexColor(C.gold2.r, C.gold2.g, C.gold2.b, 1)
+    end
+    row.wash:SetVertexColor(C.gold2.r, C.gold2.g, C.gold2.b, on and 0.16 or 0.07)
+    row.wash:SetShown(on or row.hovered or false)
+    row.edge:SetShown(on or false)
+end
+local function hoverRow(row, over)
+    row.hovered = over
+    if not GuildOS.IS_LITE then markRow(row, row.chosenMark) end
+end
+
 function LootMaster:BuildLootTable()
     local C, UI = GuildOS.Colors, GuildOS.UI
-    local LR = GuildOS.LootRule
     -- Its own surface, as every window of the addon (#413): StylePopup only borders a backdrop its
     -- caller made, and with none the table opened see-through, the world behind it.
     local f = UI:CreatePanel(UIParent, "GuildOSLootTable")
@@ -4723,22 +4820,17 @@ function LootMaster:BuildLootTable()
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
     f:Hide()
 
-    -- Title: what is being given, by which rule, and the clock. With the kit, the floating window's header (the
-    -- mockup's .fw "lootMaster"): the title in Cinzel gold, the rule beside it, the clock by the round red close.
+    -- Title: what is being given, by which rule, and the three steps. With the kit, the floating window's header (the
+    -- mockup's .fw "lootMaster"): the title in Cinzel gold, the rule beside it, the steps by the round red close.
     local Kit = rawget(GuildOS, "Kit")
     if Kit then
         Kit:Dress(f, L["Loot table"])
         f.title, f.ruleText = f.titleText, f.subText
-        f.timerText = UI:CreateText(f.header, "", 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
-        f.timerText:SetPoint("RIGHT", f.closeBtn, "LEFT", -10, 0)
-        f.ruleText:SetPoint("RIGHT", f.timerText, "LEFT", -10, 0)
     else
         f.title = UI:CreateTitle(f, L["Loot table"], 14)
         f.title:SetPoint("TOPLEFT", 12, -10)
         f.ruleText = UI:CreateText(f, "", 10, C.labelDim.r, C.labelDim.g, C.labelDim.b)
         f.ruleText:SetPoint("LEFT", f.title, "RIGHT", 12, 0)
-        f.timerText = UI:CreateText(f, "", 10, C.silver.r, C.silver.g, C.silver.b)
-        f.timerText:SetPoint("TOPRIGHT", -34, -12)
         local close = UI:CreateCloseButton(f)
         close:SetPoint("TOPRIGHT", -6, -6)
         close:SetScript("OnClick", function() f:Hide() end)
@@ -4746,6 +4838,18 @@ function LootMaster:BuildLootTable()
         titleSep:SetPoint("TOPLEFT", 8, -32)
         titleSep:SetPoint("TOPRIGHT", -8, -32)
     end
+    -- Where the item is, as three steps (issue #635), in the header since #722: pick, rolling, give. The one now in
+    -- the soft gold, the done ones ticked for whoever does not read colour.
+    f.steps = {}
+    for i = 3, 1, -1 do
+        local st = tableText(Kit and f.header or f, 11, C.labelDim)
+        if i < 3 then st:SetPoint("RIGHT", f.steps[i + 1], "LEFT", -14, 0)
+        elseif Kit then st:SetPoint("RIGHT", f.closeBtn, "LEFT", -12, 0)
+        else st:SetPoint("TOPRIGHT", -34, -12) end
+        f.steps[i] = st
+    end
+    f.ruleText:SetPoint("RIGHT", f.steps[1], "LEFT", -14, 0)
+    if f.ruleText.SetWordWrap then f.ruleText:SetWordWrap(false) end
 
     -- The resize grip.
     local grip = CreateFrame("Button", nil, f)
@@ -4772,11 +4876,13 @@ function LootMaster:BuildLootTable()
     left:SetPoint("BOTTOMLEFT", TABLE_PAD, TABLE_PAD)
     left:SetWidth(TABLE_LIST_W)
     f.left = left
-    local itemsHdr = UI:CreateHeaderText(left, L["Boss items"], 10)
+    -- The headers are quiet: gold is what is chosen, never a label (issue #722).
+    local function quiet(fs) fs:SetTextColor(C.label.r, C.label.g, C.label.b) return fs end
+    local itemsHdr = quiet(UI:CreateHeaderText(left, L["Boss items"], 10))
     itemsHdr:SetPoint("TOPLEFT", 0, 0)
     f.itemsHdr = itemsHdr
     f.itemRows = {}
-    local nightHdr = UI:CreateHeaderText(left, L["Delivered tonight"], 10)
+    local nightHdr = quiet(UI:CreateHeaderText(left, L["Delivered tonight"], 10))
     f.nightHdr = nightHdr
     -- The header opens and folds the list; the choice is kept.
     local nightToggle = CreateFrame("Button", nil, left)
@@ -4792,9 +4898,18 @@ function LootMaster:BuildLootTable()
     undoBtn:SetPoint("BOTTOMLEFT", 0, 0)
     f.act = {}
     f.act.undo = function()
-        if f.undoNow then f.undoNow:Hide() end
+        f:StopUndo()
         local award, why = LootMaster:UndoLastAward()
-        f.status:SetText(award and string.format(L["Undone: %s"], award.link) or ("|cffFF4444" .. why .. "|r"))
+        f.goNext = nil
+        if award then
+            f:Say(string.format(L["Undone: %s"], award.link))
+            -- Back to the item: it is to give again.
+            for _, item in ipairs(LootMaster.lootItems or {}) do
+                if item.link == award.link then f.selected, f.picked = item, nil break end
+            end
+        else
+            f:Say(why, C.danger)
+        end
         LootMaster:RefreshRollFrame()
     end
     undoBtn:SetScript("OnClick", f.act.undo)
@@ -4811,16 +4926,35 @@ function LootMaster:BuildLootTable()
     right:SetPoint("TOPLEFT", left, "TOPRIGHT", 14, 0)
     right:SetPoint("BOTTOMRIGHT", -TABLE_PAD, TABLE_PAD)
     f.right = right
-    f.itemText = tableText(right, 12)
-    f.itemText:SetPoint("TOPLEFT", 0, 0)
+    -- The item in its icon and its quality's colour, what it is under it (the game's tooltip on hover); at its right
+    -- the clock and how many answered; under both, the bar that runs out. The bar and the clock keep their place
+    -- with no roll open: nothing moves when one starts (issue #722).
+    f.itemBtn = self:PopupItemButton(right, 40)
+    f.itemBtn:SetPoint("TOPLEFT", 0, 0)
+    f.clock = tableText(right, 24, C.gold2, "countdown")
+    f.clock:SetPoint("TOPRIGHT", 0, 2)
+    f.clock:SetJustifyH("RIGHT")
+    f.clockNote = tableText(right, 11, C.textSoft)
+    f.clockNote:SetPoint("TOPRIGHT", 0, -27)
+    f.clockNote:SetJustifyH("RIGHT")
+    f.itemText = tableText(right, 14)
+    f.itemText:SetPoint("TOPLEFT", 50, -3)
+    f.itemWhat = tableText(right, 11, C.textSoft)
+    f.itemWhat:SetPoint("TOPLEFT", 50, -24)
+    f.bar = CreateFrame("StatusBar", nil, right)
+    f.bar:SetPoint("TOPLEFT", 0, -46)
+    f.bar:SetPoint("TOPRIGHT", 0, -46)
+    f.bar:SetHeight(4)
+    f.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    f.bar:Hide()
 
     -- Answer for someone with no GuildOS (issue #334): the name, the answer, the bid when it asks for
-    -- one; and the loot master's own answer, by any of the rule's answers.
+    -- one. The loot master's own answer is the raiders' popup's (issue #633).
     local strip = CreateFrame("Frame", nil, right)
-    strip:SetPoint("TOPLEFT", 0, -22)
-    strip:SetPoint("TOPRIGHT", 0, -22)
+    strip:SetPoint("TOPLEFT", 0, -TABLE_HEAD_Y)
+    strip:SetPoint("TOPRIGHT", 0, -TABLE_HEAD_Y)
     strip:SetHeight(24)
-    local forLabel = tableText(strip, 10, C.silver)
+    local forLabel = tableText(strip, 11, C.textSoft)
     forLabel:SetPoint("LEFT", 0, 0)
     forLabel:SetText(L["Answer for someone:"])
     local forBox = lootEditBox(strip, 110, false, 48)
@@ -4840,100 +4974,110 @@ function LootMaster:BuildLootTable()
             forBox:SetText("")
         end
     end)
-    local mineLabel = tableText(right, 10, C.silver)
-    mineLabel:SetText(L["Your roll:"])
-    -- One button for each of the rule's answers (up to its ten), each by its label as the raider's popup
-    -- shows it: two buttons by key showed a rule of five as its first two keys alone.
-    local mine = {}
-    local firstAnswers = LR:Responses(self:Rule())
-    for i = 1, (LR.MAX_RESPONSES or 10) do
-        local b = UI:CreateButton(right, firstAnswers[i] and LR:ResponseLabel(firstAnswers[i]) or "-", MINE_MIN_W, 22)
-        b.index = i
-        b:SetScript("OnClick", function(self)
-            local r = LR:Responses(LootMaster:Rule())[self.index]
-            if r then entered(LootMaster:EnterAnswer(GuildOS.Compat.PlayerName(), r.key, tonumber(forBid:GetText()))) end
-        end)
-        b:SetScript("OnEnter", function(self)
-            local r = LR:Responses(LootMaster:Rule())[self.index]
-            if not r then return end
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:SetText(string.format(L["Your answer: %s"], LR:ResponseLabel(r)), 1, 1, 1)
-            GameTooltip:Show()
-        end)
-        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        b:Hide()
-        mine[i] = b
-    end
-    f.mine, f.mineLabel = mine, mineLabel
-    -- The loot master's own answer sits on the item's line, at its right: on the strip it ran over
-    -- "Enter answer" whenever the column was narrower than both (#413).
     f.strip, f.forBox, f.forAnswer, f.forBid, f.forEnter = strip, forBox, forAnswer, forBid, forEnter
-
-    -- Where the item is, as three steps on the item's line (issue #635): pick, rolling, give. The one
-    -- now in the soft gold and named "now" for whoever does not read colour; the done ones ticked.
-    f.steps = {}
-    for i = 3, 1, -1 do
-        local st = tableText(right, 11, C.labelDim)
-        if i == 3 then st:SetPoint("TOPRIGHT", right, "TOPRIGHT", 0, 0)
-        else st:SetPoint("RIGHT", f.steps[i + 1], "LEFT", -12, 0) end
-        f.steps[i] = st
-    end
-    f.itemText:SetPoint("RIGHT", f.steps[1], "LEFT", -10, 0)
-
-    -- The window is never narrower than the strip (the bid's box included, and the translation's
-    -- longer label and button): below that, its controls ran into each other.
-    local stripW = forLabel:GetStringWidth() + 6 + forBox:GetWidth() + 6 + forAnswer:GetWidth()
-        + 6 + forBid:GetWidth() + 6 + forEnter:GetWidth()
-    local minW = math.max(TABLE_MIN_W, math.ceil(stripW) + TABLE_PAD * 2 + TABLE_LIST_W + 14)
-    if f.SetResizeBounds then f:SetResizeBounds(minW, TABLE_MIN_H) elseif f.SetMinResize then f:SetMinResize(minW, TABLE_MIN_H) end
-    if f:GetWidth() < minW then f:SetWidth(minW) end
 
     -- The candidates.
     -- The shared header row: no fill, a 1px rule under it, ending where the rows end (#371).
     local gutter = tonumber(UI.SCROLL_GUTTER) or 12
     local head = UI:CreateTableHeader(right)
-    head:SetPoint("TOPLEFT", 0, -50)
-    head:SetPoint("TOPRIGHT", -gutter, -50)
+    head:SetPoint("TOPLEFT", 0, -TABLE_HEAD_Y)
+    head:SetPoint("TOPRIGHT", -gutter, -TABLE_HEAD_Y)
     f.head = head
     f.heads = {}
     local TITLES = { rank = "#", name = L["Player"], answer = L["Answer"], why = L["Why they are here"],
         plus = "+1", att = L["Att%"], roll = L["Roll"] }
-    for _, col in ipairs(TABLE_COLS) do f.heads[col.key] = UI:CreateHeaderText(head, TITLES[col.key], 9) end
+    for _, col in ipairs(TABLE_COLS) do f.heads[col.key] = quiet(UI:CreateHeaderText(head, TITLES[col.key], 10)) end
+    f.heads.roll:SetJustifyH("RIGHT")
     local scroll, child = UI:CreateScrollFrame(right, "GuildOSLootTableScroll")
     scroll:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, 0)
-    scroll:SetPoint("BOTTOMRIGHT", 0, TABLE_FOOT + 40)
+    scroll:SetPoint("BOTTOMRIGHT", 0, TABLE_FOOT + 68)
     UI:BindScrollChildWidth(scroll, child)   -- the rows stop short of the scroll bar (#371)
     f.scroll, f.scrollContent = scroll, child
     f.rows = {}
 
+    -- With nobody to list: what to do, where the candidates come.
+    f.empty = UI:CreateText(right, "", 13, C.textSoft.r, C.textSoft.g, C.textSoft.b)
+    f.empty:SetPoint("LEFT", scroll, "LEFT", 20, 0)
+    f.empty:SetPoint("RIGHT", scroll, "RIGHT", -20, 0)
+    f.empty:SetJustifyH("CENTER")
+    f.empty:Hide()
+
     -- The decision, in a sentence, before the button that carries it out.
-    f.decision = UI:CreateText(right, "", 11, C.text.r, C.text.g, C.text.b)
-    f.decision:SetPoint("BOTTOMLEFT", 0, TABLE_FOOT + 4)
-    f.decision:SetPoint("RIGHT", right, "RIGHT", 0, 0)
+    f.decision = UI:CreateText(right, "", 12, C.text.r, C.text.g, C.text.b)
+    f.decision:SetPoint("BOTTOMLEFT", 0, TABLE_FOOT + 30)
+    f.decision:SetPoint("BOTTOMRIGHT", 0, TABLE_FOOT + 30)
     f.decision:SetJustifyH("LEFT")
     if f.decision.SetWordWrap then f.decision:SetWordWrap(true) end
-    f.status = UI:CreateText(right, "", 10, C.silver.r, C.silver.g, C.silver.b)
-    f.status:SetPoint("BOTTOMLEFT", 0, TABLE_FOOT - 12)
-    f.status:SetPoint("RIGHT", right, "RIGHT", 0, 0)
-    f.status:SetJustifyH("LEFT")
+    -- What just happened, and why something was refused. Its ink is its meaning: `ink` a colour of the palette.
+    f.status = tableText(right, 11, C.textSoft)
+    function f:Say(text, ink)
+        ink = ink or C.textSoft
+        self.status:SetText(text or "")
+        self.status:SetTextColor(ink.r, ink.g, ink.b)
+    end
+
+    -- How long the next rolls stay open (issue #722), a click each; while one is open, more time for it. One line
+    -- over the buttons, its place kept.
+    local times = CreateFrame("Frame", nil, right)
+    times:SetPoint("BOTTOMLEFT", 0, TABLE_FOOT)
+    times:SetPoint("BOTTOMRIGHT", 0, TABLE_FOOT)
+    times:SetHeight(24)
+    local timesLabel = tableText(times, 11, C.label)
+    timesLabel:SetPoint("LEFT", 0, 0)
+    timesLabel:SetText(L["Roll time (seconds)"])
+    f.times, f.timeBtns = times, {}
+    for i = 1, #ROLL_TIMES + 1 do
+        local b = UI:CreateButton(times, "00", 36, 24)
+        UI:SetButtonVariant(b, "chip")
+        b:SetPoint("LEFT", i == 1 and timesLabel or f.timeBtns[i - 1], "RIGHT", i == 1 and 8 or 4, 0)
+        b:SetScript("OnClick", function(self)
+            LootMaster:PickRollTime(self.secs)
+            LootMaster:RefreshRollFrame()
+        end)
+        b:HookScript("OnEnter", function(self)
+            local own = self.secs == LootMaster:DefaultRollTime(LootMaster:Rule())
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(own and L["The loot rule's own time."] or L["For every roll of tonight, until you pick another."], 1, 1, 1)
+            GameTooltip:Show()
+        end)
+        b:HookScript("OnLeave", function() GameTooltip:Hide() end)
+        f.timeBtns[i] = b
+    end
+    local moreTime = UI:CreateButton(right, string.format(L["+%d seconds"], LootMaster.MORE_TIME), 100, 24)
+    moreTime:SetPoint("BOTTOMLEFT", 0, TABLE_FOOT)
+    moreTime:SetScript("OnClick", function()
+        LootMaster:ExtendRoll()
+        LootMaster:UpdateRollTimer()
+    end)
+    f.moreTime = moreTime
+
+    -- The window is never narrower than the strip (the bid's box included, and the translation's
+    -- longer label and button): below that, its controls ran into each other.
+    local stripW = forLabel:GetStringWidth() + 6 + forBox:GetWidth() + 6 + forAnswer:GetWidth()
+        + 6 + forBid:GetWidth() + 6 + forEnter:GetWidth()
+    -- Nor than the roll time's line, with the rule's own time beside the others.
+    local timesW = timesLabel:GetStringWidth() + 8 + #f.timeBtns * 40
+    local minW = math.max(TABLE_MIN_W, math.ceil(math.max(stripW, timesW)) + TABLE_PAD * 2 + TABLE_LIST_W + 14)
+    if f.SetResizeBounds then f:SetResizeBounds(minW, TABLE_MIN_H) elseif f.SetMinResize then f:SetMinResize(minW, TABLE_MIN_H) end
+    if f:GetWidth() < minW then f:SetWidth(minW) end
 
     -- One button a step (issue #635): Start roll, End roll now or Give to <name>, in one place; More
     -- holds the rest (Roll anyway, Disenchant, Cancel roll, Undo last award, Answer for someone).
-    local awardBtn = UI:CreateButton(right, L["Give"], 170, 26)
+    local awardBtn = UI:CreateButton(right, L["Give"], TABLE_BTN_W, TABLE_BTN_H)
     UI:SetButtonVariant(awardBtn, "primary")
     awardBtn:SetPoint("BOTTOMLEFT", 0, 0)
-    local endBtn = UI:CreateButton(right, L["End roll now"], 170, 26)
+    local endBtn = UI:CreateButton(right, L["End roll now"], TABLE_BTN_W, TABLE_BTN_H)
     UI:SetButtonVariant(endBtn, "primary")
     endBtn:SetPoint("BOTTOMLEFT", 0, 0)
     endBtn:SetScript("OnClick", function()
         LootMaster:EndRolling(true)    -- a click: the winner line goes out on Forever too (#63)
         LootMaster:RefreshRollFrame()
     end)
-    local openBtn = UI:CreateButton(right, L["Start roll"], 170, 26)
+    local openBtn = UI:CreateButton(right, L["Start roll"], TABLE_BTN_W, TABLE_BTN_H)
     UI:SetButtonVariant(openBtn, "primary")
     openBtn:SetPoint("BOTTOMLEFT", 0, 0)
-    local moreBtn = UI:CreateButton(right, L["More"], 90, 26)
-    moreBtn:SetPoint("BOTTOMLEFT", 176, 0)
+    local moreBtn = UI:CreateButton(right, L["More"], 90, TABLE_BTN_H)
+    moreBtn:SetPoint("LEFT", openBtn, "RIGHT", 8, 0)
     -- Kept for what they do, out of sight: More calls them.
     local deBtn = UI:CreateButton(right, L["Disenchant"], 100, 26)
     deBtn:Hide()
@@ -4941,12 +5085,28 @@ function LootMaster:BuildLootTable()
     UI:SetButtonVariant(cancelBtn, "danger")
     cancelBtn:Hide()
     undoBtn:Hide()
-    -- After a give: Undo, for UNDO_TOAST seconds, beside the line that says it was given.
+    -- After a give: Undo, for UNDO_TOAST seconds, at the end of the line that says it was given.
     local undoNow = UI:CreateButton(right, L["Undo"], 70, 24)
     UI:SetButtonVariant(undoNow, "ghost")
-    undoNow:SetPoint("BOTTOMRIGHT", 0, TABLE_FOOT - 18)
     undoNow:SetScript("OnClick", function() f.act.undo() end)
     undoNow:Hide()
+    function f:StopUndo()
+        undoNow:Hide()
+        if self.undoTimer then self.undoTimer:Cancel(); self.undoTimer = nil end
+    end
+    -- An item went to `who`: said, with Undo within reach for a moment (issue #635); More keeps it after.
+    function f:SayGiven(link, who)
+        self:StopUndo()
+        self:Say(string.format("\226\156\147 %s \226\134\146 %s", tostring(link):match("%[(.-)%]") or tostring(link), who or "?"), C.ok)
+        if not LootMaster:LastAward() then return end
+        undoNow:Show()
+        self.undoTimer = newTimer(UNDO_TOAST, function()
+            f.undoTimer = nil
+            undoNow:Hide()
+            f:Say("")
+            LootMaster:RefreshRollFrame()
+        end)
+    end
     f.awardBtn, f.endBtn, f.openBtn, f.deBtn, f.cancelBtn = awardBtn, endBtn, openBtn, deBtn, cancelBtn
     f.moreBtn, f.undoNow = moreBtn, undoNow
     moreBtn:SetScript("OnClick", function(self)
@@ -5028,7 +5188,7 @@ function LootMaster:BuildLootTable()
         if moved then mv.award = nil end
         if not moved then mv.err:SetText(why or "") return end
         mv:Hide()
-        f.status:SetText(string.format(L["|cff4CFF4CMoved to %s.|r"], to))
+        f:Say(string.format(L["|cff4CFF4CMoved to %s.|r"], to))
         LootMaster:RefreshRollFrame()
     end)
     f.act.move = function(award)
@@ -5059,7 +5219,7 @@ function LootMaster:BuildLootTable()
         if loot and loot.link == item.link then return true end
         local open = LootMaster:OpenRoll()
         if open then
-            f.status:SetText("|cffFF4444" .. L["Roll in progress: "] .. open .. "|r")
+            f:Say(L["Roll in progress: "] .. open, C.danger)
             return false
         end
         return LootMaster:SetActiveLoot(item.link, item.slot, tonumber(item.link:match("item:(%d+)")))
@@ -5068,21 +5228,13 @@ function LootMaster:BuildLootTable()
         local item, who = f.selected, f.chosen
         if not (item and who) then return end
         if not takeItem(item) then return end
+        -- The award is written once the game confirms the item left the corpse: RefreshRollFrame says it then, and
+        -- goes on to the next item.
+        f:StopUndo()
+        f.goNext = { link = item.link, had = #LootMaster:AwardsOf(item.link) }
+        f:Say("")
         LootMaster:AwardLoot(who)
-        local loot = LootMaster.activeLoot
-        if LootMaster.pendingGive then
-            f.status:SetText(string.format(L["Giving to %s..."], who))
-        elseif loot and loot.link == item.link and not loot.delivered then
-            f.status:SetText("")   -- refused: the chat line says why
-        else
-            f.status:SetText(string.format(L["|cff4CFF4CAwarded to %s.|r"], who))
-        end
-        -- Undo within reach for a moment (issue #635); More keeps it after.
-        if LootMaster:LastAward() then
-            undoNow:Show()
-            if f.undoTimer then f.undoTimer:Cancel() end
-            f.undoTimer = newTimer(UNDO_TOAST, function() undoNow:Hide(); f.undoTimer = nil end)
-        end
+        if LootMaster.pendingGive then f:Say(string.format(L["Giving to %s..."], who)) end   -- refused: the chat line says why
         f.picked = nil
         LootMaster:RefreshRollFrame()
     end)
@@ -5092,9 +5244,11 @@ function LootMaster:BuildLootTable()
         -- One roll at a time: the one that is open is ended, awarded or cancelled first.
         local open = LootMaster:OpenRoll()
         if open then
-            f.status:SetText("|cffFF4444" .. L["Roll in progress: "] .. open .. "|r")
+            f:Say(L["Roll in progress: "] .. open, C.danger)
             return
         end
+        f:StopUndo()
+        f:Say("")
         LootMaster:AnnounceItem(item.link, item.slot)
         LootMaster:ShowRollFrame()
     end
@@ -5104,8 +5258,10 @@ function LootMaster:BuildLootTable()
         if not item then return end
         if not takeItem(item) then return end
         local loot = LootMaster.activeLoot
+        f:StopUndo()
+        f:Say("")
+        f.goNext = { link = item.link, had = #LootMaster:AwardsOf(item.link) }
         LootMaster:SendToDisenchanter(loot.link, loot.slot, loot.itemId)
-        f.status:SetText(L["|cff9966FFSent to Disenchant!|r"])
         LootMaster:RefreshRollFrame()
     end
     deBtn:SetScript("OnClick", f.act.de)
@@ -5167,7 +5323,9 @@ function LootMaster:ShowLootFrame(items)
     self.lootItems = items or {}
     self.lootShownAt = GetServerTime()
     local f = self:LootTable()
-    f.selected, f.picked = self.lootItems[1], nil
+    f.selected, f.picked, f.goNext = self.lootItems[1], nil, nil
+    f:StopUndo()
+    f:Say("")
     showTable(self)
 end
 
@@ -5211,48 +5369,75 @@ function LootMaster:RefreshRollFrame()
     -- ── The items ───────────────────────────────────────────────────
     local items = self.lootItems or {}
     if not f.selected then f.selected = items[1] end
+    -- Given: say to whom, and go on to the next item with no owner (issue #722). One the master looter clicked
+    -- meanwhile stays; a second copy of the item is the next one.
+    local given = f.goNext and self:AwardsOf(f.goNext.link)
+    if given and #given > f.goNext.had then
+        local link = f.goNext.link
+        f.goNext = nil
+        f:SayGiven(link, given[#given].player)
+        if f.selected and f.selected.link == link then
+            local at = 1
+            for i, it in ipairs(items) do if it == f.selected then at = i end end
+            for i = 1, #items do
+                local it = items[(at - 1 + i) % #items + 1]   -- its own second copy last
+                if self:ItemState(it) ~= "awarded" then f.selected, f.picked = it, nil break end
+            end
+        end
+    end
     f.itemsHdr:SetText(string.format(L["BOSS ITEMS (%d)"], #items))
-    local y = 18
+    local y = 22
+    -- A long list keeps every item in sight: its rows close up, down to two lines of text.
+    local itemH = math.max(30, math.min(TABLE_ITEM_H, math.floor((H - 40 - TABLE_PAD - y - 34) / math.max(1, #items))))
     for i, item in ipairs(items) do
         local row = f.itemRows[i]
         if not row then
-            row = tableRow(f.left, true)
-            row.name = tableText(row, 11)
-            row.name:SetPoint("TOPLEFT", 6, -4)
-            row.name:SetPoint("RIGHT", row, "RIGHT", -6, 0)
-            row.state = tableText(row, 9, C.labelDim)
-            row.state:SetPoint("BOTTOMLEFT", 6, 4)
-            row.state:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+            row = tableRow(f.left)
+            row.icon = self:PopupItemButton(row, TABLE_ITEM_ICON)
+            row.icon:EnableMouse(false)   -- the row is what is clicked
+            row.icon:SetPoint("LEFT", 8, 0)
+            row.name = tableText(row, 12)
+            row.state = tableText(row, 11, C.labelDim)
             row:SetScript("OnClick", function(self)
                 f.selected, f.picked = self.item, nil
+                if not f.undoTimer then f:Say("") end
                 LootMaster:RefreshRollFrame()
             end)
             row:SetScript("OnEnter", function(self)
+                hoverRow(self, true)
                 GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
                 GameTooltip:SetHyperlink(self.item.link)
                 GameTooltip:Show()
             end)
-            row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            row:SetScript("OnLeave", function(self) hoverRow(self, false); GameTooltip:Hide() end)
             f.itemRows[i] = row
         end
         row.item = item
-        row:SetSize(TABLE_LIST_W, TABLE_ITEM_H - 2)
+        row:SetSize(TABLE_LIST_W, itemH - 2)
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", 0, -y)
-        local qc = GuildOS.QualityColors[item.quality] or GuildOS.QualityColors[4]
-        row.name:SetText(item.name or item.link)
-        row.name:SetTextColor(qc.r, qc.g, qc.b)
+        local icon = math.min(TABLE_ITEM_ICON, itemH - 6)
+        row.icon:SetSize(icon, icon)
+        self:FillPopupItemButton(row.icon, item.link)
+        for part, dy in pairs({ name = 7.5, state = -7.5 }) do
+            row[part]:ClearAllPoints()
+            row[part]:SetPoint("LEFT", row, "LEFT", TABLE_ITEM_ICON + 16, dy)
+            row[part]:SetPoint("RIGHT", row, "RIGHT", -6, dy)
+        end
+        row.name:SetText(item.name or tostring(item.link):match("%[(.-)%]") or item.link)
         local state, text = self:ItemState(item)
         row.stateKey = state
-        row.state:SetText(text)
-        local ink = (state == "rolling" and C.warn) or (state == "awarded" and C.ok) or C.labelDim   -- gold was not a status (#371)
+        local gone = state == "awarded"
+        row.state:SetText((gone and "\226\156\147 " or "") .. text)
+        local qc = GuildOS.QualityColors[item.quality] or GuildOS.QualityColors[4]
+        local nameInk = gone and C.labelDim or onDark(qc)
+        row.name:SetTextColor(nameInk.r, nameInk.g, nameInk.b)
+        row.icon:SetAlpha(gone and 0.45 or 1)
+        local ink = (gone and C.ok) or ((state == "rolling" or state == "ended") and C.gold2) or C.labelDim
         row.state:SetTextColor(ink.r, ink.g, ink.b)
-        local on = f.selected == item
-        row:SetBackdropColor(C.well.r, C.well.g, C.well.b, on and 1 or 0)
-        local edge = on and C.gold or C.line
-        row:SetBackdropBorderColor(edge.r, edge.g, edge.b, 1)
+        markRow(row, f.selected == item)
         row:Show()
-        y = y + TABLE_ITEM_H
+        y = y + itemH
     end
     for i = #items + 1, #f.itemRows do f.itemRows[i]:Hide() end
 
@@ -5307,7 +5492,14 @@ function LootMaster:RefreshRollFrame()
 
     -- ── The item picked ─────────────────────────────────────────────
     local item = f.selected
-    f.itemText:SetText(item and item.link or L["|cff888888Select an item from the left.|r"])
+    f.itemBtn:SetShown(item ~= nil)
+    if item then
+        self:FillPopupItemButton(f.itemBtn, item.link)
+        local r, g, b = self:PopupItemColor(item.link)
+        f.itemText:SetText(inked(onDark({ r = r, g = g, b = b }), item.name or tostring(item.link):match("%[(.-)%]") or item.link))
+    else
+        f.itemText:SetText(L["|cff888888Select an item from the left.|r"])
+    end
     local answers = LR:Responses(rule)
     local opts = {}
     for i, r in ipairs(answers) do opts[i] = { value = r.key, text = LR:ResponseLabel(r) } end
@@ -5316,12 +5508,9 @@ function LootMaster:RefreshRollFrame()
     for _, o in ipairs(opts) do keep = keep or o.value == f.forAnswer:GetValue() end
     if not keep then f.forAnswer:SetValue(opts[1] and opts[1].value) end
     if LR:HasBids(rule) then f.forBid:Show() else f.forBid:Hide() end
-    -- The loot master's own answer is the raiders' popup's now (issue #633): no "Your roll" here.
-    for _, b in ipairs(f.mine) do b:Hide() end
-    f.mineLabel:Hide()
     -- Answer for someone with no GuildOS: behind More (issue #635), the table one step at a time.
     f.strip:SetShown(f.forOpen and true or false)
-    local headY = f.forOpen and -50 or -26
+    local headY = -(TABLE_HEAD_Y + (f.forOpen and TABLE_STRIP_H or 0))
     f.head:ClearAllPoints()
     f.head:SetPoint("TOPLEFT", 0, headY)
     f.head:SetPoint("TOPRIGHT", -(tonumber(UI.SCROLL_GUTTER) or 12), headY)
@@ -5355,7 +5544,8 @@ function LootMaster:RefreshRollFrame()
         local at, fs = layout.byKey[col.key], f.heads[col.key]
         fs:ClearAllPoints()
         if at and at.shown then
-            fs:SetPoint("LEFT", f.head, "LEFT", at.x + 4, 0)
+            if col.key == "roll" then fs:SetPoint("RIGHT", f.head, "LEFT", at.x + at.w - 8, 0)
+            else fs:SetPoint("LEFT", f.head, "LEFT", at.x + 10, 0) end
             fs:Show()
         else
             fs:Hide()
@@ -5367,10 +5557,22 @@ function LootMaster:RefreshRollFrame()
     for i, r in ipairs(rows) do
         local row = f.rows[i]
         if not row then
-            row = tableRow(f.scrollContent, false)
+            row = tableRow(f.scrollContent)
             row:SetHeight(TABLE_ROW_H)
             row.cells = {}
-            for _, col in ipairs(TABLE_COLS) do row.cells[col.key] = tableText(row, 10) end
+            for _, col in ipairs(TABLE_COLS) do
+                local key = col.key
+                row.cells[key] = tableText(row, (key == "name" and 13) or (key == "roll" and 14) or 12, nil, key == "roll" and "button" or nil)
+            end
+            row.cells.roll:SetJustifyH("RIGHT")
+            row.classIcon = row:CreateTexture(nil, "ARTWORK")
+            row.classIcon:SetSize(16, 16)
+            if not GuildOS.IS_LITE then
+                local line = UI:CreateSeparator(row)
+                line:SetVertexColor(C.line.r, C.line.g, C.line.b, 0.6)
+                line:SetPoint("BOTTOMLEFT", 0, 0)
+                line:SetPoint("BOTTOMRIGHT", 0, 0)
+            end
             row:SetScript("OnClick", function(self)
                 if self.candidate and self.candidate.rollType ~= "PASS" then
                     f.picked = self.candidate.name
@@ -5378,29 +5580,29 @@ function LootMaster:RefreshRollFrame()
                 end
             end)
             row:SetScript("OnEnter", function(self)
+                hoverRow(self, true)
                 if not self.tip or #self.tip == 0 then return end
                 GameTooltip:SetOwner(self, "ANCHOR_TOP")
                 GameTooltip:SetText(self.tip[1], 1, 1, 1)
                 for n = 2, #self.tip do GameTooltip:AddLine(self.tip[n], 0.8, 0.8, 0.8) end
                 GameTooltip:Show()
             end)
-            row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            row:SetScript("OnLeave", function(self) hoverRow(self, false); GameTooltip:Hide() end)
             f.rows[i] = row
         end
         row.candidate = r
         row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", 0, -(i - 1) * (TABLE_ROW_H + 2))
-        row:SetPoint("TOPRIGHT", 0, -(i - 1) * (TABLE_ROW_H + 2))
+        row:SetPoint("TOPLEFT", 0, -(i - 1) * TABLE_ROW_H)
+        row:SetPoint("TOPRIGHT", 0, -(i - 1) * TABLE_ROW_H)
         local pass = r.rollType == "PASS"
         local chosen = f.chosen ~= nil and r.name == f.chosen
-        local bg = chosen and C.well or ((i % 2 == 1) and C.row1 or C.row2)
-        row:SetBackdropColor(bg.r, bg.g, bg.b, chosen and 1 or (bg.a or 0.6))
+        markRow(row, chosen)
         local cc = RAID_CLASS_COLORS and RAID_CLASS_COLORS[r.class] or nil
         local values = {}
         values.rank = pass and "-" or tostring(i)
         values.name = r.name or "?"
         if mode == "rolls" then
-            local resp, place = LR:Response(r.rollType, rule)
+            local resp = LR:Response(r.rollType, rule)
             values.answer = pass and L["Passed"] or (resp and LR:ResponseLabel(resp)) or tostring(r.rollType or "")
             values.why = pass and "" or self:WhyHere(r, rule)
             if r.rollType == "PASS" then
@@ -5410,7 +5612,6 @@ function LootMaster:RefreshRollFrame()
             else
                 values.roll = self:RollText(r, rule)
             end
-            row.answerPlace = place
         else
             values.answer = r.listType == "prio" and L["PRIO"] or L["WISH"]
             values.why = (r.listType == "prio" and string.format(L["priority #%d"], r.order or 0)
@@ -5426,26 +5627,39 @@ function LootMaster:RefreshRollFrame()
             local fs, at = row.cells[col.key], layout.byKey[col.key]
             fs:SetText(values[col.key] or "")
             if at and at.shown then
+                -- The name after its class's icon; the roll ends its column, digits under digits.
+                local x, w = at.x + 10, at.w - 12
+                if col.key == "name" then x, w = x + 22, w - 22 elseif col.key == "roll" then x, w = at.x, at.w - 8 end
                 fs:ClearAllPoints()
-                fs:SetPoint("LEFT", row, "LEFT", at.x + 4, 0)
-                fs:SetWidth(math.max(1, at.w - 6))
+                fs:SetPoint("LEFT", row, "LEFT", x, 0)
+                fs:SetWidth(math.max(1, w))
                 fs:Show()
             else
                 fs:Hide()
             end
         end
-        local nameInk = cc or C.text
-        if pass or (mode == "lists" and not r.inRaid) then nameInk = C.labelDim end
-        row.cells.name:SetTextColor(nameInk.r, nameInk.g, nameInk.b)
-        -- The second answer and a middling attendance in warn: gold is the selection's alone (#371).
-        local ansInk = (pass and C.labelDim) or (row.answerPlace == 1 and C.ok) or (row.answerPlace == 2 and C.warn) or C.text
-        row.cells.answer:SetTextColor(ansInk.r, ansInk.g, ansInk.b)
-        row.cells.why:SetTextColor(C.textSoft.r, C.textSoft.g, C.textSoft.b)
+        local faint = pass or (mode == "lists" and not r.inRaid)
+        local tc = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[r.class or ""]
+        if type(tc) == "table" and tc[4] then
+            row.classIcon:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CharacterCreate-Classes")
+            row.classIcon:SetTexCoord(tc[1], tc[2], tc[3], tc[4])
+            row.classIcon:SetPoint("LEFT", row, "LEFT", layout.byKey.name.x + 10, 0)
+            row.classIcon:SetAlpha(faint and 0.45 or 1)
+            row.classIcon:Show()
+        else
+            row.classIcon:Hide()
+        end
+        -- Colour is the class's alone here (issue #722): the order of the list already says who is ahead.
+        local inks = { rank = C.labelDim, name = cc and onDark(cc) or C.text, answer = C.text, why = C.textSoft, roll = C.text }
+        for key, ink in pairs(inks) do
+            if faint then ink = C.labelDim end
+            row.cells[key]:SetTextColor(ink.r, ink.g, ink.b)
+        end
         row.tip = mode == "rolls" and self:RowTip(r, rule) or nil
         row:Show()
     end
     for i = #rows + 1, #f.rows do f.rows[i]:Hide() end
-    f.scrollContent:SetHeight(math.max(1, #rows * (TABLE_ROW_H + 2)))
+    f.scrollContent:SetHeight(math.max(1, #rows * TABLE_ROW_H))
 
     -- ── The decision, and the buttons that carry it out ─────────────
     local decision
@@ -5461,7 +5675,14 @@ function LootMaster:RefreshRollFrame()
     else
         decision = L["Nobody has it on a list: open a roll."]
     end
-    f.decision:SetText(item and decision or "")
+    local at, wentTo, _
+    if item and mode == "lists" then at, _, wentTo = self:ItemState(item) end
+    local gone = at == "awarded"
+    if gone then decision = string.format(L["Already given to %s."], wentTo) end
+    f.head:SetShown(#rows > 0)
+    f.empty:SetShown(#rows == 0)
+    f.empty:SetText(item and decision or "")
+    f.decision:SetText(#rows > 0 and item and decision or "")
     local isML = self:IsMasterLooter()
     local awardTo = f.chosen
     local rolling = ours and not ended
@@ -5478,6 +5699,24 @@ function LootMaster:RefreshRollFrame()
     f.endBtn:SetShown(step == 2)
     f.awardBtn:SetShown(step == 3)
     f.openBtn:SetShown(step == 1)
+    UI:SetButtonVariant(f.openBtn, gone and "secondary" or "primary")   -- given: a new roll is not the next thing to do
+    local primary = (step == 1 and f.openBtn) or (step == 2 and f.endBtn) or f.awardBtn
+    f.moreBtn:ClearAllPoints()
+    f.moreBtn:SetPoint("LEFT", primary, "RIGHT", 8, 0)
+    -- The roll time to pick from, and the time asked for by the rule when it is none of them.
+    f.times:SetShown(item ~= nil and isML and not rolling and not ended)
+    f.moreTime:SetShown(rolling and true or false)
+    local secs, own, set = {}, self:DefaultRollTime(LR:Active()), self:TimeFor(LR:Active())
+    local listed = false
+    for _, t in ipairs(ROLL_TIMES) do secs[#secs + 1] = t; listed = listed or t == own end
+    if not listed then secs[#secs + 1] = own end
+    table.sort(secs)
+    for i, b in ipairs(f.timeBtns) do
+        b.secs = secs[i]
+        b:SetShown(secs[i] ~= nil)
+        b.label:SetText(tostring(secs[i] or ""))
+        UI:SetSelected(b, secs[i] == set)
+    end
     if item and awardTo and isML and (mode == "lists" or ended) then f.awardBtn:Enable() else f.awardBtn:Disable() end
     if rolling then f.endBtn:Enable() else f.endBtn:Disable() end
     if item and not ours and isML then f.openBtn:Enable() else f.openBtn:Disable() end
@@ -5485,14 +5724,37 @@ function LootMaster:RefreshRollFrame()
     if ours then f.cancelBtn:Enable() else f.cancelBtn:Disable() end
     if self:LastAward() then f.undoBtn:Enable() else f.undoBtn:Disable() end
     -- Not the master looter: say why nothing can be clicked (the disabled-button rule).
-    if item and not isML and (f.status:GetText() or "") == "" then f.status:SetText(L["Only the master looter gives loot."]) end
+    if item and not isML and (f.status:GetText() or "") == "" then f:Say(L["Only the master looter gives loot."]) end
+    -- What just happened: beside the buttons where there is room for a sentence, else in the decision's place.
+    local rightW = W - TABLE_LIST_W - TABLE_PAD * 2 - 14
+    local space = rightW - (primary:GetWidth() or TABLE_BTN_W) - (f.moreBtn:GetWidth() or 90) - 24
+    local beside = space >= 220
+    local told = (f.status:GetText() or "") ~= ""
+    local undoW = f.undoNow:IsShown() and f.undoNow:GetWidth() + 8 or 0
+    f.status:ClearAllPoints()
+    f.undoNow:ClearAllPoints()
+    if beside then
+        f.status:SetPoint("LEFT", f.moreBtn, "RIGHT", 12, 0)
+        f.status:SetWidth(space - undoW)
+        f.undoNow:SetPoint("BOTTOMRIGHT", 0, 3)
+    else
+        f.status:SetPoint("BOTTOMLEFT", 0, TABLE_FOOT + 36)
+        f.status:SetWidth(rightW - undoW)
+        f.undoNow:SetPoint("BOTTOMRIGHT", 0, TABLE_FOOT + 30)
+    end
+    f.decision:SetShown(beside or not told)
+    -- Over the roll time's line; right over the buttons once that line has nothing left to say.
+    local foot = TABLE_FOOT + (step == 3 and 6 or 30)
+    f.decision:ClearAllPoints()
+    f.decision:SetPoint("BOTTOMLEFT", 0, foot)
+    f.decision:SetPoint("BOTTOMRIGHT", 0, foot)
     local names = { L["Pick item"], L["Rolling"], L["Give"] }
     local started = ours or (mode == "lists" and awardTo)
     for i, st in ipairs(f.steps) do
-        local done = (i < step) and (i > 1 or started or ended)
-        local now = i == step and item ~= nil
+        local done = gone or ((i < step) and (i > 1 or started or ended))
+        local now = i == step and item ~= nil and not gone
         st:SetText((done and "\226\156\147 " or "") .. string.format("%d %s", i, names[i]))
-        local ink = (now and C.gold) or (done and C.ok) or C.labelDim
+        local ink = (now and C.gold2) or (done and C.textSoft) or C.labelDim
         st:SetTextColor(ink.r, ink.g, ink.b)
     end
     self:UpdateRollTimer()
@@ -5507,7 +5769,7 @@ function LootMaster:RollText(r, rule)
     if r.waiting then return L["no roll seen"] end
     if not r.roll then return "-" end
     local bonus = GuildOS.LootRule:BonusOf(r, rule)
-    if bonus > 0 then return string.format("%d |cffFF9900+%d|r = %d", r.roll, bonus, r.roll + bonus) end
+    if bonus > 0 then return r.roll .. " " .. inked(GuildOS.Colors.gold2, "+" .. bonus) .. " = " .. (r.roll + bonus) end
     return tostring(r.roll)
 end
 
@@ -5749,6 +6011,15 @@ function LootMaster:NightAwards(core)
     return out
 end
 
+-- Tonight's awards of `link` since the boss's loot was shown, the first given first.
+function LootMaster:AwardsOf(link)
+    local out = {}
+    for _, a in ipairs(self:NightAwards()) do
+        if a.link == link and (a.timestamp or 0) >= (self.lootShownAt or 0) then table.insert(out, 1, a) end
+    end
+    return out
+end
+
 -- Where an item of the boss's loot stands, for the loot table's list (issue #346): "awarded" (and to
 -- whom), "rolling" (with how many asked), "exception" (what the rule's exception does with it) or
 -- "queued". `item` is { link, slot, quality } as the loot window lists it.
@@ -5760,11 +6031,18 @@ function LootMaster:ItemState(item)
     end
     -- Still on the open corpse: not given, even when a second copy of it was (audit L12). An award is
     -- written only once its slot cleared (AwaitGive).
-    local onCorpse = self.lootWindowOpen and item.slot and GetLootSlotLink and GetLootSlotLink(item.slot) == item.link
-    for _, a in ipairs(onCorpse and {} or self:NightAwards()) do
-        if a.link == item.link and (a.timestamp or 0) >= (self.lootShownAt or 0) then
-            return "awarded", string.format(L["to %s"], a.player or "?")
+    local function onCorpse(it)
+        return self.lootWindowOpen and it.slot and GetLootSlotLink and GetLootSlotLink(it.slot) == it.link
+    end
+    if not onCorpse(item) then
+        -- Two copies of one item: the first award is the first copy's, the second is still to give.
+        local copy = 1
+        for _, it in ipairs(self.lootItems or {}) do
+            if it == item then break end
+            if it.link == item.link and not onCorpse(it) then copy = copy + 1 end
         end
+        local award = self:AwardsOf(item.link)[copy]
+        if award then return "awarded", string.format(L["to %s"], award.player or "?"), award.player or "?" end
     end
     local LR = GuildOS.LootRule
     local facts = self:ItemFacts(item.link, item.slot)
@@ -5887,35 +6165,48 @@ end
 -- Update timer display
 ----------------------------------------------------------------------
 function LootMaster:UpdateRollTimer()
-    if not self.rollFrame then return end
-    if not self.activeLoot then
-        self.rollFrame.timerText:SetText("")
-        return
+    local f = self.rollFrame
+    if not f then return end
+    local C = GuildOS.Colors
+    local loot, item = self.activeLoot, f.selected
+    local open = loot and loot.endTime and not loot.ended and not loot.delivered
+    local left = open and math.max(0, loot.endTime - GetServerTime()) or nil
+    -- On the item's line in the list too: the clock beside the item is the one picked, which may be another.
+    for _, row in ipairs(f.itemRows) do
+        if left and row:IsShown() and row.stateKey == "rolling" then
+            local _, text = self:ItemState(row.item)
+            row.state:SetText(string.format("%s \194\183 %s", text, string.format(L["%ds"], left)))
+        end
     end
-
-    if self.activeLoot.ended then
+    local ours = loot and item and loot.link == item.link and not loot.delivered
+    local what, whatInk = item and self:ItemLine(item.link) or "", C.textSoft
+    local clock, note = "", ""
+    if ours and loot.ended then
+        note = string.format(L["%d asked, closed"], self:CountRolls())
         -- With a council's vote on the item (issue #336), where the vote stands.
         local Council = GuildOS.LootCouncil
-        local view = Council and self.activeLoot.council and Council:View()
-        if view then
-            self.rollFrame.timerText:SetText("|cffFFFF00" .. Council:StatusText(view) .. "|r")
-            return
-        end
-        self.rollFrame.timerText:SetText(L["|cffFF4444Rolling ended - click Award|r"])
-        return
+        local view = Council and loot.council and Council:View()
+        if view then what, whatInk, note = Council:StatusText(view), C.gold2, "" end
+    elseif ours and left then
+        clock = string.format("%d:%02d", math.floor(left / 60), left % 60)
+        note = string.format(L["%d of %d answered"], self:CountRolls(), math.max(1, GetNumGroupMembers() or 0))
     end
-
-    if not self.activeLoot.endTime then
-        self.rollFrame.timerText:SetText(L["|cff888888No timer|r"])
-        return
-    end
-
-    local remaining = self.activeLoot.endTime - GetServerTime()
-    if remaining > 0 then
-        self.rollFrame.timerText:SetText(string.format(L["|cffFFFF00%ds remaining|r  |  %d rolls"], remaining, self:CountRolls()))
-    else
-        self.rollFrame.timerText:SetText(L["|cffFF4444Time's up!|r"])
-    end
+    f.itemWhat:SetText(what)
+    f.itemWhat:SetTextColor(whatInk.r, whatInk.g, whatInk.b)
+    f.clock:SetText(clock)
+    f.clockNote:SetText(note)
+    -- The item's lines end where the clock and the count begin.
+    local wide = (f:GetWidth() or TABLE_W) - TABLE_LIST_W - TABLE_PAD * 2 - 14 - 50
+    f.itemText:SetWidth(math.max(80, wide - (clock ~= "" and 92 or 0)))
+    f.itemWhat:SetWidth(math.max(80, wide - (note ~= "" and math.ceil(f.clockNote:GetStringWidth() or 0) + 12 or 0)))
+    f.bar:SetShown(clock ~= "")
+    if clock == "" then return end
+    local ink = left <= 5 and C.danger or C.gold2
+    f.clock:SetTextColor(ink.r, ink.g, ink.b)
+    f.bar:SetMinMaxValues(0, math.max(1, self:RollTime()))
+    f.bar:SetValue(left)
+    f.bar:SetStatusBarColor(ink.r, ink.g, ink.b, 1)
+    if left >= GuildOS.LootRule.TIME_MAX or not self.rollTimer then f.moreTime:Disable() else f.moreTime:Enable() end
 end
 
 function LootMaster:CountRolls()
