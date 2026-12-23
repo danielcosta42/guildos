@@ -213,7 +213,9 @@ function Snapshot:ReadOpened(key, now)
         local name = clip(inv.name, NAME_MAX)
         if name then
             rsvps[#rsvps + 1] = { name = name, status = inv.status or "unknown",
-                role = type(inv.role) == "string" and inv.role or roles[name] or roles[(name:match("^([^-]+)") or name)] }
+                role = type(inv.role) == "string" and inv.role or roles[name] or roles[(name:match("^([^-]+)") or name)],
+                -- When the person answered (guildos-web#959): the site turns an answer with it into a sign-up.
+                answeredAt = type(inv.answeredAt) == "number" and math.floor(inv.answeredAt) or nil }
         end
     end
     rec.rsvps, rec.detailsAt = rsvps, now
@@ -238,7 +240,7 @@ function Snapshot:SiteRoles(description)
 end
 
 --- The export's block: { at, events = [ { key, eventId, title, startsAt, calendarType, guildEvent, eventType,
---- description, creator, invitedBy, detailsAt, rsvps = [ { name, status, role } ] } ] }, soonest first; nil
+--- description, creator, invitedBy, detailsAt, rsvps = [ { name, status, role, answeredAt } ] } ] }, soonest first; nil
 --- before the game's calendar was ever read here.
 function Snapshot:ForExport()
     local s = GuildOS.db and GuildOS.db.gameCalendar
@@ -249,7 +251,7 @@ function Snapshot:ForExport()
         if type(rec.rsvps) == "table" then
             rsvps = {}
             for i, r in ipairs(rec.rsvps) do
-                rsvps[i] = { name = r.name, status = r.status, role = r.role }
+                rsvps[i] = { name = r.name, status = r.status, role = r.role, answeredAt = r.answeredAt }
             end
         end
         list[#list + 1] = {

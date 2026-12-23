@@ -734,6 +734,7 @@ L["It is already in the game's calendar."] = "It is already in the game's calend
 L["It is not in the game's calendar."] = "It is not in the game's calendar."
 L["The game did not answer. Check its calendar."] = "The game did not answer. Check its calendar."
 L["Sign up in Discord or on guildos.me: answers here do not count yet."] = "Sign up in Discord or on guildos.me: answers here do not count yet."
+L["Sign up here, in Discord or at %s (link your character on the site first)."] = "Sign up here, in Discord or at %s (link your character on the site first)."
 
 -- Core/Core.lua, UI/Window.lua (start-up isolation)
 L["%d start-up problem(s) on this client. Type /guildos errors for details."] = "%d start-up problem(s) on this client. Type /guildos errors for details."

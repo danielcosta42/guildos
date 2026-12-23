@@ -43,6 +43,12 @@ check(#spec.title == G.TITLE_MAX and G.TITLE_MAX == 31, "a long title is cut to 
 check(spec.startsAt == NOW + 86400, "at the raid's time")
 check(spec.description:sub(-#"guildos:r1") == "guildos:r1", "the mark closes the description")
 check(utf8len(spec.description) <= G.DESC_MAX and G.DESC_MAX == 255, "within the 255 letters the game takes")
+check(spec.description:find(G.SHORT_URL .. "r1", 1, true) ~= nil, "it prints the raid's short address on the site (guildos-web#959)")
+check(G.IsOldText("Sign up in Discord or on guildos.me: answers here do not count yet.\nguildos:r1"),
+  "the line from before guildos-web#959 is known, so an update replaces it")
+check(G.IsOldText("Sign up in Discord or on guildos.me: answers here do not\nguildos:r1"), "even cut short by the game's limit")
+check(not G.IsOldText("Bring fire resist.\nguildos:r1"), "a description people wrote is never replaced")
+check(not G.IsOldText(spec.description) and not G.IsOldText(nil), "nor today's line, nor none")
 local accented = G.SpecFor(raid("r2", "Ataque à Fortaleza da Tempestade Ígnea, de novo", NOW))
 check(utf8len(accented.title) == 31, "letters, not bytes: an accented title keeps 31 letters")
 check(accented.title:find("[\194-\244]$") == nil, "and never ends in half a letter")

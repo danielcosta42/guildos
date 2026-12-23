@@ -98,6 +98,11 @@ C_Calendar = {
   end,
   GetNumInvites = function() return opened and #((details[opened.title] or {}).invites or {}) or 0 end,
   EventGetInvite = function(i) return opened and details[opened.title].invites[i] end,
+  -- guildos-web#959: when each invite answered; the game gives a zeroed time to one that never did.
+  EventGetInviteResponseTime = function(i)
+    local inv = opened and details[opened.title].invites[i]
+    return inv and inv.answered or { year = 0, month = 0, monthDay = 0, hour = 0, minute = 0 }
+  end,
 }
 
 dofile(ADDON .. "/Core/Core.lua")
@@ -131,7 +136,7 @@ dayEvents[key(11, 28)] = {
 }
 dayEvents[key(11, 29)] = { { title = "Social night", calendarType = "GUILD_ANNOUNCEMENT", startTime = at(29, 19) } }
 details["Onyxia"] = { description = "Fire resist.\nguildos:r42", creator = "Chehul",
-  invites = { { name = "Chehul", inviteStatus = 6, classFilename = "SHAMAN" }, { name = "Mira-Costa", inviteStatus = 2 },
+  invites = { { name = "Chehul", inviteStatus = 6, classFilename = "SHAMAN" }, { name = "Mira-Costa", inviteStatus = 2, answered = at(27, 18) },
               { name = secret, inviteStatus = 1 }, { name = "Tess", inviteStatus = 8 } } }
 details["Social night"] = { description = "Drinks", creator = "Mira" }
 -- The site's raid r42, with the roles its sign-ups gave.
@@ -172,6 +177,9 @@ check(#ony.rsvps == 3 and ony.rsvps[1].name == "Chehul" and ony.rsvps[1].status 
   and ony.rsvps[2].name == "Mira-Costa" and ony.rsvps[2].status == "declined" and ony.rsvps[2].role == "HEALER"
   and ony.rsvps[3].status == "tentative" and ony.rsvps[3].role == nil,
   "its answers, with the site's roles for a site raid, and nobody whose name is secret")
+check(ony.rsvps[2].answeredAt == Compat.EpochOfRealm({ year = 2026, month = 11, day = 27, hour = 18, minute = 0 })
+  and ony.rsvps[1].answeredAt == nil and ony.rsvps[3].answeredAt == nil,
+  "each answer carries when it was given, by the game's clock in UTC; one never given (zeroed) carries none (guildos-web#959)")
 check(snap.events[2].creator == "Mira" and snap.events[2].rsvps and #snap.events[2].rsvps == 0, "then the next event, after a gap")
 local closes = 0
 for _, c in ipairs(calls) do if c == "CloseEvent" then closes = closes + 1 end end

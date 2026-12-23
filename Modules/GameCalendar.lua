@@ -21,6 +21,11 @@ GameCalendar.WINDOW_DAYS = 28
 GameCalendar.GRACE = 3 * 3600
 
 local MARK = "guildos:"
+-- The raid's short address on the site, printed in the game event (guildos-web#959); the id follows.
+GameCalendar.SHORT_URL = "guildos.me/r/"
+-- What an event put in the calendar before guildos-web#959 said, in every language the addon speaks: an update
+-- replaces it with the line of now, and never touches a description people wrote themselves.
+local OLD_LINE = "Sign up in Discord or on guildos.me: answers here do not count yet."
 local WEB_PREFIX = "web:"
 local UTF8_CHAR = "[%z\1-\127\194-\244][\128-\191]*"
 
@@ -49,6 +54,19 @@ function GameCalendar.RaidIdIn(description)
     return description:match(MARK .. "([%w_%-]+)")
 end
 
+--- Whether a game event's description is still the line the addon wrote before guildos-web#959 (in the
+--- player's language or in English) plus the mark, and nothing else: then an update may write today's line.
+function GameCalendar.IsOldText(description)
+    if type(description) ~= "string" then return false end
+    local text = description:gsub("%s*" .. MARK .. "[%w_%-]+%s*$", "")
+    text = text:gsub("^%s+", ""):gsub("%s+$", "")
+    if text == "" then return false end
+    for _, old in ipairs({ OLD_LINE, L[OLD_LINE] }) do
+        if text == old or (#text >= 20 and old:sub(1, #text) == text) then return true end
+    end
+    return false
+end
+
 --- The site's id of a raid in the addon's calendar (`web:<id>`), or nil for any other event.
 function GameCalendar.RaidIdOf(webEvent)
     local id = type(webEvent) == "table" and webEvent.id
@@ -59,10 +77,13 @@ end
 --- The game event a site raid becomes: { title, description, startsAt }.
 function GameCalendar.SpecFor(webEvent)
     local title = firstLetters(tostring(webEvent.title or ""), GameCalendar.TITLE_MAX)
-    local mark = GameCalendar.Marker(GameCalendar.RaidIdOf(webEvent) or "")
+    local raidId = GameCalendar.RaidIdOf(webEvent) or ""
+    local mark = GameCalendar.Marker(raidId)
     -- The line people read may be cut; the mark at the end never is.
     local room = GameCalendar.DESC_MAX - letters(mark) - 1
-    local text = firstLetters(L["Sign up in Discord or on guildos.me: answers here do not count yet."], math.max(room, 0))
+    -- Answers here count since guildos-web#959, for a character linked on the site; the raid's short address
+    -- (guildos.me/r/<id>) is where the rest sign up, and the page tells whoever is not linked how to link.
+    local text = firstLetters(L["Sign up here, in Discord or at %s (link your character on the site first)."]:format(GameCalendar.SHORT_URL .. raidId), math.max(room, 0))
     -- The raid's clock as it was created goes in as its numbers (guildos-web #411); its instant is then
     -- what the game holds for those numbers on the realm's calendar, which is what matching compares.
     local clock = type(webEvent.clock) == "table" and webEvent.clock or nil
@@ -316,7 +337,8 @@ end
 --- Brings the game's event in line with the site, in two clicks: the first opens it (returns "opened"),
 --- the second saves the site's title and hour onto it, after checking the event still open is this
 --- raid's (another may have been opened meanwhile: then it is opened again and nothing is saved). The
---- description is left as it is in the game, where people may have written in it.
+--- description is left as it is in the game, where people may have written in it, unless it is still only the
+--- addon's line from before guildos-web#959 (`IsOldText`).
 function GameCalendar:Refresh(eventId, done)
     local refused, why = self:_Refuse(eventId)
     if refused == false then return refused, why end
@@ -329,7 +351,9 @@ function GameCalendar:Refresh(eventId, done)
     end
     self._open = nil
     local spec = GameCalendar.SpecFor(e)
-    local ok, err = GuildOS.Compat.CalendarApplyEdit({ title = spec.title, startsAt = spec.startsAt, clock = spec.clock })
+    -- The old line ("answers here do not count yet") is no longer true: replaced, and only when it is all there is.
+    local description = GameCalendar.IsOldText(open.description) and spec.description or nil
+    local ok, err = GuildOS.Compat.CalendarApplyEdit({ title = spec.title, startsAt = spec.startsAt, clock = spec.clock, description = description })
     if not ok then return false, err end
     self:_Await(eventId, function()
         local now = nativeAround(e)

@@ -1063,6 +1063,7 @@ L["It is already in the game's calendar."] = "이미 게임 달력에 있습니�
 L["It is not in the game's calendar."] = "게임 달력에 없습니다."
 L["The game did not answer. Check its calendar."] = "게임이 응답하지 않았습니다. 게임 달력을 확인하세요."
 L["Sign up in Discord or on guildos.me: answers here do not count yet."] = "디스코드 또는 guildos.me에서 신청하세요. 여기서의 응답은 아직 반영되지 않습니다."
+L["Sign up here, in Discord or at %s (link your character on the site first)."] = "여기, 디스코드 또는 %s에서 신청하세요 (먼저 사이트에서 캐릭터를 연결하세요)."
 L["Sign up in Discord or on the website."] = "신청은 Discord 또는 웹사이트에서 합니다."
 L["Tentative: "] = "미정: "
 L["Standby: "] = "대기: "
