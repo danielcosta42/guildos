@@ -18,6 +18,10 @@
 -- relaying client's own guild (the line's code is checked against the guild it names, as any line is) and never
 -- names the relaying client itself as the speaker (that client would have said it).
 --
+-- The carried line has no GUID, so whoever draws it cannot tell the speaker's class (#726). The guildmate who carries
+-- it can: before the line goes a message of its own, "2", the speaker, the class, at most once in CLASS_EVERY for a
+-- speaker on a channel. Clients from before it know only "1" and leave it alone.
+--
 -- WoW: Forever, where the channel takes no addon message: the player's own part that did not go (a chat lockdown in
 -- combat, the press's limit) goes with the next /g the player sends, when that press has a line to spare
 -- (AllianceLink:Say).
@@ -29,6 +33,8 @@ GuildOS.ChatRelay = Relay
 
 Relay.PREFIX       = "GuildOSRly"   -- 10 bytes, under the game's 16
 Relay.PROTO        = "1"
+Relay.CLASS_PROTO  = "2"
+Relay.CLASS_EVERY  = 600     -- seconds the class of a speaker said on a channel is not said again there
 Relay.RELAY_WAIT   = 3       -- seconds a line has to cross on its own before anybody offers to carry it
 Relay.RELAY_SPREAD = 4       -- and a random part of this more, so one client carries it, not all
 Relay.SEEN_WINDOW  = 20      -- seconds a line counts as carried (or drawn) on a channel
@@ -40,6 +46,7 @@ Relay.stats = { offered = 0, relayed = 0, skipped = 0, heard = 0, twice = 0, ref
 Relay.targets = {}   -- [id] = { id, ready(), index(), mine(), deliver(author, line) }, from AllianceLink and Family
 Relay.seen = {}      -- [id] = { [key] = { author = t?, relay = t? } }
 Relay.seenN = {}
+Relay.told = {}      -- [id] = { [speaker] = t }: whose class was said on the channel, by us or by another client
 Relay.queue = {}     -- lines waiting to be carried: { id, author, text, due }
 
 local function clock() return (GetTime and GetTime()) or 0 end
@@ -75,6 +82,30 @@ function Relay.Decode(msg)
     local proto, author, line = msg:match("^(%d+)\t([^\t]+)\t(.+)$")
     if proto ~= Relay.PROTO or not author or author:find("%c") then return nil end
     return author, line
+end
+
+-- Pure. The class of a speaker as an addon message, and (speaker, class) of one, or nil.
+function Relay.EncodeClass(author, class)
+    if type(author) ~= "string" or author == "" or author:find("[\t%c]") then return nil end
+    if type(class) ~= "string" or not class:match("^%u+$") then return nil end
+    return Relay.CLASS_PROTO .. "\t" .. author .. "\t" .. class
+end
+function Relay.DecodeClass(msg)
+    if type(msg) ~= "string" then return nil end
+    local proto, author, class = msg:match("^(%d+)\t([^\t%c]+)\t(%u+)$")
+    if proto ~= Relay.CLASS_PROTO then return nil end
+    return author, class
+end
+
+-- Whether the class of `who` was said on channel `id` within CLASS_EVERY; `mark` records it as said now.
+function Relay:ClassTold(id, who, mark)
+    local t = clock()
+    local s = self.told[id] or {}
+    self.told[id] = s
+    local k = tostring(who):lower()
+    local told = s[k] ~= nil and t - s[k] <= Relay.CLASS_EVERY
+    if mark then s[k] = t end
+    return told
 end
 
 local function store(id)
@@ -124,19 +155,20 @@ function Relay:Carried(id, who, text, t)
 end
 
 -- A line of /g from a guildmate (CHAT_MSG_GUILD): offered to every channel this client may carry it on.
-function Relay:OnGuildLine(text, author)
+function Relay:OnGuildLine(text, author, guid)
     local Compat = GuildOS.Compat
     if Compat.IsSecret(text, author) or type(text) ~= "string" or type(author) ~= "string" or text == "" then return end
     local Link = GuildOS.AllianceLink
     if not Link or Link.IsMe(author) then return end
     if not Compat.ChannelAddonOK() then return end
     local who = Link.Speaker(author)
+    local class = Link.ClassOfGuid and Link.ClassOfGuid(guid) or nil
     local t = clock()
     for id, target in pairs(self.targets) do
         if target.ready() then
             self.stats.offered = self.stats.offered + 1
             if #self.queue >= Relay.SEEN_MAX then table.remove(self.queue, 1) end
-            local item = { id = id, author = author, who = who, text = text,
+            local item = { id = id, author = author, who = who, text = text, class = class,
                            due = t + Relay.RELAY_WAIT + math.random() * Relay.RELAY_SPREAD }
             self.queue[#self.queue + 1] = item
             Compat.After(item.due - t + 0.05, function() GuildOS:SafeCall(Relay._Fire, Relay, item) end)
@@ -174,6 +206,10 @@ function Relay:_Fire(item)
         return false
     end
     local sent = false
+    local said = Relay.EncodeClass(item.author, item.class)
+    if said and #parts > 0 and not self:ClassTold(item.id, item.who, true) then
+        Compat.SendAddonMessage(Relay.PREFIX, said, "CHANNEL", index, "BULK")
+    end
     for _, part in ipairs(parts) do
         local msg = Relay.Encode(item.author, part)
         if msg then
@@ -196,6 +232,14 @@ function Relay:OnAddon(msg, sender, localID, base)
     for id, target in pairs(self.targets) do
         local index = target.index()
         if (index and localID == index) or target.isChannel(base) then
+            local named, class = Relay.DecodeClass(msg)
+            if named then
+                if not Link.IsMe(sender) then
+                    self:ClassTold(id, Link.Speaker(named), true)
+                    if Link.LearnClass and not Link.IsMe(named) then Link.LearnClass(Link.Speaker(named), class, true) end
+                end
+                return
+            end
             local author, line = Relay.Decode(msg)
             -- Never the relaying client as its own speaker, and never ours: our own client heard nothing to carry.
             if not author or Link.IsMe(sender) or Link.Speaker(author):lower() == Link.Speaker(sender):lower() then
@@ -232,7 +276,7 @@ function Relay:Initialize()
     f:SetScript("OnEvent", function(_, event, ...)
         if event == "CHAT_MSG_GUILD" then
             local text, author = ...
-            GuildOS:SafeCall(Relay.OnGuildLine, Relay, text, author)
+            GuildOS:SafeCall(Relay.OnGuildLine, Relay, text, author, (select(12, ...)))
         else
             local prefix, msg, channel, sender, target, _, localID, channelName = ...
             if prefix ~= Relay.PREFIX or channel ~= "CHANNEL" then return end

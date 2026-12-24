@@ -79,9 +79,14 @@ chat (causas C1 a C8, U1 a U3): https://claude.ai/artifact/TzHCcWhHmAnqtHPqH9MTu
   No WoW: Forever, uma entrada só com o primeiro nome vale para esse primeiro nome.
 - **Cor da classe (#708).** O nome de quem fala sai na cor da classe, com a tag da guilda visível ou escondida. A classe
   vem do GUID da linha; sem GUID (linha carregada por um colega) ou com um GUID que o jogo ainda não conhece, vem de
-  uma linha anterior da mesma pessoa na sessão e, por fim, do diretório do site, se ele a tem na mesma guilda
+  uma linha anterior da mesma pessoa e, por fim, do diretório do site, se ele a tem na mesma guilda
   (`Link.ClassOf`). Quando só nós sabemos a classe e o chat do jogador colore por classe, a linha é escrita pelo addon,
-  com o relógio do chat. Sem nenhuma das três fontes, o nome sai sem cor.
+  com o relógio do chat. Sem nenhuma das fontes, o nome sai sem cor.
+- **Cor da classe na família (#726).** A família não tem diretório, e a linha carregada por um colega nunca tem GUID. Quem
+  carrega a linha diz antes a classe de quem falou (ChatRelay, mensagem "2", no máximo uma vez a cada 10 minutos por
+  pessoa e canal; clientes antigos a ignoram). A classe aprendida fica guardada entre sessões (`db.alliedClasses`, até
+  1000 nomes), o GUID que o jogo ainda não conhecia é perguntado de novo 2 segundos depois, e a palavra de outro cliente
+  nunca troca uma classe já sabida. `/gos family status` conta os nomes que saíram sem cor e o motivo.
 
 ## 3. A aba Aliança (#617)
 

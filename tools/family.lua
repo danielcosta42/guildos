@@ -420,6 +420,47 @@ env.replayFails = false
 a = env.added[#env.added]
 check(a.m:find("sem guid", 1, true) and a.m:find("|cff" .. GuildOS:GetClassColorHex("MAGE"), 1, true),
   "a line with no GUID keeps the class colour an earlier one gave (#708)")
+-- #726: a family has no directory. The class the carrying guildmate says colours a speaker never heard with a GUID.
+do
+  local mage = "|cff" .. GuildOS:GetClassColorHex("MAGE")
+  local function said(text, who, guid)
+    env.replayFails = true
+    channelLine(CH, line:gsub("ola netos", text), who, guid)
+    env.replayFails = false
+    return env.added[#env.added].m
+  end
+  local none = Link.noClass.noGuid
+  check(not said("sem classe", "Rosa-Realm"):find(mage .. "Rosa", 1, true) and Link.noClass.noGuid == none + 1,
+    "nobody knows the class: plain, and counted")
+  Link.LearnClass("Rosa", "NOTACLASS", true)
+  check(GuildOS.db.alliedClasses.rosa == nil, "a word that is no class is not kept")
+  dofile(ADDON .. "/Modules/ChatRelay.lua")
+  local R = GuildOS.ChatRelay
+  R:Register({ id = "fam", index = function() return F:ChannelIndex() end, isChannel = function(b) return b == CH end,
+               deliver = function() end })
+  R:OnAddon("2\tRosa-Realm\tMAGE", "Bob-Realm", 7, CH)
+  GuildOS.ChatRelay = nil
+  check(said("com classe", "Rosa-Realm"):find(mage .. "Rosa", 1, true), "the relay's word colours the name")
+  Link.LearnClass("Rosa", "PRIEST", true)
+  check(GuildOS.db.alliedClasses.rosa == "MAGE", "and never replaces a known class")
+  -- A GUID the game learns a moment later: the next line is coloured, whatever it carries.
+  local keep, know = GetPlayerInfoByGUID, false
+  GetPlayerInfoByGUID = function() if know then return "Mage", "MAGE" end end
+  local keepAfter, later = GuildOS.Compat.After, nil
+  GuildOS.Compat.After = function(_, fn) later = fn end
+  said("guid novo", "Tito-Realm", "Player-1-T")
+  know = true
+  later()
+  GuildOS.Compat.After = keepAfter
+  GetPlayerInfoByGUID = keep
+  check(said("depois", "Tito-Realm"):find(mage .. "Tito", 1, true), "a GUID asked again colours the next line")
+  local st = table.concat(F:StatusReport(), "\n")
+  check(st:find("names without a class colour", 1, true), "/gos family status says how many had none")
+  for i = 1, Link.CLASS_MAX + 5 do Link.LearnClass("n" .. i, "MAGE") end
+  local n = 0
+  for _ in pairs(GuildOS.db.alliedClasses) do n = n + 1 end
+  check(n <= Link.CLASS_MAX, "the list is bounded")
+end
 
 -- The addon messages.
 local function famMsg(kind, gi_, rank_, fields_, sender, version)
