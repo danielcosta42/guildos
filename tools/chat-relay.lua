@@ -40,8 +40,11 @@ local function run(to)
   for i = #due, 1, -1 do due[i].fn() end
 end
 
+local learnt = {}
 -- The link's pure parts the relay reads, as AllianceLink has them (protocol 2: "g<code> <guild># <text>").
 GuildOS.AllianceLink = {
+  ClassOfGuid = function(guid) return guid == "G-Mage" and "MAGE" or nil end,
+  LearnClass = function(who, class, said) learnt[#learnt + 1] = { who = who, class = class, said = said } end,
   IsMe = function(name) return tostring(name):match("^Me") ~= nil end,
   Speaker = function(name) return (tostring(name):gsub("%-.*$", "")) end,
   Code = function(guild) return guild:sub(1, 2):upper() end,
@@ -128,6 +131,35 @@ clock = clock + 120
 for i = 1, R.PER_MINUTE + 3 do R:OnGuildLine("burst " .. i, "Mia" .. i .. "-Realm") end
 run(clock + 10)
 check(#sent == R.PER_MINUTE, "at most PER_MINUTE relays a minute from one client")
+
+-- The speaker's class goes before their carried line (#726), once per CLASS_EVERY; older clients read nothing in it.
+sent, timers = {}, {}
+clock = clock + 120
+R:OnGuildLine("with class", "Nina-Realm", "G-Mage")
+run(clock + 10)
+check(#sent == 2 and sent[1].msg == "2\tNina-Realm\tMAGE" and R.Decode(sent[2].msg) == "Nina-Realm", "the class, then the line")
+check(R.Decode(sent[1].msg) == nil, "a client from before it draws nothing for the class")
+R:OnGuildLine("again", "Nina-Realm", "G-Mage")
+run(clock + 10)
+check(#sent == 3, "the class is not said again at once")
+clock = clock + R.CLASS_EVERY + 1
+R:OnGuildLine("later", "Nina-Realm", "G-Mage")
+run(clock + 10)
+check(#sent == 5, "and is after CLASS_EVERY")
+local drawn = #delivered
+R:OnAddon("2\tOto-Realm\tMAGE", "Gabi-Realm", 7, "GOSANUCLEO")
+check(#delivered == drawn and #learnt == 1 and learnt[1].who == "Oto" and learnt[1].class == "MAGE" and learnt[1].said,
+  "a class heard is learnt, nothing drawn")
+sent = {}
+R:OnGuildLine("told by another", "Oto-Realm", "G-Mage")
+run(clock + 10)
+check(#sent == 1, "a class another client said is not said again")
+R:OnAddon("2\tPia-Realm\tMAGE", "Gabi-Realm", 3, "GOSOTHER")
+check(#learnt == 1, "nor learnt from another channel")
+sent = {}
+R:OnGuildLine("no guid", "Rui-Realm")
+run(clock + 10)
+check(#sent == 1, "no class known: the line alone")
 
 check(R:StatusLine():find("relay: offered", 1, true) ~= nil, "/gos ally status has a relay line")
 print(("chat-relay: %d checks passed"):format(checks))

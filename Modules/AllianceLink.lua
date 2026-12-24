@@ -1622,23 +1622,68 @@ end
 
 -- The class of `who` (as Speaker names them) of `guild`, for the colour of their name (#708). The line's GUID says it,
 -- but a line a guildmate carried (ChatRelay) has none, and the game does not know every GUID yet: then what an
--- earlier line of theirs said this session, then the site's directory, when it has them in the same guild.
-Link._classes = {}
+-- earlier line of theirs said, or the guildmate who carried it (Link.LearnClass), then the site's directory, when it
+-- has them in the same guild. A family has no directory (#726), so what was learnt is kept across sessions.
+Link.ClassOfGuid = classOfGuid
+Link.CLASS_MAX  = 1000   -- names kept (db.alliedClasses); past it the list starts over
+Link.GUID_RETRY = 2      -- seconds before a GUID the game did not know is asked again, for their next line
+Link.noClass = { noGuid = 0, unknown = 0 }   -- names drawn without a class this session, and why (/gos family status)
+Link._asking = {}
+
+local function classStore()
+    local db = GuildOS.db
+    if not db then return nil end
+    if type(db.alliedClasses) ~= "table" then db.alliedClasses = {} end
+    return db.alliedClasses
+end
+
+-- `class` learnt for `who`. `said`: another client's word (ChatRelay), which never replaces what is known.
+function Link.LearnClass(who, class, said)
+    local store = classStore()
+    local key = tostring(who or ""):lower()
+    if not store or key == "" or type(class) ~= "string" then return end
+    if not (GuildOS.ClassColors and GuildOS.ClassColors[class]) then return end
+    if store[key] == class or (said and store[key]) then return end
+    if not store[key] then
+        local n = 0
+        for _ in pairs(store) do n = n + 1 end
+        if n >= Link.CLASS_MAX then store = {}; GuildOS.db.alliedClasses = store end
+    end
+    store[key] = class
+end
+
 function Link.ClassOf(who, guild, guid)
     local key = tostring(who or ""):lower()
     local class = classOfGuid(guid)
     if class then
-        Link._classes[key] = class
+        Link.LearnClass(who, class)
         return class
     end
-    if Link._classes[key] then return Link._classes[key] end
+    local hasGuid = not GuildOS.Compat.IsSecret(guid) and type(guid) == "string" and guid ~= ""
+    if hasGuid and not Link._asking[key] then
+        Link._asking[key] = true
+        GuildOS.Compat.After(Link.GUID_RETRY, function()
+            Link._asking[key] = nil
+            Link.LearnClass(who, classOfGuid(guid))
+        end)
+    end
+    local store = classStore()
+    if store and store[key] then return store[key] end
     local A = GuildOS.Alliance
     local row, of
     if A and A._DirectoryRow then row, of = A:_DirectoryRow(who) end
     if row and type(row.class) == "string" and type(guild) == "string" and GuildOS.SameGuildName(of, guild) then
         return row.class
     end
+    local why = hasGuid and "unknown" or "noGuid"
+    Link.noClass[why] = Link.noClass[why] + 1
     return nil
+end
+
+-- For /gos ally status and /gos family status: the names drawn in the chat's own colour, and why.
+function Link.ClassText()
+    return string.format("names without a class colour: %d carried without a GUID · %d the game did not know yet",
+        Link.noClass.noGuid, Link.noClass.unknown)
 end
 
 -- `relayed`: a guildmate of the speaker carried the line (Modules/ChatRelay.lua), already counted there.
@@ -2411,6 +2456,7 @@ function Link:StatusReport(at)
         e.sent, e.confirmed, e.lost, e.throttled, self:OnePerPress() and " · one line a key press" or "",
         st.late or 0, st.moved or 0, st.twice or 0)
     if GuildOS.ChatRelay then out[#out + 1] = GuildOS.ChatRelay:StatusLine() end
+    out[#out + 1] = Link.ClassText()
     local prev = self:Prev()
     if prev then
         local site = db.allianceLinkSite

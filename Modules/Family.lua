@@ -2129,6 +2129,7 @@ function Family:StatusReport(at)
     local d, parts = s.drop, {}
     for _, k in ipairs(Family.DROPS) do parts[#parts + 1] = k .. " " .. (d[k] or 0) end
     out[#out + 1] = "not shown / not delivered: " .. table.concat(parts, " · ")
+    if link().ClassText then out[#out + 1] = link().ClassText() end
     out[#out + 1] = string.format("your /g echo: sent %d · confirmed %d · lost %d%s", s.echo.sent, s.echo.confirmed,
         s.echo.lost, self:OnePerPress() and " · one line a key press" or "")
     for _, g in ipairs(fam.guilds) do
