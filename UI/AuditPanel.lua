@@ -235,6 +235,12 @@ local function BuildReadySub(panel)
             if r.levelOnly then return L["level only"], C.textSoft end
             if (r.ilvl or 0) > 0 then return tostring(r.ilvl), C.textSoft end
         end },
+        -- The GuildOS Score (issue #756): said, never a reason to be ready or not.
+        { key = "score", label = "Score", w = 48, num = true, value = function(r)
+            if not GuildOS.GearScore then return nil end
+            local said = GuildOS.GearScore:Kept(GuildOS.db.members[r.key], r.class, r.level)
+            return said and tostring(said.score) or nil, C.textSoft
+        end },
         { key = "ench", label = L["Enchants"], w = 80, value = function(r)
             if not r.hasGear then return nil end
             if (r.missEnch or 0) > 0 then return string.format(L["%d missing"], r.missEnch), C.danger end
@@ -354,6 +360,7 @@ local function BuildReadySub(panel)
     local function refresh()
         ClearContent(content)
 
+        local GS = GuildOS.GearScore
         local targets = GuildOS.Readiness:GetTargets()
         local target = (panel.targetIdx > 0) and targets[panel.targetIdx] or nil
         local targetShort = target and target.short or nil
@@ -382,6 +389,16 @@ local function BuildReadySub(panel)
             foot:SetText(table.concat(lines, "\n"))
             listHolder:SetPoint("BOTTOMRIGHT", 0, #lines > 0 and #lines * 14 + 6 or 0)
             rows = GuildOS.Readiness.Filtered(rows, panel.coreName, status and status[1] or nil)
+        end
+
+        -- Scores nobody asked for yet are worked out a few at a time, then the list is drawn again.
+        if GS then
+            local cold = {}
+            for _, r in ipairs(rows) do
+                local member = GuildOS.db.members[r.key]
+                if not select(2, GS:Kept(member, r.class, r.level)) then cold[#cold + 1] = { member, r.class, r.level } end
+            end
+            if #cold > 0 then GS:Warm(cold, function() if panel:IsVisible() then panel.redraw() end end) end
         end
 
         local shown, statusLeft, nameRight = layoutColumns(rows)
@@ -439,6 +456,7 @@ local function BuildReadySub(panel)
         end
         content:SetHeight(math.max(1, yOff))
     end
+    panel.redraw = refresh
 
     if forever then
         panel.coreIdx = 0

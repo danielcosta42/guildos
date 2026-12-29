@@ -38,6 +38,7 @@ local MEMBER_COLS = {
     { key = "role",   min = 120, weight = 1, priority = 8, required = true },
     { key = "place",  min = 76,  weight = 1, priority = 5 },
     { key = "origin", min = 70,  weight = 1, priority = 4 },
+    { key = "score",  min = 52,  weight = 0, priority = 3 },   -- the GuildOS Score (issue #756)
     { key = "pres",   min = 52,  weight = 0, priority = 6 },
     { key = "acts",   min = 132, weight = 0, priority = 7 },
 }
@@ -580,12 +581,12 @@ function GuildOS:CreateCoresPanel(panel)
         end)
         local spec = {}
         for _, col in ipairs(MEMBER_COLS) do
-            if not (col.key == "acts" and (fromDiscord or not isRL)) then spec[#spec + 1] = col end
+            if not (col.key == "acts" and (fromDiscord or not isRL)) and not (col.key == "score" and not GuildOS.GearScore) then spec[#spec + 1] = col end
         end
         local layout = UI:ResolveColumns(spec, W, SP.CELL)
         panel.memberLayout = layout
         local function at(key) return layout.byKey[key] end
-        local TITLES = { name = L["Member"], role = L["Role"], place = L["Place"], origin = L["Origin"], pres = L["Pres."], acts = "" }
+        local TITLES = { name = L["Member"], role = L["Role"], place = L["Place"], origin = L["Origin"], score = "Score", pres = L["Pres."], acts = "" }
         -- The table's header row: the shared one, no fill and a 1px rule under it (#371).
         local thead = track(UI:CreateTableHeader(body, 24))
         thead:SetPoint("TOPLEFT", 0, y)
@@ -594,7 +595,7 @@ function GuildOS:CreateCoresPanel(panel)
             local c = at(col.key)
             if c.shown and TITLES[col.key] ~= "" then
                 local h = UI:CreateHeaderText(thead, TITLES[col.key], UI.SP.META)
-                if col.key == "pres" then
+                if col.key == "pres" or col.key == "score" then
                     h:SetPoint("RIGHT", thead, "LEFT", c.x + c.w, 0)
                 else
                     h:SetPoint("LEFT", c.x + (col.key == "name" and (AVATAR + 8) or 0), 0)
@@ -667,6 +668,10 @@ function GuildOS:CreateCoresPanel(panel)
                 badge:SetPoint("LEFT", body, "TOPLEFT", pc.x, y - SP.ROW_AV / 2)
             end
             cell("origin", (fromDiscord and m.src == "discord") and L["Discord"] or L["in game"], SP.BODY)
+            if GuildOS.GearScore then
+                local said = GuildOS.GearScore:OfKey(mk, m.class)
+                cell("score", said and tostring(said.score) or "-", SP.BODY, nil, nil, nil, true)
+            end
             local pres = CM:MemberPresence(mk, coreName)
             local pk = (not pres and "mute") or (pres >= 80 and "ok") or (pres >= 60 and "warn") or "bad"
             local pr, pg, pb = UI:InkFor("paper", "status", pk)

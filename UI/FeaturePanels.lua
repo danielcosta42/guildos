@@ -1174,6 +1174,9 @@ function GuildOS:CreateTrialsPanel(parent, _mainFrame)
     if GuildOS.AttunementTracker then   -- attunements are TBC's (ADR-0014; issue #184)
         local hAtt = UI:CreateHeaderText(colHeader, L["Attuned"], UI.SP.META)
         hAtt:SetPoint("LEFT", 180, 0)
+    elseif GuildOS.GearScore then   -- the GuildOS Score has that place on WoW: Forever (issue #756)
+        local hScore = UI:CreateHeaderText(colHeader, "Score", UI.SP.META)
+        hScore:SetPoint("LEFT", 180, 0)
     end
     local hSponsor = UI:CreateHeaderText(colHeader, L["Sponsor"], UI.SP.META)
     hSponsor:SetPoint("LEFT", 250, 0)
@@ -1337,6 +1340,15 @@ function GuildOS:RefreshTrialsPanel(parent)
                 local noProgText = row.attText
                 put(noProgText, "-", P.silver)
             end
+        end
+
+        -- The GuildOS Score, and how far it came since the trial began (issue #756).
+        if GuildOS.GearScore and not GuildOS.AttunementTracker then
+            local said = GuildOS.GearScore:Of(memberData)
+            local from = said and progress and progress.startScore
+            local by = from and said.score - from or 0
+            put(row.attText, said and (from and format("%d (%+d)", said.score, by) or tostring(said.score)) or "-",
+                by > 0 and P.green or (by < 0 and P.red or P.silver))
         end
 
         put(row.sponsorText, GuildOS.TrialTracker.SponsorLabel(data.sponsor), P.silver)

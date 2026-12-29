@@ -1072,6 +1072,16 @@ function PopulateDetail(frame, data)
                     attText:SetTextColor(attColor.r, attColor.g, attColor.b)
                     attText:SetText(attStr)
                     attText:Show()
+                -- The GuildOS Score since the trial began, in the attunements' place (issue #756).
+                elseif progress.currentScore then
+                    local from, to = progress.startScore or progress.currentScore, progress.currentScore
+                    local scoreInk = to > from and C.green or (to < from and C.red or C.silver)
+                    local scoreText = _pFS(child)
+                    GuildOS:ApplyFont(scoreText, UI.SP.META)
+                    scoreText:SetPoint("TOPLEFT", PADX + (contentWidth - 2 * PADX) / 2, yOff - 3)
+                    scoreText:SetTextColor(scoreInk.r, scoreInk.g, scoreInk.b)
+                    scoreText:SetText(format("%s: %s  (%+d)", L["GuildOS Score"], format(L["%d to %d"], from, to), to - from))
+                    scoreText:Show()
                 end
                 yOff = yOff - 16
             end

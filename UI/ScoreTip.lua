@@ -21,7 +21,7 @@ ScoreTip.KEEP = 600           -- seconds an inspect's answer is good for
 ScoreTip.MOST = 200           -- answers kept at once
 
 local seen, seenCount = {}, 0   -- [guid] = { at, said (a score, or false) }
-local asked, askedAt = nil, -1000
+local asked, askedUnit, askedAt = nil, nil, -1000
 
 -- A stat of the score, as the game names it.
 ScoreTip.STATS = {
@@ -110,9 +110,60 @@ function ScoreTip:Ask(guid)
         if self.waiting ~= guid then return end
         self.waiting = nil
         if guidOf("mouseover") ~= guid or GetTime() - askedAt < ScoreTip.INSPECT_EVERY or not canAsk("mouseover") then return end
-        asked, askedAt = guid, GetTime()
+        asked, askedUnit, askedAt = guid, "mouseover", GetTime()
         NotifyInspect("mouseover")
     end)
+end
+
+-- The score of a unit in sight, and whether it is known yet: by their guild row, or by an inspect not older
+-- than KEEP seconds. Known with no score: there is none to give.
+function ScoreTip:OfUnit(unit)
+    local player, level = UnitIsPlayer(unit), UnitLevel(unit)
+    if Compat.IsSecret(player, level) or not player then return nil, false end
+    if level ~= GuildOS.Client.maxLevel then return nil, true end
+    local _, _, class = Compat.UnitWholeName(unit)
+    if not class then return nil, false end
+    local said, ours = fromGuild(unit, class, level)
+    if ours then return said, true end
+    local guid = guidOf(unit)
+    local e = guid and seen[guid]
+    if e and GetTime() - e.at < ScoreTip.KEEP then return e.said or nil, true end
+    return nil, false
+end
+
+-- Inspect the group one at a time, INSPECT_EVERY seconds apart, while `open()` says somebody is looking:
+-- `units` gives who is there now, `changed` runs after each answer. Whoever is out of range or whose client
+-- says nothing is tried ROUNDS times and left. A new call takes the place of the one running.
+ScoreTip.ROUNDS = 3
+local survey
+function ScoreTip:Survey(units, open, changed)
+    local job = { tries = {}, changed = changed }
+    survey = job
+    local function step()
+        if survey ~= job then return end
+        if not open() then survey = nil; return end
+        local waiting
+        for _, unit in ipairs(units()) do
+            local guid = guidOf(unit)
+            local n = guid and job.tries[guid] or 0
+            if guid and n < ScoreTip.ROUNDS and not select(2, self:OfUnit(unit)) then
+                waiting = true
+                if not InCombatLockdown() and GetTime() - askedAt >= ScoreTip.INSPECT_EVERY then
+                    if canAsk(unit) then
+                        job.tries[guid] = n + 1
+                        asked, askedUnit, askedAt = guid, unit, GetTime()
+                        NotifyInspect(unit)
+                        break
+                    elseif not (GuildOS.SpecChecker and GuildOS.SpecChecker:Inspecting()) then
+                        job.tries[guid] = n + 0.1   -- out of range: asked for later, not for ever
+                    end
+                end
+            end
+        end
+        if not waiting then survey = nil; return end
+        Compat.After(ScoreTip.INSPECT_EVERY + 0.1, step)
+    end
+    step()
 end
 
 -- What an inspected unit wears and plays, as a member's row, for the rule. Nil when the client did not
@@ -140,19 +191,21 @@ end
 
 function ScoreTip:OnInspectReady(guid)
     if not asked or Compat.IsSecret(guid) or guid ~= asked then return end
-    asked = nil
-    if guidOf("mouseover") ~= guid then return end   -- they left: asked again the next time
-    local _, _, class = Compat.UnitWholeName("mouseover")
-    local row = class and ScoreTip.InspectedRow("mouseover")
+    local unit = askedUnit
+    asked, askedUnit = nil, nil
+    if guidOf(unit) ~= guid then return end   -- they left: asked again the next time
+    local _, _, class = Compat.UnitWholeName(unit)
+    local row = class and ScoreTip.InspectedRow(unit)
     if not row then return end
     local said = GS:Of(row, class, GuildOS.Client.maxLevel)   -- nobody below it is asked (OnUnit)
     if seenCount >= ScoreTip.MOST then seen, seenCount = {}, 0 end
     if not seen[guid] then seenCount = seenCount + 1 end
     seen[guid] = { at = GetTime(), said = said or false }
+    if survey then survey.changed() end
     -- Their tooltip is still up: the lines go at its end.
     if said and self:On() and GameTooltip:IsShown() then
-        local _, unit = Compat.TooltipUnit(GameTooltip)
-        if unit and not Compat.IsSecret(unit) and guidOf(unit) == guid then
+        local _, over = Compat.TooltipUnit(GameTooltip)
+        if over and not Compat.IsSecret(over) and guidOf(over) == guid then
             ScoreTip.Lines(GameTooltip, said)
             GameTooltip:Show()
         end
@@ -167,17 +220,46 @@ function ScoreTip:OnUnit(tip)
     if Compat.IsSecret(player, level) or not player or level ~= GuildOS.Client.maxLevel then return end
     local _, _, class = Compat.UnitWholeName(unit)
     if not class then return end
-    local said, ours = fromGuild(unit, class, level)
-    if not ours then
+    local said, known = self:OfUnit(unit)
+    if not known then
         local guid = guidOf(unit)
-        local e = guid and seen[guid]
-        if e and GetTime() - e.at < ScoreTip.KEEP then said = e.said
-        elseif guid then self:Ask(guid) end
+        if guid then self:Ask(guid) end
     end
     if said then
         ScoreTip.Lines(tip, said)
         tip:Show()
     end
+end
+
+-- /gos score [name]: the number and the three stats that would add the most, in chat. `name`: any case.
+function ScoreTip:Tell(name)
+    local key, class, level = GS:MyKey(), nil, nil
+    if name and name ~= "" then
+        key = nil
+        for k in pairs(GuildOS.db and GuildOS.db.members or {}) do
+            if strlower(k) == strlower(name) or strlower(GuildOS:ShortName(k) or k) == strlower(name) then key = k; break end
+        end
+        if not key then return GuildOS:Print(string.format(L["Nobody called %s has sent their gear."], name)) end
+    else
+        level = UnitLevel("player")
+    end
+    local who = GuildOS:ShortName(key) or key
+    local said = GS:OfKey(key, class, level)
+    if not said then
+        return GuildOS:Print(who .. ": " .. L["No score: the gear or the talents were not read yet, too few pieces can be measured, or the character is not at the level cap."])
+    end
+    GuildOS:Print(string.format("%s: %s %d. ", who, L["GuildOS Score"], said.score) .. string.format(L["%d%% of the right stats for %s"], said.fit, said.spec))
+    local gaps = {}
+    for _, l in ipairs(said.lines) do
+        if l.perfect > l.have then gaps[#gaps + 1] = { l = l, by = l.weight * (1 - l.have / l.perfect), at = #gaps } end
+    end
+    table.sort(gaps, function(a, b) if a.by ~= b.by then return a.by > b.by end return a.at < b.at end)
+    local parts = {}
+    for i = 1, math.min(3, #gaps) do
+        local l = gaps[i].l
+        parts[i] = string.format("%s %d/%d", ScoreTip.STATS[l.stat] or l.stat, l.have, l.perfect)
+    end
+    if #parts > 0 then GuildOS:Print(string.format(L["What would add the most: %s"], table.concat(parts, ", "))) end
 end
 
 function ScoreTip:Initialize()

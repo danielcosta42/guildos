@@ -24,6 +24,9 @@ end
 
 -- Column x-offsets inside the scroll child.
 local NAME_X, ROLE_X, GEAR_X, ILVL_X, SPEC_X, NOTE_X = 6, 150, 268, 380, 410, 540
+-- WoW: Forever has the GuildOS Score between the item level and the spec (issue #756).
+local SCORE_X
+if GuildOS.GearScore then SCORE_X, SPEC_X, NOTE_X = 410, 466, 590 end
 local ROW_H = 34
 -- The screen's margins (#371): flush with the sub-tab bar's left edge, GAP under it, the content ending
 -- GAP short of the right edge.
@@ -219,6 +222,7 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
     head(L["Roles"],   ROLE_X)
     head(L["Gear"],    GEAR_X)
     head(L["iLvl"],    ILVL_X)
+    if SCORE_X then head("Score", SCORE_X) end
     head(L["Spec"],    SPEC_X)
     head(L["Note"],    NOTE_X)
 
@@ -285,7 +289,11 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
         row.gearBtn:SetPoint("LEFT", GEAR_X, 0)
 
         row.ilvlFS = UI:CreateText(row, "", 12, C.paperInk.r, C.paperInk.g, C.paperInk.b)
-        row.ilvlFS:SetPoint("RIGHT", row, "LEFT", SPEC_X - 14, 0); row.ilvlFS:SetJustifyH("RIGHT")
+        row.ilvlFS:SetPoint("RIGHT", row, "LEFT", (SCORE_X or SPEC_X) - 14, 0); row.ilvlFS:SetJustifyH("RIGHT")
+        if SCORE_X then
+            row.scoreFS = UI:CreateText(row, "", 12, C.paperInk.r, C.paperInk.g, C.paperInk.b)
+            row.scoreFS:SetPoint("RIGHT", row, "LEFT", SPEC_X - 18, 0); row.scoreFS:SetJustifyH("RIGHT")
+        end
         row.specFS = UI:CreateText(row, "", 12, C.paperInk.r, C.paperInk.g, C.paperInk.b)
         row.specFS:SetPoint("LEFT", SPEC_X, 0); row.specFS:SetWidth(NOTE_X - SPEC_X - 6); row.specFS:SetJustifyH("LEFT")
 
@@ -330,6 +338,7 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
         local grouped = RR():GroupByRole() and #list > 0   -- an empty pool: the empty line, no titles
         local items = grouped and RR().Grouped(list, function(m) return RR():EffectiveRoles(m.key) end) or list
         local counted, y, nRows, nHeads = {}, 0, 0, 0
+        local cold = {}   -- whose score nobody worked out yet: a few at a time, then drawn again
 
         for _, m in ipairs(items) do
           if m.role then
@@ -402,6 +411,11 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
             -- Synced enrichment (read-only)
             local ilvl = mem and mem.avgIlvl or 0
             row.ilvlFS:SetText(ilvl > 0 and tostring(ilvl) or "—")
+            if row.scoreFS then
+                local said, ready = GuildOS.GearScore:Kept(mem, m.class, m.level)
+                if not ready then cold[#cold + 1] = { mem, m.class, m.level } end
+                row.scoreFS:SetText(said and tostring(said.score) or "—")
+            end
             local spec = mem and GuildOS.SpecChecker and GuildOS.SpecChecker:SpecName(mem.spec)
             row.specFS:SetText((spec and spec ~= "") and spec or "—")
 
@@ -425,6 +439,8 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
             end
           end
         end
+
+        if #cold > 0 then GuildOS.GearScore:Warm(cold, function() if f:IsVisible() then f.Refresh() end end) end
 
         -- Hide any leftover pooled rows and titles.
         for i = nRows + 1, #f.rows do f.rows[i]:Hide() end

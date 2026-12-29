@@ -73,6 +73,8 @@ function Exporter:RosterData()
         or { "Name", "Class", "Level", "Rank", "iLvl", "Attendance%", "LastSeen" }
     for _, h in ipairs({ "Main", "JoinDate", "DaysInRank", "PublicNote" }) do headers[#headers + 1] = h end
     if onotes then headers[#headers + 1] = "OfficerNote" end
+    local GS = GuildOS.GearScore   -- WoW: Forever only (issue #756); last, so no other column moves
+    if GS then headers[#headers + 1] = "GuildOSScore" end
     local MH, RM = GuildOS.MemberHistory, GuildOS.RosterMaint
     local links = GuildOS.db.altLinks or {}
     local now = GetServerTime()
@@ -105,6 +107,10 @@ function Exporter:RosterData()
             row[#row + 1] = inRank or ""
             row[#row + 1] = noteCell(note)
             if onotes then row[#row + 1] = noteCell(onote) end
+            if GS then
+                local said = GS:Of(d, classFile, level)
+                row[#row + 1] = said and said.score or ""
+            end
             rows[#rows + 1] = row
         end
     end

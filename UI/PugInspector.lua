@@ -53,7 +53,13 @@ local function GetRow(i)
     row.classFS = classFS
 
     local tagFS = UI:CreateText(row, "", 11)
-    tagFS:SetPoint("LEFT", 174, 0)
+    -- Their GuildOS Score (issue #756): WoW: Forever, once their client sent it or they were inspected.
+    if GuildOS.GearScore then
+        row.scoreFS = UI:CreateText(row, "", 11)
+        row.scoreFS:SetPoint("LEFT", 174, 0)
+        row.scoreFS:SetWidth(34); row.scoreFS:SetJustifyH("RIGHT")
+    end
+    tagFS:SetPoint("LEFT", GuildOS.GearScore and 220 or 174, 0)
     tagFS:SetPoint("RIGHT", -6, 0)
     tagFS:SetJustifyH("LEFT"); tagFS:SetWordWrap(false)
     row.tagFS = tagFS
@@ -93,6 +99,13 @@ local function Refresh()
 
         local cn = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[e.class]) or e.class or ""
         row.classFS:SetText(cn)
+
+        if row.scoreFS then
+            local said = e.unit and GuildOS.ScoreTip:OfUnit(e.unit)
+            row.scoreFS:SetText(said and tostring(said.score) or "-")
+            local ink = said and C.text or C.textDim
+            row.scoreFS:SetTextColor(ink.r, ink.g, ink.b)
+        end
 
         local sev = SEV_COLOR[e.severity] or C.text
         local text = (e.severity == "high") and ("! " .. e.tag) or e.tag
@@ -144,6 +157,11 @@ local function BuildFrame()
     empty:Hide()
     f.emptyFS = empty
 
+    if GuildOS.GearScore then
+        local score = UI:CreateText(f, L["GuildOS Score"], UI.SP.META, C.silver.r, C.silver.g, C.silver.b)
+        score:SetPoint("TOPRIGHT", f, "TOPLEFT", 218, -HEADER_H + 12)
+    end
+
     local chk = UI:CreateCheckbox(f, L["Auto-open when a flagged player is in the group"], 16)
     chk:SetPoint("BOTTOMLEFT", 10, 12)
     chk.checkbox.onChanged = function(_, checked)
@@ -164,6 +182,14 @@ function GuildOS:ShowPugInspector()
     frame = frame or BuildFrame()
     Refresh()
     frame:Show(); frame:Raise()
+    if GuildOS.GearScore then
+        local function units()
+            local out = {}
+            for _, m in ipairs(Mod():_GroupMembers()) do out[#out + 1] = m.unit end
+            return out
+        end
+        GuildOS.ScoreTip:Survey(units, function() return frame:IsShown() end, function() GuildOS:SafeCall(Refresh) end)
+    end
 end
 
 function GuildOS:TogglePugInspector()
