@@ -1169,6 +1169,34 @@ do
   check(f.sideNav.shown and table.concat(open, ",") == "suggest,ranks,inactive,remind,absences,marks",
     "a short window keeps the side bar, the open entry's group open and the others folded: " .. table.concat(open, ","))
 end
+-- In it, a heading always opens (#745): red before, the group the layout folded was folded again under the click.
+do
+  local g = GuildOS:GetSetting("window")
+  local function state()
+    local out = {}
+    for _, h in ipairs(f.sideHeads) do if h.shown then out[#out + 1] = h.group .. (h.folded and "+" or "") end end
+    return table.concat(out, ",")
+  end
+  local function click(group)
+    for _, h in ipairs(f.sideHeads) do if h.shown and h.group == group then fire(h, "OnClick") return end end
+  end
+  for _, group in ipairs({ "Recruitment", "Maintenance", "Moderation", "Guild" }) do
+    click(group)
+    check(not state():find(group .. "+", 1, true) and f.sideNav.shown, "short, a click opens " .. group .. ": " .. state())
+  end
+  -- 400px holds Members and Guild together; Moderation needs Members' place, and gives it back when folded.
+  click("Moderation")
+  check(state() == "Recruitment+,Members+,Maintenance+,Moderation,Guild+", "the open entry's group gives way: " .. state())
+  click("Moderation")
+  check(state() == "Recruitment+,Members,Maintenance+,Moderation+,Guild+" or state() == "Recruitment+,Members,Maintenance+,Moderation+,Guild",
+    "and comes back: " .. state())
+  click("Moderation")
+  slash("open management ban")
+  slash("open management inactive")
+  check(not state():find("Members+", 1, true), "another entry opened: its group is the open one: " .. state())
+  g.sideFolded = nil
+  f:LayoutTabs()
+end
 resize(f, 1000, 290)
 check(not f.sideNav.shown and f.entryRow.shown, "and too short even for that, it folds into the row")
 resize(f, 1000, 620)

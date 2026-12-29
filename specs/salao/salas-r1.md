@@ -27,7 +27,9 @@ and the bank in one row; the Officers' Room's Members group held nine entries of
   its group, remembered per room in the window's saved state (`sideFolded`). By default the Officers' Room's
   Maintenance and Guild start folded (`folded` in `UI.ROOMS`). A folded heading shows the sum of its entries'
   counts. The open entry's group is always open; a window too short for the rest folds the other groups from
-  the last, for that layout only, before giving up the side bar. Rows and headings are 24px (WCAG 2.2 target
+  the last, for that layout only. A click on a heading always opens it (#745): the group just opened keeps its rows,
+  the others fold for it, the open entry's too when both do not fit, until an entry of another group opens. The side
+  bar shows while its longest group fits open; shorter, the room folds into the row of pills. Rows and headings are 24px (WCAG 2.2 target
   size): the Officers' Room's default (15 open rows with Absences, 5 headings) needs 512px of the 516px the default 620px
   window leaves.
 - **Switched-off entries stay, dimmed** (ui-ux-pro-max `empty-nav-state`): an entry whose module is off in
