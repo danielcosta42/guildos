@@ -51,9 +51,10 @@ function CreateFrame()
   function f:SetScript(name, fn) scripts[name] = scripts[name] or {}; table.insert(scripts[name], fn) end
   return setmetatable(f, { __index = function() return function() end end })
 end
-Enum = { SendAddonMessageResult = {}, TooltipDataType = { Unit = 2 } }
+Enum = { SendAddonMessageResult = {}, TooltipDataType = { Item = 0, Unit = 2 } }
 local post
-TooltipDataProcessor = { AddTooltipPostCall = function(_, fn) post = fn end }
+TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) if kind == Enum.TooltipDataType.Item then postItem = fn else post = fn end end }
+ItemRefTooltip = {}
 
 -- Who is under the mouse: { guid, name, surname, class, level, player, links, points, role, can }.
 local mouse
@@ -192,5 +193,38 @@ hover({ guid = "P-11", name = "B", class = "WARRIOR", links = links, points = { 
 pass(0.4)
 ready("P-11")
 check((GameTooltip.lines[2] or ""):find("Protection", 1, true), "the group's tank is weighed as a tank")
+
+-- ── An item's tooltip: what it would do to my score (part 2) ────────────
+do
+  local me = GuildOS.GearScore:MyKey()
+  GuildOS.db.members[me] = { class = "WARRIOR", level = 60, spec = { points = { 20, 31, 0 } }, gc = GuildOS.Gear.PackSet(gear) }
+  function UnitClass() return "Warrior", "WARRIOR" end
+  function UnitLevel() return 60 end
+  local link
+  GuildOS.Compat.TooltipItem = function() return "x", link end
+  local function item(id)
+    link = "|cffa335ee|Hitem:" .. id .. "::::|h[x]|h|r"
+    GameTooltip.lines = {}
+    GuildOS.ScoreTip:OnItem(GameTooltip)
+    return table.concat(GameTooltip.lines, "|")
+  end
+  check(postItem ~= nil, "the item tooltip is hooked too")
+  local up, down, note = 0, 0, 0
+  for _, text in ipairs(GuildOS.GearScoreData.items) do
+    local id = tonumber(text:match(";(%d+),"))
+    local g = GuildOS.GearScore:MyGain(id)
+    local said = item(id)
+    if g.gain and g.gain ~= 0 then
+      check(said:find("GuildOS Score=" .. (g.gain > 0 and "+" or "") .. g.gain .. " (" .. score .. " > " .. g.to .. ")", 1, true) == 1, "item " .. id .. ": " .. said)
+      check((#GameTooltip.lines == 2) == (g.effect == true), "an effect is said")
+      if g.gain > 0 then up = up + 1 else down = down + 1 end
+      if g.effect then note = note + 1 end
+    elseif g.why == "class" or g.why == "worn" or g.why == "unknown" then check(said == "", "nothing to say of " .. id .. ": " .. said) end
+  end
+  check(up > 0 and down > 0 and note > 0, "items that help, that do not, and one with an effect")
+  check(item(900001) == "", "an item nobody knows")
+  settings.scoreItemTooltip = false
+  check(item(17182) == "", "the setting turns it off")
+end
 
 print("ok: " .. checks .. " checks")

@@ -4168,6 +4168,29 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
         y = y + 20
     end
 
+    -- What it would do to the player's GuildOS Score (#756): whether it helps, before they answer.
+    f.scoreText = nil
+    if GuildOS.GearScore then
+        local gain, ink, note = GuildOS.ScoreTip.GainLine(GuildOS.GearScore:MyGain(itemLink))
+        if gain then
+            local scoreHead = head("scoreHead", L["GuildOS Score"], 9)
+            scoreHead:SetPoint("TOPLEFT", POPUP_PAD, -y)
+            y = y + 14
+            local fs = text("score", gain, 13, ink)
+            fs:SetPoint("TOPLEFT", POPUP_PAD, -y)
+            f.scoreText = fs
+            y = y + 18
+            if note then
+                local noteText = text("scoreNote", note, 10, C.labelDim)
+                noteText:SetPoint("TOPLEFT", POPUP_PAD, -y)
+                noteText:SetWidth(POPUP_W - POPUP_PAD * 2)
+                noteText:SetJustifyH("LEFT")
+                y = y + 14
+            end
+            y = y + 4
+        end
+    end
+
     -- Where the player stands in the rule.
     local standHead = head("standHead", L["Where you stand in this rule"], 9)
     standHead:SetPoint("TOPLEFT", POPUP_PAD, -y)
@@ -4673,6 +4696,7 @@ local TABLE_COLS = {
     { key = "name",   min = 112,  weight = 2, priority = 9, required = true },
     { key = "answer", min = 56,  weight = 1, priority = 8, required = true },
     { key = "why",    min = 110, weight = 4, priority = 6 },
+    { key = "score",  min = 86,  weight = 0, priority = 5 },   -- what the item does to their GuildOS Score (#756)
     { key = "roll",   min = 56,  weight = 1, priority = 7, required = true },
 }
 
@@ -4992,9 +5016,10 @@ function LootMaster:BuildLootTable()
     f.head = head
     f.heads = {}
     local TITLES = { rank = "#", name = L["Player"], answer = L["Answer"], why = L["Why they are here"],
-        plus = "+1", att = L["Att%"], roll = L["Roll"] }
+        plus = "+1", att = L["Att%"], roll = L["Roll"], score = L["GuildOS Score"] }
     for _, col in ipairs(TABLE_COLS) do f.heads[col.key] = quiet(UI:CreateHeaderText(head, TITLES[col.key], 10)) end
     f.heads.roll:SetJustifyH("RIGHT")
+    f.heads.score:SetJustifyH("RIGHT")
     local scroll, child = UI:CreateScrollFrame(right, "GuildOSLootTableScroll")
     scroll:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, 0)
     scroll:SetPoint("BOTTOMRIGHT", 0, TABLE_FOOT + 68)
@@ -5549,7 +5574,7 @@ function LootMaster:RefreshRollFrame()
     local counters = LR:Counters(rule)
     local spec = {}
     for _, col in ipairs(TABLE_COLS) do
-        if not (col.key == "plus" and #counters == 0) then spec[#spec + 1] = col end
+        if not (col.key == "plus" and #counters == 0) and not (col.key == "score" and not GuildOS.GearScore) then spec[#spec + 1] = col end
     end
     -- As wide as the scroll child BindScrollChildWidth keeps, from the window's own width.
     local tableW = math.max(1, W - TABLE_LIST_W - TABLE_PAD * 2 - 14 - (tonumber(UI.SCROLL_GUTTER) or 12))
@@ -5558,7 +5583,7 @@ function LootMaster:RefreshRollFrame()
         local at, fs = layout.byKey[col.key], f.heads[col.key]
         fs:ClearAllPoints()
         if at and at.shown then
-            if col.key == "roll" then fs:SetPoint("RIGHT", f.head, "LEFT", at.x + at.w - 8, 0)
+            if col.key == "roll" or col.key == "score" then fs:SetPoint("RIGHT", f.head, "LEFT", at.x + at.w - 8, 0)
             else fs:SetPoint("LEFT", f.head, "LEFT", at.x + 10, 0) end
             fs:Show()
         else
@@ -5579,6 +5604,7 @@ function LootMaster:RefreshRollFrame()
                 row.cells[key] = tableText(row, (key == "name" and 13) or (key == "roll" and 14) or 12, nil, key == "roll" and "button" or nil)
             end
             row.cells.roll:SetJustifyH("RIGHT")
+            row.cells.score:SetJustifyH("RIGHT")
             row.classIcon = row:CreateTexture(nil, "ARTWORK")
             row.classIcon:SetSize(16, 16)
             if not GuildOS.IS_LITE then
@@ -5632,6 +5658,11 @@ function LootMaster:RefreshRollFrame()
                 or string.format(L["wishlist #%d"], r.order or 0)) .. (r.inRaid and "" or (" \194\183 " .. L["absent"]))
             values.roll = "-"
         end
+        -- What the item would do to their GuildOS Score, from the gear their own client sent (#756).
+        local gain = GuildOS.GearScore and item and not pass and GuildOS.GearScore:GainFor(r.name, r.class, item.link) or nil
+        local gainText, gainInk
+        if gain then gainText, gainInk = GuildOS.ScoreTip.GainShort(gain) end
+        values.score = gainText or "-"
         local counter = counters[1]
         values.plus = counter and tostring(r.accts and r.accts[counter.key] or 0) or ""
         local ctx = mode == "lists" and self:GetPlayerContext(r.name) or nil
@@ -5643,7 +5674,7 @@ function LootMaster:RefreshRollFrame()
             if at and at.shown then
                 -- The name after its class's icon; the roll ends its column, digits under digits.
                 local x, w = at.x + 10, at.w - 12
-                if col.key == "name" then x, w = x + 22, w - 22 elseif col.key == "roll" then x, w = at.x, at.w - 8 end
+                if col.key == "name" then x, w = x + 22, w - 22 elseif col.key == "roll" or col.key == "score" then x, w = at.x, at.w - 8 end
                 fs:ClearAllPoints()
                 fs:SetPoint("LEFT", row, "LEFT", x, 0)
                 fs:SetWidth(math.max(1, w))
@@ -5664,12 +5695,19 @@ function LootMaster:RefreshRollFrame()
             row.classIcon:Hide()
         end
         -- Colour is the class's alone here (issue #722): the order of the list already says who is ahead.
-        local inks = { rank = chosen and C.label or C.labelDim, name = cc and onDark(cc, chosen) or C.text, answer = C.text, why = C.textSoft, roll = C.text }
+        local inks = { rank = chosen and C.label or C.labelDim, name = cc and onDark(cc, chosen) or C.text, answer = C.text, why = C.textSoft, roll = C.text,
+            score = gainInk or C.labelDim }
         for key, ink in pairs(inks) do
             if faint then ink = C.labelDim end
             row.cells[key]:SetTextColor(ink.r, ink.g, ink.b)
         end
         row.tip = mode == "rolls" and self:RowTip(r, rule) or nil
+        if gain then
+            local text, _, note = GuildOS.ScoreTip.GainLine(gain)
+            row.tip = row.tip or {}
+            if text then row.tip[#row.tip + 1] = L["GuildOS Score"] .. ": " .. text end
+            if text and note then row.tip[#row.tip + 1] = note end
+        end
         row:Show()
     end
     for i = #rows + 1, #f.rows do f.rows[i]:Hide() end

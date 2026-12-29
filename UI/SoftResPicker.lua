@@ -127,7 +127,11 @@ local function itemRow(f, i)
         r.btn = UI:CreateButton(r, L["Reserve"], 84, 20)
         r.btn:SetPoint("RIGHT", -4, 0)
         r.others:SetPoint("RIGHT", r.btn, "LEFT", -8, 0)
-        r.name:SetPoint("RIGHT", r.others, "LEFT", -8, 0)
+        -- What it would do to my GuildOS Score (issue #756).
+        r.score = UI:CreateText(r, "", 12)
+        GuildOS:ApplyFont(r.score, 12, "button")
+        r.score:SetPoint("RIGHT", r.others, "LEFT", -8, 0)
+        r.name:SetPoint("RIGHT", r.score, "LEFT", -8, 0)
         r.btn:SetScript("OnClick", function(self)
             local ok, why = game():Toggle(self.itemId)
             if not ok and why then GuildOS:Print(why) end
@@ -181,6 +185,12 @@ local function refreshPicker()
             h:ClearAllPoints()
             h:SetPoint("TOPLEFT", 0, -y); h:SetPoint("TOPRIGHT", 0, -y)
             h.text:SetText(boss.name == "Trash" and L["Trash"] or boss.name)
+            -- What the numbers under it are, named once, over the first boss (issue #756).
+            if not h.score then
+                h.score = UI:CreateText(h, "", 11, C.textSoft.r, C.textSoft.g, C.textSoft.b)
+                h.score:SetPoint("RIGHT", -104, 0)
+            end
+            h.score:SetText(nh == 1 and GuildOS.GearScore and GuildOS.GearScore:Mine() and L["GuildOS Score"] or "")
             h:Show()
             y = y + HEAD_H
             for _, id in ipairs(shown) do
@@ -201,6 +211,10 @@ local function refreshPicker()
                     end
                 end
                 r.others:SetText(count > 1 and string.format(L["%d others"], count) or count == 1 and L["1 other"] or "")
+                local gain, gainInk
+                if GuildOS.GearScore then gain, gainInk = GuildOS.ScoreTip.GainShort(GuildOS.GearScore:MyGain(id)) end
+                r.score:SetText(gain or "")
+                if gainInk then UI:SetInk(r.score, gainInk) end
                 local had = mine[id] == true
                 r.mark:SetShown(had)
                 r.btn.label:SetText(had and L["Remove"] or L["Reserve"])

@@ -1926,7 +1926,8 @@ local function BuildWishlistFrame()
         return t
     end
     Hdr("#",      10,  24, "CENTER")
-    Hdr(L["ITEM"],   38, 262, "LEFT")
+    Hdr(L["ITEM"],   38, 200, "LEFT")
+    if GuildOS.GearScore then Hdr("SCORE", 246, 54, "RIGHT") end   -- what the item does to it (issue #756)
     Hdr(L["TYPE"],  308,  50, "CENTER")
     Hdr(L["ORDER"], 366,  60, "CENTER")
 
@@ -1980,10 +1981,18 @@ local function BuildWishlistFrame()
         local itemText = row:CreateFontString(nil, "OVERLAY")
         GuildOS:ApplyFont(itemText, 12)
         itemText:SetPoint("LEFT", 38, 0)
-        itemText:SetWidth(262)
+        itemText:SetWidth(GuildOS.GearScore and 214 or 262)
         itemText:SetJustifyH("LEFT")
         itemText:SetWordWrap(false)
         row.itemText = itemText
+
+        -- What it would do to the player's GuildOS Score (issue #756).
+        local scoreText = row:CreateFontString(nil, "OVERLAY")
+        GuildOS:ApplyFont(scoreText, nil, "tableNum")
+        scoreText:SetPoint("LEFT", 256, 0)
+        scoreText:SetWidth(44)
+        scoreText:SetJustifyH("RIGHT")
+        row.scoreText = scoreText
 
         -- MS/OS badge
         local typeText = row:CreateFontString(nil, "OVERLAY")
@@ -2398,6 +2407,13 @@ function GuildOS:RefreshWishlistFrame()
             else
                 row.itemText:SetTextColor(C.text.r, C.text.g, C.text.b)
             end
+
+            local gain, gainInk
+            if GuildOS.GearScore and not isDelivered then
+                gain, gainInk = GuildOS.ScoreTip.GainShort(GuildOS.GearScore:MyGain(entry.itemId))
+            end
+            row.scoreText:SetText(gain or "")
+            if gainInk then row.scoreText:SetTextColor(gainInk.r, gainInk.g, gainInk.b) end
 
             -- The spec in the text colours, main spec first: no blue of its own (#371).
             local typeInk = entry.isOffspec and C.textSoft or C.text

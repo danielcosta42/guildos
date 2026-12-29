@@ -407,6 +407,118 @@ end
 function GearScore:MyKey() return GuildOS:GetPlayerKey(GuildOS.Compat.PlayerName(), GetRealmName()) end
 function GearScore:Mine() return self:OfKey(self:MyKey(), nil, UnitLevel("player")) end
 
+----------------------------------------------------------------------
+-- What an item would do to a score (issue #756, part 2)
+----------------------------------------------------------------------
+-- What each class may wear on WoW: Forever, the site's table (apps/web/lib/gear-score/items.ts).
+local ARMOR = { cloth = 1, leather = 2, mail = 3, plate = 4 }
+local function set(s) local t = {}; for w in s:gmatch("%S+") do t[w] = true end; return t end
+local USES = {
+    WARRIOR = { armor = 4, dual = true, one = set("axe dagger fist mace shield sword"), two = set("axe mace polearm staff sword"), ranged = set("bow crossbow gun thrown") },
+    PALADIN = { armor = 4, one = set("axe mace shield sword"), two = set("axe mace polearm sword"), ranged = set("libram") },
+    HUNTER  = { armor = 3, dual = true, one = set("axe dagger fist sword"), two = set("axe polearm staff sword"), ranged = set("bow crossbow gun thrown") },
+    SHAMAN  = { armor = 3, one = set("axe dagger fist mace shield"), two = set("axe mace staff"), ranged = set("totem") },
+    ROGUE   = { armor = 2, dual = true, one = set("dagger fist mace sword"), two = {}, ranged = set("bow crossbow gun thrown") },
+    DRUID   = { armor = 2, one = set("dagger fist mace"), two = set("mace polearm staff"), ranged = set("idol") },
+    PRIEST  = { armor = 1, one = set("dagger mace"), two = set("staff"), ranged = set("wand") },
+    MAGE    = { armor = 1, one = set("dagger sword"), two = set("staff"), ranged = set("wand") },
+    WARLOCK = { armor = 1, one = set("dagger sword"), two = set("staff"), ranged = set("wand") },
+}
+local PAIRS = { finger = { "finger1", "finger2" }, trinket = { "trinket1", "trinket2" } }
+
+-- The seats `class` may wear this item in, and whether it takes both hands. No seats: not for them.
+function GearScore.Seats(it, class)
+    local uses, k = USES[class or ""], it.kind
+    if not uses or (k.classes and not k.classes[class]) then return {} end
+    if k.slot == "ranged" then return uses.ranged[k.ranged] and { "ranged" } or {} end
+    if k.slot == "weapon" then
+        if k.weapon == "offhand" then return { "offHand" } end
+        if k.hand == "two-hand" then return uses.two[k.weapon] and { "mainHand" } or {}, true end
+        if not uses.one[k.weapon] then return {} end
+        if k.weapon == "shield" then return { "offHand" } end
+        if k.hand == "main-hand" then return { "mainHand" } end
+        if k.hand == "off-hand" then return uses.dual and { "offHand" } or {} end
+        return uses.dual and { "mainHand", "offHand" } or { "mainHand" }
+    end
+    if k.armor ~= "" and k.slot ~= "back" and (ARMOR[k.armor] or 0) > uses.armor then return {} end
+    return PAIRS[k.slot] or { k.slot }
+end
+
+local function gainOf(e, row, class, id, ilvl)
+    local it = GearScore.Item(id)
+    if not it then return { why = "unknown" } end
+    local seats, twoHand = GearScore.Seats(it, class)
+    if #seats == 0 then return { why = "class" } end
+    if it.kind.suffix then return { why = "random" } end
+    local now = GearScore.Pieces(GuildOS:MemberGear(row))
+    for _, p in pairs(now) do if p.id == id then return { why = "worn" } end end
+    local best
+    for _, seat in ipairs(seats) do
+        local old = now[seat]
+        -- A two-hander in hand and an item for one hand: what goes in the other hand decides, and nobody knows it.
+        local holds = now.mainHand and now.mainHand.twoHand
+        if (seat == "mainHand" or seat == "offHand") and holds and not twoHand then return { why = "hands" } end
+        local piece = pieceOf(seat, id, ilvl, nil, true)
+        -- The enchant they already had there goes on the new one; for another kind of weapon, the place's best.
+        if old and old.enchant ~= nil then
+            local was = old.spot or (seat ~= "offHand" and seat ~= "ranged" and placeOf(seat, old.twoHand)) or nil
+            if was == piece.spot then piece.enchant = old.enchant else piece.enchant = false end
+        end
+        local with = {}
+        for s, p in pairs(now) do with[s] = p end
+        with[seat] = piece
+        if twoHand then with.offHand = nil end
+        local said = GearScore.Score(specOf(e.key), with)
+        if said and (not best or said.score > best.to) then
+            best = { to = said.score, gain = said.score - e.said.score, from = e.said.score, seat = seat,
+                     effect = (it.kind.effect or (old and old.effect)) and true or nil }
+        end
+    end
+    return best or { why = "unknown" }
+end
+
+-- What wearing `id` would do to somebody's score, in the best of the places it goes:
+--   { gain, from, to, seat, effect = the item or the one it replaces does something no stat says }, or
+--   { why = "class" (not for them) | "worn" | "hands" | "random" (random stats) | "unknown" (not in the base) },
+-- or nil when they have no score.
+function GearScore:Gain(row, class, level, id, ilvl)
+    local said = self:Of(row, class, level)
+    if not said or not id then return nil end
+    local e = entryOf(row, class, level)
+    e.gains = e.gains or {}
+    local key = id .. ":" .. (ilvl or 0)
+    local g = e.gains[key]
+    if not g then
+        g = gainOf(e, row, class or row.class, id, ilvl)
+        e.gains[key] = g
+    end
+    return g
+end
+
+-- From an item's link or id: its id and the level this client says it has (nil: the base's).
+local function read(item)
+    local id = type(item) == "number" and item or tonumber(tostring(item or ""):match("item:(%d+)") or nil)
+    local _, _, _, ilvl = GuildOS.Compat.GetItemInfo(item)
+    ilvl = tonumber(ilvl)
+    return id, ilvl and ilvl > 0 and ilvl or nil
+end
+
+function GearScore:MyGain(item)
+    local id, ilvl = read(item)
+    if not id then return nil end
+    local members = GuildOS.db and GuildOS.db.members
+    local _, class = UnitClass("player")
+    return self:Gain(members and members[self:MyKey()], class, UnitLevel("player"), id, ilvl)
+end
+
+-- The same for somebody of the raid by name.
+function GearScore:GainFor(name, class, item)
+    local id, ilvl = read(item)
+    if not (id and name) then return nil end
+    local members = GuildOS.db and GuildOS.db.members
+    return self:Gain(members and members[GuildOS:GetPlayerKey(name, GetRealmName())], class, nil, id, ilvl)
+end
+
 -- Works the scores of `list` ({ { row, class, level }, ... }) out a few at a time, so opening a list of a
 -- thousand never holds a frame, then calls `done` once. A new call takes the place of the one running.
 GearScore.SLICE_MS = 2

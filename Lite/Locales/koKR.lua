@@ -417,6 +417,7 @@ L["GuildOS Lite is not enabled."] = "GuildOS Lite가 켜져 있지 않습니다.
 L["GuildOS Lite is resting: the full GuildOS is enabled and does everything Lite does. Disable one of the two in the AddOns list."] = "GuildOS Lite는 쉬는 중입니다: 전체 GuildOS가 켜져 있어 Lite가 하는 일을 모두 합니다. 애드온 목록에서 둘 중 하나를 끄세요."
 L["GuildOS Lite keeps your guild's data and guildos.me working, without the in-game screens. Type /gos to open this page."] = "GuildOS Lite는 게임 내 화면 없이 길드 데이터와 guildos.me가 계속 작동하게 합니다. 이 페이지를 열려면 /gos를 입력하세요."
 L["GuildOS Lite's settings: Esc > Options > AddOns > GuildOS Lite."] = "GuildOS Lite 설정: Esc > 설정 > 애드온 > GuildOS Lite."
+L["GuildOS Score"] = "GuildOS Score"
 L["GuildOS allocated about %.1f KB/s (%.1f MB a minute) over %d s; it holds %.1f MB now."] = "GuildOS는 약 %.1f KB/s(분당 %.1f MB)를 %d초 동안 할당했습니다. 현재 %.1f MB를 사용 중입니다."
 L["GuildOS commands (/gos or /guildos):"] = "GuildOS 명령어 (/gos 또는 /guildos):"
 L["GuildOS memory: %.1f MB, %.1f MB after a full garbage collection."] = "GuildOS 메모리: %.1f MB, 전체 가비지 컬렉션 후 %.1f MB."

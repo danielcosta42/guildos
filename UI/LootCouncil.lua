@@ -24,8 +24,11 @@ local function LC() return GuildOS.LootCouncil end
 local function hideTip() GameTooltip:Hide() end
 
 -- The lines of a candidate's tooltip: the note, the lists, the accounts, and who voted for them.
-local function tipLines(c, anon)
+local function tipLines(c, anon, link)
     local lines = {}
+    -- What the item would do to their GuildOS Score (issue #756), from what this client knows of their gear.
+    local gain = GuildOS.GearScore and GuildOS.ScoreTip.GainLine(GuildOS.GearScore:GainFor(c.name, nil, link))
+    if gain then lines[1] = L["GuildOS Score"] .. ": " .. gain end
     if c.note then lines[#lines + 1] = c.note end
     if c.prio > 0 then lines[#lines + 1] = string.format(L["Officer priority #%d"], c.prio) end
     if c.wish > 0 then lines[#lines + 1] = string.format(L["Wishlist #%d"], c.wish) end
@@ -169,7 +172,7 @@ local function fillRow(row, y, c, view)
     row.recv:SetText(tostring(c.recv))
     row.pointsFS:SetText(tostring(c.points))
     row.votes:SetText(tostring(c.votes))
-    row.tipLines = tipLines(c, view.anon)
+    row.tipLines = tipLines(c, view.anon, view.link)
     local btn = row.voteBtn
     if view.canVote then
         local mine = view.mine == c.place

@@ -890,6 +890,9 @@ PAGES.interface = function(F)
         F:Check(L["GuildOS Score on player tooltips"], L["How well a level 60's gear fits their spec. Somebody without GuildOS is inspected while your mouse stays on them, never in combat."],
             function() return GuildOS:GetSetting("scoreTooltip") ~= false end,
             function(checked) GuildOS:SetSetting("scoreTooltip", checked) end)
+        F:Check(L["GuildOS Score on item tooltips"], L["How many points your own score would gain or lose with the item."],
+            function() return GuildOS:GetSetting("scoreItemTooltip") ~= false end,
+            function(checked) GuildOS:SetSetting("scoreItemTooltip", checked) end)
     end
 end
 
