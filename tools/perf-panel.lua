@@ -2,7 +2,7 @@
 --   * a bar a second, the slowest frame of it, a minute at most, and nothing created while it runs;
 --   * the figures from the game's meter, and from the recorder on a client without one;
 --   * the switch is the command's: on now and armed for the next loads, off for both;
---   * the spikes with their ms and their age, Start over clearing them and the bars;
+--   * the spikes with their ms and their age, Clear the list clearing them and the bars;
 --   * a page closed and opened again starts its minute over;
 --   * the report holds the numbers, has no colour code, and survives a client that raises.
 --
@@ -72,7 +72,7 @@ second(p, 4000)
 check(#P:Minute() == 60 and p.graph.bars[60].h == 72, "a minute at most, and a freeze stays inside the graph")
 check(made == 0, "running creates no frame")
 
--- The switch, the list, Start over.
+-- The switch, the list, Clear the list.
 check(not S.active and p.spikes.empty.text == "Nothing recorded yet.", "the recorder is off until it is turned on")
 S:SetOn(true)
 F:Refresh()
@@ -101,7 +101,7 @@ check(P:Report():find("Recorder: on", 1, true), "a client that raises on one lin
 GetNumGroupMembers = keep
 
 p.reset.scripts.OnClick(p.reset)
-check(#S:Top() == 0 and #P:Minute() == 0 and not p.reset:IsEnabled(), "Start over clears the spikes and the bars, then rests")
+check(#S:Top() == 0 and #P:Minute() == 0 and not p.reset:IsEnabled(), "Clear the list clears the spikes and the bars, then rests")
 S:SetOn(false)
 check(not S.active and GuildOSDB.__spikesArm == nil, "off: now and for the next loads")
 second(p, 1)
@@ -113,6 +113,7 @@ C_AddOnProfiler = nil
 F, p = page()
 second(p, 9)
 check(#P:Minute() == 0 and p.tiles[1].value.text == "-", "no meter and no recorder: no bar and no invented number")
+check(not p.tiles[1]:IsShown() and p.tiles[4]:IsShown(), "without the meter only the memory shows a figure")
 check(p.graph.title.text == "Nothing recorded yet.", "and it does not claim to be measuring")
 S:SetOn(true)
 second(p, 0)

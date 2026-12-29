@@ -165,7 +165,8 @@ end
 -- The page's own rows
 ----------------------------------------------------------------------
 -- Four figures side by side, two by two on a narrow page: the number, then what it is.
-local function buildTiles(F)
+-- `meter`: false on a client without the game's, where only the memory has a number to show.
+local function buildTiles(F, meter)
     local holder = CreateFrame("Frame", nil, F.content)
     holder:SetSize(1, 44)
     local tiles = {}
@@ -179,17 +180,19 @@ local function buildTiles(F)
         t.label:SetPoint("TOPLEFT", 0, -26)
         t.label:SetText(label)
         tiles[i] = t
+        t:SetShown(meter or i == 4)
     end
     F:Row(holder, { wide = true, gap = 4, place = function(_, w)
-        local cols = w >= 760 and 4 or 2
+        local cols = (w >= 760 or not meter) and 4 or 2
         local cw = math.floor((w - (cols - 1) * 12) / cols)
         for i, t in ipairs(tiles) do
             local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
             t:ClearAllPoints()
-            t:SetPoint("TOPLEFT", holder, "TOPLEFT", col * (cw + 12), -row * 52)
-            t:SetWidth(cw)
-            t.value:SetWidth(cw)
-            t.label:SetWidth(cw)
+            t:SetPoint("TOPLEFT", holder, "TOPLEFT", meter and col * (cw + 12) or 0, -row * 52)
+            local tw = meter and cw or w
+            t:SetWidth(tw)
+            t.value:SetWidth(tw)
+            t.label:SetWidth(tw)
         end
         local h = cols == 4 and 44 or 96
         holder:SetHeight(h)
@@ -312,40 +315,24 @@ end
 
 function Panel:Build(F)
     local S = GuildOS.Spikes
+    local recordLabel = L["Record GuildOS's slowest calls"]   -- the steps and the note name the box as it reads
 
     F:Section(L["Usage now"], nil, { span = true })
-    local tiles = buildTiles(F)
+    local meter = Compat.AddOnMetric(ADDON, "LastTime") ~= nil
+    local tiles = buildTiles(F, meter)
     local graph = buildGraph(F)
     F:Note(string.format(L["Only GuildOS's own time. Each bar is the slowest frame of one second. Under %d ms is normal; one over %d ms can make the game skip a frame."],
         self.WARN_MS, self.BAD_MS), { gap = 8 })
-    local meter = Compat.AddOnMetric(ADDON, "LastTime") ~= nil
     graph.idle = function() return not meter and not (S and S.active) end   -- nothing to measure with
     if meter then
         F:Value(L["Slow frames since login"], function() return slowFrames(2, 4) or "-" end)
     else
-        F:Note(L["This client has no addon meter: the bars show what the recorder below times, while it is on."])
+        F:Note(string.format(L["This client has no addon meter: the bars show what GuildOS times while '%s' is ticked."], recordLabel))
     end
 
-    F:Section(L["Biggest spikes"])
-    local spikes, reset
-    if S and S:Available() then
-        F:Check(L["Record GuildOS's slowest calls"],
-            L["It costs next to nothing and stays on, from the next login too, until you turn it off."],
-            function() return S.active end,
-            function(checked) S:SetOn(checked) end)
-        spikes = buildSpikes(F)
-        reset = F:Buttons({ { L["Start over"], function()
-            S:Reset()
-            clearMinute()
-            F:Refresh()
-        end, w = 130 } }, { gap = 10 })[1]
-        UI:AddTooltip(reset, L["Start over"], { L["Clears the spikes and the last minute, to measure one thing alone."] })
-    else
-        F:Note(L["The game does not give this client a precise clock: no spike recorder here."])
-    end
-
+    -- Before the spikes: in one column it stays inside the window as it opens.
     F:Section(L["Report a problem"])
-    F:Note(L["1. Turn the recorder on."])
+    F:Note(string.format(L["1. Tick '%s'."], recordLabel))
     F:Note(L["2. Play until the game stutters."])
     F:Note(L["3. Come back here, copy the report and paste it in our Discord."])
     local copy = F:Buttons({
@@ -354,6 +341,25 @@ function Panel:Build(F)
         { "Discord", function() GuildOS:ShowExportPopup("Discord", DISCORD) end, w = 110 },
     }, { gap = 10 })[1]
     F:Note(L["It holds your version, language, group and guild size and these numbers. No names, no chat."], { gap = 8 })
+
+    F:Section(L["Biggest spikes"])
+    local spikes, reset
+    if S and S:Available() then
+        F:Check(recordLabel,
+            L["It costs next to nothing and stays on, from the next login too, until you turn it off."],
+            function() return S.active end,
+            function(checked) S:SetOn(checked) end)
+        spikes = buildSpikes(F)
+        F:Note(L["The names are GuildOS's own parts: they are for us to read."], { gap = 6 })
+        reset = F:Buttons({ { L["Clear the list"], function()
+            S:Reset()
+            clearMinute()
+            F:Refresh()
+        end, w = 130 } }, { gap = 10 })[1]
+        UI:AddTooltip(reset, L["Clear the list"], { L["Clears the spikes and the last minute, to measure one thing alone."] })
+    else
+        F:Note(L["The game does not give this client a precise clock: no spike recorder here."])
+    end
 
     F:Section(L["Last login"])
     for _, step in ipairs({ { "boot files", L["Loading GuildOS"] }, { "boot SavedVariables", L["Reading the saved data"] },

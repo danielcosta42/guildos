@@ -9,8 +9,8 @@ linhas no chat e um print.
 | Cartão | O que tem |
 |---|---|
 | Usage now | ms por quadro agora, média, pior quadro, memória; o último minuto em barras (o pior quadro de cada segundo); quantos quadros passaram de 10, 50 e 100 ms |
-| Biggest spikes | a chave do gravador (a mesma do comando: vale já e nos próximos logins), as chamadas mais lentas e Start over |
 | Report a problem | os três passos, Copy the report e o Discord |
+| Biggest spikes | a chave do gravador (a mesma do comando: vale já e nos próximos logins), as chamadas mais lentas e Clear the list |
 | Last login | quanto o GuildOS levou para carregar, ler os dados, no login e ao entrar no mundo |
 
 ## Regras
@@ -21,6 +21,7 @@ linhas no chat e um print.
 - A memória é lida só ao abrir: para responder, o jogo soma todos os addons.
 - O relatório não leva nomes nem chat: versão, jogo, idioma, onde está (tipo de instância), tamanho do grupo e da
   guilda, o minuto, as linhas do gravador e as do `/gos debug perf`.
+- O relatório vem antes dos picos: em uma coluna, o botão fica dentro da janela ao abrir.
 - Cor nunca sozinha: a altura da barra, o número e o texto dizem o mesmo.
 
 ## Não muda
