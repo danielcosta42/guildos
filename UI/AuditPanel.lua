@@ -241,7 +241,7 @@ local function BuildReadySub(panel)
             local said = GuildOS.GearScore:Kept(GuildOS.db.members[r.key], r.class, r.level)
             return said and tostring(said.score) or nil, C.textSoft
         end },
-        { key = "ench", label = L["Enchants"], w = 80, value = function(r)
+        { key = "ench", label = L["Enchants"], w = 80, before = GuildOS.GearScore and 12 or 0, value = function(r)
             if not r.hasGear then return nil end
             if (r.missEnch or 0) > 0 then return string.format(L["%d missing"], r.missEnch), C.danger end
             return "OK", C.ok
@@ -314,7 +314,7 @@ local function BuildReadySub(panel)
         local right = EDGE
         for i = #shown, 1, -1 do
             shown[i].right = right
-            right = right + shown[i].w + COL_GAP
+            right = right + shown[i].w + COL_GAP + (shown[i].before or 0)   -- two numbers side by side read as one
         end
         local statusLeft = right + STATUS_W      -- the Status slot's left edge, from the right
         return shown, statusLeft, statusLeft + COL_GAP

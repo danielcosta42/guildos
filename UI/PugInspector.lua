@@ -103,7 +103,8 @@ local function Refresh()
 
         if row.scoreFS then
             local said = e.unit and GuildOS.ScoreTip:OfUnit(e.unit)
-            row.scoreFS:SetText(said and tostring(said.score) or "-")
+            -- "..." while they are still to be asked, "-" once there is nothing to come.
+            row.scoreFS:SetText(said and tostring(said.score) or (e.unit and GuildOS.ScoreTip:Waiting(e.unit) and "...") or "-")
             local ink = said and C.text or C.textDim
             row.scoreFS:SetTextColor(ink.r, ink.g, ink.b)
         end
@@ -130,7 +131,7 @@ end
 ----------------------------------------------------------------------
 local function BuildFrame()
     local f = CreateFrame("Frame", "GuildOSPugInspector", UIParent, "BackdropTemplate")
-    f:SetSize(470, 150)
+    f:SetSize(GuildOS.GearScore and 516 or 470, 150)   -- the score's column takes nothing from the reason beside it
     f:SetPoint("CENTER")
     f:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = GuildOS.UI:Edge(f) })
     f:SetBackdropColor(0.058, 0.058, 0.075, 0.98)
@@ -190,6 +191,7 @@ function GuildOS:ShowPugInspector()
             return out
         end
         GuildOS.ScoreTip:Survey(units, function() return frame:IsShown() end, function() GuildOS:SafeCall(Refresh) end)
+        Refresh()   -- the round is on: who waits for it says so
     end
 end
 

@@ -248,6 +248,8 @@ do
   local open, changed, from = true, 0, #inspected
   Tip:Survey(function() return { "raid1", "raid2", "raid3", "raid4", "raid5" } end, function() return open end, function() changed = changed + 1 end)
   check(#inspected == from + 1 and inspected[from + 1] == "R-2", "a guildmate is known by their row: the first one asked is the next")
+  check(Tip:Waiting("raid2") and Tip:Waiting("raid4") and not Tip:Waiting("raid1") and not Tip:Waiting("raid3"),
+    "who is still to be asked, and who is not")
   mouse = { points = { 20, 31, 0 } }   -- whose tree the inspect gives
   ready("R-2")
   check(changed == 1 and tostring((Tip:OfUnit("raid2") or {}).score) == score, "their answer is shown")
@@ -258,6 +260,7 @@ do
   ready("R-4")
   for _ = 1, 60 do pass(2) end
   check(#inspected == from + 2 and #timers == 0, "who stays out of range is given up on, and nothing keeps running")
+  check(not Tip:Waiting("raid5") and changed == 3, "and the window is told that nobody else will answer")
   now = now + 5000
   Tip:Survey(function() return { "raid2" } end, function() return open end, function() end)
   open = false

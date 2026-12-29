@@ -222,7 +222,11 @@ function GuildOS:CreateRaiderPanel(panel, _mainFrame)
     head(L["Roles"],   ROLE_X)
     head(L["Gear"],    GEAR_X)
     head(L["iLvl"],    ILVL_X)
-    if SCORE_X then head("Score", SCORE_X) end
+    if SCORE_X then   -- ends where its numbers end
+        local h = head("Score", SCORE_X)
+        h:ClearAllPoints()
+        h:SetPoint("RIGHT", header, "LEFT", SPEC_X - 18, 0)
+    end
     head(L["Spec"],    SPEC_X)
     head(L["Note"],    NOTE_X)
 

@@ -136,6 +136,11 @@ end
 -- says nothing is tried ROUNDS times and left. A new call takes the place of the one running.
 ScoreTip.ROUNDS = 3
 local survey
+-- Whether the round still means to ask about `unit`: "not known yet", where false is "nobody will say".
+function ScoreTip:Waiting(unit)
+    local guid = survey and guidOf(unit)
+    return guid ~= nil and guid and (survey.tries[guid] or 0) < ScoreTip.ROUNDS and not select(2, self:OfUnit(unit)) or false
+end
 function ScoreTip:Survey(units, open, changed)
     local job = { tries = {}, changed = changed }
     survey = job
@@ -160,7 +165,7 @@ function ScoreTip:Survey(units, open, changed)
                 end
             end
         end
-        if not waiting then survey = nil; return end
+        if not waiting then survey = nil; changed(); return end
         Compat.After(ScoreTip.INSPECT_EVERY + 0.1, step)
     end
     step()
