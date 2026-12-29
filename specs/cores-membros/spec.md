@@ -22,3 +22,15 @@ edição de roster, para quem estava online. Guilda sem o bot do Discord não ti
 - Membro que loga depois recebe os cores do jogo de um oficial online.
 - Criar, renomear, apagar, tamanho e roster atualizam os membros online.
 - Testes: tools/core-members.lua (TBC e Forever); luacheck e todos os tools/*.lua.
+
+## Revisão: uma cópia incompleta não esvazia um core (#741)
+Uma guilda perdeu ~50 pessoas de um core do jogo. Três caminhos trocavam o roster inteiro por outro incompleto: o `update`
+de um oficial cujo core nasceu por demanda, a `gameList` recebida no alt do criador sem rank de oficial, e a `gameList` de
+um segundo oficial na cópia do membro.
+- Um core criado por `Create` leva `made`; um criado por `GetCore` leva `onDemand`, não vai na `gameList` e a edição nele
+  não manda `members`. Um core vazio sem `made` também não vai na lista.
+- `update` leva `put` e `gone`, e quem recebe aplica só isso. O roster inteiro só entra quando não há ninguém no core; de
+  um cliente antigo, ou num core `onDemand`, ele só acrescenta. Preço: uma remoção feita num cliente antigo não chega.
+- `gameList` não toca um core do próprio oficial (`made`, ou conta que já mandou cores) nem a cópia de outro oficial, salvo
+  se a cópia está vazia, se o dono dela deixou de ser oficial, ou se quem manda é o criador. Lista vazia nunca substitui gente.
+- Quem ainda está na 2.18.0 ou antes segue sujeito à troca até atualizar.
