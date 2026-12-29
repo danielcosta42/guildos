@@ -218,6 +218,7 @@ UI\CalendarPanel.lua
 UI\FeaturePanels.lua
 UI\SettingsPanel.lua
 UI\HelpPanel.lua
+UI\PerfPanel.lua
 UI\LootWindow.lua
 UI\SoftResPicker.lua
 UI\GuildBankPanel.lua

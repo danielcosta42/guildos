@@ -30,6 +30,8 @@ local SUBS = {
     { key = "modules",   label = L["Modules"] },
     { key = "rules",     label = L["Guild rules"] },
     { key = "data",      label = L["Data and support"] },
+    -- Live usage, the biggest spikes and a report to copy (#753): UI/PerfPanel.lua builds it on this page's form.
+    { key = "performance", label = L["Performance"] },
     { key = "credits",   label = L["Credits"] },
     -- The help hub (specs/salao/onboarding.md): UI/HelpPanel.lua builds it on this page's form.
     { key = "help",      label = L["Help"] },
@@ -1754,6 +1756,11 @@ PAGES.help = function(F, isOfficer)
     if UI.HelpPanel then UI.HelpPanel:Build(F, isOfficer) end
 end
 
+-- Live usage and the biggest spikes (UI/PerfPanel.lua), on this page's form.
+PAGES.performance = function(F)
+    if UI.PerfPanel then UI.PerfPanel:Build(F) end
+end
+
 local function gameName()
     local c = GuildOS.Client or {}
     if c.isAnniversary then return L["TBC Anniversary"] end
@@ -1769,6 +1776,8 @@ local function details()
         L["Language"] .. ": " .. tostring(GetLocale and GetLocale() or "?"),
     }, "\n")
 end
+
+UI.CopyDetails = details   -- this copy's version, game and language, for the performance report too
 
 -- A pill on the wood: a soft gold outline round a short text.
 local function pill(parent, text)
