@@ -17,7 +17,6 @@ L["Open loot window as Master Looter to announce items."] = "Abre la ventana de 
 L["Attendance Export"] = "Exportar Asistencia"
 L["|cffFF4444Export failed:|r "] = "|cffFF4444Exportación fallida:|r "
 L["unknown error"] = "error desconocido"
-L["|cffFF4444Wishlist is currently available to officers only.|r"] = "|cffFF4444La lista de deseos solo está disponible para oficiales por ahora.|r"
 L["Usage: /guildos wish remove [itemlink]"] = "Uso: /guildos wish remove [enlaceobjeto]"
 L["Usage: /guildos wish [itemlink] | /guildos wish remove [itemlink]"] = "Uso: /guildos wish [enlaceobjeto] | /guildos wish remove [enlaceobjeto]"
 L["Merging duplicate raid sessions\226\128\166"] = "Fusionando sesiones de banda duplicadas\226\128\166"

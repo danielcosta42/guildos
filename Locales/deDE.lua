@@ -16,7 +16,6 @@ L["Open loot window as Master Looter to announce items."] = "Öffne das Beutefen
 L["Attendance Export"] = "Teilnahme-Export"
 L["|cffFF4444Export failed:|r "] = "|cffFF4444Export fehlgeschlagen:|r "
 L["unknown error"] = "unbekannter Fehler"
-L["|cffFF4444Wishlist is currently available to officers only.|r"] = "|cffFF4444Die Wunschliste ist derzeit nur für Offiziere verfügbar.|r"
 L["Usage: /guildos wish remove [itemlink]"] = "Verwendung: /guildos wish remove [Gegenstandslink]"
 L["Usage: /guildos wish [itemlink] | /guildos wish remove [itemlink]"] = "Verwendung: /guildos wish [Gegenstandslink] | /guildos wish remove [Gegenstandslink]"
 L["Merging duplicate raid sessions\226\128\166"] = "Doppelte Schlachtzug-Sitzungen werden zusammengeführt\226\128\166"

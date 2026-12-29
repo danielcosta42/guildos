@@ -1157,7 +1157,6 @@ local function buildLists(panel)
         srBtn:SetWidth(math.ceil(srBtn.label and srBtn.label:GetStringWidth() or 40) + 22)
         srBtn:SetPoint("LEFT", wishBtn, "RIGHT", 6, 0)
     end
-    -- "My Wishlist" is the guild list's own, beside Manage Prios: one here too showed it twice (#371).
     local viewTop = CARD_TOP - 6 + TOOLBAR_H + 10
 
     -- Wishlists: the guild's, as the officers' Wishlist tab had it; a raider's own opens from the bar.
@@ -1169,6 +1168,13 @@ local function buildLists(panel)
     memberNote:SetPoint("TOPLEFT", 0, 0)
     memberNote:SetPoint("RIGHT", wishView, "RIGHT", -GAP, 0)
     memberNote:SetJustifyH("LEFT")
+    -- A member's way to their own list (#742). The officers have theirs on the guild's list, beside Manage Prios:
+    -- one on the bar for both showed it twice to them (#371).
+    local memberWish = UI:CreateButton(wishView, L["My Wishlist"], 40, 24)
+    UI:SetButtonVariant(memberWish, "primary")
+    memberWish:SetWidth(math.max(120, math.ceil(memberWish.label and memberWish.label:GetStringWidth() or 0) + 24))
+    memberWish:SetPoint("TOPLEFT", memberNote, "BOTTOMLEFT", 0, -10)
+    memberWish:SetScript("OnClick", function() GuildOS:ShowWishlistFrame() end)
 
     -- Soft reserves: the list, and for the officers the import and the clear.
     local srView = CreateFrame("Frame", nil, card)
@@ -1377,6 +1383,7 @@ local function buildLists(panel)
             end
             if guildWish then guildWish:SetShown(officer and true or false) end
             memberNote:SetShown(not officer)
+            memberWish:SetShown(not officer and GuildOS.Wishlist ~= nil)
         else
             refreshSR()
         end
