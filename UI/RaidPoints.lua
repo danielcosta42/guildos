@@ -13,6 +13,7 @@ local UI = GuildOS.UI
 local W, H  = 560, 560
 local ROW_H = 26
 local HIT   = 24
+local SETTLE = 0.6        -- seconds the rows let clicks go after they moved by themselves
 local OTHER = "__other"   -- the reason the officer types
 -- Why a player gets less than asked, beside their figure.
 local HELD  = { cap = L["at the cap"], weekly = L["weekly cap"], floor = L["at the lowest"] }
@@ -68,6 +69,7 @@ local function rowAt(f, i)
     row.after = UI:CreateText(row, "", 12)
     row.after:SetPoint("RIGHT", -8, 0)
     local function toggle()
+        if GetTime() < (f.settledAt or 0) then f:Preview() return end   -- the rows just moved under the cursor
         f.chosen[row.key] = not f.chosen[row.key] or nil
         f:Preview()
     end
@@ -288,7 +290,8 @@ local function build()
             row:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_H)
             row:SetPoint("TOPRIGHT", 0, -(i - 1) * ROW_H)
             row.name:SetText(p.name .. (p.left and (" \194\183 " .. L["left the raid"]) or ""))
-            local ink = (p.left and C.textSoft) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[p.class or ""]) or C.text
+            local class = RAID_CLASS_COLORS and RAID_CLASS_COLORS[p.class or ""]
+            local ink = (p.left and C.textSoft) or (class and GuildOS.LootMaster.OnDark(class, true)) or C.text
             row.name:SetTextColor(ink.r, ink.g, ink.b)
             row.now:SetText(tostring(P:InCore(self.scope, read, P, p.key) or 0))
             row:Show()
@@ -312,7 +315,17 @@ local function build()
         f.amount:SetText("")
         f:Draw()
     end)
-    f:SetScript("OnEvent", function() f:Draw() end)
+    -- Somebody joined or left: where that moves the rows, their clicks wait a moment.
+    local function order()
+        local keys = {}
+        for i, p in ipairs(f.people) do keys[i] = p.key end
+        return table.concat(keys, "|")
+    end
+    f:SetScript("OnEvent", function()
+        local was = order()
+        f:Draw()
+        if order() ~= was then f.settledAt = GetTime() + SETTLE end
+    end)
     f:HookScript("OnShow", function() f:RegisterEvent("GROUP_ROSTER_UPDATE") end)
     f:HookScript("OnHide", function()
         f:UnregisterEvent("GROUP_ROSTER_UPDATE")

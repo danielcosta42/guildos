@@ -4790,6 +4790,7 @@ local function onDark(c, chosen)
     end
     return inkOf[key]
 end
+LootMaster.OnDark = onDark   -- the raid's list of points reads its class colours the same way (UI/RaidPoints.lua)
 
 -- `text` in one of the palette's colours.
 local function inked(c, text)
@@ -4939,6 +4940,8 @@ function LootMaster:BuildHandPanel(f, right)
             return
         end
         h:Hide()
+        -- The table's own main button stands where this one stood: a double click must not reach it.
+        f.settledAt = GetTime() + SETTLE
         -- As Give: RefreshRollFrame says it went once the award is written, and goes on to the next item.
         f.goNext, f.picked = { link = item.link, had = had }, nil
         f:Say(LootMaster.pendingGive and string.format(L["Giving to %s..."], who) or "")
@@ -4947,7 +4950,9 @@ function LootMaster:BuildHandPanel(f, right)
     f.act.hand = function(item)
         if f.move then f.move:Hide() end
         h.item = item
-        h.name:SetText(item.link or "?")
+        local ink = {}
+        ink.r, ink.g, ink.b = LootMaster:PopupItemColor(item.link)
+        h.name:SetText(inked(onDark(ink), item.name or tostring(item.link):match("%[(.-)%]") or item.link))
         local LR = GuildOS.LootRule
         local rule = LootMaster:HandRule(item)
         local list = {}

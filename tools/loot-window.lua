@@ -815,6 +815,15 @@ local function lootTable()
     h.go.scripts.OnClick(h.go)
     check(asked and asked[1] == LINK1 and asked[2] == "Bo" and asked[3] == "MS", "the click gives it to Bo for the first answer")
     check(h:IsShown() and h.err.text == "no", "a refusal stays on the panel with its reason")
+    -- Given: the main button of the table stands under the cursor, and the second half of a double click is let go.
+    LM.AwardByHand = function() return true end
+    f.settledAt = 0
+    h.go.scripts.OnClick(h.go)
+    f.openBtn.scripts.OnClick(f.openBtn)
+    check(not h:IsShown() and not (LM.activeLoot and LM.activeLoot.sid), "a double click on Give starts no roll")
+    CLOCK, f.goNext = CLOCK + 1, nil
+    click(f, "Award to...")
+    LM.AwardByHand = function(_, item, who, key) asked = { item.link, who, key } return nil, "no" end
     click(h, "Disenchant")
     check(h.key == "DE" and shows(h, "Pick who disenchants it."), "to disenchant, somebody is picked too")
     click(h, "Cancel")
@@ -1137,6 +1146,18 @@ local function raidPoints()
   w.go.scripts.OnClick(w.go)
   check(P:EP(K("Ana")) == 25 and P:EP(K("Cy")) == 25 and P:EP(K("Bo")) == 0, "one click gives both")
   check(w.amount.text == "" and not w.go:IsEnabled() and shows(w, "Done: +25 EP for 2 player(s)."), "and a second click gives nothing twice")
+  -- Somebody joins while an officer marks names: the rows move, and a click on its way is let go.
+  local list = P.RaidPlayers()
+  P.RaidPlayers = function() local l = { { key = K("Aaron"), name = "Aaron", class = "MAGE" } } for _, p in ipairs(list) do l[#l + 1] = p end return l, true end
+  w.scripts.OnEvent(w)
+  w.rows[1].scripts.OnClick(w.rows[1])
+  check(not w.chosen[K("Aaron")], "the rows just moved: the click marks nobody")
+  CLOCK = CLOCK + 1
+  w.rows[1].scripts.OnClick(w.rows[1])
+  check(w.chosen[K("Aaron")], "a moment later it does")
+  P.RaidPlayers = function() return list, true end
+  w.scripts.OnEvent(w)
+  CLOCK = CLOCK + 1
   click(w, "Take back EP")
   w.amount:SetText("40")
   check(w.rows[1].after.text == "at the lowest  0", "taking back 40 of 25 stops at 0 and says so: " .. w.rows[1].after.text)
