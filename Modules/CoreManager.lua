@@ -2834,7 +2834,9 @@ end
 local function mayReplace(core, c, from)
     if next(core.members or {}) == nil or core.mirrorOf and samePerson(core.mirrorOf, from) then return true end
     if next(c.members) == nil then return false end
-    if not core.mirrorOf then return true end
+    -- A copy from before the marks says not whose it is, and may be this officer's own on a character the addon counts
+    -- below officer: a list with less than half its people is an incomplete one, unless the creator's.
+    if not core.mirrorOf then return c.made == true or countOf(c.members) * 2 >= countOf(core.members) end
     if c.made == true and not core.mirrorCreator then return true end
     return not (core.mirrorFrom and GuildOS:IsOfficerByName(core.mirrorFrom))
 end
