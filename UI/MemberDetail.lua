@@ -1935,7 +1935,7 @@ function CreateScoreSection(parent, key, data, yOff, width)
             b.track:SetAllPoints()
             return b
         end)
-        bar:SetPoint("TOPLEFT", PADX + nameW, yOff - 3)
+        bar:SetPoint("TOPLEFT", PADX + nameW, yOff - 5)
         bar:SetSize(barW, 6)
         local whole = math.max(1, l.have, l.perfect)
         local past = l.have > l.perfect
@@ -1950,8 +1950,8 @@ function CreateScoreSection(parent, key, data, yOff, width)
         if past then
             over = true
             bar.over:ClearAllPoints()
-            bar.over:SetPoint("TOPLEFT", fillW, 0)
-            bar.over:SetSize(math.max(1, barW - fillW), 6)
+            bar.over:SetPoint("TOPLEFT", fillW + 2, 0)   -- a gap after the mark: told apart without the colour
+            bar.over:SetSize(math.max(1, barW - fillW - 2), 6)
             bar.over:SetVertexColor(C.paperTitle.r, C.paperTitle.g, C.paperTitle.b, 1)
             bar.mark:ClearAllPoints()
             bar.mark:SetPoint("TOPLEFT", fillW - 1, 2)
