@@ -16,6 +16,7 @@ local function Mod() return GuildOS.PugInspector end
 
 local ROW_H    = 22
 local HEADER_H = 34
+if GuildOS.GearScore then HEADER_H = HEADER_H + 16 end   -- the name of the score's column (issue #756)
 local FOOTER_H = 40
 
 -- Severity -> colour for the tag text.
@@ -159,7 +160,7 @@ local function BuildFrame()
 
     if GuildOS.GearScore then
         local score = UI:CreateText(f, L["GuildOS Score"], UI.SP.META, C.silver.r, C.silver.g, C.silver.b)
-        score:SetPoint("TOPRIGHT", f, "TOPLEFT", 218, -HEADER_H + 12)
+        score:SetPoint("TOPRIGHT", f, "TOPLEFT", 218, -HEADER_H + 14)
     end
 
     local chk = UI:CreateCheckbox(f, L["Auto-open when a flagged player is in the group"], 16)

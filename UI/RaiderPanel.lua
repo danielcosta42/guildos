@@ -26,7 +26,7 @@ end
 local NAME_X, ROLE_X, GEAR_X, ILVL_X, SPEC_X, NOTE_X = 6, 150, 268, 380, 410, 540
 -- WoW: Forever has the GuildOS Score between the item level and the spec (issue #756).
 local SCORE_X
-if GuildOS.GearScore then SCORE_X, SPEC_X, NOTE_X = 410, 466, 590 end
+if GuildOS.GearScore then SCORE_X, SPEC_X, NOTE_X = 416, 474, 596 end
 local ROW_H = 34
 -- The screen's margins (#371): flush with the sub-tab bar's left edge, GAP under it, the content ending
 -- GAP short of the right edge.

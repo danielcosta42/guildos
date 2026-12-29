@@ -1347,7 +1347,7 @@ function GuildOS:RefreshTrialsPanel(parent)
             local said = GuildOS.GearScore:Of(memberData)
             local from = said and progress and progress.startScore
             local by = from and said.score - from or 0
-            put(row.attText, said and (from and format("%d (%+d)", said.score, by) or tostring(said.score)) or "-",
+            put(row.attText, said and (from and format(by > 0 and "%d (+%d)" or "%d (%d)", said.score, by) or tostring(said.score)) or "-",
                 by > 0 and P.green or (by < 0 and P.red or P.silver))
         end
 

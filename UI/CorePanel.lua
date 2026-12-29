@@ -38,7 +38,7 @@ local MEMBER_COLS = {
     { key = "role",   min = 120, weight = 1, priority = 8, required = true },
     { key = "place",  min = 76,  weight = 1, priority = 5 },
     { key = "origin", min = 70,  weight = 1, priority = 4 },
-    { key = "score",  min = 52,  weight = 0, priority = 3 },   -- the GuildOS Score (issue #756)
+    { key = "score",  min = 52,  weight = 0, priority = 5.5 },   -- the GuildOS Score (issue #756)
     { key = "pres",   min = 52,  weight = 0, priority = 6 },
     { key = "acts",   min = 132, weight = 0, priority = 7 },
 }
