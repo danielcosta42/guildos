@@ -33,4 +33,6 @@ um segundo oficial na cópia do membro.
   um cliente antigo, ou num core `onDemand`, ele só acrescenta. Preço: uma remoção feita num cliente antigo não chega.
 - `gameList` não toca um core do próprio oficial (`made`, ou conta que já mandou cores) nem a cópia de outro oficial, salvo
   se a cópia está vazia, se o dono dela deixou de ser oficial, ou se quem manda é o criador. Lista vazia nunca substitui gente.
+- Uma cópia sem dono marcado (de antes da 2.17.0) não é trocada por uma lista com menos da metade das pessoas, salvo a do
+  criador. Preço: se um core antigo encolher mais que isso, quem estava offline só vê na próxima edição.
 - Quem ainda está na 2.18.0 ou antes segue sujeito à troca até atualizar.
