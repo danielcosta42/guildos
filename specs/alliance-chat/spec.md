@@ -44,6 +44,16 @@ only reached the guild when an officer pressed "send to the guild" while people 
    counts when the officer it names is one on the roster, or when it says it came from the guild master's
    note and our own copy of that note says the same. A relayed copy before the roster loads waits for it.
 
+### One line, drawn once (Modules/ChatRelay.lua, #729)
+
+9. **No two clients read a line alike.** The game colours a quest link by the reader's level, and the mature language
+   filter writes random symbols over a word on each client that has it on. Compared by exact text, each guildmate's
+   copy was another line and every one was carried and drawn. The copies are compared by `Relay.LineText` (no colours,
+   a link by its kind and id) and `Relay.SameLine` (three or more mixed symbols of the filter stand for any letters
+   of the same length). The family and the alliance channels' copies too (`Family.Seen`).
+10. **The speaker's own words first.** A client whose copy came filtered waits `RELAY_SPREAD + 1` seconds more to carry
+    it. A speaker without Guild OS whose every online guildmate has the filter on still arrives filtered.
+
 ## Limits (the game's)
 
 * A line in a chat lockdown (secret values) neither goes nor is read.

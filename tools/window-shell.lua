@@ -1328,7 +1328,8 @@ GuildOS.TrialTracker = {
 }
 GuildOS.GuildManager = {
   DEFAULT_INACTIVE_DAYS = 30,
-  GetInactiveMembers = function() return { 1, 2, 3, 4 } end,
+  -- The fifth is on the safe list: out of the count (#730).
+  GetInactiveMembers = function(_, _, _, skipSafe) return skipSafe and { 1, 2, 3, 4 } or { 1, 2, 3, 4, 5 } end,
   GetSuggestions = function() return { trialsReady = { 1 }, promoteCandidates = { 1, 2 } } end,
 }
 -- The scanner's reply inbox: n replies that arrived at NOW (issue #311).

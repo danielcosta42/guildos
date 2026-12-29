@@ -1119,16 +1119,36 @@ end
 -- less than DUP_WINDOW seconds ago; else it is recorded as drawn from `src`. A guild in an alliance and a family
 -- hears a family guild's line on both channels: the second copy is not drawn, whichever comes first, and nothing is
 -- skipped only for its guild.
+-- The two copies may read apart by a link's colour or the language filter (ChatRelay.FindLine, #729).
 Family.drawn, Family.drawnN = {}, 0
 function Family.Seen(src, who, text, t)
-    local key = tostring(who):lower() .. "\0" .. tostring(text)
-    local e = Family.drawn[key]
-    if e and e.src ~= src and t - e.t <= Family.DUP_WINDOW then return true end
-    if not e then
+    local R = GuildOS.ChatRelay
+    local key = tostring(who):lower()
+    local line = R and R.LineText(text) or tostring(text)
+    local list = Family.drawn[key]
+    if not list then
         if Family.drawnN >= Family.DUP_MAX then Family.drawn, Family.drawnN = {}, 0 end
         Family.drawnN = Family.drawnN + 1
+        list = {}
+        Family.drawn[key] = list
     end
-    Family.drawn[key] = { src = src, t = t }
+    for i = #list, 1, -1 do
+        if t - list[i].t > Family.DUP_WINDOW then table.remove(list, i) end
+    end
+    local e
+    if R then
+        e = R.FindLine(list, line)
+    else
+        for _, one in ipairs(list) do
+            if one.text == line then e = one break end
+        end
+    end
+    if e and e.src ~= src then return true end
+    if not e then
+        e = { text = line }
+        list[#list + 1] = e
+    end
+    e.src, e.t = src, t
     return false
 end
 

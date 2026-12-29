@@ -95,11 +95,11 @@ function Agora.Short(dt)
     return string.format("%dm", math.max(1, m))
 end
 
--- The two counts that walk the whole roster (the inactive members, the promotions to review): counted again at
--- most every ROSTER_COUNTS_TTL seconds (memory audit, memoria.md). The window's title asked for them on every
+-- The two counts that walk the whole roster (the inactive members to review, without the safe list (#730), and the
+-- promotions to review): counted again at most every ROSTER_COUNTS_TTL seconds (memory audit, memoria.md). The window's title asked for them on every
 -- group and roster event and every 10 s, ~200 KB of tables each time on a guild of 180; days offline and
 -- attendance do not move in a minute. ResetRosterCounts drops them (a line of the roster log: a join, a leave, a
--- rank change).
+-- rank change; a safe mark or a kept rank).
 local ROSTER_COUNTS_TTL = 60
 local counts = { at = nil, inactive = 0, promote = 0 }
 function Agora:RosterCounts(gm, days)
@@ -109,7 +109,7 @@ function Agora:RosterCounts(gm, days)
         return counts.inactive, counts.promote
     end
     local inactive, promote = 0, 0
-    if gm and gm.GetInactiveMembers then inactive = #gm:GetInactiveMembers(days) end
+    if gm and gm.GetInactiveMembers then inactive = #gm:GetInactiveMembers(days, nil, true) end
     if gm and gm.GetSuggestions then
         local s = gm:GetSuggestions()
         promote = #(s.promoteCandidates or {})

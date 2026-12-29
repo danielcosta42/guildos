@@ -67,6 +67,16 @@ check(RT:GetAttendancePercent("Bia", "") == 50 and RT:GetAttendance25ManPercent(
 check(#RT:GetRecentSessions(10, true, true) == 2, "the progression filter keeps both nights")
 check(RT:GetMissedStreak("Bia", "", 5) == 1 and RT:GetMissedStreak("Ana", "", 5) == 0, "Bia missed the last night, Ana none")
 
+-- Two teams (#731): the other team's newer nights are none of theirs. Before, Bia read "missed last raid".
+nights({ { 14, T, { "Ana", "Caio" } }, { 14, T + DAY, { "Bia" } }, { 15, T + 2 * DAY, { "Bia" } }, { 15, T + 3 * DAY, { "Caio" } } })
+for id, s in pairs(GuildOS.db.raidTracker.sessions) do
+  s.groupTag = (id == T or id == T + 3 * DAY) and "Team 1" or "Team 2"
+end
+RT:RebuildAttendanceFromSessions()
+check(RT:GetMissedStreak("Bia", "Team 2", 5) == 0 and RT:GetMissedStreak("Bia") == 0, "team 2 missed nothing for team 1's later night")
+check(RT:GetMissedStreak("Ana", "Team 1", 5) == 1, "who missed their own team's last night still reads one")
+check(#RT:GetRecentSessions(10, true, true, "Team 1") == 2 and #RT:GetRecentSessions(10, true, true) == 4, "the list of sessions, a team's or all")
+
 -- The same two nights on one difficulty are one lockout.
 nights({ { 14, T, { "Ana", "Bia" } }, { 14, T + 2 * DAY, { "Ana" } } })
 check(RT:GetTotalSessions("") == 1 and RT:GetTotal25ManSessions("") == 1, "one difficulty in one week is one lockout")

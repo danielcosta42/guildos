@@ -161,5 +161,47 @@ R:OnGuildLine("no guid", "Rui-Realm")
 run(clock + 10)
 check(#sent == 1, "no class known: the line alone")
 
+-- One line, read differently by each client (#729): a quest link's colour, the mature language filter's symbols.
+do
+  local function quest(color, level) return "need |cff" .. color .. "|Hquest:8310:" .. level .. "|h[The Hunt]|h|r pls" end
+  check(R.LineText(quest("ffff00", 60)) == "need <quest:8310> pls", "a link reads by its kind and id")
+  check(R.LineText("|cnIQ4:|Hitem:19019::::|h[X]|h|r") == "<item:19019>", "with a named colour too")
+  local function same(a, b) return R.SameLine(R.LineText(a), R.LineText(b)) end
+  check(same("thats darn", "thats %^&*") and same("thats %^&*", "thats !@#$"), "the filter's symbols are the word they cover")
+  check(same("m\195\169rda sim", "!@#$% sim"), "a letter of two bytes is one symbol")
+  check(not same("thats darn", "thats good") and not same("this darn", "thats %^&*"), "other words are other lines")
+  check(not same("wow!!!", "wow???") and not same("wow!", "wow?"), "a player's own punctuation is not the filter's")
+  check(not same("darn", "darn it") and not same("%^&*", "darn it"), "nor a line of another length")
+  check(R.IsFiltered("thats %^&*") and not R.IsFiltered("50% off!!! #1"), "a filtered line is told apart")
+
+  clock = clock + 120
+  timers, sent = {}, {}
+  local n = #delivered
+  for i, color in ipairs({ "808080", "ffff00", "ff2020" }) do
+    R:OnAddon(R.Encode("Sol-Realm", "gGU Guilda A# " .. quest(color, 50 + i)), "Edu" .. i .. "-Realm", 7, "GOSANUCLEO")
+  end
+  check(#delivered == n + 1, "three relays of one quest link: drawn once")
+  R:OnGuildLine(quest("40c040", 41), "Sol-Realm")
+  run(clock + 15)
+  check(#sent == 0, "and not carried a fourth time")
+
+  clock = clock + 120
+  check(R:Arrived("ally", "Tom", "thats darn", "author"), "the speaker's own words are drawn")
+  R:OnAddon(R.Encode("Tom-Realm", "gGU Guilda A# thats %^&*"), "Edu-Realm", 7, "GOSANUCLEO")
+  R:OnAddon(R.Encode("Tom-Realm", "gGU Guilda A# thats !@#$"), "Dani-Realm", 7, "GOSANUCLEO")
+  check(#delivered == n + 1, "the filtered copies of it are not")
+  R:OnAddon(R.Encode("Tom-Realm", "gGU Guilda A# thats good"), "Dani-Realm", 7, "GOSANUCLEO")
+  check(#delivered == n + 2, "another line of theirs is")
+
+  clock = clock + 120
+  timers, sent = {}, {}
+  R:OnGuildLine("thats %^&*", "Uli-Realm")
+  R:OnGuildLine("all good", "Uli-Realm")
+  run(clock + R.RELAY_WAIT + R.RELAY_SPREAD)
+  check(#sent == 1 and sent[1].msg:find("all good", 1, true), "a filtered copy waits after everybody else's")
+  run(clock + R.RELAY_WAIT + R.RELAY_SPREAD)
+  check(#sent == 2, "and is carried when nobody had the words")
+end
+
 check(R:StatusLine():find("relay: offered", 1, true) ~= nil, "/gos ally status has a relay line")
 print(("chat-relay: %d checks passed"):format(checks))

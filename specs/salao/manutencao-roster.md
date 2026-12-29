@@ -178,7 +178,9 @@ antes) e ao `FormerMembers.uiRefresh`: escondida, só marca como desatualizada e
   mostra "marcado à mão, até 15/01" (o ano só quando não é o atual) e a linha tem tooltip; o tooltip do roster diz
   "Na lista segura até 15/01". Comando: `/gos safe <nome> 14d` ou `/gos safe <nome> 15/01/2027`.
 - `GuildManager:GetInactiveMembers(days, countAlts, skipSafe)`: cada linha traz `safe` (na lista agora); com
-  `skipSafe` os seguros ficam de fora (a contagem do resumo).
+  `skipSafe` os seguros ficam de fora: as contagens do resumo e o número vermelho da sala dos oficiais e da entrada
+  Inatividade (`Agora:RosterCounts`, #730). Marcar ou desmarcar alguém, aqui ou por outro oficial, refaz o número na
+  hora (`MemberMarks:CountsChanged`).
 
 ### 7.2 Data de entrada para o grupo de alts (`Modules/NoteDates.lua`)
 

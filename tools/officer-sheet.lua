@@ -460,6 +460,19 @@ as("OffA", function()
 end)
 MM.rankRefresh = nil
 
+-- A safe mark (#730): the officers' red counts are taken again at once, on the marking client and on the others.
+do
+  local UI0, resets = GuildOS.UI, 0
+  GuildOS.UI = setmetatable({ Agora = { ResetRosterCounts = function() resets = resets + 1 end } }, { __index = UI0 })
+  as("OffA", function() return MM:SetSafe(MAIN, true) end)
+  check(resets == 1, "marked: counted again")
+  flush()
+  check(resets > 1, "and at the other officers")
+  as("OffA", function() return MM:SetSafe(MAIN, false) end)
+  flush()
+  GuildOS.UI = UI0
+end
+
 -- ── 8. A rank that may not speak in officer chat (#427) ─────────────────
 check(GuildOS.Compat.CanSpeakOfficerChat() == nil and GuildOS.Compat.OfficerAddonChannel() == "OFFICER",
   "a client that answers no rank flags goes on as before")
