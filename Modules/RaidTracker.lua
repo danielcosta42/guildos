@@ -1105,17 +1105,20 @@ end
 -- Consecutive most-recent 25-man guild raids the player missed (capped).
 -- A simple "recent form" signal: counts recent guild 25-man sessions newer
 -- than the player's last attended raid, stopping at the first they attended.
+-- Only the nights of the player's own group: with two teams, the other team's night is not one they missed (#731).
 function RaidTracker:GetMissedStreak(playerKey, groupTag, cap)
     cap = cap or 5
+    if not groupTag then groupTag = self:GetPlayerGroup(playerKey) end
     local att = self:GetAttendance(playerKey, groupTag)
     local lastRaid = att.lastRaid or 0
-    -- The newest guild progression nights, walked once a frame for every member asked (the Raids tab asks each).
+    -- The group's newest guild progression nights, walked once a frame for every member asked (the Raids tab asks each).
     local c = cachedTotals()
-    local sessions = c.recent and c.recent[cap]
+    c.recent = c.recent or {}
+    local k = cap .. "|" .. groupTag
+    local sessions = c.recent[k]
     if not sessions then
-        sessions = self:GetRecentSessions(cap, true, true)
-        c.recent = c.recent or {}
-        c.recent[cap] = sessions
+        sessions = self:GetRecentSessions(cap, true, true, groupTag)
+        c.recent[k] = sessions
     end
     local missed = 0
     for _, s in ipairs(sessions) do
@@ -1129,14 +1132,16 @@ function RaidTracker:GetMissedStreak(playerKey, groupTag, cap)
     return missed
 end
 
-function RaidTracker:GetRecentSessions(limit, only25, guildOnly)
+-- `groupTag`: only that group's sessions ("" the ones with none); nil, every group's.
+function RaidTracker:GetRecentSessions(limit, only25, guildOnly, groupTag)
     limit = limit or 20
     local sessions = {}
     for id, session in pairs(savedSessions()) do
         -- guildOnly: exclude sessions explicitly marked as non-guild raids.
         -- Sessions without the flag (legacy data) are treated as guild raids.
         local skipNonGuild = guildOnly and session.isGuildRaid == false
-        if not skipNonGuild and (not only25 or self:IsProgressionNight(session)) then
+        local ofGroup = groupTag == nil or (session.groupTag or "") == groupTag
+        if ofGroup and not skipNonGuild and (not only25 or self:IsProgressionNight(session)) then
             table.insert(sessions, { id = id, data = session })
         end
     end

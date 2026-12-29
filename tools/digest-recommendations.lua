@@ -102,8 +102,8 @@ check(not has(G.Digest:Collect(NOW - 2 * DAY).members.lines, "to review"), "the 
 -- ── Permissions and N = 0 ───────────────────────────────────────────────
 canRemove = false
 lines = G.Digest:Build(NOW - 2 * DAY)
-check(not has(lines, "to review") and has(lines, "3 inactive member(s)") and has(lines, "ready for promotion"),
-  "a rank that may not remove: the old count, no review line")
+check(not has(lines, "to review") and has(lines, "2 inactive member(s)") and has(lines, "ready for promotion"),
+  "a rank that may not remove: the plain count, without the safe list too (#730), no review line")
 canRemove, canPromote = true, false
 lines = G.Digest:Build(NOW - 2 * DAY)
 check(has(lines, "to review") and not has(lines, "ready for promotion"), "a rank that may not promote: no promotion line")

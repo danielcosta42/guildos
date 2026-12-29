@@ -14,6 +14,11 @@
 -- it as the speaker's line, through the same path, once: a line heard twice (the speaker's and a relay) is drawn
 -- the first time only (ChatRelay:Arrived).
 --
+-- No two clients read one line alike (#729): the game colours a quest link by the reader's level, and the mature
+-- language filter writes other symbols over a word on each client that has it on. So a line is compared by
+-- LineText (no colours, a link by what it points to) and SameLine (symbols of the filter stand for any letters).
+-- A client whose copy came filtered waits longer, so the one that carries the line has the speaker's words.
+--
 -- Trust is the channel's, as for a line said there: only who holds the key is on it. A relay counts only for the
 -- relaying client's own guild (the line's code is checked against the guild it names, as any line is) and never
 -- names the relaying client itself as the speaker (that client would have said it).
@@ -38,13 +43,14 @@ Relay.CLASS_EVERY  = 600     -- seconds the class of a speaker said on a channel
 Relay.RELAY_WAIT   = 3       -- seconds a line has to cross on its own before anybody offers to carry it
 Relay.RELAY_SPREAD = 4       -- and a random part of this more, so one client carries it, not all
 Relay.SEEN_WINDOW  = 20      -- seconds a line counts as carried (or drawn) on a channel
-Relay.SEEN_MAX     = 300
+Relay.SEEN_MAX     = 300     -- lines waiting to be carried, and speakers remembered on a channel
 Relay.PER_MINUTE   = 20      -- relays one client sends a minute at most
-Relay.KEY_BYTES    = 48      -- of a line's text in the key that says "the same line"
+Relay.KEY_CHARS    = 48      -- of a line's text that say "the same line"
+Relay.MASK_MIN     = 3       -- symbols in a row that read as a word the mature language filter wrote over
 
 Relay.stats = { offered = 0, relayed = 0, skipped = 0, heard = 0, twice = 0, refused = 0 }
 Relay.targets = {}   -- [id] = { id, ready(), index(), mine(), deliver(author, line) }, from AllianceLink and Family
-Relay.seen = {}      -- [id] = { [key] = { author = t?, relay = t? } }
+Relay.seen = {}      -- [id] = { [speaker] = { { text = LineText, author = t?, relay = t? }, ... } }
 Relay.seenN = {}
 Relay.told = {}      -- [id] = { [speaker] = t }: whose class was said on the channel, by us or by another client
 Relay.queue = {}     -- lines waiting to be carried: { id, author, text, due }
@@ -61,11 +67,76 @@ function Relay:Register(t)
     if type(t) == "table" and type(t.id) == "string" then self.targets[t.id] = t end
 end
 
--- Pure. The key under which a line is "the same line": its speaker (as AllianceLink.Speaker names them, lower-case,
--- without spaces, hyphens and apostrophes) and the start of its text.
-function Relay.Key(who, text)
-    local w = tostring(who or ""):gsub("[%s%-']", ""):lower()
-    return w .. "\0" .. tostring(text or ""):sub(1, Relay.KEY_BYTES)
+-- Pure. The key of a speaker: as AllianceLink.Speaker names them, lower-case, without spaces, hyphens and apostrophes.
+function Relay.Key(who)
+    return (tostring(who or ""):gsub("[%s%-']", ""):lower())
+end
+
+-- Pure. A line's text as every client reads it alike: no colour codes, and a link by its kind and id alone (its colour,
+-- and a quest's level or name, are the reader's).
+function Relay.LineText(text)
+    local s = tostring(text or "")
+    s = s:gsub("|H([^:|]*):?([^:|]*)[^|]*|h.-|h", "<%1:%2>")
+    s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:|]*:", ""):gsub("|r", "")
+    return s
+end
+
+-- The symbols the mature language filter writes over a word, one a letter.
+local MASK = "[!@#%$%%%^&%*]"
+
+-- Pure. A LineText's characters (UTF-8), and which of them the filter wrote: a run of MASK_MIN or more of its symbols,
+-- not all the same one ("!!!" is a player's). The third value: whether there is any.
+local function readChars(s)
+    local chars, masked, any = {}, {}, false
+    for ch in s:gmatch("[%z\1-\127\194-\244][\128-\191]*") do chars[#chars + 1] = ch end
+    local i = 1
+    while i <= #chars do
+        local j, mixed = i, false
+        while chars[j] and chars[j]:find(MASK) do
+            mixed = mixed or chars[j] ~= chars[i]
+            j = j + 1
+        end
+        if mixed and j - i >= Relay.MASK_MIN then
+            any = true
+            for k = i, j - 1 do masked[k] = true end
+        end
+        i = math.max(j, i + 1)
+    end
+    return chars, masked, any
+end
+
+-- Pure. Whether a line came with a word the filter wrote over.
+function Relay.IsFiltered(text)
+    return select(3, readChars(Relay.LineText(text)))
+end
+
+-- Pure. Whether two LineTexts are one line: the same characters, but where the filter wrote over one of them. Read to
+-- KEY_CHARS characters.
+function Relay.SameLine(a, b)
+    if a == b then return true end
+    local ca, ma = readChars(a)
+    local cb, mb = readChars(b)
+    local na, nb = math.min(#ca, Relay.KEY_CHARS), math.min(#cb, Relay.KEY_CHARS)
+    if na ~= nb then return false end
+    for i = 1, na do
+        if ca[i] ~= cb[i] and not ma[i] and not mb[i] then return false end
+    end
+    return true
+end
+
+-- Pure. The entry of `list` that is the line `text` (a LineText): the very same text first, else one that differs only
+-- by the filter. An entry kept filtered takes the speaker's words once they are heard.
+function Relay.FindLine(list, text)
+    for _, e in ipairs(list) do
+        if e.text == text then return e end
+    end
+    for _, e in ipairs(list) do
+        if Relay.SameLine(e.text, text) then
+            if Relay.IsFiltered(e.text) and not Relay.IsFiltered(text) then e.text = text end
+            return e
+        end
+    end
+    return nil
 end
 
 -- Pure. The relay as an addon message: "1", the speaker, the channel line, tab-separated. Nil when it does not fit.
@@ -108,13 +179,28 @@ function Relay:ClassTold(id, who, mark)
     return told
 end
 
-local function store(id)
+-- The lines of `who` on channel `id` still within SEEN_WINDOW, and none older.
+local function linesOf(id, who, t)
     local s = Relay.seen[id]
     if not s then
         s = {}
         Relay.seen[id], Relay.seenN[id] = s, 0
     end
-    return s
+    local k = Relay.Key(who)
+    local list = s[k]
+    if not list then
+        if Relay.seenN[id] >= Relay.SEEN_MAX then
+            s = {}
+            Relay.seen[id], Relay.seenN[id] = s, 0
+        end
+        Relay.seenN[id] = Relay.seenN[id] + 1
+        list = {}
+        s[k] = list
+    end
+    for i = #list, 1, -1 do
+        if t - math.max(list[i].author or 0, list[i].relay or 0) > Relay.SEEN_WINDOW then table.remove(list, i) end
+    end
+    return list
 end
 
 -- A line arrived on channel `id`, from its speaker (`how` "author") or from a relay ("relay"), at `t`. Whether it is
@@ -123,17 +209,11 @@ end
 -- drawn twice). Recorded either way.
 function Relay:Arrived(id, who, text, how, t)
     t = t or clock()
-    local s = store(id)
-    local k = Relay.Key(who, text)
-    local e = s[k]
+    local list, line = linesOf(id, who, t), Relay.LineText(text)
+    local e = Relay.FindLine(list, line)
     if not e then
-        if Relay.seenN[id] >= Relay.SEEN_MAX then
-            s = {}
-            Relay.seen[id], Relay.seenN[id] = s, 0
-        end
-        Relay.seenN[id] = Relay.seenN[id] + 1
-        e = {}
-        s[k] = e
+        e = { text = line }
+        list[#list + 1] = e
     end
     local fresh = function(v) return v and t - v <= Relay.SEEN_WINDOW end
     local draw
@@ -149,7 +229,7 @@ end
 -- Whether a line of `who` was carried on channel `id` lately: said there by them, or relayed by somebody.
 function Relay:Carried(id, who, text, t)
     t = t or clock()
-    local e = store(id)[Relay.Key(who, text)]
+    local e = Relay.FindLine(linesOf(id, who, t), Relay.LineText(text))
     if not e then return false end
     return (e.author and t - e.author <= Relay.SEEN_WINDOW) or (e.relay and t - e.relay <= Relay.SEEN_WINDOW) or false
 end
@@ -164,12 +244,14 @@ function Relay:OnGuildLine(text, author, guid)
     local who = Link.Speaker(author)
     local class = Link.ClassOfGuid and Link.ClassOfGuid(guid) or nil
     local t = clock()
+    -- A copy the filter wrote over waits its turn after everybody whose copy has the speaker's words (#729).
+    local wait = Relay.RELAY_WAIT + (Relay.IsFiltered(text) and Relay.RELAY_SPREAD + 1 or 0)
     for id, target in pairs(self.targets) do
         if target.ready() then
             self.stats.offered = self.stats.offered + 1
             if #self.queue >= Relay.SEEN_MAX then table.remove(self.queue, 1) end
             local item = { id = id, author = author, who = who, text = text, class = class,
-                           due = t + Relay.RELAY_WAIT + math.random() * Relay.RELAY_SPREAD }
+                           due = t + wait + math.random() * Relay.RELAY_SPREAD }
             self.queue[#self.queue + 1] = item
             Compat.After(item.due - t + 0.05, function() GuildOS:SafeCall(Relay._Fire, Relay, item) end)
         end

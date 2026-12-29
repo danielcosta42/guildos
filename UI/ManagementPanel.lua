@@ -518,7 +518,11 @@ local function BuildInactiveSub(panel)
     end
     daysBox:SetScript("OnEnterPressed", apply)   -- Escape is the field's own (UI:CreateInput)
     applyBtn:SetScript("OnClick", apply)
-    if altsCB then altsCB.checkbox.onChanged = function(_, on) RM:SetCountAlts(on); refresh() end end
+    if altsCB then altsCB.checkbox.onChanged = function(_, on)
+        RM:SetCountAlts(on)
+        if UI.Agora and UI.Agora.ResetRosterCounts then UI.Agora:ResetRosterCounts() end   -- the red count follows (#730)
+        refresh()
+    end end
     if hideCB then hideCB.checkbox.onChanged = function(_, on) GuildOS.GuildManager:SetInactiveHideSafe(on); refresh() end end
     panel.refreshInactive = function() refresh() end
 

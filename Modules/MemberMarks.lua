@@ -223,7 +223,7 @@ function MemberMarks:_Write(kind, key, v, u)
     list[key] = e
     publish({ wire(kind, key, e) })
     self:Refresh()
-    if kind == "rank" then self:RankChanged() end
+    if kind == "rank" or kind == "safe" then self:CountsChanged(kind == "rank") end
     return true
 end
 
@@ -314,6 +314,7 @@ end
 function MemberMarks:Apply(items, sender)
     if type(items) ~= "table" or not GuildOS:IsOfficer() then return 0 end
     local s, now, n, ranks = store(), GetServerTime(), 0, false
+    local safes = false
     for _, it in ipairs(items) do
         local kind, key, e = self.Valid(it, now, sender)
         -- No entry held: a pruned tombstone's time still refuses anything no newer (audit N6).
@@ -322,9 +323,10 @@ function MemberMarks:Apply(items, sender)
             s[kind][key] = e
             n = n + 1
             ranks = ranks or kind == "rank"
+            safes = safes or kind == "safe"
         end
     end
-    if ranks then self:RankChanged() end
+    if ranks or safes then self:CountsChanged(ranks) end
     if n > 0 then self:Prune(now) end   -- a mark that arrived already past its end goes at once, its time in rev
     return n
 end
@@ -483,9 +485,9 @@ function MemberMarks:CommandNick(rest)
         or string.format(L["%s has no nickname."], short(key)))
 end
 
---- A kept rank changed: the officers' counts are taken again and the Suggestions, when open, redrawn (`rankRefresh`,
---- set by UI/ManagementPanel.lua).
-function MemberMarks:RankChanged()
+--- A kept rank or a safe mark changed: the officers' counts are taken again (#730) and, for a rank, the Suggestions,
+--- when open, redrawn (`rankRefresh`, set by UI/ManagementPanel.lua).
+function MemberMarks:CountsChanged(ranks)
     local A = GuildOS.UI and GuildOS.UI.Agora
     if A and A.ResetRosterCounts then A:ResetRosterCounts() end
     local w = GuildOS.RosterFrame
@@ -493,7 +495,7 @@ function MemberMarks:RankChanged()
         w:InvalidateOfficerCounts()
         if w.RefreshTitle and w:IsShown() then GuildOS:SafeCall(w.RefreshTitle, w) end
     end
-    if self.rankRefresh then GuildOS:SafeCall(self.rankRefresh) end
+    if ranks and self.rankRefresh then GuildOS:SafeCall(self.rankRefresh) end
 end
 
 function MemberMarks:Refresh()

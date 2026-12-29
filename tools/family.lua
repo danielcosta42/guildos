@@ -439,6 +439,11 @@ do
   R:Register({ id = "fam", index = function() return F:ChannelIndex() end, isChannel = function(b) return b == CH end,
                deliver = function() end })
   R:OnAddon("2\tRosa-Realm\tMAGE", "Bob-Realm", 7, CH)
+  -- A line heard on both channels, its link coloured for another reader or its word filtered, is one line (#729).
+  local q = "|cff%s|Hquest:8310:60|h[Hunt]|h|r"
+  check(not F.Seen("fam", "Zed", q:format("ffff00"), 5000) and F.Seen("ally", "Zed", q:format("808080"), 5001), "a link's colour")
+  check(not F.Seen("ally", "Zed", "thats %^&*", 5002) and F.Seen("fam", "Zed", "thats darn", 5003), "the filter's symbols")
+  check(not F.Seen("fam", "Zed", "thats darn", 5003 + F.DUP_WINDOW + 1), "past the window it is another line")
   GuildOS.ChatRelay = nil
   check(said("com classe", "Rosa-Realm"):find(mage .. "Rosa", 1, true), "the relay's word colours the name")
   Link.LearnClass("Rosa", "PRIEST", true)
