@@ -1184,12 +1184,20 @@ do
     click(group)
     check(not state():find(group .. "+", 1, true) and f.sideNav.shown, "short, a click opens " .. group .. ": " .. state())
   end
-  -- 400px holds Members and Guild together; Moderation needs Members' place, and gives it back when folded.
+  -- Moderation needs Members' place, and gives it back when folded. Meanwhile Members' heading keeps the mark of
+  -- where the player is.
+  local function marked()
+    local out = {}
+    for _, h in ipairs(f.sideHeads) do if h.shown and h.here.shown then out[#out + 1] = h.group end end
+    return table.concat(out, ",")
+  end
   click("Moderation")
+  check(marked() == "Members", "the folded group of the open entry is marked, and only it: " .. marked())
   check(state() == "Recruitment+,Members+,Maintenance+,Moderation,Guild+", "the open entry's group gives way: " .. state())
   click("Moderation")
   check(state() == "Recruitment+,Members,Maintenance+,Moderation+,Guild+" or state() == "Recruitment+,Members,Maintenance+,Moderation+,Guild",
     "and comes back: " .. state())
+  check(marked() == "", "and with its rows in sight the mark goes: " .. marked())
   click("Moderation")
   slash("open management ban")
   slash("open management inactive")
