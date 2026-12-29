@@ -4141,8 +4141,10 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
     end
     y = y + 6
 
-    -- What the player wears there.
-    local worn, diff = self:EquippedFor(itemLink)
+    -- What the player wears there: in the seat the GuildOS Score would put it, when it has one to say.
+    local GS = GuildOS.GearScore
+    local mine = GS and GS:MyGain(itemLink) or nil
+    local worn, diff = self:EquippedFor(itemLink, mine and mine.seat and GS.SEAT_SLOT[mine.seat])
     f.diffText = nil
     if worn then
         local wearHead = head("wearHead", L["You wear"], 9)
@@ -4159,7 +4161,7 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
         wornHit:SetSize(POPUP_W - POPUP_PAD * 2 - 110, math.max(24, wornH + 4))
         wornHit.link = worn
         if diff then
-            local col = (diff > 0 and C.ok) or (diff < 0 and C.danger) or C.labelDim
+            local col = (mine and mine.why == "class" and C.labelDim) or (diff > 0 and C.ok) or (diff < 0 and C.danger) or C.labelDim
             local diffText = text("diff", diff == 0 and L["same item level"]
                 or string.format(L["%+d item level"], diff), 10, col)
             diffText:SetPoint("TOPRIGHT", -POPUP_PAD, -y)
@@ -4170,22 +4172,24 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
 
     -- What it would do to the player's GuildOS Score (#756): whether it helps, before they answer.
     f.scoreText = nil
-    if GuildOS.GearScore then
-        local gain, ink, note = GuildOS.ScoreTip.GainLine(GuildOS.GearScore:MyGain(itemLink))
+    if mine then
+        local gain, ink, note = GuildOS.ScoreTip.GainLine(mine, true)
         if gain then
             local scoreHead = head("scoreHead", L["GuildOS Score"], 9)
             scoreHead:SetPoint("TOPLEFT", POPUP_PAD, -y)
             y = y + 14
             local fs = text("score", gain, 13, ink)
             fs:SetPoint("TOPLEFT", POPUP_PAD, -y)
+            fs:SetWidth(POPUP_W - POPUP_PAD * 2)
+            fs:SetJustifyH("LEFT")
             f.scoreText = fs
-            y = y + 18
+            y = y + math.max(18, (fs.GetStringHeight and fs:GetStringHeight() or 13) + 5)
             if note then
                 local noteText = text("scoreNote", note, 10, C.labelDim)
                 noteText:SetPoint("TOPLEFT", POPUP_PAD, -y)
                 noteText:SetWidth(POPUP_W - POPUP_PAD * 2)
                 noteText:SetJustifyH("LEFT")
-                y = y + 14
+                y = y + math.max(14, (noteText.GetStringHeight and noteText:GetStringHeight() or 10) + 4)
             end
             y = y + 4
         end
@@ -4309,7 +4313,13 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
     noteText:SetJustifyH("LEFT")
     f.ruleText = noteText
     f.answerSet = set
-    f.askHeight = y + 12 + ROW_H + extra + POPUP_FOOT
+    -- The foot has room for one line of the rule: a longer sentence makes the window taller, never goes under the buttons.
+    local ruleH = noteText.GetStringHeight and noteText:GetStringHeight() or 11
+    local longer = math.max(0, math.ceil(ruleH) - 12)
+    set:ClearAllPoints()
+    set:SetPoint("TOPLEFT")
+    set:SetPoint("BOTTOMRIGHT", 0, longer)
+    f.askHeight = y + 12 + ROW_H + extra + POPUP_FOOT + longer
     f:SetHeight(f.askHeight)
 
     -- The time left: the clock in the header, a thin bar at the foot, red and a sound in the last 5s.
@@ -6209,10 +6219,11 @@ local EQUIP_SLOTS = {
     INVTYPE_WEAPONOFFHAND = 17, INVTYPE_HOLDABLE = 17, INVTYPE_RANGED = 18, INVTYPE_RANGEDRIGHT = 18,
     INVTYPE_THROWN = 18, INVTYPE_RELIC = 18,
 }
-function LootMaster:EquippedFor(itemLink)
+-- `seat`: the slot to compare with, for what goes in two places (a ring, a trinket, a one-hander).
+function LootMaster:EquippedFor(itemLink, seat)
     if not (itemLink and GetInventoryItemLink) then return nil end
     local _, _, _, ilvl, _, _, _, _, equipLoc = GuildOS.Compat.GetItemInfo(itemLink)
-    local slot = equipLoc and EQUIP_SLOTS[equipLoc]
+    local slot = seat or (equipLoc and EQUIP_SLOTS[equipLoc])
     if not slot then return nil end
     local worn = GetInventoryItemLink("player", slot)
     if not worn then return nil end

@@ -215,11 +215,15 @@ do
     local g = GuildOS.GearScore:MyGain(id)
     local said = item(id)
     if g.gain and g.gain ~= 0 then
-      check(said:find("GuildOS Score=" .. (g.gain > 0 and "+" or "") .. g.gain .. " (" .. score .. " > " .. g.to .. ")", 1, true) == 1, "item " .. id .. ": " .. said)
+      check(said:find("GuildOS Score=" .. (g.gain > 0 and "+" or "") .. g.gain .. " (" .. score .. " to " .. g.to .. ")", 1, true) == 1, "item " .. id .. ": " .. said)
       check((#GameTooltip.lines == 2) == (g.effect == true), "an effect is said")
       if g.gain > 0 then up = up + 1 else down = down + 1 end
       if g.effect then note = note + 1 end
-    elseif g.why == "class" or g.why == "worn" or g.why == "unknown" then check(said == "", "nothing to say of " .. id .. ": " .. said) end
+    elseif g.why == "class" or g.why == "worn" or g.why == "unknown" then
+      check(said == "", "nothing to say of " .. id .. ": " .. said)
+      check(GuildOS.ScoreTip.GainLine(g, true) == ({ class = "not for your class", worn = "you already wear it", unknown = "this item is not measured yet" })[g.why],
+        "but the roll window says why: " .. id)
+    end
   end
   check(up > 0 and down > 0 and note > 0, "items that help, that do not, and one with an effect")
   check(item(900001) == "", "an item nobody knows")

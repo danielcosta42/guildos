@@ -53,6 +53,8 @@ junto com esse número; a janela de roll avisa se o item ajuda a nota.
   fica de fora.
 - **Onde**: tooltip de item (opção própria em Configurações › Interface, ligada por padrão, sem precisar de Shift), janela de
   roll, coluna na mesa do master looter e dica da linha, dica do candidato no conselho, wishlist e seletor de reservas.
+  Na janela de roll, "You wear" mostra a peça do lugar em que a nota poria o item, e o que não tem número diz por quê
+  ("not for your class", "you already wear it", "this item is not measured yet"); o item level de outra classe fica cinza.
 - O ganho dos outros usa o equipamento que o cliente deles mandou; sem GuildOS, "-".
 - **É só informação**: não muda a ordem da regra de loot.
 - O conselho por troca (`TradeCouncil`) é só do retail, onde não há nota: fica de fora.

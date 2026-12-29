@@ -56,11 +56,13 @@ local WHY = {
     hands = L["depends on what goes in your other hand"],
     random = L["its random stats cannot be measured"],
 }
-function ScoreTip.GainLine(g)
+-- `all`: say those three as well, where the item is asked about (the roll window).
+local ASKED = { class = L["not for your class"], worn = L["you already wear it"], unknown = L["this item is not measured yet"] }
+function ScoreTip.GainLine(g, all)
     if not g then return nil end
-    if not g.gain then return WHY[g.why], C.labelDim end
+    if not g.gain then return WHY[g.why] or (all and ASKED[g.why]) or nil, C.labelDim end
     local short, ink = ScoreTip.GainShort(g)
-    local text = g.gain == 0 and L["no change"] or string.format("%s (%d > %d)", short, g.from, g.to)
+    local text = g.gain == 0 and L["no change"] or string.format("%s (%s)", short, string.format(L["%d to %d"], g.from, g.to))
     return text, ink, g.effect and L["An effect is not counted, only the stats."] or nil
 end
 

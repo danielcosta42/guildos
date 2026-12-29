@@ -3939,3 +3939,7 @@ L["depends on what goes in your other hand"] = "depends on what goes in your oth
 L["its random stats cannot be measured"] = "its random stats cannot be measured"
 L["no change"] = "no change"
 L["An effect is not counted, only the stats."] = "An effect is not counted, only the stats."
+L["%d to %d"] = "%d to %d"
+L["not for your class"] = "not for your class"
+L["you already wear it"] = "you already wear it"
+L["this item is not measured yet"] = "this item is not measured yet"

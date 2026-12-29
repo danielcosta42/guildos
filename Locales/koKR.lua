@@ -6164,3 +6164,7 @@ L["depends on what goes in your other hand"] = "다른 손에 무엇을 드는�
 L["its random stats cannot be measured"] = "무작위 능력치는 측정할 수 없음"
 L["no change"] = "변화 없음"
 L["An effect is not counted, only the stats."] = "효과는 제외하고 능력치만 계산합니다."
+L["%d to %d"] = "%d에서 %d(으)로"
+L["not for your class"] = "내 직업용이 아님"
+L["you already wear it"] = "이미 착용 중"
+L["this item is not measured yet"] = "아직 측정되지 않는 아이템"

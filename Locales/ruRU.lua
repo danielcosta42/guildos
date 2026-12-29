@@ -6164,3 +6164,7 @@ L["depends on what goes in your other hand"] = "зависит от того, ч
 L["its random stats cannot be measured"] = "случайные характеристики нельзя измерить"
 L["no change"] = "без изменений"
 L["An effect is not counted, only the stats."] = "Эффект не учтён, только характеристики."
+L["%d to %d"] = "с %d до %d"
+L["not for your class"] = "не для вашего класса"
+L["you already wear it"] = "уже надето"
+L["this item is not measured yet"] = "этот предмет пока не измеряется"

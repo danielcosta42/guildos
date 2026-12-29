@@ -6349,3 +6349,7 @@ L["depends on what goes in your other hand"] = "depende do que vai na outra mão
 L["its random stats cannot be measured"] = "os atributos aleatórios não dá para medir"
 L["no change"] = "não muda"
 L["An effect is not counted, only the stats."] = "Um efeito fica fora da conta, só entram os atributos."
+L["%d to %d"] = "de %d para %d"
+L["not for your class"] = "não serve para a sua classe"
+L["you already wear it"] = "você já está usando"
+L["this item is not measured yet"] = "este item ainda não é medido"
