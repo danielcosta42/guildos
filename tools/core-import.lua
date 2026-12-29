@@ -287,11 +287,14 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   stale.at = 1790000000
   handlers["core.roster"]({ act = "discordList", data = stale }, "Officer-Firemaw")
   check(CM:IsFromDiscord("Velho"), G("a fresh one does"))
-  local hand = GuildOS.db.cores["Nucleo Alfa"].members
+  local hand = {}
+  for key in pairs(GuildOS.db.cores["Nucleo Alfa"].members) do hand[key] = true end
   handlers["core.roster"]({ act = "update", data = { coreName = "Nucleo Alfa", members = { [K("Solo")] = { name = "Solo" } } } },
     "Officer-Firemaw")
-  check(hand ~= GuildOS.db.cores["Nucleo Alfa"].members and GuildOS.db.cores["Nucleo Alfa"].members[K("Solo")],
-    G("an edit by hand still sends the whole roster, as before"))
+  check(GuildOS.db.cores["Nucleo Alfa"].members[K("Solo")], G("an edit by hand from an older client adds who it names"))
+  for key in pairs(hand) do
+    check(GuildOS.db.cores["Nucleo Alfa"].members[key], G("and takes nobody off (#741)"))
+  end
 
   -- ── Again: nothing new, nothing said ──────────────────────────────────
   CM = load(game)
