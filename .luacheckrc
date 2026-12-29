@@ -35,6 +35,7 @@ globals = {
     "CreateSectionHeader",
     "CreateGearRow",
     "CreateProfessionRow",
+    "CreateScoreSection",
     "CreateAttunementRow",
 
     -- Tables written to
@@ -191,6 +192,7 @@ read_globals = {
     "InspectUnit",
     "NotifyInspect",
     "CanInspect",
+    "InspectFrame", "UnitGroupRolesAssigned",   -- UI/ScoreTip.lua (#756)
     "GetNumTalentTabs",
     "GetTalentTabInfo",
     "GetNumTalents",

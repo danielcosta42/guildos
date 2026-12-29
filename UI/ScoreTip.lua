@@ -1,0 +1,154 @@
+----------------------------------------------------------------------
+-- Guild OS - The GuildOS Score on a player's tooltip (issue #756, specs/gear-score)
+-- A guildmate who runs GuildOS: from what their own client sent, the same as the member list. Anybody
+-- else at the level cap: from an inspect, asked only while the mouse stays on them, out of combat and
+-- with nobody else's inspect running, at most one every INSPECT_EVERY seconds. What an inspect said is
+-- kept for the session in memory (KEEP seconds) and never saved or sent.
+----------------------------------------------------------------------
+if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
+local GS = GuildOS.GearScore
+if not GS then return end   -- WoW: Forever only
+
+local ScoreTip = {}
+GuildOS.ScoreTip = ScoreTip
+local L = GuildOS.L
+local C = GuildOS.Colors
+local Compat = GuildOS.Compat
+
+ScoreTip.HOVER = 0.3          -- seconds the mouse has to stay before anybody is inspected
+ScoreTip.INSPECT_EVERY = 1.5  -- seconds between two inspects: the server drops faster ones
+ScoreTip.KEEP = 600           -- seconds an inspect's answer is good for
+ScoreTip.MOST = 200           -- answers kept at once
+
+local seen, seenCount = {}, 0   -- [guid] = { at, said (a score, or false) }
+local asked, askedAt = nil, -1000
+
+-- A stat of the score, as the game names it.
+ScoreTip.STATS = {
+    str = L["Strength"], agi = L["Agility"], sta = L["Stamina"], int = L["Intellect"], spirit = L["Spirit"],
+    ap = L["Attack Power"], rangedAp = L["Ranged Attack Power"], hit = L["Hit"], crit = L["Critical Strike"],
+    haste = L["Haste"], expertise = L["Expertise"], armorPen = L["Armor Penetration"],
+    spellDamage = L["Spell Damage"], healing = L["Healing"], shadowDamage = L["Shadow Damage"],
+    fireDamage = L["Fire Damage"], frostDamage = L["Frost Damage"], arcaneDamage = L["Arcane Damage"],
+    natureDamage = L["Nature Damage"], holyDamage = L["Holy Damage"], spellPen = L["Spell Penetration"],
+    mp5 = L["Mana per 5 sec"], defense = L["Defense"], dodge = L["Dodge"], parry = L["Parry"], block = L["Block rating"],
+    blockValue = L["Block Value"], armor = L["Armor"], mainHandDps = L["Weapon DPS"], offHandDps = L["Off-hand DPS"],
+    rangedDps = L["Ranged DPS"],
+}
+
+function ScoreTip:On() return GuildOS:GetSetting("scoreTooltip") ~= false end
+
+-- "GuildOS Score   742" and "88% of the right stats for Fury".
+function ScoreTip.Lines(tip, said)
+    tip:AddDoubleLine(L["GuildOS Score"], tostring(said.score), C.gold.r, C.gold.g, C.gold.b, 1, 1, 1)
+    tip:AddLine(string.format(L["%d%% of the right stats for %s"], said.fit, said.spec), C.silver.r, C.silver.g, C.silver.b)
+end
+
+local function guidOf(unit)
+    local guid = UnitGUID and UnitGUID(unit)
+    if Compat.IsSecret(guid) then return nil end
+    return guid
+end
+
+-- A guildmate's score from their own row, and whether they are one of ours with equipment to read.
+local function fromGuild(unit, class, level)
+    local name, realm = Compat.UnitWholeName(unit)
+    local key = name and GuildOS:GetPlayerKey(name, realm)
+    local row = key and GuildOS.db and GuildOS.db.members and GuildOS.db.members[key]
+    if not row or not GuildOS:MemberGear(row) or not GuildOS:IsGuildmate(key) then return nil, false end
+    local said = GS:Of(row, class, level)
+    return said, said ~= nil
+end
+
+local function canAsk(unit)
+    if InCombatLockdown() or not (CanInspect and NotifyInspect) then return false end
+    if InspectFrame and InspectFrame:IsShown() then return false end   -- the player's own inspect window
+    if GuildOS.SpecChecker and GuildOS.SpecChecker:Inspecting() then return false end
+    local can = CanInspect(unit)
+    return not Compat.IsSecret(can) and can and true or false
+end
+
+-- Inspect who is under the mouse, once it has stayed on them.
+function ScoreTip:Ask(guid)
+    if self.waiting == guid then return end
+    self.waiting = guid
+    Compat.After(ScoreTip.HOVER, function()
+        if self.waiting ~= guid then return end
+        self.waiting = nil
+        if guidOf("mouseover") ~= guid or GetTime() - askedAt < ScoreTip.INSPECT_EVERY or not canAsk("mouseover") then return end
+        asked, askedAt = guid, GetTime()
+        NotifyInspect("mouseover")
+    end)
+end
+
+-- What an inspected unit wears and plays, as a member's row, for the rule. Nil when the client did not
+-- give the talents or any equipment.
+function ScoreTip.InspectedRow(unit)
+    local SC, DC = GuildOS.SpecChecker, GuildOS.DataCollector
+    local points = SC and SC:InspectedTreePoints()
+    if not points then return nil end
+    local gear, any = {}, false
+    for _, slot in ipairs(GuildOS.SlotIDs) do
+        local link = GetInventoryItemLink(unit, slot.id)
+        if link and not Compat.IsSecret(link) then
+            local id = tonumber(link:match("item:(%d+)"))
+            if id then
+                gear[slot.id] = { id = id, enchantId = (DC:ParseItemLink(link)) }   -- its level is the item base's
+                any = true
+            end
+        end
+    end
+    if not any then return nil end
+    local role = UnitGroupRolesAssigned and UnitGroupRolesAssigned(unit)
+    if Compat.IsSecret(role) then role = nil end
+    return { gear = gear, spec = { points = points }, prefRoles = role == "TANK" and { "TANK" } or nil }
+end
+
+function ScoreTip:OnInspectReady(guid)
+    if not asked or Compat.IsSecret(guid) or guid ~= asked then return end
+    asked = nil
+    if guidOf("mouseover") ~= guid then return end   -- they left: asked again the next time
+    local _, _, class = Compat.UnitWholeName("mouseover")
+    local row = class and ScoreTip.InspectedRow("mouseover")
+    if not row then return end
+    local said = GS:Of(row, class, GuildOS.Client.maxLevel)   -- nobody below it is asked (OnUnit)
+    if seenCount >= ScoreTip.MOST then seen, seenCount = {}, 0 end
+    if not seen[guid] then seenCount = seenCount + 1 end
+    seen[guid] = { at = GetTime(), said = said or false }
+    -- Their tooltip is still up: the lines go at its end.
+    if said and self:On() and GameTooltip:IsShown() then
+        local _, unit = Compat.TooltipUnit(GameTooltip)
+        if unit and not Compat.IsSecret(unit) and guidOf(unit) == guid then
+            ScoreTip.Lines(GameTooltip, said)
+            GameTooltip:Show()
+        end
+    end
+end
+
+function ScoreTip:OnUnit(tip)
+    if not self:On() then return end
+    local _, unit = Compat.TooltipUnit(tip)
+    if not unit or Compat.IsSecret(unit) then return end
+    local player, level = UnitIsPlayer(unit), UnitLevel(unit)
+    if Compat.IsSecret(player, level) or not player or level ~= GuildOS.Client.maxLevel then return end
+    local _, _, class = Compat.UnitWholeName(unit)
+    if not class then return end
+    local said, ours = fromGuild(unit, class, level)
+    if not ours then
+        local guid = guidOf(unit)
+        local e = guid and seen[guid]
+        if e and GetTime() - e.at < ScoreTip.KEEP then said = e.said
+        elseif guid then self:Ask(guid) end
+    end
+    if said then
+        ScoreTip.Lines(tip, said)
+        tip:Show()
+    end
+end
+
+function ScoreTip:Initialize()
+    Compat.HookTooltip(GameTooltip, "OnTooltipSetUnit", function(tip) ScoreTip:OnUnit(tip) end)
+    local frame = CreateFrame("Frame")
+    Compat.RegisterEvent(frame, "INSPECT_READY")
+    frame:SetScript("OnEvent", function(_, _, guid) ScoreTip:OnInspectReady(guid) end)
+end
