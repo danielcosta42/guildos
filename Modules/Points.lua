@@ -1156,6 +1156,16 @@ function Points:AwardRow(spec)
     return self:Adjust(key, spec.charge and -amount or amount, note, spec.charge and "spend" or "award")
 end
 
+-- The entry that takes back `amount` of a player's EP or GP (Points:Correct, AdjustMany), not applied yet.
+local function correction(self, key, acct, amount, reason)
+    reason = strtrim(tostring(reason or ""))
+    if reason == "" then reason = L["Correction"] end
+    local e = self:MakeEntry(key, acct == "ep" and -amount or amount,
+        string.format(acct == "ep" and L["%s (EP taken back)"] or L["%s (GP taken back)"], reason), "correct")
+    e.acct = acct
+    return e
+end
+
 -- An EPGP correction (#511): takes back `amount` of a player's EP ("ep") or GP ("gp"), what an officer
 -- gave or charged by mistake. Never below nothing: EP stops at 0 and GP at the base GP (what was spent
 -- stops at 0, as ApplyEntry holds it), and the entry says what was taken. Returns the entry, or nil and
@@ -1179,17 +1189,125 @@ function Points:Correct(key, acct, amount, reason)
     local held = math.max(0, tonumber(s and (acct == "ep" and s.earned or s.spent)) or 0)
     amount = math.min(amount, held)
     if amount == 0 then return nil, "floor" end
-    reason = strtrim(tostring(reason or ""))
-    if reason == "" then reason = L["Correction"] end
-    local e = self:MakeEntry(key, acct == "ep" and -amount or amount,
-        string.format(acct == "ep" and L["%s (EP taken back)"] or L["%s (GP taken back)"], reason), "correct")
-    e.acct = acct
+    local e = correction(self, key, acct, amount, reason)
     self:ApplyEntry(e)
     self:MarkApplied(e.op)
     publishDelta({ e })
     if self:OldSidesHeard() then self:BroadcastSnapshot(nil, "sides") end
     self:Refresh()
     return e
+end
+
+----------------------------------------------------------------------
+-- The same points for several players at once (issue #738): the raid's list in Loot › Accounts.
+----------------------------------------------------------------------
+-- Everybody in the raid now, and whoever was in it at its first check and is not any more (`left`):
+-- { { key, name, class, start = <was there at the start>, left }, ... } by name. The second answer says
+-- whether this client saw the raid start.
+function Points:RaidPlayers()
+    local out, seen = {}, {}
+    local RT = GuildOS.RaidTracker
+    local session = RT and RT.currentRaid
+    local first = type(session) == "table" and type(session.snapshots) == "table" and session.snapshots[1]
+    first = type(first) == "table" and type(first.members) == "table" and first.members or nil
+    if IsInRaid() then
+        for i = 1, GetNumGroupMembers() do
+            local unit = "raid" .. i
+            local nm, realm, class
+            if UnitExists(unit) then nm, realm, class = GuildOS.Compat.UnitWholeName(unit) end
+            if nm and not GuildOS.Compat.IsSecret(nm) then
+                local key = GuildOS:GetPlayerKey(nm, (realm and realm ~= "") and realm or GetRealmName())
+                if not seen[key] then
+                    seen[key] = true
+                    out[#out + 1] = { key = key, name = GuildOS.Client.isRetail and key or nm, class = class,
+                        start = (first and first[key]) and true or nil }
+                end
+            end
+        end
+    end
+    for key, m in pairs(first or {}) do
+        if not seen[key] and type(m) == "table" then
+            out[#out + 1] = { key = key, name = GuildOS.Client.isRetail and key or m.name or key:match("^([^-]+)") or key,
+                class = m.class, start = true, left = true }
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.name ~= b.name then return a.name < b.name end
+        return a.key < b.key
+    end)
+    return out, first ~= nil
+end
+
+-- What moving `amount` for each player of `who` would do, with nothing moved. `spec`:
+--   who    = { { key, class }, ... }
+--   acct   = "ep" | "gp" in EPGP; ignored in DKP, which has one balance
+--   take   = true to take back (EPGP) or charge (DKP), else to add
+--   amount = points each, whole and over 0
+--   reason = the key of one of the guild's named reasons (an earning is held to its weekly cap), or nil
+--   note   = the reason typed, when none is named
+-- Returns { { key, class, before, after, moved, why }, ... }, `moved` what really moves (0: nothing) and `why`
+-- what held it ("cap", "weekly", "floor"); or nil and what is missing ("officer", "who", "amount", "note").
+-- The reason is asked for: a line of the history that says nothing is one nobody can check later.
+function Points:PlanMany(spec)
+    spec = spec or {}
+    if not GuildOS:IsOfficer() then return nil, "officer" end
+    if type(spec.who) ~= "table" or #spec.who == 0 then return nil, "who" end
+    local amount = math.floor(tonumber(spec.amount) or 0)
+    if amount <= 0 then return nil, "amount" end
+    if not spec.reason and strtrim(tostring(spec.note or "")) == "" then return nil, "note" end
+    if spec.reason and not self:GetReason(spec.reason) then return nil, "note" end
+    local epgp = self:GetMode() == "epgp"
+    local side = epgp and (spec.acct == "gp" and "gp" or "ep") or nil
+    local plan = {}
+    for _, p in ipairs(spec.who) do
+        if Points.IsName(p.key) then
+            local before = (side == "ep" and self:EP(p.key)) or (side == "gp" and self:GP(p.key)) or self:Get(p.key) or 0
+            local moved, why = amount, nil
+            if not spec.take and side ~= "gp" then
+                moved, why = self:Room(p.key, amount, spec.reason)
+            elseif spec.take and side then
+                local s = standings()[p.key]
+                local held = math.max(0, tonumber(s and (side == "ep" and s.earned or s.spent)) or 0)
+                if held < amount then moved, why = held, "floor" end
+            end
+            plan[#plan + 1] = { key = p.key, class = p.class, before = before, moved = moved, why = why,
+                after = before + (spec.take and -moved or moved) }
+        end
+    end
+    if #plan == 0 then return nil, "who" end
+    return plan, nil, side
+end
+
+-- Does what PlanMany says, in one message to the officers. Whoever nothing would move for gets no entry.
+-- Returns how many players' points moved, or nil and why.
+function Points:AdjustMany(spec)
+    local plan, why, side = self:PlanMany(spec)
+    if not plan then return nil, why end
+    local named = spec.reason and self:GetReason(spec.reason)
+    local label = named and named.name or strtrim(tostring(spec.note or ""))
+    local amount = math.floor(tonumber(spec.amount))
+    local entries = {}
+    for _, p in ipairs(plan) do
+        if p.moved > 0 then
+            local e
+            if spec.take and side then
+                e = correction(self, p.key, side, p.moved, label)
+            elseif spec.take or side == "gp" then
+                e = self:MakeEntry(p.key, -p.moved, label, "spend")
+                e.acct = side
+            else
+                e = self:EarnEntry(p.key, amount, label, named and "reason" or "award", named and named.key or nil)
+            end
+            if (not e.class or e.class == "") and p.class and p.class ~= "UNKNOWN" then e.class = p.class end
+            entries[#entries + 1] = e
+        end
+    end
+    for _, e in ipairs(entries) do self:ApplyEntry(e); self:MarkApplied(e.op) end
+    if #entries > 0 then publishDelta(entries) end
+    -- What is taken back in EPGP reads as plain points on a client from before its two sides, as after Correct.
+    if side and spec.take and #entries > 0 and self:OldSidesHeard() then self:BroadcastSnapshot(nil, "sides") end
+    self:Refresh()
+    return #entries
 end
 
 -- The key a name typed in a slash command means (#511): the roster's spelling first, then any player
