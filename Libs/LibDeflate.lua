@@ -2092,6 +2092,194 @@ function LibDeflate:CompressDeflateOpen(str, configs, dictionary)
   end
   return CompressDeflateInternal(str, dictionary, configs, true)
 end
+-- Guild OS (#752): CompressDeflateOpen for the export's warm-up, with almost no garbage. The upstream matcher makes a
+-- table a different three bytes (some 80 of the 120 MB the export of a guild of a thousand threw away), and the game's
+-- garbage collector works inside whichever addon allocates: with 750 MB of every addon's memory to walk, a step of it
+-- held a frame for 130 to 260 ms. Here the positions are in two flat arrays of numbers (zlib's head and prev), filled
+-- again for every piece; the matching is zlib's level 5, lazy. `before` is the text before `str` in the stream (its
+-- last FLAT_KEEP bytes are read; nil for the first piece): no dictionary to make. LibDeflate._pace is called as in the
+-- rest. One call at a time (the arrays are shared); FlatRelease lets them go. Not part of upstream LibDeflate.
+local FLAT_KEEP, FLAT_STEP, FLAT_HEADS, FLAT_RING = 16384, 16384, 16381, 32768
+local FLAT_LAZY, FLAT_GOOD, FLAT_NICE, FLAT_CHAIN = 16, 8, 32, 32
+local flat
+local function FlatScratch()
+  if flat then return flat end
+  local f = {
+    bytes = {}, head = {}, prev = {}, at = FLAT_RING,
+    lcodes = {}, lextra = {}, dcodes = {}, dextra = {},
+    nl = 0, nle = 0, nd = 0, nde = 0
+  }
+  for i = 1, FLAT_HEADS do f.head[i] = 0 end
+  for i = 1, FLAT_RING do f.prev[i] = 0 end
+  flat = f
+  return f
+end
+local flat_pairs, flat_print   -- EncodeForPrintFlat's
+function LibDeflate.FlatRelease() flat, flat_pairs, flat_print = nil, nil, nil end
+
+-- `t` ends at n: what a longer block left after it goes (the slots stay, nothing is allocated).
+local function FlatTrim(t, n, was)
+  for i = n + 1, was do t[i] = nil end
+end
+
+-- The codes of bytes[from..to] into f's arrays; bytes[1] is the stream's position base + 1. The counts of each.
+local function FlatMatch(f, base, from, to)
+  local bytes, head, prev = f.bytes, f.head, f.prev
+  local lcodes, lextra, dcodes, dextra = f.lcodes, f.lextra, f.dcodes, f.dextra
+  local lcounts, dcounts = {}, {}
+  local nl, nle, nd, nde = 0, 0, 0, 0
+  local pace = LibDeflate._pace
+  local pace_next, pace_work = from + 1024, 0
+
+  local held = false            -- the byte before i waits: written alone, or the start of its match
+  local held_len, held_dist = 0, 0
+  local i = from
+  while i <= to or held do
+    if pace and (i >= pace_next or pace_work >= 16384) then
+      pace_next, pace_work = i + 1024, 0
+      pace()
+    end
+    local len, dist = 0, 0
+    if i + 3 <= to then
+      local b1, b2, b3, b4 = bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]
+      local h = (((b1 * 173 + b2) * 173 + b3) * 173 + b4) % FLAT_HEADS + 1
+      local cand = head[h]
+      head[h] = base + i
+      prev[(base + i) % FLAT_RING + 1] = cand
+      if held_len < FLAT_LAZY then
+        local depth = held_len >= FLAT_GOOD and FLAT_CHAIN / 4 or FLAT_CHAIN
+        local last = to - i >= 258 and i + 257 or to
+        local j = cand - base
+        while j >= 1 and depth > 0 do
+          -- only a longer match counts: its byte past the best one first
+          if bytes[j + len] == bytes[i + len] and bytes[j] == b1 and bytes[j + 1] == b2 then
+            local a, b = i + 2, j + 2
+            while a <= last and bytes[a] == bytes[b] do a, b = a + 1, b + 1 end
+            local n = a - i
+            pace_work = pace_work + n
+            if n > len then
+              len, dist = n, i - j
+              if n >= FLAT_NICE or a > last then break end
+            end
+          end
+          depth = depth - 1
+          pace_work = pace_work + 1
+          local older = prev[cand % FLAT_RING + 1]
+          if older >= cand then break end   -- the ring went round: another position's
+          cand = older
+          j = cand - base
+        end
+        if len < 4 then len = 0 end
+      end
+    end
+
+    if held and held_len > 0 and len <= held_len then
+      -- the match at i - 1 stands
+      nl = nl + 1
+      local code = _length_to_deflate_code[held_len]
+      lcodes[nl] = code
+      lcounts[code] = (lcounts[code] or 0) + 1
+      if _length_to_deflate_extra_bitlen[held_len] > 0 then
+        nle = nle + 1
+        lextra[nle] = _length_to_deflate_extra_bits[held_len]
+      end
+      local dcode, dbits, extra
+      if held_dist <= 256 then
+        dcode, dbits, extra = _dist256_to_deflate_code[held_dist], _dist256_to_deflate_extra_bitlen[held_dist],
+          _dist256_to_deflate_extra_bits[held_dist]
+      else
+        dcode, dbits = 16, 7
+        local top = 512
+        while held_dist > top do dcode, dbits, top = dcode + 2, dbits + 1, top * 2 end
+        if held_dist > top * 3 / 4 then dcode = dcode + 1 end
+        extra = (held_dist - top / 2 - 1) % (top / 4)
+      end
+      nd = nd + 1
+      dcodes[nd] = dcode
+      dcounts[dcode] = (dcounts[dcode] or 0) + 1
+      if dbits > 0 then nde = nde + 1; dextra[nde] = extra end
+      -- the match's other bytes are places a later one can start from (i itself is in already)
+      local stop = i + held_len - 2
+      for k = i + 1, stop <= to - 3 and stop or to - 3 do
+        local h = (((bytes[k] * 173 + bytes[k + 1]) * 173 + bytes[k + 2]) * 173 + bytes[k + 3]) % FLAT_HEADS + 1
+        prev[(base + k) % FLAT_RING + 1] = head[h]
+        head[h] = base + k
+      end
+      i = stop + 1
+      held, held_len = false, 0
+    else
+      if held then
+        local code = bytes[i - 1]
+        nl = nl + 1
+        lcodes[nl] = code
+        lcounts[code] = (lcounts[code] or 0) + 1
+      end
+      held, held_len, held_dist = i <= to, len, dist
+      i = i + 1
+    end
+  end
+  nl = nl + 1
+  lcodes[nl] = 256   -- end of block
+  lcounts[256] = 1
+
+  FlatTrim(lcodes, nl, f.nl)
+  FlatTrim(lextra, nle, f.nle)
+  FlatTrim(dcodes, nd, f.nd)
+  FlatTrim(dextra, nde, f.nde)
+  f.nl, f.nle, f.nd, f.nde = nl, nle, nd, nde
+  return lcounts, dcounts
+end
+
+function LibDeflate:CompressDeflateFlat(str, before)
+  local f = FlatScratch()
+  local bytes, pace = f.bytes, LibDeflate._pace
+  local WriteBits, WriteString, FlushWriter = CreateWriter()
+  local strlen = #str
+  -- Every piece starts past the reach of what the arrays remember of the one before: nothing to clear.
+  local at = f.at
+  f.at = at + strlen + 2 * FLAT_RING
+  local kept = before and (#before > FLAT_KEEP and FLAT_KEEP or #before) or 0
+  local base = at - kept        -- the stream's position of bytes[1], less one; str[1] is at + 1
+  if kept > 0 then
+    LoadStringToTable(before, bytes, #before - kept + 1, #before, #before - kept)
+    if pace then pace() end
+  end
+  -- the bytes before it are places to start from, as a match's are
+  local head, prev = f.head, f.prev
+  local loaded = kept
+  local done = 0
+  repeat
+    local size = strlen - done > FLAT_STEP and FLAT_STEP or strlen - done
+    if loaded > FLAT_KEEP then
+      local drop = loaded - FLAT_KEEP
+      for i = 1, FLAT_KEEP do bytes[i] = bytes[i + drop] end
+      loaded, base = FLAT_KEEP, base + drop
+    end
+    LoadStringToTable(str, bytes, done + 1, done + size, done - loaded)
+    if done == 0 then
+      for k = 1, (kept + size >= kept + 3) and kept or kept + size - 3 do
+        local h = (((bytes[k] * 173 + bytes[k + 1]) * 173 + bytes[k + 2]) * 173 + bytes[k + 3]) % FLAT_HEADS + 1
+        prev[(base + k) % FLAT_RING + 1] = head[h]
+        head[h] = base + k
+        if pace and k % 4096 == 0 then pace() end
+      end
+    end
+    local lcounts, dcounts = FlatMatch(f, base, loaded + 1, loaded + size)
+    if strlen <= 256 then
+      CompressFixedHuffmanBlock(WriteBits, false, f.lcodes, f.lextra, f.dcodes, f.dextra)
+    else
+      CompressDynamicHuffmanBlock(WriteBits, false, f.lcodes, f.lextra, f.dcodes, f.dextra,
+                                  GetBlockDynamicHuffmanHeader(lcounts, dcounts))
+    end
+    FlushWriter(_FLUSH_MODE_MEMORY_CLEANUP)
+    loaded, done = loaded + size, done + size
+  until done >= strlen
+  -- an empty stored block, not the last: the output ends on a byte boundary (CompressDeflateOpen)
+  CompressStoreBlock(WriteBits, WriteString, false, str, 1, 0, FlushWriter(_FLUSH_MODE_NO_FLUSH))
+  local _, result = FlushWriter(_FLUSH_MODE_OUTPUT)
+  return result
+end
+
 -- An empty fixed Huffman block marked last: the end of a stream of open pieces.
 LibDeflate.DEFLATE_END = "\003\000"
 -- An empty stored block, not the last: five bytes an open piece may end with any number of times (a piece's length
@@ -3431,6 +3619,28 @@ function LibDeflate:EncodeForPrint(str)
   end
 
   return table_concat(buffer)
+end
+
+-- Guild OS (#752): EncodeForPrint for the warm-up: the same string, out of the 4096 pairs of its characters and one
+-- buffer instead of a new string every three bytes. Whole threes of bytes only (EncodeForPrint for the rest).
+function LibDeflate:EncodeForPrintFlat(str)
+  local size = #str
+  if size % 3 ~= 0 then return self:EncodeForPrint(str) end
+  if not flat_pairs then
+    flat_pairs, flat_print = {}, {}
+    for i = 0, 4095 do
+      flat_pairs[i] = _byte_to_6bit_char[i % 64] .. _byte_to_6bit_char[(i - i % 64) / 64]
+    end
+  end
+  local pair, buffer, n = flat_pairs, flat_print, 0
+  for i = 1, size, 3 do
+    local x1, x2, x3 = string_byte(str, i, i + 2)
+    local low = x2 % 16
+    buffer[n + 1] = pair[x1 + low * 256]
+    n = n + 2
+    buffer[n] = pair[(x2 - low) / 16 + x3 * 16]
+  end
+  return table_concat(buffer, "", 1, n)
 end
 
 --- Decode the printable string produced by LibDeflate:EncodeForPrint.
