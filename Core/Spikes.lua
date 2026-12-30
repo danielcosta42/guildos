@@ -20,7 +20,8 @@
 -- the Lua heap did). The heap (collectgarbage("count"), every addon's) is read at each step of the load, always: a
 -- drop between two readings is a garbage collection, which the client charges to whoever allocated when it ran.
 ----------------------------------------------------------------------
-local Spikes = { active = false, KEEP = 5, MIN_MS = 1, LONG_MS = 250, WATCH_SECONDS = 60, MIN_KB = 256 }
+local Spikes = { active = false, KEEP = 5, MIN_MS = 1, LONG_MS = 250, WATCH_SECONDS = 60, MIN_KB = 256,
+    total = 0 }   -- total: ms of the timed calls so far (Settings > Performance, on a client with no addon meter)
 GuildOS.Spikes = Spikes
 
 local L = GuildOS.L
@@ -93,6 +94,7 @@ local function finish(label, t0, kb0, arg, prev, prevArg, ...)
     current, currentArg = prev, prevArg
     local ms = clock() - t0
     own = own + ms
+    if prev == nil then Spikes.total = Spikes.total + ms end   -- the outermost call only: its inner ones are in it
     Spikes:Note(label, ms, arg)
     if kb0 then Spikes:NoteAlloc(label, heap("count") - kb0, arg) end
     return ...
@@ -206,6 +208,25 @@ function Spikes:Reset()
     for k in pairs(allocTop) do allocTop[k] = nil end
     for k in pairs(longFrames) do longFrames[k] = nil end
 end
+
+-- Settings > Performance's switch: on now and armed for the next loads, or off, as the command does. False when this
+-- client has no clock for it.
+function Spikes:SetOn(on)
+    if on then
+        if not self.active and not self:Start() then return false end
+    else
+        self:Stop()
+    end
+    if type(GuildOSDB) == "table" then GuildOSDB.__spikesArm = on and true or nil end
+    return true
+end
+-- What the timed calls took so far. Asked from the page's own frame, which is never inside one: a call that raised
+-- left its label behind, and the calls after it would pass for inner ones.
+function Spikes:Total()
+    current, currentArg = nil, nil
+    return self.total
+end
+function Spikes:Available() return clock ~= nil end
 
 -- ADDON_LOADED (Core/Core.lua): the SavedVariables are read; armed by the session before, it starts now.
 function Spikes:OnAddonLoaded()

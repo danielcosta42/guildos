@@ -140,6 +140,7 @@ UI.ROOMS = {
         { id = "modules",   label = L["Modules"],          feature = "settings", sub = "modules" },
         { id = "rules",     label = L["Guild rules"],      feature = "settings", sub = "rules" },
         { id = "data",      label = L["Data and support"], feature = "settings", sub = "data" },
+        { id = "performance", label = L["Performance"],    feature = "settings", sub = "performance" },
         { id = "credits",   label = L["Credits"],          feature = "settings", sub = "credits" },
         -- The help hub (specs/salao/onboarding.md): the tours, getting started, the guides; the title bar's "?".
         { id = "help",      label = L["Help"],             feature = "settings", sub = "help" },

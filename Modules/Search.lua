@@ -62,6 +62,8 @@ Search.SETTINGS_SECTIONS = {
     { sub = "data",      label = L["Your data"], words = L["backup, export, import, saved variables"] },
     { sub = "data",      label = L["Whole guild database"], words = L["delete, old guild, clean, size"] },
     { sub = "data",      label = L["Diagnostics"], words = L["debug, error, bug, report"] },
+    { sub = "performance", label = L["Usage now"],
+      words = L["performance, lag, stutter, fps, cpu, memory, slow, spike, freeze, report"] },
     { sub = "data",      label = L["Test functions"], cond = officer },
     { sub = "data",      label = L["About"], words = L["version, discord, support"] },
     { sub = "data",      label = L["Danger zone"], words = L["erase, wipe, reset"] },
