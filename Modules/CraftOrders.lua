@@ -459,6 +459,7 @@ CraftOrders.ItemText = itemText
 
 function CraftOrders:Refresh()
     if self.uiRefresh then GuildOS:SafeCall(self.uiRefresh) end
+    if GuildOS.CraftShopping then GuildOS.CraftShopping:Refresh() end   -- what the orders need (#766)
 end
 
 local function publish(act, data)

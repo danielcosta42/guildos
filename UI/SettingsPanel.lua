@@ -859,6 +859,16 @@ PAGES.interface = function(F)
             function() return GuildOS:GetSetting("altClickCrafts") ~= false end,
             function(checked) GuildOS:SetSetting("altClickCrafts", checked) end)
     end
+    -- The crafts' shopping list beside the auction house and vendors (#766).
+    if GuildOS.CraftShopping then
+        F:Check(L["Shopping list at the auction house and at vendors"],
+            L["Opens beside them while your craft orders miss materials. Nothing is bought without your click."],
+            function() return GuildOS.CraftShopping:Enabled() end,
+            function(checked)
+                GuildOS:SetSetting("craftShopping", checked and true or false)
+                GuildOS.CraftShopping:Refresh()
+            end)
+    end
 
     -- Guild lines on item tooltips (crafters, wishlist, soft reserves), issue #39. Shift is
     -- remembered while the lines are off, so turning them back on keeps it.

@@ -92,6 +92,7 @@ end
 -- For me · Mine · Open, one card per order with its four steps and the next thing to do.
 ----------------------------------------------------------------------
 local CARD_H   = 100
+local SHOP_H   = 26
 local CARD_GAP = UI.SP.GAP
 local STEP_LABELS = { L["Open"], L["Accepted"], L["Materials"], L["Ready"] }
 
@@ -197,13 +198,22 @@ function GuildOS:CreateOrderQueue(parent)
         end
     end
 
+    -- The shopping list (#766): what these orders still need, on a card in this one's place.
+    local shop
+    if GuildOS.CraftShopping then
+        shop = UI:CreateButton(q, L["Shopping list"], 100, SHOP_H)
+        shop:SetPoint("BOTTOMLEFT", 14, 28)
+        shop:SetPoint("BOTTOMRIGHT", -14, 28)
+        shop:SetScript("OnClick", function() if q.onShop then q.onShop() end end)
+        q.shop = shop
+    end
     local footer = UI:CreateText(q, L["Closed orders are kept 14 days."], 11, P.soft.r, P.soft.g, P.soft.b)
     footer:SetPoint("BOTTOMLEFT", 14, 10)
 
     -- The cards: pooled, over a FauxScrollFrame, as tall as the column allows.
     local area = CreateFrame("Frame", nil, q)
     area:SetPoint("TOPLEFT", 14, -top - FIELD_H - GAP)
-    area:SetPoint("BOTTOMRIGHT", -6, 28)
+    area:SetPoint("BOTTOMRIGHT", -6, shop and (28 + SHOP_H + GAP) or 28)
     local scroll = CreateFrame("ScrollFrame", "GuildOSOrderQueueScroll", area, "FauxScrollFrameTemplate")
     scroll:SetAllPoints()
     UI:SkinScrollBar(scroll, "GuildOSOrderQueueScroll")
@@ -365,6 +375,10 @@ function GuildOS:CreateOrderQueue(parent)
             b.label:SetText(n > 0 and string.format("%s %d", b.base, n) or b.base)
             UI:SetSelected(b, b.key == self.view)
         end
+        if shop then
+            local n = GuildOS.CraftShopping:MissingCount()
+            shop.label:SetText(n > 0 and string.format(L["Shopping list · %d to buy"], n) or L["Shopping list"])
+        end
         data = O:Rows(self.view)
         if #data == 0 then
             -- Nothing for me: the open orders are where one is taken.
@@ -502,6 +516,15 @@ function GuildOS:CreateRecipeCard(parent)
     -- The middle: the materials (scrolling on their own past MAT_MAX rows), then who crafts it in a list of its
     -- own that scrolls and stops a section's gap above the order (#449: it ran into the Order block).
     local matHead = UI:CreateHeaderText(d, L["Materials"], UI.SP.META)
+    -- The materials shown, onto the shopping list (#766).
+    local toShop
+    if GuildOS.CraftShopping then
+        toShop = UI:SetButtonVariant(UI:CreateButton(d, "", 60, UI.SP.HIT), "ghost")
+        toShop:SetScript("OnClick", function()
+            if d.recipe and GuildOS.CraftShopping:Add(d.recipe, d.qty) then d:Paint() end
+        end)
+        d.toShop = toShop
+    end
     local scroll, body = UI:CreateScrollFrame(d, nil)
     d.scroll, d.body = scroll, body
     body.__paper = true
@@ -692,6 +715,14 @@ function GuildOS:CreateRecipeCard(parent)
         -- An enchant makes no item, but its recipe has reagents in the catalog (#601): read them by the recipe.
         local rg = (r.item or r.recipeId) and O:Reagents(r.item, nil, r.recipeId, self.toKey) or {}
         matHead:SetText(self.qty > 1 and string.format(L["Materials × %d"], self.qty) or L["Materials"])
+        if toShop then
+            local n = GuildOS.CraftShopping:Added(r)
+            toShop:SetShown(#rg > 0)
+            toShop.label:SetText(n > 0 and string.format(L["+ Shopping list (%d)"], n) or L["+ Shopping list"])
+            toShop:SetWidth(math.ceil(toShop.label:GetStringWidth() or 60) + 4)
+            toShop:ClearAllPoints()
+            toShop:SetPoint("TOPRIGHT", -CARD_PAD, -(headBottom - 6))
+        end
         local y = 0
         for _, m in ipairs(self.mats) do m:Hide() end
         for i, x in ipairs(rg) do
@@ -963,6 +994,8 @@ function GuildOS:CreateCraftsTab(container, win)
         return finder
     end
     local view = "catalog"
+    -- The shopping list (#766), in the right column too: built the first time it opens.
+    local shop, shopOpen = nil, false
 
     local lastW
     local function layout(w)
@@ -971,11 +1004,15 @@ function GuildOS:CreateCraftsTab(container, win)
         if view == "realm" then
             host:Hide(); dock:Hide(); toggle:Hide()
             if card then card:Hide() end
+            if shop then shop:Hide() end
             return
         end
         host:Show()
         local wide = w >= QUEUE_MIN
-        local open = card ~= nil and card:IsShown()
+        local recipe = card ~= nil and card:IsShown()
+        if recipe then shopOpen = false end       -- a recipe opened takes the column
+        local open = recipe or shopOpen
+        if shop then shop:SetShown(shopOpen) end
         local colW = (wide and open) and CARD_W or QUEUE_W
         host:ClearAllPoints()
         host:SetPoint("TOPLEFT")
@@ -987,13 +1024,38 @@ function GuildOS:CreateCraftsTab(container, win)
         -- The card takes the column while it is open; the drawer closes under it.
         dock:SetShown(queue ~= nil and not open and (wide or drawerOpen))
         toggle:SetShown(queue ~= nil and not wide and not open)
-        if card then
-            card:ClearAllPoints()
-            card:SetPoint("TOPRIGHT", container, "TOPRIGHT", -10, -8)
-            card:SetPoint("BOTTOMRIGHT", container, "BOTTOMRIGHT", -10, 10)
-            card:SetWidth(wide and CARD_W or math.max(280, math.min(CARD_W, w - 240)))
-            card:SetFrameLevel(container:GetFrameLevel() + 22)
+        for _, c in ipairs({ card or shop, card and shop }) do
+            c:ClearAllPoints()
+            c:SetPoint("TOPRIGHT", container, "TOPRIGHT", -10, -8)
+            c:SetPoint("BOTTOMRIGHT", container, "BOTTOMRIGHT", -10, 10)
+            c:SetWidth(wide and CARD_W or math.max(280, math.min(CARD_W, w - 240)))
+            c:SetFrameLevel(container:GetFrameLevel() + 22)
         end
+    end
+    local showShop
+    function showShop(on, toOrders)
+        if on and not (GuildOS.CraftShopping and GuildOS.CreateShoppingCard) then return end
+        if on and not shop then
+            shop = GuildOS:CreateShoppingCard(container)
+            shop.back:SetScript("OnClick", function() showShop(false, true) end)
+            container.shop = shop
+        end
+        if on and card and card:IsShown() then card:Close() end
+        shopOpen = on and true or false
+        if toOrders and not (lastW and lastW >= QUEUE_MIN) then drawerOpen = true end
+        layout()
+        if panel and panel.Relayout then GuildOS:SafeCall(panel.Relayout, panel) end
+        if queue and dock:IsShown() then GuildOS:SafeCall(queue.Draw, queue) end
+    end
+    if queue then queue.onShop = function() showShop(true) end end
+    container.ShowShopping = showShop
+    -- The list changed (an order, a purchase, the bags): the card and the queue's button follow.
+    container.PaintShopping = function()
+        if not container:IsVisible() then return end
+        GuildOS:Coalesce("craftshopping.ui", 0.3, function()
+            if shop and shop:IsVisible() then GuildOS:SafeCall(shop.Paint, shop) end
+            if queue and dock:IsVisible() then GuildOS:SafeCall(queue.Draw, queue) end
+        end)
     end
     toggle:SetScript("OnClick", function()
         drawerOpen = not drawerOpen
@@ -1060,8 +1122,10 @@ function GuildOS:CreateCraftsTab(container, win)
             return
         end
         showView("catalog")
+        if sub == "shop" then showShop(true) return end
         if not queue then return end
         if card and card:IsShown() then card:Close() end
+        if shopOpen then showShop(false) end
         if not dock:IsShown() then drawerOpen = true; layout() end
         queue:Select(sub)
     end

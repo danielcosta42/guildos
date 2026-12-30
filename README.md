@@ -71,6 +71,8 @@ Also tracks Heroic dungeon key reputation requirements (Honor Hold/Thrallmar, Ce
 - The catalog of recipes and who makes them, beside the queue of craft orders, both in view at once
 - Click a recipe to open it in place: materials (what you carry against what the order needs), crafters, and the order
 - `/gos order <item>`, Alt-click on an item, or **Order** in Find a Crafter: ask the guild's crafters for an item
+- **Shopping list** (`/gos shop`): what your orders still need, less your bags, bank and mail; beside the auction
+  house one click buys each material (one click a stack on Anniversary), beside a vendor one click buys all he sells of it
 - Open to every crafter who knows the recipe until one accepts, or sent to one crafter (a decline opens it to all)
 - Per order: bring the materials or let the crafter use their own, plus an optional tip (on trust)
 - Bars on the trade and mail windows put the materials, the item and the tip in with one click; a finished

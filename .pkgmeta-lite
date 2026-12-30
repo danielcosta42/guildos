@@ -19,6 +19,7 @@ ignore:
   - Bindings.xml
   - CHANGELOG.md
   - CURSEFORGE.md
+  - Core/CompatAuction.lua
   - Core/MemWho.lua
   - Core/Probe.lua
   - Core/Spikes.lua
@@ -76,7 +77,9 @@ ignore:
   - Modules/CallToArms.lua
   - Modules/ChatTweaks.lua
   - Modules/CoreInvite.lua
+  - Modules/CraftAuction.lua
   - Modules/CraftOrders.lua
+  - Modules/CraftShopping.lua
   - Modules/Digest.lua
   - Modules/ExportImport.lua
   - Modules/FamilyHealth.lua
