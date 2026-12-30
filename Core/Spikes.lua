@@ -81,12 +81,14 @@ function Spikes:Running()
 end
 -- The file at stack `level` of the caller (GuildOS._CallerLabel's), or the running timed call's when that is this file.
 function Spikes:Caller(level)
-    local who = GuildOS._CallerLabel and GuildOS._CallerLabel((level or 1) + 1)
+    local who, at
+    if GuildOS._CallerLabel then who, at = GuildOS._CallerLabel((level or 1) + 1) end
     if who == "Core/Spikes" or who == nil then
         local run = self:Running()
         if run then return (run:gsub("^timer ", ""):gsub("^ticker ", "")) end
     end
-    return who or "?"
+    if not who then return "?" end
+    return at and (who .. ":" .. at) or who   -- the line too: a file starts dozens of timers (#764)
 end
 
 -- `fn` timed under `label` while the recorder is on; as it was otherwise.

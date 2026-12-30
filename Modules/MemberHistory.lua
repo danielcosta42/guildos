@@ -1030,7 +1030,11 @@ end
 local function startSlices()
     if not sliceFrame then
         local make = rawget(GuildOS, "CountedCreateFrame") or CreateFrame   -- counted: /gos debug mem
-        local ok, f = pcall(make, "Frame")
+        -- Made by a function of this file: called by pcall itself, the frame has no name in /gos debug spikes (#764).
+        local ok, f = pcall(function()
+            local fr = make("Frame")
+            return fr
+        end)
         if not ok or type(f) ~= "table" or type(f.SetScript) ~= "function" then return false end
         sliceFrame = f
     end

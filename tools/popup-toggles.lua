@@ -202,12 +202,19 @@ check(not wasQueued("welcomeback:") and #printed == 0, "join off: no notice, not
 
 -- ── Leave ────────────────────────────────────────────────────────────────
 fresh()
-check(DP:OnGone("Gone", NOW) ~= nil and wasQueued("departure"), "leave on: the departure popup")
+local function nextFrame()
+  for i = #timers, 1, -1 do if timers[i].d == 0 then table.remove(timers, i).fn() end end
+end
+local took = DP:OnGone("Gone", NOW)
+nextFrame()   -- the window is asked for on the next frame, once for all of a diff (#764)
+check(took ~= nil and wasQueued("departure"), "leave on: the departure popup")
 ADP:OnLeave({ action = "leave", target = "MainA", id = 1 })
 check(wasQueued("mainleft:"), "leave on: the main-left question")
 fresh()
 GuildOS:SetPopupOn("leave", false)
-check(DP:OnGone("Gone", NOW) == nil and not wasQueued("departure"), "leave off: no departure popup")
+took = DP:OnGone("Gone", NOW)
+nextFrame()
+check(took == nil and not wasQueued("departure"), "leave off: no departure popup")
 ADP:OnLeave({ action = "leave", target = "MainA", id = 2 })
 check(not wasQueued("mainleft:"), "leave off: no main-left question")
 ADP:CheckOrphans()

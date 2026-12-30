@@ -1734,20 +1734,37 @@ function RaidTracker:BroadcastRaidData(ifChanged)
 
     -- Stable: the same data serializes to the same string whatever order its tables were filled in,
     -- so its hash tells "unchanged" from "changed".
-    local LibSerialize = LibStub("GuildOS-LibSerialize")
-    local serialized = LibSerialize.SerializeEx and LibSerialize:SerializeEx({ stable = true }, payload)
-        or LibSerialize:Serialize(payload)
-    local hash
-    if type(serialized) == "string" then
-        local LD = LibStub("GuildOS-LibDeflate", true)
-        hash = #serialized .. ":" .. tostring((LD and LD.Adler32) and LD:Adler32(serialized) or serialized)
+    local function send(serialized)
+        self._raidJob = nil
+        local hash
+        if type(serialized) == "string" then
+            local LD = LibStub("GuildOS-LibDeflate", true)
+            hash = #serialized .. ":" .. tostring((LD and LD.Adler32) and LD:Adler32(serialized) or serialized)
+        end
+        if ifChanged and hash and hash == self._lastSentHash then
+            if GuildOS.Perf and GuildOS.Perf.Count then GuildOS.Perf:Count("raid data broadcast unchanged") end
+            return
+        end
+        self._lastSentHash = hash
+        GuildOS.CommSystem:SendMessage(GuildOS.CommSystem.MSG_TYPES.RAID_DATA, serialized)
     end
-    if ifChanged and hash and hash == self._lastSentHash then
-        if GuildOS.Perf and GuildOS.Perf.Count then GuildOS.Perf:Count("raid data broadcast unchanged") end
+    -- Over frames (#764): a month of raids held one for 20 to 30 ms. A newer broadcast takes the place of one still
+    -- being written, and keeps its "whatever changed" (somebody asked for it).
+    local CS, before = GuildOS.CommSystem, self._raidJob
+    if before then
+        before.job.dropped = true
+        ifChanged = ifChanged and before.ifChanged
+        self._raidJob = nil
+    end
+    if CS.SerializeOver then
+        local mine = { ifChanged = ifChanged, job = {} }
+        self._raidJob = mine
+        local job = CS:SerializeOver(payload, true, send)
+        mine.job = job
         return
     end
-    self._lastSentHash = hash
-    GuildOS.CommSystem:SendMessage(GuildOS.CommSystem.MSG_TYPES.RAID_DATA, serialized)
+    local LibSerialize = LibStub("GuildOS-LibSerialize")
+    send(LibSerialize.SerializeEx and LibSerialize:SerializeEx({ stable = true }, payload) or LibSerialize:Serialize(payload))
 end
 
 -- Reached only through CommSystem:OnMessageReceived, which has checked the sender is an officer

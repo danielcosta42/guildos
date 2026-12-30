@@ -257,6 +257,15 @@ function SyncService:Publish(domain, action, data, opts)
                 if GuildOS.Perf and GuildOS.Perf.Count then GuildOS.Perf:Count("officer config unchanged") end
                 return nil
             end
+            -- The rest of the way in the paced queue (#764): a guild of 20 cores has some 40 of these, and all of
+            -- them serialized and compressed in one frame held it for 25 to 30 ms.
+            self._configScope = nil
+            local queued = C_Timer and C_Timer.After and self:PublishPaced(domain, action, data, opts)
+            self._configScope = scope
+            if queued then
+                scope.sent[sig] = true
+                return true
+            end
         end
     end
 

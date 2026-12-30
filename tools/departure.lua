@@ -257,9 +257,26 @@ local later = as("OffA", function() return DP:Take(MAIN, "leave", nil, now + DP.
 check(later ~= nil and #pendingOf("OffA") == 2, "the same member past SAME seconds is another happening")
 as("OffA", function() DP:Dismiss(later) end)
 check(#pendingOf("OffA") == 1, "dismissed")
+runAfters("OffA"); runAfters("OffB")
 local qd = 0
 for _, k in ipairs(queued) do if k == "departure" then qd = qd + 1 end end
 check(qd >= 2, "the popup went through the popup queue")
+-- A diff that finds many gone at once draws the window once (#764: once a member, each with the whole roster read).
+do
+  local function count() local n = 0; for _, k in ipairs(queued) do if k == "departure" then n = n + 1 end end return n end
+  local before, many = count(), {}
+  as("OffA", function() for i = 1, 20 do many[i] = DP:OnGone(K("Gone" .. i), now + i) end end)
+  check(#many == 20 and count() == before, "twenty gone in one frame: nothing drawn yet")
+  runAfters("OffA")
+  check(count() == before + 1, "then the window once, not twenty times (" .. (count() - before) .. ")")
+  local BA, reads = GuildOS.BulkActions, 0
+  local collect = BA.Collect
+  BA.Collect = function(...) reads = reads + 1; return collect(...) end
+  local alone = as("OffA", function() return DP:Linked(many[1]) end)
+  check(#alone == 1 and not alone[1].inGuild and reads == 0, "somebody with no linked characters: the roster is not read")
+  BA.Collect = collect
+  as("OffA", function() for _, h1 in ipairs(many) do DP:Dismiss(h1) end end)
+end
 
 -- ── 2. The player's characters ──────────────────────────────────────────
 local hA = pendingOf("OffA")[1]
