@@ -36,14 +36,24 @@ Botão ao lado de More (e sempre dentro de More), e clique direito num item da l
 - Com uma rolagem aberta fica desligado e diz por quê. Se o jogo recusa a entrega, a rolagem volta como estava.
 - Histórico de loot: ao passar o mouse, a resposta e os pontos cobrados, no cliente que entregou.
 
+## 3. "Roll again" (issue #737)
+Pedido de dean8888: depois que a rolagem termina, o item não rolava de novo sem passar por More › Cancel roll.
+- Rolagem encerrada e item não entregue, com candidatos: botão secundário "Roll again" ao lado de More, antes de
+  "Award to…"; na mesa estreita fica só dentro de More (onde está sempre).
+- Encerrada sem ninguém para receber: "Roll again" é o botão principal, com o tempo da rolagem para escolher (antes,
+  um "Give" desligado).
+- Recomeça do zero, com nova sessão: as respostas anteriores não contam, e a dica do botão diz isso. Havendo quem
+  pediu, pergunta antes ("Roll X again? The answers so far (4) are dropped."); sem ninguém, um clique basta. O botão ignora
+  cliques por 0,6 s depois de aparecer sozinho, como os outros da mesa.
+- Com a rolagem aberta ou o conselho votando não aparece.
+
 ## Limites
 - Master looter que não é oficial: os oficiais cobram os pontos (WONPAY) como hoje. O +1 de uma entrega sem rolagem
   não chega a eles, porque o WON exige uma rolagem ouvida.
 - Item já entregue fora do GuildOS: continua sem registro por aqui.
 
 ## Fora do escopo
-Lembrete e trava do decay semanal, pesos por slot e GP no botão Give (mesma conversa, sem issue ainda). Refazer a
-rolagem com um botão: issue #737.
+Lembrete e trava do decay semanal, pesos por slot e GP no botão Give (mesma conversa, sem issue ainda). 
 
 ## Testes
 `tools/points-many.lua`, `tools/loot-by-hand.lua`, `tools/loot-window.lua`, `tools/locales.lua`.

@@ -6391,3 +6391,10 @@ L["Right-click: Award to..."] = "Botão direito: Entregar a..."
 L["Pick how they get it."] = "Escolha como recebe."
 L["Nothing was given: the chat line says why."] = "Nada foi entregue: a linha do chat diz por quê."
 L["%d points charged"] = "%d pontos cobrados"
+
+-- Roll again (#737)
+L["Roll again"] = "Rolar de novo"
+L["The answers so far are dropped and the raid is asked again."] = "As respostas até aqui são descartadas e a raide é perguntada de novo."
+L["Roll %s again? The answers so far (%d) are dropped."] = "Rolar %s de novo? As respostas até aqui (%d) são descartadas."
+L["Keep the answers"] = "Manter as respostas"
+L["Nobody asked for it."] = "Ninguém pediu."
