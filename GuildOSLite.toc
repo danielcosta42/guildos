@@ -102,6 +102,7 @@ Modules\Readiness.lua
 Modules\Resistances.lua
 Modules\CompanionExport.lua
 Modules\CompanionImport.lua
+Modules\CompanionAsk.lua
 Modules\SiteLoot.lua
 Modules\RaidPlan.lua
 Modules\Points.lua
