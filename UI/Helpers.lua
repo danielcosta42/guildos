@@ -2472,14 +2472,15 @@ local function newDialog(i)
         if def.OnHide then GuildOS:SafeCall(def.OnHide, self, data) end
     end)
 
-    -- Enter confirms a plain question; on a danger one it does nothing here and goes on to the game, as every
+    -- Enter confirms a plain question; on a danger one, or one that opens by itself (`noEnter`: somebody may be
+    -- pressing Enter to chat), it does nothing here and goes on to the game, as every
     -- other key does (issue #596). Escape goes on too: UISpecialFrames closes the dialog, as a cancel. In
     -- combat the propagation cannot change (protected), so the keys pass on untouched.
     f:EnableKeyboard(true)
     if f.SetPropagateKeyboardInput then f:SetPropagateKeyboardInput(true) end
     f:SetScript("OnKeyDown", function(self, key)
         if InCombatLockdown and InCombatLockdown() then return end
-        local mine = (key == "ENTER" or key == "NUMPADENTER") and self.def ~= nil and not isDanger(self)
+        local mine = (key == "ENTER" or key == "NUMPADENTER") and self.def ~= nil and not self.def.noEnter and not isDanger(self)
         if self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(not mine) end
         if mine then acceptDialog(self) end
     end)

@@ -839,6 +839,11 @@ local function handleCommand(msg)
             C:SetEnabled(arg == "on")
             GuildOS:Print(arg == "on" and L["Web companion enabled."] or L["Web companion disabled."])
         else
+            -- Whether a /reload sends the roster now, beside the text to paste.
+            if C and C:IsEnabled() then
+                GuildOS:Print(L["Web companion enabled."])
+                C:SayState()
+            end
             GuildOS:ShowWebString()
         end
     elseif msg == "roster" or msg:match("^roster%s") then
