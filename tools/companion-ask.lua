@@ -119,6 +119,21 @@ function ALLOC_HARNESS(H)
     seconds(60)
     panel:Refresh(false)
     check(panel.state.enabled.publish == true and panel.state.publishWhy == "", "then it is on")
+
+    -- Where no export can come, the reason is that, not a wait
+    local info, refused = GetGuildInfo, C.Refused
+    GetGuildInfo = function() return nil end
+    panel:Refresh(true)
+    check(panel.state.publishWhy == L["You are not in a guild."], "no guild: " .. tostring(panel.state.publishWhy))
+    GetGuildInfo = info
+    C.Refused = function() return "region" end
+    C._ForgetPieces()
+    panel:Refresh(true)
+    check(panel.state.enabled.publish == false and panel.state.publishWhy == "region", "a refused region: its own reason")
+    lines = {}
+    C:SayState()
+    check(#lines == 1 and lines[1] == "region", "and the chat says it, with no wait")
+    C.Refused = refused
   end
 
   local errs = H.errors()

@@ -15,7 +15,9 @@
 --     wrote over, is not read;
 --   * the string decodes (LibDeflate's inflater) to exactly the JSON of the warm-up's moment, the per-guild copy too,
 --     and the same pieces made cold decode to the same JSON, within 5% of the size of the JSON compressed at once
---     (the warm-up's, at WARM_LEVEL, within 20%);
+--     (the warm-up's, by CompressDeflateFlat, within 20%);
+--   * the warm-up of the whole export throws away at most GARBAGE_MB, and one with nothing changed GARBAGE_IDLE_MB
+--     (#752: 122 MB made the game's garbage collector hold frames for 130 to 260 ms in a big heap);
 --   * LOGOUT_STRICT=1: the logout under LOGOUT_MS (default 20) ms.
 --
 --   luajit -e 'ADDON="."' tools/companion-logout.lua
@@ -25,6 +27,7 @@
 ADDON = ADDON or "."
 local REPORT = os.getenv("LOGOUT_REPORT") == "1"
 local N = 1000
+local GARBAGE_MB, GARBAGE_IDLE_MB = 40, 16
 ALLOC_GUILD_N, ALLOC_ONLINE = N, 160
 
 -- ── The synthetic guild: the shape and size of a real big one ───────────
@@ -290,8 +293,32 @@ function ALLOC_HARNESS(H)
   print(string.format("companion-logout: %d characters, compressed at once %d (%+.1f%%)", #text, #once,
     100 * (#text - #once) / #once))
   check(#cold <= #once * 1.05, "made cold, within 5% of the size of the JSON compressed at once")
-  -- The warm-up's pieces are at Companion.WARM_LEVEL (5): a few times faster, some bytes more.
+  -- The warm-up's pieces are CompressDeflateFlat's, about zlib's level 5: faster, some bytes more.
   check(#text <= #once * 1.2, "the warm-up's, within 20% of that size")
+
+  -- What the warm-up throws away, its own steps only (#752): the whole export made again, then with nothing changed.
+  local resume, made = coroutine.resume, 0
+  coroutine.resume = function(co, ...)
+    local kb = collectgarbage("count")
+    local ok, a, b = resume(co, ...)
+    made = made + collectgarbage("count") - kb
+    return ok, a, b
+  end
+  local function garbage()
+    collectgarbage("collect"); collectgarbage("stop")
+    made = 0
+    C:MarkChanged()
+    check(warmNow(), "a warm-up ran")
+    collectgarbage("restart")
+    return made / 1024
+  end
+  C._ForgetPieces()
+  GuildOSDB.__companionPieces = nil
+  local whole, idle = garbage(), garbage()
+  coroutine.resume = resume
+  print(string.format("companion-logout: garbage of a warm-up: whole export %.1f MB, nothing changed %.1f MB", whole, idle))
+  check(whole <= GARBAGE_MB, string.format("the whole export's warm-up makes at most %d MB of garbage: %.1f", GARBAGE_MB, whole))
+  check(idle <= GARBAGE_IDLE_MB, string.format("and one with nothing changed %d MB: %.1f", GARBAGE_IDLE_MB, idle))
 
   local errs = H.errors()
   check(#errs == 0, "no handler error: " .. tostring(errs[1]))

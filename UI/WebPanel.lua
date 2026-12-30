@@ -55,7 +55,9 @@ local function canPublishNow()
     local co = GuildOS.Companion
     if not (co and co:IsEnabled()) then return false, L["Turn publishing on first."] end
     if InCombatLockdown() then return false, L["Can't reload during combat."] end
-    -- A reload before the export is ready writes nothing.
+    -- A reload before the export is ready writes nothing; and where none can come, waiting is not the answer.
+    local blocked = co:Blocked()
+    if blocked then return false, blocked end
     if not co:IsReady() then return false, L["The roster is still being prepared. Stay out of combat for a minute or two."] end
     return true
 end
@@ -495,7 +497,8 @@ function GuildOS:CreateWebPanel(parent, _win)
 
         local pubOk, pubWhy = canPublishNow()
         setEnabled(publishBtn, pubOk, pubWhy)
-        publishWhy:SetText(pubOk and "" or (pubWhy or ""))
+        -- Said once on the card: a refused region is the count's line already.
+        publishWhy:SetText((pubOk or pubWhy == countText:GetText()) and "" or (pubWhy or ""))
 
         -- Exposed so the layout tests can assert the contract this panel
         -- exists for: a button that is off has to say why, and one that is
