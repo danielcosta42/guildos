@@ -2,7 +2,7 @@
 ## Title: |cffFFD700GuildOS|r |cff888888Guild Manager|r
 ## Notes: Guild manager for WoW: Forever and Retail: roster, raid attendance, cores, recruitment and professions
 ## Author: Chehul (danielcosta42)
-## Version: 2.18.0
+## Version: 2.18.1
 ## SavedVariables: GuildOSDB
 ## DefaultState: enabled
 ## IconTexture: Interface\AddOns\GuildOS\Media\addon-icon
@@ -249,6 +249,7 @@ UI\CorePanel.lua
 UI\ManagementPanel.lua
 UI\AuditPanel.lua
 UI\PointsPanel.lua
+UI\RaidPoints.lua
 UI\TradeCouncil.lua
 UI\LootCouncil.lua
 UI\CommunityPanel.lua

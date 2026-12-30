@@ -1968,6 +1968,7 @@ function LootMaster:RegisterRollNow(name, rollType, roll, extra)
 
     local asked = rollType   -- what was clicked, before a filter reads it as another answer
     local answer, filter = GuildOS.LootRule:AnswerFor(cand, rollType, rule)
+    if extra.hand then answer, filter = rollType, nil end   -- the loot master's own choice (AwardByHand)
     if filter and not answer then
         local say1 = (filter.k == "reserved" and hiddenReserve) and whisperOnce or sayOnce
         say1("out|" .. filter.k .. "|" .. tostring(filter.acct or ""), self:BlockedLine(name, filter, cand, rule))
@@ -2021,6 +2022,8 @@ function LootMaster:RegisterRollNow(name, rollType, roll, extra)
         drawn      = extra.drawn or nil,
         waiting    = (extra.waiting and roll == nil) or nil,   -- a roll answer whose /roll is not seen yet (ADR-0058)
         bid        = extra.bid,
+        hand       = extra.hand or nil,    -- given by hand (issue #738): the loot master chose, not the order
+        price      = extra.price,          -- and typed what it costs, where the rule reads a bid nobody made
         note       = (extra.note and extra.note ~= "") and extra.note or nil,
         accts      = accts,
         wishlist   = wishInfo,
@@ -2927,9 +2930,10 @@ function LootMaster:RecordAward(playerName, silent, free, awarded, other, byEven
 
     -- Record to the central loot history (ML-awarded items only, officer action), with why the winner
     -- got it (issue #336).
+    local historyRow
     if GuildOS.LootTracker then
         local itemName = GuildOS.Compat.GetItemInfo(itemLink)
-        GuildOS.LootTracker:RecordMLAward({
+        historyRow = {
             why        = self:AwardWhy(playerName, rule, free),
             itemLink   = itemLink,
             itemName   = itemName or "",
@@ -2941,7 +2945,8 @@ function LootMaster:RecordAward(playerName, silent, free, awarded, other, byEven
             raid       = raidName,
             instanceID = instanceID,
             fromML     = true,
-        })
+        }
+        GuildOS.LootTracker:RecordMLAward(historyRow)
     end
 
     -- DKP: charge the winner when the guild runs the points system and a
@@ -2973,6 +2978,8 @@ function LootMaster:RecordAward(playerName, silent, free, awarded, other, byEven
         for _, r in pairs(self.rolls) do others[#others + 1] = r end
         -- A price that is a share of what the winner holds ("fraction", "all") reads the balance now.
         local cost = LR:PriceFor(row, others, GuildOS.Points:PriceOf(itemLink, self:System()), rule, GuildOS.Points:Get(pKey))
+        if row and row.price then cost = row.price end   -- typed by the loot master (AwardByHand)
+        if historyRow then historyRow.charged = cost end   -- read beside the item in Loot › History (issue #738)
         if cost > 0 then
             local reason = GuildOS.Compat.GetItemInfo(itemLink) or itemLink
             if row and row.bid then
@@ -3339,7 +3346,17 @@ function LootMaster:AwardWhy(playerName, rule, free)
         end
         LR:Sort(sorted, rule)
     end
-    local decidedBy = free and "ml" or LR:WhyDecided(playerName, sorted, rule)
+    -- Given by hand (issue #738): the answer the loot master chose, before whoever rolled; the sorted answers
+    -- themselves stay as the roll left them, since they say who pays to enter.
+    local hand = self.rolls[GuildOS:GetPlayerKey(playerName)]
+    if hand and hand.hand and not free then
+        local list = { hand }
+        for _, r in ipairs(sorted) do if r.name ~= playerName then list[#list + 1] = r end end
+        sorted = list
+    else
+        hand = nil
+    end
+    local decidedBy = (free or hand) and "ml" or LR:WhyDecided(playerName, sorted, rule)
     -- A council's vote: awarding ends it, and the record keeps the votes whoever decided in the end.
     local votes
     local Council, session = GuildOS.LootCouncil, loot.council
@@ -4807,6 +4824,7 @@ local function onDark(c, chosen)
     end
     return inkOf[key]
 end
+LootMaster.OnDark = onDark   -- the raid's list of points reads its class colours the same way (UI/RaidPoints.lua)
 
 -- `text` in one of the palette's colours.
 local function inked(c, text)
@@ -4841,6 +4859,190 @@ end
 local function hoverRow(row, over)
     row.hovered = over
     if not GuildOS.IS_LITE then markRow(row, row.chosenMark) end
+end
+
+-- A card over the right side of the table hides what it covers: the panel's own fill lets it show through.
+local function coverBehind(card)
+    if GuildOS.IS_LITE then return end   -- the game's own window there, with its ground
+    local C = GuildOS.Colors
+    local ground = C.well or C.bg or { r = 0.07, g = 0.05, b = 0.03 }
+    local t = card:CreateTexture(nil, "BACKGROUND", nil, -8)
+    t:SetTexture("Interface\\Buttons\\WHITE8x8")
+    t:SetAllPoints()
+    t:SetVertexColor(ground.r, ground.g, ground.b, 1)
+end
+
+-- "Award to..." (issue #738), over the right side as "Change who got it" is: who gets the item and how (one of the
+-- rule's answers, or to disenchant), with what they pay, before the button that gives it.
+function LootMaster:BuildHandPanel(f, right)
+    local C, UI = GuildOS.Colors, GuildOS.UI
+    local h = UI:CreatePanel(right, nil, (right:GetFrameLevel() or 1) + 20)
+    h:SetAllPoints(right)
+    h:EnableMouse(true)
+    coverBehind(h)
+    h:Hide()
+    local body = CreateFrame("Frame", nil, h)
+    body:SetPoint("TOPLEFT", 10, -10)
+    body:SetPoint("BOTTOMRIGHT", -10, 10)
+    local title = UI:CreateHeaderText(body, L["Award to..."], 12)
+    title:SetPoint("TOPLEFT", 0, 0)
+    h.name = tableText(body, 13)
+    h.name:SetPoint("TOPLEFT", 0, -22)
+    h.name:SetPoint("RIGHT", body, "RIGHT", 0, 0)
+    local function label(text, x, y)
+        local t = tableText(body, 11, C.label)
+        t:SetPoint("TOPLEFT", x, y)
+        t:SetText(text)
+        return t
+    end
+    label(L["Who gets it"], 0, -48)
+    h.to = UI:CreateDropdown(body, 200, 24)
+    h.to:SetPoint("TOPLEFT", 0, -64)
+    h.to:SetPlaceholder(L["Pick a raid member"])
+    h.priceLabel = label(L["Points"], 212, -48)
+    h.price = lootEditBox(body, 70, true, 6)
+    h.price:SetPoint("TOPLEFT", 212, -65)
+    label(L["How they get it"], 0, -98)
+    h.bar = CreateFrame("Frame", nil, body)
+    h.bar:SetPoint("TOPLEFT", 0, -114)
+    h.bar:SetHeight(24)
+    h.kinds = {}
+    h.what = tableText(body, 12, C.text)
+    if h.what.SetWordWrap then h.what:SetWordWrap(true) end
+    h.err = tableText(body, 11, C.danger)
+    h.err:SetPoint("BOTTOMLEFT", 0, 34)
+    h.err:SetPoint("RIGHT", body, "RIGHT", 0, 0)
+    h.go = UI:CreateButton(body, L["Give"], 170, 26)
+    UI:SetButtonVariant(h.go, "primary")
+    h.go:SetPoint("BOTTOMLEFT", 0, 0)
+    local cancel = UI:CreateButton(body, L["Cancel"], 90, 26)
+    cancel:SetPoint("LEFT", h.go, "RIGHT", 6, 0)
+    cancel:SetScript("OnClick", function() h:Hide() end)
+    f.hand = h
+
+    -- What the click does, in a sentence; the button says who and how much.
+    local function refresh()
+        local who, key = h.to:GetValue(), h.key
+        local cost, typed
+        if key ~= "DE" then cost, typed = LootMaster:HandPrice(h.item, who or "", key) end
+        if typed then cost = tonumber(h.price:GetText()) end
+        h.price:SetShown(typed and true or false)
+        h.priceLabel:SetShown(typed and true or false)
+        for _, b in ipairs(h.kinds) do UI:SetSelected(b, b.key == key) end
+        local epgp = select(2, LootMaster:HandRule(h.item)) == "epgp"
+        local text
+        if key == "DE" then text = who and string.format(L["%s disenchants it. Nobody pays."], who)
+            or L["Pick who disenchants it."]
+        elseif not who then text = L["Pick a raid member"]
+        elseif cost == nil then text = typed and L["Type how many points."] or L["Counts as this answer in the loot rule."]
+        elseif cost > 0 then text = string.format(epgp and L["%s pays %d GP."] or L["%s pays %d points."], who, cost)
+        else text = string.format(L["Free: %s pays nothing."], who) end
+        if who and not (LootMaster.lootWindowOpen and h.item.slot) then
+            text = text .. " " .. L["You hand it over by trade."]
+        end
+        h.what:SetText(text)
+        local price = cost and cost > 0 and string.format(epgp and " (+%d GP)" or " (%d)", cost) or ""
+        h.go.label:SetText(who and string.format(L["Give to %s"], who) .. price or L["Give"])
+        h.go:SetWidth(math.max(170, math.ceil(h.go.label:GetStringWidth() or 0) + 28))
+        if who and not (typed and key ~= "DE" and not cost) then h.go:Enable() else h.go:Disable() end
+    end
+    -- To disenchant proposes the core's disenchanter; back from it, whoever was picked before.
+    local function setKind(key)
+        if key == "DE" and h.key ~= "DE" then
+            h.before = h.to:GetValue()
+            local de = (GuildOS:ShortName(LootMaster:GetDisenchanter()) or ""):lower()
+            local found
+            for _, name in ipairs(h.people) do if name:lower() == de then found = name end end
+            h.to:SetValue(found)
+        elseif key ~= "DE" and h.key == "DE" then
+            h.to:SetValue(h.before)
+        end
+        h.key = key
+        h.err:SetText("")
+        refresh()
+    end
+    h.to.onSelect = function() h.err:SetText(""); refresh() end
+    h.price:HookScript("OnTextChanged", function() if h:IsShown() then refresh() end end)
+    h.go:SetScript("OnClick", function()
+        local item, who = h.item, h.to:GetValue()
+        if not (item and who) then return end
+        f:StopUndo()
+        local had = #LootMaster:AwardsOf(item.link)
+        local ok, why = LootMaster:AwardByHand(item, who, h.key, h.price:GetText())
+        if not ok then
+            h.err:SetText(why or "")
+            return
+        end
+        h:Hide()
+        -- The table's own main button stands where this one stood: a double click must not reach it.
+        f.settledAt = GetTime() + SETTLE
+        -- As Give: RefreshRollFrame says it went once the award is written, and goes on to the next item.
+        f.goNext, f.picked = { link = item.link, had = had }, nil
+        f:Say(LootMaster.pendingGive and string.format(L["Giving to %s..."], who) or "")
+        LootMaster:RefreshRollFrame()
+    end)
+    f.act.hand = function(item)
+        if f.move then f.move:Hide() end
+        h.item = item
+        local ink = {}
+        ink.r, ink.g, ink.b = LootMaster:PopupItemColor(item.link)
+        h.name:SetText(inked(onDark(ink), item.name or tostring(item.link):match("%[(.-)%]") or item.link))
+        local LR = GuildOS.LootRule
+        local rule = LootMaster:HandRule(item)
+        local list = {}
+        for _, r in ipairs(LR:Responses(rule)) do list[#list + 1] = { key = r.key, text = LR:ResponseLabel(r) } end
+        if not LR:Response("DE", rule) then list[#list + 1] = { key = "DE", text = L["Disenchant"] } end
+        for i, k in ipairs(list) do
+            local b = h.kinds[i]
+            if not b then
+                b = UI:CreateButton(h.bar, "", 60, 24)
+                UI:SetButtonVariant(b, "chip")
+                b:SetScript("OnClick", function(self) setKind(self.key) end)
+                h.kinds[i] = b
+            end
+            b.key = k.key
+            b.label:SetText(k.text)
+            b:SetWidth(math.ceil(b.label:GetStringWidth() or 60) + 24)
+            b:Show()
+        end
+        for i = #list + 1, #h.kinds do h.kinds[i].key = nil; h.kinds[i]:Hide() end
+        local shown = {}
+        for i = 1, #list do shown[i] = h.kinds[i] end
+        h.bar:SetWidth(math.max(120, (f:GetWidth() or TABLE_W) - TABLE_LIST_W - TABLE_PAD * 2 - 34))
+        local barH
+        if UI.FlowBar then
+            barH = UI:FlowBar(h.bar, shown, { gap = 6, rowGap = 4, rowH = 24 })
+        else   -- Lite has no flowing bar: the same rows, placed here
+            local x, y = 0, 0
+            for _, b in ipairs(shown) do
+                local bw = b:GetWidth() or 60
+                if x > 0 and x + bw > (h.bar:GetWidth() or 0) then x, y = 0, y + 28 end
+                b:ClearAllPoints()
+                b:SetPoint("TOPLEFT", h.bar, "TOPLEFT", x, -y)
+                x = x + bw + 6
+            end
+            barH = y + 24
+        end
+        h.what:ClearAllPoints()
+        h.what:SetPoint("TOPLEFT", 0, -(114 + (tonumber(barH) or 24) + 12))
+        h.what:SetPoint("RIGHT", body, "RIGHT", 0, 0)
+        local opts, chosen = {}, nil
+        h.people = {}
+        for _, m in ipairs(LootMaster:RaidPeople()) do
+            local cc = m.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[m.class]
+            opts[#opts + 1] = { value = m.name, text = m.name, color = cc and { r = cc.r, g = cc.g, b = cc.b } or nil }
+            h.people[#h.people + 1] = m.name
+            if m.name == f.chosen then chosen = m.name end
+        end
+        h.to:SetOptions(opts)
+        h.to:SetValue(chosen)
+        h.price:SetText("")
+        h.before = nil
+        h.key = list[1].key
+        h.err:SetText(#opts == 0 and L["Nobody else is in the raid."] or "")
+        h:Show()
+        refresh()
+    end
 end
 
 function LootMaster:BuildLootTable()
@@ -5150,6 +5352,10 @@ function LootMaster:BuildLootTable()
             LootMaster:RefreshRollFrame()
         end)
     end
+    -- Straight to somebody, with no roll (issue #738): beside More where the row has room, always inside it.
+    local handBtn = UI:CreateButton(right, L["Award to..."], 90, TABLE_BTN_H)
+    handBtn:SetScript("OnClick", function() if f.selected then f.act.hand(f.selected) end end)
+    f.handBtn = handBtn
     f.awardBtn, f.endBtn, f.openBtn, f.deBtn, f.cancelBtn = awardBtn, endBtn, openBtn, deBtn, cancelBtn
     f.moreBtn, f.undoNow = moreBtn, undoNow
     moreBtn:SetScript("OnClick", function(self)
@@ -5159,6 +5365,9 @@ function LootMaster:BuildLootTable()
             local ours = loot and item and loot.link == item.link and not loot.delivered
             if item and isML and not ours and awardBtn:IsShown() then
                 add({ text = L["Roll anyway"], func = function() f.act.open() end })
+            end
+            if item and isML and not LootMaster:OpenRoll() then
+                add({ text = L["Award to..."], func = function() f.act.hand(item) end })
             end
             if item and isML then add({ text = L["Disenchant"], func = function() f.act.de() end }) end
             if ours then add({ text = L["Cancel roll"], func = function() f.act.cancel() end }) end
@@ -5173,6 +5382,7 @@ function LootMaster:BuildLootTable()
     local mv = UI:CreatePanel(right, nil, (right:GetFrameLevel() or 1) + 20)
     mv:SetAllPoints(right)
     mv:EnableMouse(true)
+    coverBehind(mv)
     mv:Hide()
     -- Its contents sit 10 px inside the card's edge (UX review of #691).
     local body = CreateFrame("Frame", nil, mv)
@@ -5254,6 +5464,8 @@ function LootMaster:BuildLootTable()
         mv:Show()
         LootMaster:RefreshRollFrame()   -- the line stays marked while its change is open
     end
+
+    self:BuildHandPanel(f, right)
 
     -- Another item than the one rolling: the open roll is ended, awarded or cancelled first, never
     -- dropped by a click on a second item (audit L4).
@@ -5445,15 +5657,18 @@ function LootMaster:RefreshRollFrame()
             row.icon:SetPoint("LEFT", 8, 0)
             row.name = tableText(row, 12)
             row.state = tableText(row, 11, C.labelDim)
-            row:SetScript("OnClick", function(self)
+            row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            row:SetScript("OnClick", function(self, button)
                 f.selected, f.picked, f.clicked = self.item, nil, true
                 if not f.undoTimer then f:Say("") end
                 LootMaster:RefreshRollFrame()
+                if button == "RightButton" and f.handBtn:IsEnabled() then f.act.hand(self.item) end
             end)
             row:SetScript("OnEnter", function(self)
                 hoverRow(self, true)
                 GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
                 GameTooltip:SetHyperlink(self.item.link)
+                if LootMaster:IsMasterLooter() then GameTooltip:AddLine(L["Right-click: Award to..."], 0.8, 0.8, 0.8) end
                 GameTooltip:Show()
             end)
             row:SetScript("OnLeave", function(self) hoverRow(self, false); GameTooltip:Hide() end)
@@ -5538,6 +5753,8 @@ function LootMaster:RefreshRollFrame()
     end
     -- An award gone from the list (undone, moved past the night) closes its change.
     if f.move and f.move:IsShown() and (not f.move.award or f.move.award.undone) then f.move:Hide() end
+    -- "Award to..." is of one item: another picked, or a roll opened, closes it.
+    if f.hand:IsShown() and (f.hand.item ~= f.selected or self:OpenRoll()) then f.hand:Hide() end
 
     -- ── The item picked ─────────────────────────────────────────────
     local item = f.selected
@@ -5771,6 +5988,14 @@ function LootMaster:RefreshRollFrame()
     local primary = (step == 1 and f.openBtn) or (step == 2 and f.endBtn) or f.awardBtn
     f.moreBtn:ClearAllPoints()
     f.moreBtn:SetPoint("LEFT", primary, "RIGHT", 8, 0)
+    -- "Award to..." where primary, More and it fit side by side; while a roll is open, More says what to do first.
+    f.handBtn:ClearAllPoints()
+    f.handBtn:SetPoint("LEFT", f.moreBtn, "RIGHT", 8, 0)
+    local handW = f.handBtn:GetWidth() + 8
+    local handFits = step ~= 2 and (primary:GetWidth() or TABLE_BTN_W) + 8 + (f.moreBtn:GetWidth() or 90) + handW
+        <= W - TABLE_LIST_W - TABLE_PAD * 2 - 14
+    if item and isML and not self:OpenRoll() then f.handBtn:Enable() else f.handBtn:Disable() end
+    f.handBtn:SetShown(handFits)
     -- The roll time to pick from, and the time asked for by the rule when it is none of them.
     local canTime = item ~= nil and isML and not rolling and not ended
     f.times:SetShown(canTime)
@@ -5796,14 +6021,14 @@ function LootMaster:RefreshRollFrame()
     if item and not isML and (f.status:GetText() or "") == "" then f:Say(L["Only the master looter gives loot."]) end
     -- What just happened: beside the buttons where there is room for a sentence, else in the decision's place.
     local rightW = W - TABLE_LIST_W - TABLE_PAD * 2 - 14
-    local space = rightW - (primary:GetWidth() or TABLE_BTN_W) - (f.moreBtn:GetWidth() or 90) - 24
+    local space = rightW - (primary:GetWidth() or TABLE_BTN_W) - (f.moreBtn:GetWidth() or 90) - 24 - (handFits and handW or 0)
     local beside = space >= 220
     local told = (f.status:GetText() or "") ~= ""
     local undoW = f.undoNow:IsShown() and f.undoNow:GetWidth() + 8 or 0
     f.status:ClearAllPoints()
     f.undoNow:ClearAllPoints()
     if beside then
-        f.status:SetPoint("LEFT", f.moreBtn, "RIGHT", 12, 0)
+        f.status:SetPoint("LEFT", handFits and f.handBtn or f.moreBtn, "RIGHT", 12, 0)
         f.status:SetWidth(space - undoW)
         f.undoNow:SetPoint("BOTTOMRIGHT", 0, 3)
     else
@@ -6378,8 +6603,9 @@ end
 
 -- Award the active item (or the provided item) to the disenchanter.
 -- Called when ML clicks "Send to DE" from any loot UI.
-function LootMaster:SendToDisenchanter(itemLink, lootSlot, itemId, reason)
-    local deName = self:GetDisenchanter()
+-- `who`: another character than the core's disenchanter, for this item alone (issue #738).
+function LootMaster:SendToDisenchanter(itemLink, lootSlot, itemId, reason, who)
+    local deName = who or self:GetDisenchanter()
     if not deName or deName == "" then
         GuildOS:Print("|cffFF4444" .. L["No disenchanter set."] .. "|r " .. L["Configure it in the Loot Master options."])
         return
@@ -6402,6 +6628,81 @@ function LootMaster:SendToDisenchanter(itemLink, lootSlot, itemId, reason)
     -- pressed after a roll with a price to enter used to charge every asker "Lost the roll", and the
     -- disenchanter the item's price.
     self:AwardLoot(deName, true, true)
+end
+
+----------------------------------------------------------------------
+-- An item given by hand (issue #738, "Award to..."): the loot master picks who gets it and with which of the
+-- rule's answers, or who disenchants it, with no roll or over one that ended. It goes the way of every award
+-- (AwardLoot): the corpse's slot or a trade, the history, the points and counters of that answer, the undo.
+----------------------------------------------------------------------
+-- The rule and the loot system `item` would be given by: its roll's own while that waits, else the ones in force
+-- and the item's exception to them, as AnnounceItem reads it. The last answer: whether its roll is the one at hand.
+function LootMaster:HandRule(item)
+    local loot = self.activeLoot
+    if loot and loot.link == item.link and not loot.delivered then return self:Rule(), self:System(), true end
+    local rule = GuildOS.LootRule:Active()
+    local system = (GuildOS.GetLootSystem and GuildOS:GetLootSystem()) or "rolls"
+    return GuildOS.LootRule:ForItem(rule, self:ItemFacts(item.link, item.slot)) or rule, system, false
+end
+
+-- What `name` would pay for `item` with the answer `key`: the points, and whether the loot master has to type them
+-- (the rule charges a bid, and nobody bid). nil where the rule and the loot system charge nothing at all.
+function LootMaster:HandPrice(item, name, key)
+    local LR, P = GuildOS.LootRule, GuildOS.Points
+    local rule, system, ours = self:HandRule(item)
+    if not (P and P.GetDB and P:GetDB()) then return nil end
+    local effect = LR:ChargeEffect(rule)
+    if not (GuildOS:LootSystemUsesPoints(system) or effect or LR:EntryEffect(rule)) then return nil end
+    if effect and (effect.price == "bid" or effect.price == "second") then return 0, true end
+    local function read()
+        return (LR:PriceFor({ name = name, rollType = key }, {}, P:PriceOf(item.link, system), rule,
+            P:Get(GuildOS:GetPlayerKey(name))))
+    end
+    if ours then return self:InLootCore(read), false end
+    return P:InCore(self:ActiveCore(), read), false
+end
+
+-- Gives `item` to `name` for the answer `key` of the rule, or to disenchant ("DE"). `price`: the points typed where
+-- HandPrice asks for them. Returns true once it is given or on its way, or nil and why.
+function LootMaster:AwardByHand(item, name, key, price)
+    if not self:IsMasterLooter() then return nil, L["Only the master looter gives loot."] end
+    if not (item and item.link and name and name ~= "") then return nil, L["Pick a raid member"] end
+    if self:RefuseWhileGiving() then return nil, L["Wait: the last item is still on its way to its winner."] end
+    local open = self:OpenRoll()
+    if open then return nil, L["Roll in progress: "] .. open end
+    local rule, system, ours = self:HandRule(item)
+    local toDE = key == "DE" and not GuildOS.LootRule:Response("DE", rule)
+    if not toDE and not GuildOS.LootRule:Response(key, rule) then return nil, L["Pick how they get it."] end
+    local _, typed = self:HandPrice(item, name, key)
+    price = typed and not toDE and tonumber(price) or nil
+    if typed and not toDE and (not price or price < 0) then return nil, L["Type how many points."] end
+    price = price and math.floor(price)
+
+    local wasLoot, wasRolls = self.activeLoot, self.rolls
+    if not ours then
+        local itemId = tonumber(item.link:match("item:(%d+)"))
+        if not self:SetActiveLoot(item.link, item.slot, itemId) then return nil end
+        local loot = self.activeLoot
+        loot.rule, loot.system, loot.ruleAt = rule, system, GuildOS.LootRule:Stamp()
+        loot.sid = self:NewSessionId()   -- names the award, so the officers charge it once (WONPAY)
+        loot.ended = true                -- nobody is asked
+        self:WarnNotOfficer(rule, system)
+    else
+        self.rolls = {}
+        for k, r in pairs(wasRolls) do self.rolls[k] = r end
+    end
+    if toDE then
+        self:SendToDisenchanter(item.link, self.activeLoot.slot, self.activeLoot.itemId, nil, name)
+    else
+        self:RegisterRoll(name, key, nil, { hand = true, quiet = true, price = price })
+        self:AwardLoot(name)
+    end
+    -- Refused by the game's own list or the corpse (said in the chat): everything as it was before the click.
+    if self.activeLoot and not self.pendingGive then
+        self.activeLoot, self.rolls = wasLoot, wasRolls
+        return nil, L["Nothing was given: the chat line says why."]
+    end
+    return true
 end
 
 ----------------------------------------------------------------------
