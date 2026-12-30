@@ -6120,3 +6120,11 @@ L["The loot rule's own time."] = "전리품 규칙에 정해진 시간입니다.
 L["Guild pool"] = "길드 풀"
 L["%s pool"] = "%s 풀"
 L["%s by the loot rule"] = "전리품 규칙에 따른 %s"
+
+-- The roster upload: asked once, and when to /reload (#758)
+L["The roster is ready. Type /reload and the companion sends it to guildos.me."] = "명단이 준비되었습니다. /reload 를 입력하면 컴패니언이 guildos.me로 보냅니다."
+L["Preparing the roster for guildos.me. Stay in the game, out of combat: a line here says when to type /reload."] = "guildos.me로 보낼 명단을 준비하고 있습니다. 전투 없이 게임에 머무르세요. /reload 를 입력할 때가 되면 여기에 알려 드립니다."
+L["The roster is still being prepared. Stay out of combat for a minute or two."] = "명단을 아직 준비하고 있습니다. 1~2분 동안 전투를 피하세요."
+L["The GuildOS companion is on this computer, but the roster upload is off in the game, so guildos.me never gets your guild.\n\nTurn it on? It sends the guild's members, gear, attendance and loot to guildos.me."] = "이 컴퓨터에 GuildOS 컴패니언이 있지만 게임에서 명단 전송이 꺼져 있어 guildos.me가 길드 정보를 받지 못합니다.\n\n켤까요? 길드원, 장비, 출석, 전리품을 guildos.me로 보냅니다."
+L["The roster upload stays off. Turn it on any time with /gos web on."] = "명단 전송은 꺼진 상태로 유지됩니다. 언제든지 /gos web on 으로 켤 수 있습니다."
+L["No thanks"] = "아니요"

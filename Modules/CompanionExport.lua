@@ -636,7 +636,10 @@ function Companion:IsEnabled()
 end
 
 function Companion:SetEnabled(on)
+    local was = self:IsEnabled()
     GuildOS:SetSetting("companion", on and true or false)
+    GuildOS:SetSetting("companionAsked", true)   -- somebody chose: the login question is answered (CompanionAsk)
+    if (on and true or false) ~= was then self:_Switched(on and true or false) end
 end
 
 -- Why this client publishes nothing, or nil when it may. A retail guild's world on the site is its
@@ -1768,11 +1771,18 @@ end
 -- Data changed since the last warm-up began (Companion:MarkChanged, from whatever the signature above misses):
 -- the next look starts one.
 function Companion:MarkChanged() warm.dirty = true end
-local warmStep
-local function startWarm()
+local warmStep, startWarm
+-- The next look at whether a warm-up is due, `delay` seconds from now. One is pending at a time: a sooner one asked for
+-- (the switch turned on) takes the pending one's place.
+local function lookIn(delay)
+    local token = {}
+    warm.token = token
+    GuildOS.Compat.After(delay, function() if warm.token == token then startWarm() end end)
+end
+startWarm = function()
     if warm.co then return end
     if not (Companion:IsEnabled() and GuildOS.db) or not (warm.dirty or changedSince()) then
-        return GuildOS.Compat.After(Companion.WARM_SOON, startWarm)
+        return lookIn(Companion.WARM_SOON)
     end
     warm.at, warm.roster, warm.dirty = time(), GetNumGuildMembers() or 0, nil
     warm.journal = #((GuildOS.db.journal and GuildOS.db.journal.entries) or {})
@@ -1818,7 +1828,48 @@ warmStep = function()
     if ok and coroutine.status(co) ~= "dead" then return GuildOS.Compat.After(0, warmStep) end
     warm.co = nil
     if ok then Companion.stats.warmRuns = Companion.stats.warmRuns + 1 end
-    GuildOS.Compat.After(Companion.WARM_SOON, startWarm)
+    if warm.tell then
+        if warm.done then Companion:SayState() else warm.dirty = true end   -- nothing to send yet: looked at again
+    end
+    lookIn(Companion.WARM_SOON)
+end
+-- Whether the next logout or /reload writes the guild's export: one a warm-up finished this session, or the last
+-- session's still in the file (writeExport). A /reload before that sends nothing, in silence (guildos-web#1761).
+function Companion:IsReady()
+    if not self:IsEnabled() then return false end
+    if warm.done then return true end
+    local map, guild = type(GuildOSDB) == "table" and GuildOSDB.__companionByGuild, GetGuildInfo("player")
+    if type(map) ~= "table" or type(guild) ~= "string" or GuildOSDB.__companionSelf then return false end
+    for _, e in pairs(map) do
+        if type(e) == "table" and not e.self and type(e.guildName) == "string" and e.guildName:lower() == guild:lower() then
+            return true
+        end
+    end
+    return false
+end
+-- One chat line: the export is ready for a /reload, or it is being prepared; then a second one comes when it is.
+function Companion:SayState()
+    local refused = self:Refused()
+    if refused then
+        warm.tell = nil
+        GuildOS:Print(refused)
+    elseif self:IsReady() then
+        warm.tell = nil
+        GuildOS:Print(L["The roster is ready. Type /reload and the companion sends it to guildos.me."])
+    else
+        warm.tell = true
+        GuildOS:Print(L["Preparing the roster for guildos.me. Stay in the game, out of combat: a line here says when to type /reload."])
+    end
+end
+-- The switch changed. On: the export is started now, not at the next look, and the player is told when to /reload. A
+-- second later, so the line comes after the one of whoever turned it on.
+function Companion:_Switched(on)
+    if not on then warm.tell = nil return end
+    GuildOS.Compat.After(1, function()
+        if not Companion:IsEnabled() then return end
+        Companion:SayState()
+        if warm.tell and not warm.co then warm.dirty = true; startWarm() end
+    end)
 end
 Companion._StartWarm = startWarm
 -- Whether a warm-up is under way (tests).
@@ -1832,7 +1883,7 @@ end
 -- The tests: a new session (nothing in memory, the SavedVariables read again at the next export).
 function Companion._ForgetPieces()
     pieces, building, seeded, lastWire, textFps, jsonMemo = {}, nil, false, nil, {}, {}
-    warm.done, warm.co, warm.at, warm.fightEnd = nil, nil, nil, nil
+    warm.done, warm.co, warm.at, warm.fightEnd, warm.tell = nil, nil, nil, nil, nil
 end
 
 ----------------------------------------------------------------------
@@ -2002,7 +2053,7 @@ writer:RegisterEvent("PLAYER_REGEN_ENABLED")
 writer:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_REGEN_ENABLED" then warm.fightEnd = GetTime(); return end
     if event == "PLAYER_LOGIN" then
-        if GuildOS.Compat and GuildOS.Compat.After then GuildOS.Compat.After(Companion.WARM_DELAY, startWarm) end
+        if GuildOS.Compat and GuildOS.Compat.After then lookIn(Companion.WARM_DELAY) end
         return
     end
     if not GuildOSDB then return end

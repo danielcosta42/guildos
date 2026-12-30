@@ -6120,3 +6120,11 @@ L["The loot rule's own time."] = "Время, заданное правилом 
 L["Guild pool"] = "Пул гильдии"
 L["%s pool"] = "Пул %s"
 L["%s by the loot rule"] = "%s по правилу добычи"
+
+-- The roster upload: asked once, and when to /reload (#758)
+L["The roster is ready. Type /reload and the companion sends it to guildos.me."] = "Состав готов. Введите /reload, и компаньон отправит его на guildos.me."
+L["Preparing the roster for guildos.me. Stay in the game, out of combat: a line here says when to type /reload."] = "Состав для guildos.me готовится. Оставайтесь в игре вне боя: здесь появится строка, когда нужно ввести /reload."
+L["The roster is still being prepared. Stay out of combat for a minute or two."] = "Состав ещё готовится. Побудьте вне боя минуту-две."
+L["The GuildOS companion is on this computer, but the roster upload is off in the game, so guildos.me never gets your guild.\n\nTurn it on? It sends the guild's members, gear, attendance and loot to guildos.me."] = "Компаньон GuildOS есть на этом компьютере, но отправка состава в игре выключена, поэтому guildos.me не получает вашу гильдию.\n\nВключить? На guildos.me отправятся участники, экипировка, посещаемость и добыча гильдии."
+L["The roster upload stays off. Turn it on any time with /gos web on."] = "Отправка состава остаётся выключенной. Включить её можно в любой момент командой /gos web on."
+L["No thanks"] = "Нет, спасибо"

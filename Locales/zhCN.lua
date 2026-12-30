@@ -6120,3 +6120,11 @@ L["The loot rule's own time."] = "拾取规则自带的时间。"
 L["Guild pool"] = "公会点数池"
 L["%s pool"] = "%s 点数池"
 L["%s by the loot rule"] = "%s（拾取规则）"
+
+-- The roster upload: asked once, and when to /reload (#758)
+L["The roster is ready. Type /reload and the companion sends it to guildos.me."] = "名单已准备好。输入 /reload，配套程序就会把它发送到 guildos.me。"
+L["Preparing the roster for guildos.me. Stay in the game, out of combat: a line here says when to type /reload."] = "正在为 guildos.me 准备名单。请留在游戏中，不要进入战斗：准备好后，这里会提示你输入 /reload。"
+L["The roster is still being prepared. Stay out of combat for a minute or two."] = "名单仍在准备中。请在一两分钟内不要进入战斗。"
+L["The GuildOS companion is on this computer, but the roster upload is off in the game, so guildos.me never gets your guild.\n\nTurn it on? It sends the guild's members, gear, attendance and loot to guildos.me."] = "这台电脑上有 GuildOS 配套程序，但游戏中的名单发送是关闭的，所以 guildos.me 收不到你的公会。\n\n要开启吗？它会把公会的成员、装备、出勤和战利品发送到 guildos.me。"
+L["The roster upload stays off. Turn it on any time with /gos web on."] = "名单发送保持关闭。随时可以用 /gos web on 开启。"
+L["No thanks"] = "不用了"

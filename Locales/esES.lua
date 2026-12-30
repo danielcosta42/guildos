@@ -6241,3 +6241,11 @@ L["The loot rule's own time."] = "El tiempo de la propia regla de botín."
 L["Guild pool"] = "Bolsa de la hermandad"
 L["%s pool"] = "Bolsa de %s"
 L["%s by the loot rule"] = "%s por la regla de botín"
+
+-- The roster upload: asked once, and when to /reload (#758)
+L["The roster is ready. Type /reload and the companion sends it to guildos.me."] = "La lista está preparada. Escribe /reload y el companion la envía a guildos.me."
+L["Preparing the roster for guildos.me. Stay in the game, out of combat: a line here says when to type /reload."] = "Preparando la lista para guildos.me. Quédate en el juego, fuera de combate: una línea aquí te dirá cuándo escribir /reload."
+L["The roster is still being prepared. Stay out of combat for a minute or two."] = "La lista todavía se está preparando. Quédate fuera de combate uno o dos minutos."
+L["The GuildOS companion is on this computer, but the roster upload is off in the game, so guildos.me never gets your guild.\n\nTurn it on? It sends the guild's members, gear, attendance and loot to guildos.me."] = "El companion de GuildOS está en este ordenador, pero el envío de la lista está desactivado en el juego, así que guildos.me nunca recibe tu hermandad.\n\n¿Activarlo? Envía los miembros, el equipo, la asistencia y el botín de la hermandad a guildos.me."
+L["The roster upload stays off. Turn it on any time with /gos web on."] = "El envío de la lista sigue desactivado. Actívalo cuando quieras con /gos web on."
+L["No thanks"] = "No, gracias"

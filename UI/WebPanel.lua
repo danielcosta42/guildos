@@ -55,6 +55,8 @@ local function canPublishNow()
     local co = GuildOS.Companion
     if not (co and co:IsEnabled()) then return false, L["Turn publishing on first."] end
     if InCombatLockdown() then return false, L["Can't reload during combat."] end
+    -- A reload before the export is ready writes nothing.
+    if not co:IsReady() then return false, L["The roster is still being prepared. Stay out of combat for a minute or two."] end
     return true
 end
 
