@@ -1045,6 +1045,8 @@ local MODULE_START = {
     { "DungeonLog", feature = "journal" },
     { "ConsumableChecker", feature = "consumableChecker" },
     { "SpecChecker" },
+    -- WoW: Forever only (issue #756): the GuildOS Score on a player's tooltip, by their data or an inspect.
+    { "ScoreTip" },
     -- Retail only (issue #187): my keystone, rating and vault, carried by the member broadcast.
     { "MythicPlus" },
     { "GuildAnalytics" },

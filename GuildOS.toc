@@ -129,6 +129,9 @@ Modules\Departure.lua
 Modules\FormerMembers.lua
 Modules\AddonReminder.lua
 Modules\GearAudit.lua
+# The GuildOS Score (#756): the site's data, only on WoW: Forever, then the rule
+Data\GearScoreForever.lua
+Modules\GearScore.lua
 Modules\Readiness.lua
 Modules\Resistances.lua
 Modules\ExportImport.lua
@@ -227,6 +230,7 @@ UI\PvPPanel.lua
 UI\OfficerSheet.lua
 UI\RosterFrame.lua
 UI\MemberDetail.lua
+UI\ScoreTip.lua
 UI\WarnDialog.lua
 UI\AltDepartureDialog.lua
 UI\DeparturePopup.lua

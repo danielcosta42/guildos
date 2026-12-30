@@ -3011,15 +3011,16 @@ function Compat.PopupEditBox(dialog)
 end
 
 -- WoW: Forever has no talent tabs: each class is one trait tree (issue #41). Returns the
--- active tree's nodes as { {x = posX, points = ranks bought}, ... }, or nil and why:
+-- active tree's nodes as { {x = posX, points = ranks bought}, ... } (or the inspected unit's, by its
+-- `configID`: Compat.InspectTraitConfigID, issue #756), or nil and why:
 -- "no-api" on a client with no trait trees at all, "no-config" before the talents have
 -- loaded or been unlocked. Anniversary never gets here: it has GetNumTalentTabs.
-function Compat.TraitTreeNodes()
+function Compat.TraitTreeNodes(configID)
     if not (C_ClassTalents and C_ClassTalents.GetActiveConfigID and C_Traits and C_Traits.GetConfigInfo
             and C_Traits.GetTreeNodes and C_Traits.GetNodeInfo) then
         return nil, "no-api"
     end
-    local configID = C_ClassTalents.GetActiveConfigID()
+    configID = configID or C_ClassTalents.GetActiveConfigID()
     local config = configID and C_Traits.GetConfigInfo(configID)
     local treeID = config and config.treeIDs and config.treeIDs[1]
     if not treeID then return nil, "no-config" end

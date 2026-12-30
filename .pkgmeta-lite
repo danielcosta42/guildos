@@ -24,6 +24,7 @@ ignore:
   - Core/Spikes.lua
   - Core/Style.lua
   - Data/GroupActivities.lua
+  - Data/GearScoreForever.lua
   - Data/ReleaseNotes.lua
   - Data/SoftResLootAnniversary.lua
   - Data/SoftResLootForever.lua
@@ -80,6 +81,7 @@ ignore:
   - Modules/ExportImport.lua
   - Modules/FamilyHealth.lua
   - Modules/FormerMembers.lua
+  - Modules/GearScore.lua
   - Modules/GroupQuests.lua
   - Modules/Groups.lua
   - Modules/GuildAnalytics.lua
