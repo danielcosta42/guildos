@@ -1840,7 +1840,7 @@ end
 
 ----------------------------------------------------------------------
 -- WISHLIST FRAME — standalone frame for each member's own wishlist
--- Accessible via /gos wish  or the "My Wishlist" button in roster.
+-- Opened by /gos wish or Loot > Lists > My Wishlist, by anybody (#742).
 ----------------------------------------------------------------------
 -- WISH_VISIBLE × WISH_ROW_HEIGHT must fit within the scroll area.
 -- Frame=520, title+header=66, bottom bar=50 → scroll area=404px → max rows=floor(404/28)=14

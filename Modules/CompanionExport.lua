@@ -145,12 +145,14 @@ end
 local concat = table.concat
 -- The warm-up's pace (see "The export kept ready" below), set while a warm-up step runs: `spend(n)` yields once the
 -- frame's units, or its time (WARM_MS), are spent; `phase` names the part of the export being made (/gos debug spikes).
-local spend, fresh
+local spend
 local phase = "start"
 -- Every ENCODE_TICK values written, a big JSON value lets the warm-up's frame end (2.16.1-perf4: one value written in
 -- one go, a whole field of the export, held a frame for seconds on a big guild).
 local ENCODE_TICK = 2048
 local encodeTicks = 0
+local warmBuf = {}      -- the warm-up's, let go when it ends
+local keyJson = {}      -- [a map's key] = its JSON with the colon: a few hundred names, written a hundred thousand times
 local function encodeInto(buf, n, v)
     local t = type(v)
     if spend then
@@ -178,8 +180,12 @@ local function encodeInto(buf, n, v)
     for i = 1, #keys do
         local k = keys[i]
         if i > 1 then n = n + 1; buf[n] = "," end
-        n = n + 1; buf[n] = jsonString(k)
-        n = n + 1; buf[n] = ":"
+        local kj = keyJson[k]
+        if not kj then
+            kj = jsonString(k) .. ":"
+            if spend then keyJson[k] = kj end
+        end
+        n = n + 1; buf[n] = kj
         n = encodeInto(buf, n, v[k])
     end
     n = n + 1; buf[n] = "}"
@@ -193,7 +199,8 @@ encode = function(v)
     if t == "number" then return jsonNumber(v) end
     if t == "string" then return jsonString(v) end
     if t ~= "table" then return jsonString(tostring(v)) end
-    local buf = {}
+    -- The warm-up (its own coroutine, one at a time) writes every value into one buffer (#752).
+    local buf = spend and warmBuf or {}
     local n = encodeInto(buf, 0, v)
     return concat(buf, "", 1, n)
 end
@@ -208,10 +215,6 @@ end
 local function partAt(name)
     -- Only in the warm-up: a build outside it (the Web panel's count) leaves the warm-up's label alone.
     if spend then phase = name; spend(0) end
-end
--- Before a step of n units that cannot pause midway: in a frame of its own, when this one already did some work.
-local function ahead(n)
-    if fresh then fresh(n) end
 end
 
 ----------------------------------------------------------------------
@@ -636,7 +639,10 @@ function Companion:IsEnabled()
 end
 
 function Companion:SetEnabled(on)
+    local was = self:IsEnabled()
     GuildOS:SetSetting("companion", on and true or false)
+    GuildOS:SetSetting("companionAsked", true)   -- somebody chose: the login question is answered (CompanionAsk)
+    if (on and true or false) ~= was then self:_Switched(on and true or false) end
 end
 
 -- Why this client publishes nothing, or nil when it may. A retail guild's world on the site is its
@@ -646,6 +652,12 @@ end
 function Companion:Refused()
     if not GuildOS.Client.isRetail or GuildOS.Compat.Region() then return nil end
     return L["guildos.me takes no guild from this client's region: nothing is published."]
+end
+
+-- Why no export will come however long the player waits: no guild, or refused. nil when one can.
+function Companion:Blocked()
+    if not GetGuildInfo("player") then return L["You are not in a guild."] end
+    return self:Refused()
 end
 
 ----------------------------------------------------------------------
@@ -1449,9 +1461,6 @@ Companion.PIECE_MIN = 16 * 1024
 Companion.PIECE_MAX = 96 * 1024
 Companion.CUT_ONE_IN = 8           -- of the elements past PIECE_MIN, about one in this many ends a piece
 Companion.DICT_MAX = 32768         -- bytes of the piece before, a piece's dictionary
--- The same in the warm-up: reading a dictionary in cannot pause midway, and 32 KiB held a frame for 5 to 10 ms, once a
--- piece (#720). The string is about 2% longer.
-Companion.WARM_DICT_MAX = 8192
 Companion.WARM_UNITS = 1           -- units a frame (about 1 to 2 ms of the client's Lua; 2 took 3 to 8, #720)
 Companion.WARM_REST = 5            -- seconds after a fight before a warm-up starts or goes on
 Companion.WARM_DELAY = 30          -- seconds after login
@@ -1465,9 +1474,6 @@ Companion.WARM_MS = 2
 Companion.ENCODE_BYTES = 16 * 1024 -- JSON written, a unit
 Companion.HASH_BYTES = 64 * 1024   -- JSON fingerprinted, a unit
 Companion.PRINT_BYTES = 4 * 1024   -- compressed bytes encoded for print, a unit
-Companion.DICT_BYTES = 12 * 1024   -- dictionary bytes read (the piece before), a unit
--- The warm-up's deflate level (2.15.1): about 3 times faster than 9, for up to ~15% more bytes on a big export.
-Companion.WARM_LEVEL = 5
 -- compressedBytes: JSON bytes compressed outside the warm-up, all along; logoutBytes: of them, the last logout's;
 -- warmMaxUnits: the most units of warm-up work in one frame; warmRuns: warm-ups finished; pieces: the last export's.
 Companion.stats = { compressedBytes = 0, logoutBytes = 0, warmMaxUnits = 0, warmRuns = 0, pieces = 0, warmBytes = 0,
@@ -1639,13 +1645,14 @@ local function printOf(LibDeflate, c)
     local size = Companion.PRINT_CHUNK
     if #c <= size then
         work(#c / Companion.PRINT_BYTES)
+        if spend then return LibDeflate:EncodeForPrintFlat(c) end
         return LibDeflate:EncodeForPrint(c)
     end
     local parts = {}
     for i = 1, #c, size do
         local part = c:sub(i, i + size - 1)
         work(#part / Companion.PRINT_BYTES)
-        parts[#parts + 1] = LibDeflate:EncodeForPrint(part)
+        parts[#parts + 1] = spend and LibDeflate:EncodeForPrintFlat(part) or LibDeflate:EncodeForPrint(part)
     end
     return table.concat(parts)
 end
@@ -1658,18 +1665,19 @@ local function pieceOf(LibDeflate, text, fp, prevText, prevFp, keep)
     if not (kept and kept.prev == prevFp) then
         if not spend then Companion.stats.compressedBytes = Companion.stats.compressedBytes + #text
         else Companion.stats.warmBytes = Companion.stats.warmBytes + #text end
-        local dict
-        if prevText then
-            local most = spend and Companion.WARM_DICT_MAX or Companion.DICT_MAX
-            local tail = #prevText > most and prevText:sub(-most) or prevText
-            ahead(#tail / Companion.DICT_BYTES)
-            if spend then phase = "dictionary" end
-            dict = LibDeflate:CreateDictionary(tail, #tail, LibDeflate:Adler32(tail))
-            work(#tail / Companion.DICT_BYTES)
+        local c
+        if spend then
+            -- At about level 5, some 3 times faster than 9 for up to 15% more bytes, and with almost no garbage (#752).
+            phase = "deflate " .. #text
+            c = LibDeflate:CompressDeflateFlat(text, prevText)
+        else
+            local dict
+            if prevText then
+                local tail = #prevText > Companion.DICT_MAX and prevText:sub(-Companion.DICT_MAX) or prevText
+                dict = LibDeflate:CreateDictionary(tail, #tail, LibDeflate:Adler32(tail))
+            end
+            c = LibDeflate:CompressDeflateOpen(text, { level = 9 }, dict)
         end
-        local level = spend and Companion.WARM_LEVEL or 9
-        if spend then phase = "deflate " .. #text end
-        local c = LibDeflate:CompressDeflateOpen(text, { level = level }, dict)
         if spend then phase = "print" end
         c = c .. string.rep(LibDeflate.DEFLATE_EMPTY, #c % 3)
         kept = { prev = prevFp, piece = printOf(LibDeflate, c) }
@@ -1721,9 +1729,6 @@ local function spendWarm(n)
     warm.left = warm.left - n
     if warm.left <= 0 or (warm.t0 and clock() - warm.t0 > Companion.WARM_MS) then coroutine.yield() end
 end
-local function freshWarm(n)
-    if warm.left < Companion.WARM_UNITS and warm.left < n then coroutine.yield() end
-end
 -- LibDeflate's pace while the warm-up runs: in the warm-up's own coroutine only.
 local function paceWarm()
     if spend and coroutine.running() == warm.co then spendWarm(1) end
@@ -1768,11 +1773,18 @@ end
 -- Data changed since the last warm-up began (Companion:MarkChanged, from whatever the signature above misses):
 -- the next look starts one.
 function Companion:MarkChanged() warm.dirty = true end
-local warmStep
-local function startWarm()
+local warmStep, startWarm
+-- The next look at whether a warm-up is due, `delay` seconds from now. One is pending at a time: a sooner one asked for
+-- (the switch turned on) takes the pending one's place.
+local function lookIn(delay)
+    local token = {}
+    warm.token = token
+    GuildOS.Compat.After(delay, function() if warm.token == token then startWarm() end end)
+end
+startWarm = function()
     if warm.co then return end
     if not (Companion:IsEnabled() and GuildOS.db) or not (warm.dirty or changedSince()) then
-        return GuildOS.Compat.After(Companion.WARM_SOON, startWarm)
+        return lookIn(Companion.WARM_SOON)
     end
     warm.at, warm.roster, warm.dirty = time(), GetNumGuildMembers() or 0, nil
     warm.journal = #((GuildOS.db.journal and GuildOS.db.journal.entries) or {})
@@ -1798,11 +1810,11 @@ warmStep = function()
     warm.left = Companion.WARM_UNITS
     warm.t0 = clock and clock() or nil
     local from = phase
-    spend, fresh = spendWarm, freshWarm
+    spend = spendWarm
     if LibDeflate then LibDeflate._pace = paceWarm end
     local ok, err = coroutine.resume(co)
     if LibDeflate then LibDeflate._pace = nil end
-    spend, fresh = nil, nil
+    spend = nil
     -- The step's own row in /gos debug spikes, by the parts of the export it made.
     local S = GuildOS.Spikes
     if warm.t0 and S and S.active then
@@ -1817,8 +1829,51 @@ warmStep = function()
     if not ok then GuildOS:RecordError("export warm-up: " .. tostring(err)) end
     if ok and coroutine.status(co) ~= "dead" then return GuildOS.Compat.After(0, warmStep) end
     warm.co = nil
+    warmBuf, keyJson = {}, {}
+    if LibDeflate then LibDeflate.FlatRelease() end
     if ok then Companion.stats.warmRuns = Companion.stats.warmRuns + 1 end
-    GuildOS.Compat.After(Companion.WARM_SOON, startWarm)
+    if warm.tell then
+        if warm.done then Companion:SayState() else warm.dirty = true end   -- nothing to send yet: looked at again
+    end
+    lookIn(Companion.WARM_SOON)
+end
+-- Whether the next logout or /reload writes the guild's export: one a warm-up finished this session, or the last
+-- session's still in the file (writeExport). A /reload before that sends nothing, in silence (guildos-web#1761).
+function Companion:IsReady()
+    if not self:IsEnabled() then return false end
+    if warm.done then return true end
+    local map, guild = type(GuildOSDB) == "table" and GuildOSDB.__companionByGuild, GetGuildInfo("player")
+    if type(map) ~= "table" or type(guild) ~= "string" or GuildOSDB.__companionSelf then return false end
+    for _, e in pairs(map) do
+        if type(e) == "table" and not e.self and type(e.guildName) == "string" and e.guildName:lower() == guild:lower() then
+            return true
+        end
+    end
+    return false
+end
+-- One chat line: the export is ready for a /reload, or it is being prepared; then a second one comes when it is.
+function Companion:SayState()
+    local blocked = self:Blocked()
+    if blocked then
+        warm.tell = nil
+        GuildOS:Print(blocked)
+    elseif self:IsReady() then
+        warm.tell = nil
+        GuildOS:Print(L["The roster is ready. Type /reload and the companion sends it to guildos.me."])
+    else
+        warm.tell = true
+        GuildOS:Print(L["Preparing the roster for guildos.me. Stay in the game, out of combat: a line here says when to type /reload."])
+    end
+end
+-- The switch changed. On: the export is started now, not at the next look, and the player is told when to /reload. A
+-- second later, so the line comes after the one of whoever turned it on.
+function Companion:_Switched(on)
+    if not on then warm.tell = nil return end
+    GuildOS.Compat.After(1, function()
+        if not Companion:IsEnabled() then return end
+        Companion:SayState()
+        if warm.tell and not warm.co then warm.dirty = true; startWarm() end
+    end)
 end
 Companion._StartWarm = startWarm
 -- Whether a warm-up is under way (tests).
@@ -1832,7 +1887,7 @@ end
 -- The tests: a new session (nothing in memory, the SavedVariables read again at the next export).
 function Companion._ForgetPieces()
     pieces, building, seeded, lastWire, textFps, jsonMemo = {}, nil, false, nil, {}, {}
-    warm.done, warm.co, warm.at, warm.fightEnd = nil, nil, nil, nil
+    warm.done, warm.co, warm.at, warm.fightEnd, warm.tell = nil, nil, nil, nil, nil
 end
 
 ----------------------------------------------------------------------
@@ -2002,7 +2057,7 @@ writer:RegisterEvent("PLAYER_REGEN_ENABLED")
 writer:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_REGEN_ENABLED" then warm.fightEnd = GetTime(); return end
     if event == "PLAYER_LOGIN" then
-        if GuildOS.Compat and GuildOS.Compat.After then GuildOS.Compat.After(Companion.WARM_DELAY, startWarm) end
+        if GuildOS.Compat and GuildOS.Compat.After then lookIn(Companion.WARM_DELAY) end
         return
     end
     if not GuildOSDB then return end

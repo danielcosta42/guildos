@@ -1157,7 +1157,6 @@ local function buildLists(panel)
         srBtn:SetWidth(math.ceil(srBtn.label and srBtn.label:GetStringWidth() or 40) + 22)
         srBtn:SetPoint("LEFT", wishBtn, "RIGHT", 6, 0)
     end
-    -- "My Wishlist" is the guild list's own, beside Manage Prios: one here too showed it twice (#371).
     local viewTop = CARD_TOP - 6 + TOOLBAR_H + 10
 
     -- Wishlists: the guild's, as the officers' Wishlist tab had it; a raider's own opens from the bar.
@@ -1169,6 +1168,13 @@ local function buildLists(panel)
     memberNote:SetPoint("TOPLEFT", 0, 0)
     memberNote:SetPoint("RIGHT", wishView, "RIGHT", -GAP, 0)
     memberNote:SetJustifyH("LEFT")
+    -- A member's way to their own list (#742). The officers have theirs on the guild's list, beside Manage Prios:
+    -- one on the bar for both showed it twice to them (#371).
+    local memberWish = UI:CreateButton(wishView, L["My Wishlist"], 40, 24)
+    UI:SetButtonVariant(memberWish, "primary")
+    memberWish:SetWidth(math.max(120, math.ceil(memberWish.label and memberWish.label:GetStringWidth() or 0) + 24))
+    memberWish:SetPoint("TOPLEFT", memberNote, "BOTTOMLEFT", 0, -10)
+    memberWish:SetScript("OnClick", function() GuildOS:ShowWishlistFrame() end)
 
     -- Soft reserves: the list, and for the officers the import and the clear.
     local srView = CreateFrame("Frame", nil, card)
@@ -1377,6 +1383,7 @@ local function buildLists(panel)
             end
             if guildWish then guildWish:SetShown(officer and true or false) end
             memberNote:SetShown(not officer)
+            memberWish:SetShown(not officer and GuildOS.Wishlist ~= nil)
         else
             refreshSR()
         end
@@ -1522,7 +1529,16 @@ function GuildOS:RefreshLootPanel(content, countText, header)
         row.cells.date:SetTextColor(C.text.r, C.text.g, C.text.b)
         row:EnableMouse(entry.itemLink ~= nil)
         row:SetScript("OnEnter", entry.itemLink and function(self)
-            UI:ShowItemTooltip(self, entry.itemLink)   -- the shared hover (#543): shift compares
+            if UI:ShowItemTooltip(self, entry.itemLink) then   -- the shared hover (#543): shift compares
+                -- What it was won with and what it cost, on the client that gave it (issue #738).
+                local won = entry.why and entry.why.candidates and entry.why.candidates[1]
+                local answer = won and won.answer ~= "" and GuildOS.LootMaster:AnswerLabel(won.answer) or nil
+                local cost = entry.charged and string.format(L["%d points charged"], entry.charged) or nil
+                if answer or cost then
+                    GameTooltip:AddLine(answer and cost and (answer .. " \194\183 " .. cost) or answer or cost, 0.8, 0.8, 0.8)
+                    GameTooltip:Show()
+                end
+            end
             self.hover:Show()
         end or nil)
         row:SetScript("OnLeave", entry.itemLink and function(self)
