@@ -237,6 +237,7 @@ local function printHelp()
     if GuildOS.ConsumableChecker then  -- Anniversary and retail, not Forever (ADR-0014, issue #187)
         helpLine("/gos cons",      L["Check raid consumables"])
     end
+    if GuildOS.ScoreTip then helpLine("/gos score [name]", L["Your GuildOS Score, or a guildmate's"]) end
     helpLine("/gos specs",         L["Scan group talent specs"])
     helpLine("/gos export <what>", GuildOS.LootTracker and L["Export roster, attendance or loot"]
         or L["Export roster or attendance"])   -- the loot history is on retail too since issue #183
@@ -684,6 +685,10 @@ local function handleCommand(msg)
     elseif msg == "map" or msg == "guildmap" then
         -- Anyone: the live guild map (world map pins and the list on it; issue #449).
         if GuildOS.ToggleGuildMap then GuildOS:ToggleGuildMap() end
+    elseif msg == "score" or msg:match("^score%s") then
+        -- Anyone, WoW: Forever: my GuildOS Score, or a guildmate's by name (issue #756).
+        if GuildOS.ScoreTip then GuildOS.ScoreTip:Tell(msg:match("^score%s+(.-)%s*$"))
+        else GuildOS:Print(L["The GuildOS Score is in the full GuildOS, on WoW: Forever."]) end
     elseif msg == "pug" then
         -- Anyone: classify the current party/raid against what GuildOS knows.
         if GuildOS.TogglePugInspector then GuildOS:TogglePugInspector() end

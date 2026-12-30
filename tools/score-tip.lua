@@ -33,7 +33,7 @@ time = GetServerTime
 function GetTime() return now end
 function GetRealmName() return "Forever" end
 function InCombatLockdown() return combat end
-tinsert = table.insert
+tinsert, strlower = table.insert, string.lower
 strsplit = function(sep, s)
   local out = {}
   for piece in (s .. sep):gmatch("(.-)" .. sep:gsub("%p", "%%%0")) do out[#out + 1] = piece end
@@ -58,7 +58,8 @@ ItemRefTooltip = {}
 
 -- Who is under the mouse: { guid, name, surname, class, level, player, links, points, role, can }.
 local mouse
-local function who(unit) return unit == "mouseover" and mouse or nil end
+local group = {}   -- [unit] = the same, for who is in the raid
+local function who(unit) return unit == "mouseover" and mouse or group[unit] end
 function UnitExists(u) return who(u) ~= nil end
 function UnitGUID(u) return who(u) and who(u).guid end
 function UnitIsPlayer(u) return who(u) and who(u).player ~= false end
@@ -229,6 +230,72 @@ do
   check(item(900001) == "", "an item nobody knows")
   settings.scoreItemTooltip = false
   check(item(17182) == "", "the setting turns it off")
+end
+
+-- ── The group, one at a time, while the window is open (part 3) ─────────
+do
+  function UnitLevel(u) if u == "player" then return 60 end return who(u) and who(u).level or 60 end
+  local said, known = Tip:OfUnit("raid1")
+  check(said == nil and not known, "nobody there: not known")
+  now, timers = now + 5000, {}
+  mouse = nil
+  local function member(guid, more)
+    local m = { guid = guid, name = "N" .. guid, class = "WARRIOR", links = links }
+    for k, v in pairs(more or {}) do m[k] = v end
+    return m
+  end
+  group = { raid1 = mate, raid2 = member("R-2"), raid3 = member("R-3", { level = 30 }), raid4 = member("R-4"), raid5 = member("R-5", { can = false }) }
+  local open, changed, from = true, 0, #inspected
+  Tip:Survey(function() return { "raid1", "raid2", "raid3", "raid4", "raid5" } end, function() return open end, function() changed = changed + 1 end)
+  check(#inspected == from + 1 and inspected[from + 1] == "R-2", "a guildmate is known by their row: the first one asked is the next")
+  check(Tip:Waiting("raid2") and Tip:Waiting("raid4") and not Tip:Waiting("raid1") and not Tip:Waiting("raid3"),
+    "who is still to be asked, and who is not")
+  mouse = { points = { 20, 31, 0 } }   -- whose tree the inspect gives
+  ready("R-2")
+  check(changed == 1 and tostring((Tip:OfUnit("raid2") or {}).score) == score, "their answer is shown")
+  pass(1)
+  check(#inspected == from + 1, "nobody else before the server allows it")
+  pass(1)
+  check(#inspected == from + 2 and inspected[from + 2] == "R-4", "then the one after, skipping who is levelling")
+  ready("R-4")
+  for _ = 1, 60 do pass(2) end
+  check(#inspected == from + 2 and #timers == 0, "who stays out of range is given up on, and nothing keeps running")
+  check(not Tip:Waiting("raid5") and changed == 3, "and the window is told that nobody else will answer")
+  now = now + 5000
+  Tip:Survey(function() return { "raid2" } end, function() return open end, function() end)
+  open = false
+  for _ = 1, 5 do pass(2) end
+  check(#timers == 0 and #inspected == from + 3, "the window closed: nobody else is asked")
+  combat, open = true, true
+  now = now + 5000
+  Tip:Survey(function() return { "raid4" } end, function() return open end, function() end)
+  for _ = 1, 5 do pass(2) end
+  check(#inspected == from + 3, "nobody in combat")
+  combat = false
+  pass(2)
+  check(#inspected == from + 4, "and the round goes on after it")
+  open = false
+  pass(2)
+end
+
+-- ── /gos score ──────────────────────────────────────────────────────────
+do
+  local out = {}
+  GuildOS.Print = function(_, t) out[#out + 1] = t end
+  Tip:Tell(nil)
+  check(out[1] == "Chehul Costa: GuildOS Score " .. score .. ". " .. fit .. "% of the right stats for Fury", "mine: " .. tostring(out[1]))
+  local n = select(2, (out[2] or ""):gsub("%d+/%d+", ""))
+  check((out[2] or ""):find("^What would add the most: ") and n >= 1 and n <= 3, "and what would raise it: " .. tostring(out[2]))
+  out = {}
+  Tip:Tell("fulano silva")
+  check((out[1] or ""):find("^Fulano Silva: GuildOS Score " .. score), "a guildmate, in any case: " .. tostring(out[1]))
+  out = {}
+  Tip:Tell("nobody")
+  check(out[1] == "Nobody called nobody has sent their gear." and #out == 1, "a name nobody has")
+  GuildOS.db.members[key].level = 30
+  out = {}
+  Tip:Tell("Fulano Silva")
+  check((out[1] or ""):find("No score", 1, true) and #out == 1, "somebody with no score, and why")
 end
 
 print("ok: " .. checks .. " checks")

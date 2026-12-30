@@ -16,6 +16,7 @@ local function Mod() return GuildOS.PugInspector end
 
 local ROW_H    = 22
 local HEADER_H = 34
+if GuildOS.GearScore then HEADER_H = HEADER_H + 16 end   -- the name of the score's column (issue #756)
 local FOOTER_H = 40
 
 -- Severity -> colour for the tag text.
@@ -53,7 +54,13 @@ local function GetRow(i)
     row.classFS = classFS
 
     local tagFS = UI:CreateText(row, "", 11)
-    tagFS:SetPoint("LEFT", 174, 0)
+    -- Their GuildOS Score (issue #756): WoW: Forever, once their client sent it or they were inspected.
+    if GuildOS.GearScore then
+        row.scoreFS = UI:CreateText(row, "", 11)
+        row.scoreFS:SetPoint("LEFT", 174, 0)
+        row.scoreFS:SetWidth(34); row.scoreFS:SetJustifyH("RIGHT")
+    end
+    tagFS:SetPoint("LEFT", GuildOS.GearScore and 220 or 174, 0)
     tagFS:SetPoint("RIGHT", -6, 0)
     tagFS:SetJustifyH("LEFT"); tagFS:SetWordWrap(false)
     row.tagFS = tagFS
@@ -94,6 +101,14 @@ local function Refresh()
         local cn = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[e.class]) or e.class or ""
         row.classFS:SetText(cn)
 
+        if row.scoreFS then
+            local said = e.unit and GuildOS.ScoreTip:OfUnit(e.unit)
+            -- "..." while they are still to be asked, "-" once there is nothing to come.
+            row.scoreFS:SetText(said and tostring(said.score) or (e.unit and GuildOS.ScoreTip:Waiting(e.unit) and "...") or "-")
+            local ink = said and C.text or C.textDim
+            row.scoreFS:SetTextColor(ink.r, ink.g, ink.b)
+        end
+
         local sev = SEV_COLOR[e.severity] or C.text
         local text = (e.severity == "high") and ("! " .. e.tag) or e.tag
         if e.detail and e.detail ~= "" then
@@ -116,7 +131,7 @@ end
 ----------------------------------------------------------------------
 local function BuildFrame()
     local f = CreateFrame("Frame", "GuildOSPugInspector", UIParent, "BackdropTemplate")
-    f:SetSize(470, 150)
+    f:SetSize(GuildOS.GearScore and 516 or 470, 150)   -- the score's column takes nothing from the reason beside it
     f:SetPoint("CENTER")
     f:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = GuildOS.UI:Edge(f) })
     f:SetBackdropColor(0.058, 0.058, 0.075, 0.98)
@@ -144,6 +159,11 @@ local function BuildFrame()
     empty:Hide()
     f.emptyFS = empty
 
+    if GuildOS.GearScore then
+        local score = UI:CreateText(f, L["GuildOS Score"], UI.SP.META, C.silver.r, C.silver.g, C.silver.b)
+        score:SetPoint("TOPRIGHT", f, "TOPLEFT", 218, -HEADER_H + 14)
+    end
+
     local chk = UI:CreateCheckbox(f, L["Auto-open when a flagged player is in the group"], 16)
     chk:SetPoint("BOTTOMLEFT", 10, 12)
     chk.checkbox.onChanged = function(_, checked)
@@ -164,6 +184,15 @@ function GuildOS:ShowPugInspector()
     frame = frame or BuildFrame()
     Refresh()
     frame:Show(); frame:Raise()
+    if GuildOS.GearScore then
+        local function units()
+            local out = {}
+            for _, m in ipairs(Mod():_GroupMembers()) do out[#out + 1] = m.unit end
+            return out
+        end
+        GuildOS.ScoreTip:Survey(units, function() return frame:IsShown() end, function() GuildOS:SafeCall(Refresh) end)
+        Refresh()   -- the round is on: who waits for it says so
+    end
 end
 
 function GuildOS:TogglePugInspector()

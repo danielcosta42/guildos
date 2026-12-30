@@ -59,6 +59,16 @@ junto com esse número; a janela de roll avisa se o item ajuda a nota.
 - **É só informação**: não muda a ordem da regra de loot.
 - O conselho por troca (`TradeCouncil`) é só do retail, onde não há nota: fica de fora.
 
+## Fatia 3
+
+- **Coluna Score**: Raiders, membros do core, prontidão da raide e trials (na trial, com a diferença desde o começo, contada
+  do primeiro registro que tem nota). Sem nota, "-". A nota não muda o estado de prontidão.
+- **"Do I know this pug?"**: nota de cada um do grupo. Quem é da guilda, pelos dados que já temos; os outros, por inspect, um a
+  cada 1,6 s, só com a janela aberta e fora de combate, no máximo três tentativas cada um ("..." enquanto espera, "-" quando não há nota); vale por 10 minutos e não é salvo.
+- **Ficha do membro**: na trial, a nota no começo e agora.
+- **Exportação** (lista de membros): `GuildOSScore` é a última coluna, para nenhuma outra mudar de lugar.
+- **`/gos score [nome]`**: a nota, o encaixe e os três atributos que mais somariam.
+
 ## Limites conhecidos
 
 - Nada disto foi testado no jogo: a leitura de talentos de quem é inspecionado depende do que o cliente do Forever entrega;

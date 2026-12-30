@@ -153,6 +153,7 @@ local ALIAS = {
 }
 -- Chat-only, and why.
 local CHAT_ONLY = {
+  score = "a GuildOS Score and what would raise it, printed; the member sheet has it all (issue #756)",
   help = "prints the list of commands", commands = "help's alias",
   lfg = "opens by itself for a player with no guild",
   ["debug resscan"] = "debug: the resistance scan, printed",

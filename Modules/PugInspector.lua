@@ -240,7 +240,7 @@ function PugInspector:Classify(name, srcs)
 end
 
 ----------------------------------------------------------------------
--- Current group membership (self excluded). Returns { {name, full, class} }.
+-- Current group membership (self excluded). Returns { {name, full, class, unit} }.
 -- `name` is the short display name; `full` keeps any realm suffix so Classify
 -- can resolve the "Name-Realm" table keys; `class` is the class file token.
 ----------------------------------------------------------------------
@@ -257,7 +257,7 @@ function PugInspector:_GroupMembers()
                 local short = GuildOS:ShortName(name) or name
                 if not GuildOS.Compat.IsPlayer("raid" .. i) then
                     local full = (GuildOS.Client.has and GuildOS.Client.has.surnames) and short or name
-                    out[#out + 1] = { name = short, full = full, class = classFile or "" }
+                    out[#out + 1] = { name = short, full = full, class = classFile or "", unit = "raid" .. i }
                 end
             end
         end
@@ -269,7 +269,7 @@ function PugInspector:_GroupMembers()
                 if nm then
                     -- Retail: a connected realm's member keeps their realm (issue #184).
                     local full = (GuildOS.Client.isRetail and realm and realm ~= "") and GuildOS:GetPlayerKey(nm, realm) or nm
-                    out[#out + 1] = { name = GuildOS:ShortName(nm) or nm, full = full, class = cf or "" }
+                    out[#out + 1] = { name = GuildOS:ShortName(nm) or nm, full = full, class = cf or "", unit = unit }
                 end
             end
         end
@@ -279,14 +279,14 @@ function PugInspector:_GroupMembers()
 end
 
 -- Classify every member of the current group. Returns a list of
--- { name, class, tag, detail, severity }. Empty when solo / not grouped.
+-- { name, class, unit, tag, detail, severity }. Empty when solo / not grouped.
 function PugInspector:Scan()
     local srcs = self:_LiveSources()
     local out = {}
     for _, m in ipairs(self:_GroupMembers()) do
         local c = self:Classify(m.full, srcs)
         out[#out + 1] = {
-            name = m.name, class = m.class,
+            name = m.name, class = m.class, unit = m.unit,
             tag = c.tag, detail = c.detail, severity = c.severity,
         }
     end
