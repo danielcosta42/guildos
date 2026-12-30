@@ -113,6 +113,7 @@ function Founding:Record(foundedAt, source)
         recordedAt = now,
         windowDays = Founding.WINDOW_DAYS,
         manual = old and old.manual or {},
+        list = old and old.list,   -- a corrected date does not undo the list the GM edited on the site
         revision = math.min(REVISION_MAX, (old and old.revision or 0) + 1),
     }
     GuildOS.db.foundingSuggested = nil
@@ -156,16 +157,40 @@ function Founding:Publish()
     end
 end
 
+-- The founders' list the GM edited on guildos.me (#744): `closedAt`, and who lost the badge (`off`) or
+-- who holds it (`only`), as sets. Nil for anything else, so the 14 days decide.
+local LIST_MAX = 1000              -- a guild's most members
+local function listOf(l)
+    if type(l) ~= "table" or not isInt(l.closedAt) or l.closedAt <= 0 then return nil end
+    local field = type(l.only) == "table" and "only" or type(l.off) == "table" and "off"
+    if not field then return nil end
+    local set, n = {}, 0
+    -- The site sends a list of keys; the GM's client sends the set it holds.
+    for k, v in pairs(l[field]) do
+        local key = type(v) == "string" and v or v == true and k
+        if type(key) == "string" then
+            n = n + 1
+            if n > LIST_MAX then return nil end
+            set[GuildOS:LocalMemberKey(key)] = true
+        end
+    end
+    return { closedAt = l.closedAt, [field] = set }
+end
+
 -- A founding from outside this client, kept when it is the newest: the newest record wins (a new GM,
 -- or one on a fresh install, records revision 1 again), and a tie in time keeps the higher revision.
+-- The same record with a list this client lacks is kept too: a version before the list dropped it.
 -- Returns whether it was kept.
 local function adopt(f, now)
     if not f or not Founding.ValidDay(f.foundedAt, now + SKEW) then return false end
     if not isInt(f.revision) or f.revision < 1 or f.revision > REVISION_MAX then return false end
     if not isInt(f.recordedAt) or f.recordedAt <= 0 or f.recordedAt > now + SKEW then return false end
-    local held = Founding:Get()
-    if held and (f.recordedAt < (held.recordedAt or 0)
-        or (f.recordedAt == held.recordedAt and f.revision <= (held.revision or 0))) then return false end
+    local held, list = Founding:Get(), listOf(f.list)
+    if held and f.recordedAt < (held.recordedAt or 0) then return false end
+    if held and f.recordedAt == held.recordedAt then
+        local rev = held.revision or 0
+        if f.revision < rev or (f.revision == rev and (held.list or not list)) then return false end
+    end
     local manual = {}
     for key, m in pairs(type(f.manual) == "table" and f.manual or {}) do
         if type(key) == "string" and type(m) == "table" and type(m.reason) == "string" and m.reason ~= "" then
@@ -180,6 +205,7 @@ local function adopt(f, now)
         recordedAt = f.recordedAt,
         windowDays = Founding.WINDOW_DAYS,
         manual = manual,
+        list = list,
         revision = f.revision,
     }
     Founding:Forget()
@@ -248,7 +274,8 @@ end
 ----------------------------------------------------------------------
 -- The founding members, worked out the same way on every client: the GM, everyone the guild roster
 -- holds whose join date (their own claim, else when this client first saw them) is within the
--- window, and the GM's manual additions. Key -> { joinedAt, src }.
+-- window, and the GM's manual additions. Key -> { joinedAt, src }. Once the GM edited the list on the
+-- site (#744), it decides instead: the GM and the manual additions stay, and nobody joins it later.
 -- Kept for a few seconds: the roster asks once per row (issue #209), and a change drops it.
 ----------------------------------------------------------------------
 local cache, cacheAt
@@ -265,7 +292,8 @@ end
 function Founding:_Founders()
     local f = self:Get()
     if not f then return {} end
-    local out, last = {}, Founding.WindowEnd(f.foundedAt)
+    local out, last, list = {}, Founding.WindowEnd(f.foundedAt), f.list
+    if list then last = math.min(last, list.closedAt) end
     local n = GuildOS.RosterCount() or 0
     for i = 1, n do
         local name, _, rankIndex = GuildOS.RosterInfo(i)
@@ -287,7 +315,9 @@ function Founding:_Founders()
             local founderGM = f.declaredBy and key == f.declaredBy
             if founderGM and (not joinedAt or f.foundedAt < joinedAt) then joinedAt, src = f.foundedAt, "founded" end
             if joinedAt and joinedAt < f.foundedAt then joinedAt = f.foundedAt end
-            if rankIndex == 0 or manual or (not left and joinedAt and joinedAt <= last) then
+            local inWindow = joinedAt and joinedAt <= last
+            if list and list.only then inWindow = list.only[key] elseif list then inWindow = inWindow and not list.off[key] end
+            if rankIndex == 0 or manual or (not left and inWindow) then
                 out[key] = { joinedAt = joinedAt or f.foundedAt, src = src or "firstSeen" }
             end
         end
@@ -398,7 +428,8 @@ local function shortName(key) return (key:match("^(.-)%-[^-]*$") or key) end
 
 -- The login digest's founding lines since `since`: who joined as a founder (three at most), the
 -- window's days left or its closing, and an anniversary. `told` is what guildos.me says in this
--- digest (guildos-web #259): the closing and an anniversary it tells are not told twice.
+-- digest (guildos-web #259): the closing and an anniversary it tells are not told twice. A list the GM
+-- edited has no window: only the anniversary is left to tell.
 function Founding:GetDigestLines(since, now, told)
     local L = GuildOS.L
     local f = self:Get()
@@ -407,15 +438,15 @@ function Founding:GetDigestLines(since, now, told)
     local founders, count, named = self:Founders(), 0, 0
     for key, v in pairs(founders) do
         count = count + 1
-        if now <= last and (v.joinedAt or 0) > (since or 0) and named < 3 and key ~= myKey() then
+        if not f.list and now <= last and (v.joinedAt or 0) > (since or 0) and named < 3 and key ~= myKey() then
             named = named + 1
             out[#out + 1] = string.format(L["%s joined as a founding member"], shortName(key))
         end
     end
-    if now <= last then
+    if not f.list and now <= last then
         out[#out + 1] = string.format(L["Founding window: %d days left · %d founding members"],
             math.max(1, math.ceil((last - now) / DAY)), count)
-    elseif (since or 0) < last and not (told and told["founding.closed"]) then
+    elseif not f.list and (since or 0) < last and not (told and told["founding.closed"]) then
         out[#out + 1] = string.format(L["Founding window closed: %d founding members"], count)
     end
     -- Since the last login, not "today": somebody back after three weeks reads it then.
