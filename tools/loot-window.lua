@@ -1243,6 +1243,22 @@ local function popup()
   check(f.__look and f.__look.fill.color and f.__look.fill.color[4] == 1, "on a background of its own (#413)")
   check(shows(f, "Crown of the Abyssal Wind") and shows(f, "Head \194\183 Cloth \194\183 item level 76"), "with the item and what it is")
   check(shows(f, "You wear") and shows(f, "Arcanist Cowl") and f.diffText.text == "+10 item level", "what the player wears there, and the gain")
+  -- The GuildOS Score's seat is the one compared with (issue #756), and an item of another class does not read as a gain.
+  do
+    local realWorn, gain = GetInventoryItemLink, { why = "class" }
+    GuildOS.GearScore = { MyGain = function() return gain end, SEAT_SLOT = { finger2 = 12 } }
+    GuildOS.ScoreTip = { GainLine = function(g, all) return g.gain and "+5" or (all and "not for your class") or nil, GuildOS.Colors.ok end }
+    LM:ShowRollPopup(LINK1, 30, 28770, ask)
+    local dim = GuildOS.Colors.labelDim
+    check(shows(f, "not for your class") and f.diffText.color and f.diffText.color[1] == dim.r, "another class's item: said, and its item level in grey")
+    gain = { gain = 5, from = 1, to = 6, seat = "finger2" }
+    local asked
+    function GetInventoryItemLink(_, slot) asked = slot; return WORN end
+    LM:ShowRollPopup(LINK1, 30, 28770, ask)
+    check(asked == 12 and shows(f, "Arcanist Cowl"), "a ring is compared with the one it would replace, not always the first")
+    GuildOS.GearScore, GuildOS.ScoreTip, GetInventoryItemLink = nil, nil, realWorn
+    LM:ShowRollPopup(LINK1, 30, 28770, ask)
+  end
   -- The item stands out: its icon framed in its quality's colour, its name at 15 in that colour, no brackets.
   check(f.itemIcon and f.itemIcon.shown and f.itemIcon.w == 40 and f.itemIcon.icon.texture ~= nil, "the item's icon, 40 wide")
   check(f.itemIcon.border and math.abs(f.itemIcon.border[1] - 0xa3 / 255) < 0.01 and math.abs(f.itemIcon.border[3] - 0xee / 255) < 0.01,

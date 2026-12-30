@@ -6316,6 +6316,16 @@ L["No score: the gear or the talents were not read yet, too few pieces can be me
 L["1000 is a full item level 70 set with the perfect stats for the spec."] = "1000 ist ein volles Set mit Gegenstandsstufe 70 und den perfekten Werten für die Spezialisierung."
 L["GuildOS Score on player tooltips"] = "GuildOS Score im Tooltip von Spielern"
 L["How well a level 60's gear fits their spec. Somebody without GuildOS is inspected while your mouse stays on them, never in combat."] = "Wie gut die Ausrüstung eines Level-60-Charakters zur Spezialisierung passt. Wer GuildOS nicht hat, wird betrachtet, solange die Maus auf ihm bleibt, nie im Kampf."
+L["GuildOS Score on item tooltips"] = "GuildOS Score im Tooltip von Gegenständen"
+L["How many points your own score would gain or lose with the item."] = "Wie viele Punkte dein eigener Wert mit dem Gegenstand gewinnen oder verlieren würde."
+L["depends on what goes in your other hand"] = "hängt davon ab, was in die andere Hand kommt"
+L["its random stats cannot be measured"] = "seine zufälligen Werte sind nicht messbar"
+L["no change"] = "keine Änderung"
+L["An effect is not counted, only the stats."] = "Ein Effekt zählt nicht mit, nur die Werte."
+L["%d to %d"] = "von %d auf %d"
+L["not for your class"] = "nicht für deine Klasse"
+L["you already wear it"] = "trägst du bereits"
+L["this item is not measured yet"] = "dieser Gegenstand wird noch nicht gemessen"
 
 -- Accounts: which pool is open (#724)
 L["Guild pool"] = "Gildenpool"

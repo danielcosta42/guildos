@@ -189,4 +189,53 @@ GS:Warm(list, function() done = done + 10 end)
 while #later > 0 do table.remove(later, 1)() end
 check(done == 11, "a second list takes the place of the first")
 
+-- ── What an item would do to a score (part 2) ───────────────────────────
+do
+  local ids = {}
+  for _, text in ipairs(GuildOS.GearScoreData.items) do
+    for id in text:gmatch(";(%d+),") do ids[#ids + 1] = tonumber(id) end
+  end
+  local SLOTS = { head = { 1 }, neck = { 2 }, shoulder = { 3 }, back = { 15 }, chest = { 5 }, wrist = { 9 }, hands = { 10 }, waist = { 6 },
+    legs = { 7 }, feet = { 8 }, finger = { 11, 12 }, trinket = { 13, 14 } }
+  local tried, up, whys = 0, 0, {}
+  for i, row in ipairs(rows) do
+    local said = GS:Of(row)
+    -- A piece of no known level is taken at the others' average, which the new item moves: left out of the comparison.
+    local guessed = false
+    for slot in pairs(GS.SEAT_SLOT) do
+      local x = GuildOS:MemberGear(row)[GS.SEAT_SLOT[slot]]
+      if x and (x.ilvl or 0) == 0 and (GS.Item(x.id) or { ilvl = 0 }).ilvl == 0 then guessed = true end
+    end
+    for step = 1, 40 do
+      local id = ids[(i * 977 + step * 193) % #ids + 1]
+      local g = GS:Gain(row, nil, nil, id)
+      check((g ~= nil) == (said ~= nil), "a gain needs a score")
+      if g and g.why then whys[g.why] = (whys[g.why] or 0) + 1 end
+      local it = GS.Item(id)
+      -- The same number as wearing it: the gear with the item in place, scored from the start.
+      if g and g.gain and not guessed and it.ilvl > 0 and SLOTS[it.kind.slot] then
+        local best
+        for _, slot in ipairs(SLOTS[it.kind.slot]) do
+          local gear = {}
+          for s, x in pairs(GuildOS:MemberGear(row)) do gear[s] = x end
+          for s = 1, 18 do gear[s] = GuildOS:MemberGear(row)[s] end
+          local old = gear[slot]
+          gear[slot] = { id = id, enchantId = old and old.enchantId, ilvl = it.ilvl, quality = 4, name = "x", gems = {} }
+          local with = GS:Of({ class = row.class, level = 60, spec = row.spec, prefRoles = row.prefRoles, gear = gear })
+          if with and (not best or with.score > best) then best = with.score end
+        end
+        check(best == g.to and g.gain == g.to - said.score and g.from == said.score,
+          string.format("item %d on character %d: %s, worn it is %s", id, i, tostring(g.to), tostring(best)))
+        tried = tried + 1
+        if g.gain > 0 then up = up + 1 end
+        check(g == GS:Gain(row, nil, nil, id), "worked out once")
+      end
+    end
+  end
+  check(tried > 2000 and up > 50, "items were tried on (" .. tried .. ", " .. up .. " up)")
+  check(whys.class and whys.hands and whys.random, "and some have no number")
+  check(GS:Gain(rows[1], nil, nil, 900001).why == "unknown", "an item the base does not have")
+  check(GS:Gain(rows[1], nil, nil, GuildOS:MemberGear(rows[1])[1].id).why == "worn", "one they wear already")
+end
+
 print(string.format("ok: %d checks, %d characters scored as the site scores them", checks, scored))

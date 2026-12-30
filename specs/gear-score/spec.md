@@ -27,7 +27,7 @@ junto com esse número; a janela de roll avisa se o item ajuda a nota.
 
 ## Fatias
 
-1. **O jogador** (este PR): tooltip de qualquer nível 60, coluna na lista de membros, cartão da linha, ficha do membro,
+1. **O jogador** (PR #757): tooltip de qualquer nível 60, coluna na lista de membros, cartão da linha, ficha do membro,
    opção em Configurações › Interface.
 2. **O item**: ganho no tooltip do item, na janela de roll, nos candidatos da mesa de loot, no conselho, na wishlist e nas
    reservas do jogo.
@@ -42,6 +42,22 @@ junto com esse número; a janela de roll avisa se o item ajuda a nota.
 - **Lista de membros**: coluna SCORE, ordenável, depois do iLVL. Quem já escolheu colunas não muda; ela está em Columns.
 - **Ficha**: o número, o aproveitamento e, por atributo, quanto a pessoa tem e quanto seria o perfeito, com o que não pôde
   ser medido escrito embaixo.
+
+## Fatia 2
+
+- **Ganho** (`GearScore:Gain`): a nota da pessoa com o item no lugar, menos a nota de agora, no melhor dos lugares em que ele
+  cabe. O encantamento que já estava ali passa para o item novo (outro tipo de arma: o melhor do lugar). Uma arma de duas
+  mãos tira a mão esquerda. É a mesma nota que a pessoa teria vestindo o item (`tools/gear-score.lua` confere).
+- **Sem número**: item que a classe não usa, já vestido ou fora da base (nada é dito); de uma mão para quem segura arma de duas
+  ("depends on what goes in your other hand"); atributos aleatórios. Item com efeito mostra o número e avisa que o efeito
+  fica de fora.
+- **Onde**: tooltip de item (opção própria em Configurações › Interface, ligada por padrão, sem precisar de Shift), janela de
+  roll, coluna na mesa do master looter e dica da linha, dica do candidato no conselho, wishlist e seletor de reservas.
+  Na janela de roll, "You wear" mostra a peça do lugar em que a nota poria o item, e o que não tem número diz por quê
+  ("not for your class", "you already wear it", "this item is not measured yet"); o item level de outra classe fica cinza.
+- O ganho dos outros usa o equipamento que o cliente deles mandou; sem GuildOS, "-".
+- **É só informação**: não muda a ordem da regra de loot.
+- O conselho por troca (`TradeCouncil`) é só do retail, onde não há nota: fica de fora.
 
 ## Limites conhecidos
 

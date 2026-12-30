@@ -6197,6 +6197,16 @@ L["No score: the gear or the talents were not read yet, too few pieces can be me
 L["1000 is a full item level 70 set with the perfect stats for the spec."] = "1000점은 전문화에 완벽한 능력치를 갖춘 아이템 레벨 70 풀세트입니다."
 L["GuildOS Score on player tooltips"] = "플레이어 툴팁에 GuildOS Score 표시"
 L["How well a level 60's gear fits their spec. Somebody without GuildOS is inspected while your mouse stays on them, never in combat."] = "60레벨 캐릭터의 장비가 전문화에 얼마나 맞는지 보여 줍니다. GuildOS가 없는 플레이어는 마우스를 올려 둔 동안 살펴보며, 전투 중에는 하지 않습니다."
+L["GuildOS Score on item tooltips"] = "아이템 툴팁에 GuildOS Score 표시"
+L["How many points your own score would gain or lose with the item."] = "이 아이템으로 내 점수가 몇 점 오르거나 내리는지 보여 줍니다."
+L["depends on what goes in your other hand"] = "다른 손에 무엇을 드는지에 따라 다름"
+L["its random stats cannot be measured"] = "무작위 능력치는 측정할 수 없음"
+L["no change"] = "변화 없음"
+L["An effect is not counted, only the stats."] = "효과는 제외하고 능력치만 계산합니다."
+L["%d to %d"] = "%d에서 %d(으)로"
+L["not for your class"] = "내 직업용이 아님"
+L["you already wear it"] = "이미 착용 중"
+L["this item is not measured yet"] = "아직 측정되지 않는 아이템"
 
 -- Accounts: which pool is open (#724)
 L["Guild pool"] = "길드 풀"

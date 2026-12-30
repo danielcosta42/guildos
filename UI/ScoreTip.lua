@@ -44,6 +44,40 @@ function ScoreTip.Lines(tip, said)
     tip:AddLine(string.format(L["%d%% of the right stats for %s"], said.fit, said.spec), C.silver.r, C.silver.g, C.silver.b)
 end
 
+-- "+24", "-12", "0" and its colour; nil for no number.
+function ScoreTip.GainShort(g)
+    if not (g and g.gain) then return nil end
+    return g.gain > 0 and "+" .. g.gain or tostring(g.gain), g.gain > 0 and C.ok or g.gain < 0 and C.danger or C.labelDim
+end
+
+-- What an item does to a score, in words: the line, its colour, and what the number leaves out (or nil).
+-- Nil when there is nothing to say: not for their class, worn already, or not known.
+local WHY = {
+    hands = L["depends on what goes in your other hand"],
+    random = L["its random stats cannot be measured"],
+}
+-- `all`: say those three as well, where the item is asked about (the roll window).
+local ASKED = { class = L["not for your class"], worn = L["you already wear it"], unknown = L["this item is not measured yet"] }
+function ScoreTip.GainLine(g, all)
+    if not g then return nil end
+    if not g.gain then return WHY[g.why] or (all and ASKED[g.why]) or nil, C.labelDim end
+    local short, ink = ScoreTip.GainShort(g)
+    local text = g.gain == 0 and L["no change"] or string.format("%s (%s)", short, string.format(L["%d to %d"], g.from, g.to))
+    return text, ink, g.effect and L["An effect is not counted, only the stats."] or nil
+end
+
+-- On an item's tooltip: what it would do to my score.
+function ScoreTip:OnItem(tip)
+    if GuildOS:GetSetting("scoreItemTooltip") == false then return end
+    local _, link = Compat.TooltipItem(tip)
+    if not link or Compat.IsSecret(link) then return end
+    local text, ink, note = ScoreTip.GainLine(GS:MyGain(link))
+    if not text then return end
+    tip:AddDoubleLine(L["GuildOS Score"], text, C.gold.r, C.gold.g, C.gold.b, ink.r, ink.g, ink.b)
+    if note then tip:AddLine(note, C.silver.r, C.silver.g, C.silver.b) end
+    tip:Show()
+end
+
 local function guidOf(unit)
     local guid = UnitGUID and UnitGUID(unit)
     if Compat.IsSecret(guid) then return nil end
@@ -148,6 +182,9 @@ end
 
 function ScoreTip:Initialize()
     Compat.HookTooltip(GameTooltip, "OnTooltipSetUnit", function(tip) ScoreTip:OnUnit(tip) end)
+    local onItem = function(tip) ScoreTip:OnItem(tip) end
+    Compat.HookTooltip(GameTooltip, "OnTooltipSetItem", onItem)
+    Compat.HookTooltip(ItemRefTooltip, "OnTooltipSetItem", onItem)
     local frame = CreateFrame("Frame")
     Compat.RegisterEvent(frame, "INSPECT_READY")
     frame:SetScript("OnEvent", function(_, _, guid) ScoreTip:OnInspectReady(guid) end)

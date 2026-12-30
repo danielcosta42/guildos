@@ -6197,6 +6197,16 @@ L["No score: the gear or the talents were not read yet, too few pieces can be me
 L["1000 is a full item level 70 set with the perfect stats for the spec."] = "1000 分是一整套物品等級 70、屬性完全符合專精的裝備。"
 L["GuildOS Score on player tooltips"] = "在玩家滑鼠提示中顯示 GuildOS Score"
 L["How well a level 60's gear fits their spec. Somebody without GuildOS is inspected while your mouse stays on them, never in combat."] = "60 級角色的裝備與其專精的契合程度。沒有 GuildOS 的玩家會在滑鼠停留時被觀察，戰鬥中不會。"
+L["GuildOS Score on item tooltips"] = "在物品滑鼠提示中顯示 GuildOS Score"
+L["How many points your own score would gain or lose with the item."] = "換上該物品後你的評分會增減多少分。"
+L["depends on what goes in your other hand"] = "取決於另一隻手的裝備"
+L["its random stats cannot be measured"] = "隨機屬性無法衡量"
+L["no change"] = "無變化"
+L["An effect is not counted, only the stats."] = "特效不計入，只計算屬性。"
+L["%d to %d"] = "從 %d 到 %d"
+L["not for your class"] = "不適合你的職業"
+L["you already wear it"] = "你已裝備"
+L["this item is not measured yet"] = "此物品尚未計入"
 
 -- Accounts: which pool is open (#724)
 L["Guild pool"] = "公會點數池"
