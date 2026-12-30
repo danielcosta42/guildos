@@ -254,4 +254,55 @@ check(F:IsFounder(key("Mira Thornwood")), "the GM's manual addition brings it ba
 check(F:IsFounder(key("Chehul Costa")), "and the GM is untouched")
 check(F:IsFounder(key("Mira Thornwood")) and not F:IsFounder(key("Late Comer")), "the badge goes to founders only")
 
+-- ── The list the GM edited on guildos.me (issue #744) ───────────────────
+do
+  G.db.founding, G.db.foundingLeft, G.db.foundingJoins, G.db.firstSeen = nil, nil, {}, {}
+  ROSTER = { { "Chehul Costa", 0 }, { "Mira Thornwood", 3 }, { "Tess Varn", 3 }, { "Orin Vale", 3 }, { "New Face", 3 } }
+  myRank = 0
+  for _, n in ipairs({ "Chehul Costa", "Mira Thornwood", "Tess Varn", "Orin Vale" }) do G.db.firstSeen[key(n)] = LAUNCH + DAY end
+  G.db.firstSeen[key("New Face")] = LAUNCH + 6 * DAY
+  local block
+  local import = G.CompanionImport
+  G.CompanionImport = { GuildBlock = function() return { founding = block } end }
+  local function site(rec, list, manual)
+    block = { foundedAt = LAUNCH, source = "declared", recordedAt = NOW - rec, windowDays = 14, revision = 1, manual = manual or {}, list = list }
+    F:FromSite()
+  end
+  local function who()
+    local t = {}
+    for k in pairs(F:Founders()) do t[#t + 1] = k:match("^(%a+)") end
+    table.sort(t)
+    return table.concat(t, " ")
+  end
+  site(1000)
+  check(who() == "Chehul Mira New Orin Tess", "with no list, the 14 days decide: " .. who())
+  -- 2.18 kept this very record and dropped its list: the first login on this version takes the list.
+  site(1000, { closedAt = LAUNCH + 5 * DAY, off = { "Tess Varn-Elsewhere", "Chehul Costa-Elsewhere" } })
+  check(who() == "Chehul Mira Orin", "who the GM took off loses the badge, the GM never, and nobody after it closed: " .. who())
+  local d = digest(LAUNCH, LAUNCH + 5 * DAY)
+  check(not d:find("window", 1, true) and not d:find("founding member", 1, true), "the login summary says nothing of a window: " .. d)
+  sent = {}
+  F:Publish()
+  local told = sent[1] and sent[1].data.founding
+  check(told and told.list and told.list.off[key("Tess Varn")], "the GM's client tells the guild the list")
+  -- What a member's client keeps of it.
+  G.db.founding, myRank = nil, 3
+  from("Chehul Costa", "set", { founding = told }, told.revision)
+  check(who() == "Chehul Mira Orin", "and a member's client follows it: " .. who())
+  myRank = 0
+  site(900, { closedAt = LAUNCH + 5 * DAY, only = { "Mira Thornwood-Elsewhere" } }, { "New Face-Elsewhere" })
+  check(who() == "Chehul Mira New", "or only who is on it, with the manual additions: " .. who())
+  check(F:Record(LAUNCH + DAY) and who() == "Chehul Mira New", "a date corrected in the game keeps the list: " .. who())
+  G.db.founding = nil
+  site(800, { closedAt = LAUNCH + 5 * DAY, only = { "Mira Thornwood-Elsewhere" } })
+  site(700)
+  check(who() == "Chehul Mira New Orin Tess", "a newer founding with no list goes back to the 14 days: " .. who())
+  for i, bad in ipairs({ 5, {}, { closedAt = "x", off = {} }, { closedAt = NOW }, { closedAt = NOW, off = 3 } }) do
+    G.db.founding = nil
+    site(600 - i, bad)
+    check(F:Get() and not F:Get().list, "a broken list is ignored, the founding is not: " .. i)
+  end
+  G.CompanionImport = import
+end
+
 print(("founding: %d checks passed"):format(checks))
