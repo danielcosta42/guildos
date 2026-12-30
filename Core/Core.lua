@@ -31,9 +31,9 @@ function GuildOS._CallerLabel(level)
         line = info and info.source
     end
     if type(line) ~= "string" then return nil end
-    local dir, file = line:match("([%w_%-]+)[/\\]([%w_%-]+)%.lua")
+    local dir, file, at = line:match("([%w_%-]+)[/\\]([%w_%-]+)%.lua\"?%]?:?(%d*)")
     if not dir then return nil end
-    return dir .. "/" .. file
+    return dir .. "/" .. file, at ~= "" and at or nil   -- and the line, where the stack says it (Spikes:Caller)
 end
 
 -- Each frame made here, with the file that made it (weak keys: the game never frees a frame, a test may).

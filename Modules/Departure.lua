@@ -178,10 +178,19 @@ function Departure:Dismiss(h)
     self:Redraw()
 end
 
---- Queue the window (never in combat, one popup at a time); a window already up is redrawn in place.
-function Departure:Show()
-    if not GuildOS.ShowDeparturePopup then return end
+--- Queue the window (never in combat, one popup at a time); a window already up is redrawn in place. Once, on the
+--- next frame, for all the departures of this one (#764): a roster diff finds many gone at once, and each redrew it.
+local function showNow()
+    state().showDue = nil
+    if not GuildOS.ShowDeparturePopup or #Departure:Shown() == 0 then return end
     GuildOS:ShowWhenClear("departure", function() return GuildOS:ShowDeparturePopup() end)
+end
+function Departure:Show()
+    local s = state()
+    if s.showDue then return end
+    if not GuildOS.Compat.HasTimer() then return showNow() end
+    s.showDue = true
+    GuildOS.Compat.After(0, showNow)
 end
 
 function Departure:Redraw()
@@ -207,7 +216,10 @@ function Departure:Linked(h)
     local group = GuildOS:GetLinkedChars(h.key)
     local BA = GuildOS.BulkActions
     local roster = {}
-    for _, m in ipairs(BA and BA:Collect(false) or {}) do roster[m.key] = m end
+    -- The whole roster is read only for somebody with other characters (#764).
+    if #group > 1 then
+        for _, m in ipairs(BA and BA:Collect(false) or {}) do roster[m.key] = m end
+    end
     local me = meKey()
     local out = {}
     for i, k in ipairs(group) do

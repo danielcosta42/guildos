@@ -204,17 +204,19 @@ do
   st.officerMaxRank, st.officerMaxRankAt, st.lootSystem, st.lootSystemAt = 2, 100, "dkp", 100
   sent = {}
   CS:PublishOfficerConfig(true)
+  check(count("SV") == 1, "#764: one envelope a frame, the rest in the paced queue (" .. count("SV") .. ")")
+  advance(2)
   local first = count("SV")
   check(first == 2, "D1: the first push sends the officer config (" .. first .. ")")
   sent = {}
-  CS:PublishOfficerConfig(true)
+  CS:PublishOfficerConfig(true); advance(2)
   check(count("SV") == 0, "D1: unchanged since this session sent it: the 5-minute push sends nothing")
   st.officerMaxRank, st.officerMaxRankAt = 3, 200
   sent = {}
-  CS:PublishOfficerConfig(true)
+  CS:PublishOfficerConfig(true); advance(2)
   check(count("SV") == 1, "D1: only the payload that changed goes")
   sent = {}
-  CS:PublishOfficerConfig()
+  CS:PublishOfficerConfig(); advance(2)
   check(count("SV") == 2, "D1: the answer to a request (and a manual Sync) sends it whole")
   check(GuildOS.SyncService._configScope == nil, "D1: the scope ends with the call")
   sent = {}

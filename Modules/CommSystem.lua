@@ -272,16 +272,43 @@ local function serYield(t)
 end
 -- `value` serialized: true and the string when it fit in UNITS units (most envelopes do), else false and
 -- a handler (LibSerialize's) that SendSerializing carries on over the next frames. Off the game, always done.
-function CommSystem:SerializeFor(value)
+function CommSystem:SerializeFor(value, stable)
     local LS = LibSerialize
-    if not LS.SerializeAsyncEx then return true, LS:Serialize(value) end   -- a LibSerialize from before its async mode
-    local handler = LS:SerializeAsyncEx({ errorOnUnserializableType = true, yieldCheck = serYield }, value)
+    if not LS.SerializeAsyncEx then   -- a LibSerialize from before its async mode
+        return true, stable and LS.SerializeEx and LS:SerializeEx({ stable = true }, value) or LS:Serialize(value)
+    end
+    local handler = LS:SerializeAsyncEx({ errorOnUnserializableType = true, yieldCheck = serYield, stable = stable }, value)
     local timers = GuildOS.Compat and GuildOS.Compat.After and C_Timer
     serBudget = timers and self.UNITS or math.huge
     local done, result = handler()
     while not done and not timers do done, result = handler() end
     if done then return true, result end
     return false, handler
+end
+
+-- `value` serialized over as many frames as it takes, then onDone(string); at once when it fits in one, or off the game
+-- (#764). `stable`: the same data is the same string whatever order its tables were filled in. An error on the way
+-- (a table that changed under it) serializes it again in one go. Returns a job; job.dropped = true calls it off.
+function CommSystem:SerializeOver(value, stable, onDone)
+    local job = {}
+    local function whole()
+        local LS = LibSerialize
+        onDone(stable and LS.SerializeEx and LS:SerializeEx({ stable = true }, value) or LS:Serialize(value))
+    end
+    local ok, done, r = pcall(self.SerializeFor, self, value, stable)
+    if not ok then whole(); return job end
+    if done then onDone(r); return job end
+    local handler = r
+    local function step()
+        if job.dropped then return end
+        serBudget = CommSystem.UNITS
+        local okS, doneS, str = pcall(handler)
+        if not okS then return whole() end
+        if doneS then return onDone(str) end
+        GuildOS.Compat.After(0, step)
+    end
+    GuildOS.Compat.After(0, step)
+    return job
 end
 
 -- One frame of the queue: compress what fits in UNITS, send what is done, come back next frame for the rest.
@@ -898,7 +925,10 @@ function CommSystem:_Answer(now)
     -- chunk even after the player went offline.  Broadcasting to GUILD is
     -- safe and already happens every 5 minutes anyway.
     C_Timer.After(math.random() * 3, function()  -- Stagger responses
-        self:BroadcastMyData()
+        -- Collected in this frame, serialized and sent in the next (#764).
+        local DC = GuildOS.DataCollector
+        if DC and DC.Fresh and not DC:Fresh() then DC:CollectMyData() end
+        C_Timer.After(0, function() self:BroadcastMyData() end)
 
         -- Officers also send the alt/main link table, only while a client before #424 is around
         -- (BroadcastAltLinks). The new clients' links come from AltSync:Backfill below.

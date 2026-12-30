@@ -251,3 +251,16 @@ lastro o mesmo passo foi de 8 para 97 ms. Regras:
   `SyncService:PublishPaced`: 20 cores num quadro só jogavam fora uns 5 MB.
 
 Testes: `tools/companion-logout.lua` (lixo e tamanho), `tools/core-members.lua` (fila). Falta medir no jogo.
+
+## Respostas e saídas num quadro só (#764)
+
+Leitura do cliente do oficial em 30/12: sem a preparação do export entre as chamadas mais lentas, sobraram 71 e 51 ms
+(9 e 6 MB) na comparação do roster e três de 26 a 31 ms nas respostas a quem loga. Regras:
+
+- A janela de quem saiu é desenhada uma vez por quadro, não uma vez por membro, e só lê o roster inteiro quando a pessoa
+  tem outros personagens.
+- Os dados de raide são serializados ao longo dos quadros (`CommSystem:SerializeOver`); um envio mais novo toma o lugar do
+  que ainda está sendo escrito. As configurações dos oficiais saem pela fila `PublishPaced`.
+- `/gos debug spikes` diz também a linha que iniciou o timer.
+
+No teste (Lua 5.1, 18 cores, 40 noites de raide) o maior timer da resposta foi de 36 para 8 ms. Falta medir no jogo.

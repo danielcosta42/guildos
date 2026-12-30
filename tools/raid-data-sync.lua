@@ -107,6 +107,26 @@ check(#sent == 2, "a change goes out")
 RT:BroadcastRaidData()
 check(#sent == 3, "a login or manual sync sends it whatever")
 
+-- Over frames (#764): a job still being written gives way to a newer one, which keeps "send it whatever".
+do
+  local jobs, CS = {}, GuildOS.CommSystem
+  CS.SerializeOver = function(_, v, stable, done)
+    local job = { v = v, stable = stable, done = done }
+    jobs[#jobs + 1] = job
+    return job
+  end
+  local n = #sent
+  RT:BroadcastRaidData()
+  RT:BroadcastRaidData(true)
+  check(#jobs == 2 and jobs[1].dropped and not jobs[2].dropped and jobs[2].stable, "a newer broadcast takes the older one's place")
+  jobs[2].done(LS:SerializeEx({ stable = true }, jobs[2].v))
+  check(#sent == n + 1, "and goes out unchanged, since somebody asked")
+  RT:BroadcastRaidData(true)
+  jobs[3].done(LS:SerializeEx({ stable = true }, jobs[3].v))
+  check(#sent == n + 1 and sent[n + 1] == sent[n], "the same string as in one go, and unchanged it stays home")
+  CS.SerializeOver = nil
+end
+
 -- ── 3. A broadcast that changes no session ──────────────────────────────
 timers = 0
 RT:HandleIncoming(sent[3])
