@@ -165,6 +165,24 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   sent = {}
   CM:BackfillDiscord()
   check(#published("gameList") == 1, G("the login backfill sends the game cores"))
+  -- The Discord's cores go through the paced queue, one envelope at a time (#752), and at once when it has no room.
+  do
+    local SS, queued = GuildOS.SyncService, {}
+    for i = 1, 3 do
+      GuildOS.db.cores["Dc" .. i] = { name = "Dc" .. i, members = {}, discordTag = "tag" .. i }
+    end
+    SS.PublishPaced = function(_, dom, act, data) queued[#queued + 1] = dom .. " " .. act .. " " .. data.coreName; return true end
+    sent, GuildOS.State.coreBackfillAt = {}, nil
+    CM:BackfillDiscord()
+    check(#queued == 3 and queued[1] == "core.roster discordList Dc1" and #published("discordList") == 0,
+      G("the backfill queues the Discord's cores"))
+    SS.PublishPaced = function() return false end
+    sent, GuildOS.State.coreBackfillAt = {}, nil
+    CM:BackfillDiscord()
+    check(#published("discordList") == 3, G("with no room in the queue they go at once"))
+    SS.PublishPaced = nil
+    for i = 1, 3 do GuildOS.db.cores["Dc" .. i] = nil end
+  end
   -- Every game core deleted: an empty list still goes at the next login's answer, so a member drops its copies.
   CM:Delete("10 man")
   flush()

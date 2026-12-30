@@ -2596,16 +2596,24 @@ end
 -- under an action of its own, `discordList`, which a client from before #138 ignores: 0.73.0 would take
 -- it for a change with nothing in it, under the sender's name. A release keeps `discord`, which 0.73.0
 -- understands. A core linked by hand says when (`linkAt`), so the link reaches every officer.
+-- One envelope a core, the next SyncService.PACE later (#752): a guild of 20 cores serialized and compressed all of
+-- them in one frame, some 5 MB thrown away at once, at the login and at every answer. One queue, so what changed
+-- after a list was queued goes out after it. With no room in the queue, sent at once.
+local function publishCore(action, data)
+    local SS = GuildOS.SyncService
+    if not (SS.PublishPaced and SS:PublishPaced("core.roster", action, data)) then
+        SS:Publish("core.roster", action, data)
+    end
+end
 function CoreManager:SendDiscordChanges()
     local pending = GuildOS.State.discordCores
     GuildOS.State.discordCores = nil
     if not (pending and GuildOS.SyncService) then return end
     for _, c in ipairs(pending) do
         if c.released then
-            GuildOS.SyncService:Publish("core.roster", "discord", { coreName = c.name, tag = false, at = c.at, off = c.off,
-                offAt = c.offAt })
+            publishCore("discord", { coreName = c.name, tag = false, at = c.at, off = c.off, offAt = c.offAt })
         else
-            GuildOS.SyncService:Publish("core.roster", "discordList", {
+            publishCore("discordList", {
                 coreName = c.name, list = c.list, size = c.size, tag = c.tag, waiting = c.waiting, at = c.at,
                 linkAt = c.linkAt, discordName = c.discordName, seenAt = self:LinkSeenAt(),
                 parent = c.parent, pool = c.pool,   -- the elenco (#352); a client from before ignores both
@@ -2654,7 +2662,7 @@ function CoreManager:BackfillDiscord()
     for _, name in ipairs(self:GetSortedNames()) do
         local core = GuildOS.db.cores[name]
         if core.discordTag then
-            GuildOS.SyncService:Publish("core.roster", "discordList", {
+            publishCore("discordList", {
                 coreName = name, list = discordPeople(self, name), size = self:GetRaidSize(name), tag = core.discordTag,
                 waiting = core.discordWaiting, at = at, linkAt = core.linkAt, discordName = siteNameFor(core, at),
                 seenAt = self:LinkSeenAt(), parent = core.discordParent or "", pool = core.pointsPool or "own",
