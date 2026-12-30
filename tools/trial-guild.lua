@@ -971,4 +971,24 @@ do
   CS.OfficerChannel = realChan
 end
 
+-- ── The GuildOS Score since the trial began (issue #756) ────────────────
+do
+  local k = key("Scored")
+  local score
+  GuildOS.db.members[k] = { avgIlvl = 50, level = 60 }
+  GuildOS.db.trials[k] = { status = "active", startDate = 1, snapshots = {} }
+  GuildOS.GearScore = { Of = function() return score and { score = score } or nil end }
+  TT:TakeSnapshot(k)
+  local p = TT:GetProgress(k)
+  check(p and p.startScore == nil and p.currentScore == nil, "no score yet: none said")
+  score = 400
+  TT:TakeSnapshot(k)
+  score = 520
+  p = TT:GetProgress(k)
+  check(p.startScore == 400 and p.currentScore == 520, "from the first snapshot that has one to now")
+  GuildOS.GearScore = nil
+  p = TT:GetProgress(k)
+  check(p.currentScore == nil, "and nothing on the games without it")
+end
+
 print(("trial-guild: %d checks passed"):format(checks))

@@ -661,8 +661,10 @@ function TrialTracker:TakeSnapshot(playerKey)
         end
     end
 
+    local said = GuildOS.GearScore and GuildOS.GearScore:Of(memberData)
     table.insert(trial.snapshots, {
         timestamp   = GetServerTime(),
+        score       = said and said.score or nil,   -- the GuildOS Score (issue #756), WoW: Forever
         avgIlvl     = memberData.avgIlvl or 0,
         attDone     = attDone,
         attTotal    = attTotal,
@@ -695,7 +697,14 @@ function TrialTracker:GetProgress(playerKey)
         curAttTotal = last.attTotal
     end
 
+    -- The GuildOS Score: from the first snapshot that has one (issue #756).
+    local startScore
+    for _, s in ipairs(trial.snapshots) do startScore = startScore or tonumber(s.score) end
+    local said = GuildOS.GearScore and GuildOS.GearScore:Of(memberData)
+
     return {
+        startScore   = startScore,
+        currentScore = said and said.score or nil,
         startIlvl    = first.avgIlvl,
         currentIlvl  = curIlvl,
         ilvlDelta    = curIlvl - first.avgIlvl,

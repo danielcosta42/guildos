@@ -459,4 +459,18 @@ check(headers[#headers] == "PublicNote" and #out[1] == #headers, "no officer not
 viewOfficer = true
 check(GuildOS.Exporter:Build("roster", "tsv"):find("melhor healer", 1, true), "and the TSV keeps one cell per note")
 
+-- The GuildOS Score goes last on WoW: Forever (issue #756), so no other column moves; empty for who has none.
+do
+  local before = GuildOS.Exporter:RosterData()
+  GuildOS.GearScore = { Of = function(_, _, class, level) return class and level and { score = 742 } or nil end }
+  local heads, rows = GuildOS.Exporter:RosterData()
+  check(#heads == #before + 1 and heads[#heads] == "GuildOSScore", "the score is the last column")
+  for i, hname in ipairs(before) do check(heads[i] == hname, hname .. " did not move") end
+  for _, row in ipairs(rows) do check(#row == #heads and row[#row] == 742, "every row has it") end
+  GuildOS.GearScore = { Of = function() end }
+  heads, rows = GuildOS.Exporter:RosterData()
+  for _, row in ipairs(rows) do check(#row == #heads and row[#row] == "", "no score: empty") end
+  GuildOS.GearScore = nil
+end
+
 print("roster-audit: " .. checks .. " checks passed")

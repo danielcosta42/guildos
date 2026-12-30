@@ -1539,6 +1539,8 @@ function GuildOS:ExportRoster()
     local AT = self.AttunementTracker
     local lines = { AT and "Name\tClass\tLevel\tRank\tiLvl\tAttendance%\tAttunements\tLastSeen"
         or "Name\tClass\tLevel\tRank\tiLvl\tAttendance%\tLastSeen" }
+    local GS = self.GearScore   -- WoW: Forever only (issue #756)
+    if GS then lines[1] = lines[1] .. "\tGuildOSScore" end
     local n = GetNumGuildMembers() or 0
     for i = 1, n do
         local name, rankName, _, level, _, _, _, _, _, _, classFile = GetGuildRosterInfo(i)
@@ -1558,6 +1560,10 @@ function GuildOS:ExportRoster()
                 row[#row + 1] = attDone .. "/" .. attTotal
             end
             row[#row + 1] = lastSeen
+            if GS then
+                local said = GS:Of(d, classFile, level)
+                row[#row + 1] = said and said.score or ""
+            end
             lines[#lines + 1] = table.concat(row, "\t")
         end
     end
