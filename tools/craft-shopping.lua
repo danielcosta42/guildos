@@ -309,6 +309,8 @@ check(container.card.shown and not shop.shown, "a recipe opened takes the column
 click(container.card.toShop)
 check(S:Added(container.card.recipe) == 1 and container.card.toShop.label.text == "+ Shopping list (1)",
       "its button adds it, and says how many: " .. container.card.toShop.label.text)
+container.SelectSub("shop"); shop:Paint()
+check(showing("Added by you, on top of the order"), "added while its order is on the list: the line says it adds up")
 S:Remove(S:Crafts()[3].key)
 container.card:Close()
 container.LayoutCrafts(800)
@@ -343,6 +345,21 @@ check(mat(2770).mail == 4 and mat(2770).missing == 0, "bought: it waits in the m
 check(A.noteKind == "ok" and showing("Bought: Item 2770 × 4."), "and the panel says so")
 m, o = A:Current()
 check(m.itemID == 2835 and o.n == 5 and o.total == 3 * 100 + 2 * 150, "a commodity: from the cheapest up, any number at once")
+local rows = A.finds[2835].rows
+A.finds[2835].rows = { { unit = 100, n = 3 }, { unit = 400, n = 50 } }
+S.uiRefresh()
+check(A.noteKind == "ok" and showing("The last ones cost over three times the first") and not showing("Bought:"),
+      "a steep price is said right after a purchase too")
+A.finds[2835].rows = { { unit = 100, n = 3 } }
+S.uiRefresh()
+check(showing("Only 3 on sale."), "and so is a short supply")
+A.finds[2835].rows = rows
+GOLD = 200
+A.finds[2880] = { state = "ok", commodity = true, rows = { { unit = 1, n = 100 } } }
+A.here[2880] = true
+check(A:Current().itemID == 2880, "short of gold for one, the button goes to the next it pays")
+A.finds[2880], A.here[2880], GOLD = nil, nil, 1000000
+S.uiRefresh()
 pass(0.6)
 click(p.buy)
 check(count("start") == 1 and calls[#calls][2] == 2835 and calls[#calls][3] == 5, "one click for all five")
@@ -400,6 +417,10 @@ GOODS = { { id = 2880, price = 100, lot = 5 }, { id = 4470, price = 5, lot = 1 }
 MerchantFrame = CreateFrame("Frame")
 fire("MERCHANT_SHOW")
 local v = GuildOS.shoppingVendor
+click(v.close)
+S.uiRefresh()
+check(not v.shown, "its X closes it for this visit")
+fire("MERCHANT_CLOSED"); fire("MERCHANT_SHOW")
 check(v and v.shown and v.buy.label.text == "Buy all · 6s 70c", "beside the vendor, all he sells of the list and the price: " .. v.buy.label.text)
 click(v.buy)
 check(count("merchant") == 2, "one click buys each of them")

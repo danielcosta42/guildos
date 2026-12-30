@@ -523,6 +523,13 @@ function GuildOS:CreateRecipeCard(parent)
         toShop:SetScript("OnClick", function()
             if d.recipe and GuildOS.CraftShopping:Add(d.recipe, d.qty) then d:Paint() end
         end)
+        toShop:HookScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L["Shopping list"])
+            GameTooltip:AddLine(L["For crafting it with no order. An order you bring the materials for is on the list by itself: adding it here too buys them twice."], 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        toShop:HookScript("OnLeave", function() GameTooltip:Hide() end)
         d.toShop = toShop
     end
     local scroll, body = UI:CreateScrollFrame(d, nil)

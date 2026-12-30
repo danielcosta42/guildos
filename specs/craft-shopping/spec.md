@@ -24,7 +24,7 @@ Nenhum addon compra tudo na casa de leilões com um clique só.
    - Entram os pedidos que eu preciso abastecer: os meus com "I bring the materials", abertos ou aceitos, e os que
      aceitei com material meu. Sai quando os materiais foram entregues ou o pedido fechou.
    - "+ Shopping list" no cartão da receita soma uma receita avulsa, na quantidade escolhida (encantamento também).
-   - Cada craft tem uma caixa: desmarcado, os materiais dele saem da conta. O avulso tem × para tirar.
+   - Cada craft tem uma caixa: desmarcado, os materiais dele saem da conta. O avulso tem "Remove" e, se o pedido do mesmo item já está na lista, a linha diz que soma com ele.
    - Materiais somados por item, contados em crafts (uma receita que faz cinco leva um quinto dos crafts).
    - Do que precisa saem as bolsas, o banco e o que foi comprado e está no correio. O banco da guilda só é mostrado.
 2. **Casa de leilões**: painel ao lado da janela do jogo quando falta algo.

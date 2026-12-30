@@ -83,7 +83,8 @@ function Auction:Offer(id, want)
     return { n = best.n, total = best.buyout, unit = best.unit, row = best, short = best.n < want or nil }
 end
 
--- The material on the button: the one picked, else the first with an offer, else the first being looked up.
+-- The material on the button: the one picked, else the first with an offer my gold pays, else the first being looked
+-- up, else the first with an offer.
 -- Returns the material and its offer.
 function Auction:Current()
     local queue, wait = self:Queue(), nil
@@ -91,13 +92,16 @@ function Auction:Current()
         for _, m in ipairs(queue) do if m.itemID == self.pick then return m, self:Offer(m.itemID, m.missing) end end
         self.pick = nil
     end
+    local gold, dear, dearOffer = AH.Money(), nil, nil
     for _, m in ipairs(queue) do
         local offer = self:Offer(m.itemID, m.missing)
-        if offer then return m, offer end
+        if offer and offer.total <= gold then return m, offer end
+        if offer and not dear then dear, dearOffer = m, offer end
         if not wait and not self.finds[m.itemID] then wait = m end
         -- The older house shows one search at a time: the queue is walked in order.
         if wait and self.kind == "legacy" then return wait end
     end
+    if dear and not wait then return dear, dearOffer end
     return wait or queue[1]
 end
 

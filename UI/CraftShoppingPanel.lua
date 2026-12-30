@@ -179,6 +179,8 @@ function GuildOS:CreateShoppingCard(parent)
         craftHead:ClearAllPoints()
         craftHead:SetPoint("TOPLEFT", 0, 0)
         local y = SP.TITLE_H + 2
+        local ordered = {}
+        for _, x in ipairs(crafts) do if x.order and x.item then ordered[x.item] = true end end
         for i, x in ipairs(crafts) do
             local r = craftRow(i)
             r.key, r.itemID = x.key, x.item
@@ -188,7 +190,7 @@ function GuildOS:CreateShoppingCard(parent)
             r.name:SetText(name .. (x.n > 1 and (" × " .. x.n) or ""))
             r.name:SetTextColor(UI:InkFor("paper", "quality", q))
             local st
-            if x.extra then st = L["Added by you"]
+            if x.extra then st = x.item and ordered[x.item] and L["Added by you, on top of the order"] or L["Added by you"]
             elseif x.order.who == GuildOS.CraftOrders:MyKey() then
                 st = x.order.cr and string.format(L["Your order · accepted by %s"], GuildOS.CraftOrders.NameOf(x.order.cr))
                     or L["Your order · nobody took it yet"]
@@ -414,9 +416,11 @@ local function paintAuction()
                 note, kind = L["Not enough gold for this one."], "bad"
             else
                 on = not A:Guarded()
-                if not note and offer.steep then
+                -- What this offer hides goes before the last purchase's good news.
+                local free = not note or kind == "ok"
+                if free and offer.steep then
                     note, kind = L["The last ones cost over three times the first: look at the total."], "warn"
-                elseif not note and offer.short and not offer.row then
+                elseif free and offer.short and not offer.row then
                     note, kind = string.format(L["Only %d on sale."], offer.n), nil
                 end
             end
@@ -453,7 +457,9 @@ local function paintVendor()
     local open = S and S.merchantOpen and S:Enabled() and host and host:IsShown()
     local plan, total = {}, 0
     if open then plan, total = S:MerchantPlan() end
-    if #plan == 0 then
+    -- Closed by hand: the next vendor opens it again.
+    if vendorPanel and not (S and S.merchantOpen) then vendorPanel.dismissed = nil end
+    if #plan == 0 or (vendorPanel and vendorPanel.dismissed) then
         if vendorPanel then vendorPanel:Hide() end
         return
     end
@@ -465,6 +471,10 @@ local function paintVendor()
         UI:StylePopup(p)
         p.title = UI:CreateTitle(p, L["Shopping list"], SP.TITLE)
         p.title:SetPoint("TOPLEFT", 12, -14)
+        local close = UI:CreateCloseButton(p)
+        close:SetPoint("TOPRIGHT", -10, -12)
+        close:SetScript("OnClick", function() p.dismissed = true; p:Hide() end)
+        p.close = close
         p.lines = {}
         for i = 1, VENDOR_LINES do
             local r = CreateFrame("Frame", nil, p)
