@@ -447,6 +447,19 @@ function Compat.AddOnCPU(addon)
     return out
 end
 
+-- One of that meter's metrics by its enum name ("LastTime", the last frame's ms; "CountTimeOver50Ms", how many frames
+-- took longer), or nil. No table and no closure: Settings > Performance reads LastTime every frame while it is open.
+local function addonMetric(addon, metric)
+    local v = tonumber((C_AddOnProfiler.GetAddOnMetric(addon, Enum.AddOnProfilerMetric[metric])))
+    if v and v >= 0 and v < math.huge then return v end
+    return nil
+end
+function Compat.AddOnMetric(addon, metric)
+    local ok, v = pcall(addonMetric, addon, metric)
+    if ok then return v end
+    return nil
+end
+
 -- Every /who the client sends, through here or not (#467: the player's own, the Who list's, another addon's): a
 -- count and the last one's time. The recruit sweep reads them: its gap runs from any /who, and another /who while
 -- its own is out makes the answer ambiguous.

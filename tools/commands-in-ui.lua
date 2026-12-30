@@ -79,6 +79,8 @@ local IN_UI = {
   -- The officer action queue (#449): its toast's button and its key binding's button.
   queue       = { { "UI/ActionQueue.lua", "GuildOS:SafeCall(AQ.Next, AQ, true)" }, { "UI/ActionQueue.lua", "pcall(AQ.Arm, AQ, down)" } },
   ["debug perf"] = { { "UI/AuditPanel.lua", "GuildOS.Perf:Print()" } },
+  -- Settings › Performance (#753): the recorder's switch and its list.
+  ["debug spikes"] = { { "UI/PerfPanel.lua", "S:SetOn(checked)" }, { "UI/PerfPanel.lua", "S:Top()" } },
   ["debug perf reset"] = { { "UI/AuditPanel.lua", "GuildOS:AskZeroPerfCounters(" } },   -- asked first (#596)
   -- Asked first, from the command too (audit C15).
   reset       = { { "UI/SettingsPanel.lua", "GuildOS:AskEraseGuildData()" } },
@@ -158,7 +160,6 @@ local CHAT_ONLY = {
   ["debug mem"] = "debug: the addon's memory, the frames it made and its largest saved tables, printed (memory audit)",
   ["debug mem rate"] = "debug: Guild OS's allocation over 10 s, printed (memory audit, third pass)",
   ["debug mem who"] = "debug: the same window, every file that allocated in it, printed (issue #501)",
-  ["debug spikes"] = "debug: the five slowest GuildOS calls this session, printed (the 2.15.1 reload spike)",
   ["debug svsize"] = "debug: about how many bytes each SavedVariables key takes, printed (2.16.0-perf3)",
   ["points info"] = "support: every points pool here, its mode and settings, printed (issue #724)",
   altlimit = "an audit printed in chat, as GRM's /grm altlimit (issue #424)",

@@ -188,6 +188,7 @@ dofile(ADDON .. "/Modules/Onboarding.lua")
 dofile(ADDON .. "/UI/Tour.lua")
 dofile(ADDON .. "/UI/Onboarding.lua")
 dofile(ADDON .. "/UI/HelpPanel.lua")
+dofile(ADDON .. "/UI/PerfPanel.lua")
 local UI = GuildOS.UI
 check(GuildOS.Style.current == "salao", "the Salão's one look on the " .. STYLE .. " client")
 
@@ -216,8 +217,8 @@ local labels = {}
 walk(parent, function(f)
   if f.kind == "Button" and f.underline and f.label then labels[#labels + 1] = f.label.text end
 end)
-check(table.concat(labels, "|") == "Profile|Interface|Chat and alerts|Notifications|Modules|Guild rules|Data and support|Credits|Help",
-  "nine sub-tabs (every popup switch on Notifications, #612), in order (" .. table.concat(labels, "|") .. ")")
+check(table.concat(labels, "|") == "Profile|Interface|Chat and alerts|Notifications|Modules|Guild rules|Data and support|Performance|Credits|Help",
+  "ten sub-tabs (every popup switch on Notifications, #612), in order (" .. table.concat(labels, "|") .. ")")
 parent.SelectSub("profile")
 local profileTab
 walk(parent, function(f) if f.kind == "Button" and f.underline and f.label and f.label.text == "Profile" then profileTab = f end end)
@@ -232,7 +233,7 @@ end
 check(UI:GetFeature("settings") and UI:GetFeature("settings").core, "Settings itself has no switch")
 
 -- ── 2. Built once: switching and resizing create nothing ────────────────
-local PAGES = { "profile", "interface", "chat", "notifications", "modules", "rules", "data", "help", "credits" }
+local PAGES = { "profile", "interface", "chat", "notifications", "modules", "rules", "data", "performance", "help", "credits" }
 for _, p in ipairs(PAGES) do parent.SelectSub(p) end   -- every page built
 local frames = #allFrames
 for _ = 1, 3 do
