@@ -946,7 +946,11 @@ local function createWindow()
         local g = store()
         g.sideFolded = type(g.sideFolded) == "table" and g.sideFolded or {}
         g.sideFolded[roomId] = type(g.sideFolded[roomId]) == "table" and g.sideFolded[roomId] or {}
-        g.sideFolded[roomId][group] = not (self.sideFolded and self.sideFolded[group])
+        local shut = not (self.sideFolded and self.sideFolded[group])
+        g.sideFolded[roomId][group] = shut
+        -- The group just opened keeps its rows in a short window, the others fold for it (#745), until another entry's
+        -- group is open.
+        self.sideWant = not shut and { room = roomId, group = group, from = self.activeEntry and self.activeEntry.group } or nil
         self:LayoutTabs()
     end
 
@@ -1166,29 +1170,43 @@ local function createWindow()
         -- The side bar only while it fits: the content keeps a table's width beside it (medium and up), and the
         -- window is tall enough for every row; otherwise the room folds into the strip like any other.
         -- Its groups fold under their headings (progressive disclosure, #599): as the player left them, else as the
-        -- room says (`folded`: the Officers' Room's Maintenance and Guild). The open entry's group is always open;
-        -- a window too short for the rest folds the other groups from the last, for this layout only.
+        -- room says (`folded`: the Officers' Room's Maintenance and Guild). The open entry's group is always open, but
+        -- a window too short for all of them folds the others from the last, for this layout only: the group the
+        -- player just opened stays, and the open entry's gives way to it when the two do not fit (#745). The bar shows
+        -- while any one group fits open, so every heading opens.
         local side, folded = false, {}
         if room and room.side and #list > 0 and (self.band == "full" or self.band == "wide" or self.band == "medium") then
-            local groups, seen = {}, {}
+            local groups, rows, loose = {}, {}, 0
             for _, e in ipairs(list) do
-                if e.group and not seen[e.group] then seen[e.group] = true; groups[#groups + 1] = e.group end
+                if not e.group then
+                    loose = loose + 1
+                else
+                    if not rows[e.group] then rows[e.group] = 0; groups[#groups + 1] = e.group end
+                    rows[e.group] = rows[e.group] + 1
+                end
             end
             local mine = self.activeEntry and self.activeEntry.group
+            local want = self.sideWant
+            if want and (want.room ~= room.id or want.from ~= mine) then want, self.sideWant = nil, nil end
+            local keep = want and want.group or mine
             for _, gname in ipairs(groups) do folded[gname] = gname ~= mine and UI:SideFolded(room.id, gname) or false end
+            local shut = 16 + #groups * SIDE_HEAD + math.max(0, #groups - 1) * SIDE_GAP + loose * SIDE_ROW
             local function need()
-                local n = 16 + #groups * SIDE_HEAD + math.max(0, #groups - 1) * SIDE_GAP
-                for _, e in ipairs(list) do
-                    if not (e.group and folded[e.group]) then n = n + SIDE_ROW end
+                local n = shut
+                for gname, count in pairs(rows) do
+                    if not folded[gname] then n = n + count * SIDE_ROW end
                 end
                 return n
             end
             local room_h = (self:GetHeight() or 0) - (top + 2 * pad + EDGE + FOOT_H)
             for i = #groups, 1, -1 do
                 if need() <= room_h then break end
-                if groups[i] ~= mine then folded[groups[i]] = true end
+                if groups[i] ~= mine and groups[i] ~= keep then folded[groups[i]] = true end
             end
-            side = need() <= room_h
+            if mine and mine ~= keep and need() > room_h then folded[mine] = true end
+            local tallest = 0
+            for _, count in pairs(rows) do tallest = math.max(tallest, count) end
+            side = shut + tallest * SIDE_ROW <= room_h
         end
         self.sideFolded = folded
         -- The search's results take the whole view: the side bar steps aside while they show.
@@ -1294,6 +1312,11 @@ local function createWindow()
                         h.label:SetPoint("LEFT", h.icon, "RIGHT", 4, 0)
                         h.count = UI:CreateCount(h)
                         h.count:SetPoint("RIGHT", -8, 0)
+                        -- Folded over the open entry, the heading says where the player is (#745).
+                        h.here = h:CreateTexture(nil, "ARTWORK")
+                        h.here:SetSize(2, 16)
+                        h.here:SetPoint("LEFT", 0, 0)
+                        h.here:SetColorTexture(C.gold.r, C.gold.g, C.gold.b, 1)
                         h:SetScript("OnClick", function(btn) f:ToggleSideGroup(btn.group) end)
                         self.sideHeads[nh] = h
                     end
@@ -1303,6 +1326,7 @@ local function createWindow()
                     h.label:SetTextColor(C.gold2.r, C.gold2.g, C.gold2.b)
                     h.label:SetText(group)
                     h.count:SetCount(shut and (sums[group] or 0) or 0)
+                    h.here:SetShown(shut and self.activeEntry ~= nil and self.activeEntry.group == group)
                     h:ClearAllPoints()
                     h:SetPoint("TOPLEFT", 8, -(y + (nh > 1 and SIDE_GAP or 0)))
                     h:Show()

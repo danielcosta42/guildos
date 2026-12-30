@@ -230,6 +230,7 @@ local function printHelp()
     if GuildOS.LootMaster then helpLine("/gos lm", L["Reopen the loot table, or the Master Loot status"]) end  -- not on retail (ADR-0026)
     if GuildOS.SoftResGame and GuildOS.ShowSoftResPicker then helpLine("/gos sr [open|close|post]", L["Pick your soft reserves, or host the raid's window"]) end
     if GuildOS.Points then helpLine("/gos points", L["Points and DKP window"]) end
+    if GuildOS.Wishlist then helpLine("/gos wish", L["Open My Wishlist"]) end
     if GuildOS.TradeCouncil then   -- retail's loot council by trade (issue #185)
         helpLine("/gos offer [item]", L["Offer a tradeable item to the raid, or open the loot council"])
     end
@@ -902,10 +903,7 @@ local function handleCommand(msg)
             GuildOS:Print(string.format(L["Usage: /guildos export <%s> [csv|tsv|discord]"], GuildOS.Exporter:Names()))
         end
     elseif msg == "wish" or msg:match("^wish%s") then
-        if not GuildOS:IsOfficer() then
-            GuildOS:Print(L["|cffFF4444Wishlist is currently available to officers only.|r"])
-            return
-        end
+        -- Everybody's own list (#742): only the guild's lists and the priorities are the officers'.
         local rest = strtrim((msg:gsub("^wish%s*", "")))
         if rest == "" or rest == "list" then
             -- Show wishlist frame

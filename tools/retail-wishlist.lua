@@ -236,6 +236,19 @@ GuildOS.ShowWishlistFrame = function() opened = opened + 1 end
 printed = {}
 check(pcall(SlashCmdList.GUILDOS, "wish") and opened == 1, "/gos wish opens the wishlist on retail")
 check(not table.concat(printed, " "):find("Not available on this client.", 1, true), "and does not say it is absent")
+-- A member's own list, not only an officer's (#742): opened, added to and taken from.
+local wasOfficer = GuildOS.IsOfficer
+function GuildOS:IsOfficer() return false end
+printed = {}
+SlashCmdList.GUILDOS("wish")
+check(opened == 2 and #printed == 0, "a member opens it too: " .. table.concat(printed, " "))
+CACHED[250099] = { "Rootwarden Cloak", 4 }
+local had = #W:GetMyList()
+SlashCmdList.GUILDOS("wish |cffa335ee|Hitem:250099::::|h[x]|h|r")
+check(#W:GetMyList() == had + 1, "and adds an item by its link")
+SlashCmdList.GUILDOS("wish remove |Hitem:250099::::|h[x]|h")
+check(#W:GetMyList() == had, "and removes it")
+GuildOS.IsOfficer = wasOfficer
 printed = {}
 SlashCmdList.GUILDOS("softres")
 check(table.concat(printed, " "):find("Not available on this client.", 1, true), "soft reserves still are")
