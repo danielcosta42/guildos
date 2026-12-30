@@ -1529,7 +1529,16 @@ function GuildOS:RefreshLootPanel(content, countText, header)
         row.cells.date:SetTextColor(C.text.r, C.text.g, C.text.b)
         row:EnableMouse(entry.itemLink ~= nil)
         row:SetScript("OnEnter", entry.itemLink and function(self)
-            UI:ShowItemTooltip(self, entry.itemLink)   -- the shared hover (#543): shift compares
+            if UI:ShowItemTooltip(self, entry.itemLink) then   -- the shared hover (#543): shift compares
+                -- What it was won with and what it cost, on the client that gave it (issue #738).
+                local won = entry.why and entry.why.candidates and entry.why.candidates[1]
+                local answer = won and won.answer ~= "" and GuildOS.LootMaster:AnswerLabel(won.answer) or nil
+                local cost = entry.charged and string.format(L["%d points charged"], entry.charged) or nil
+                if answer or cost then
+                    GameTooltip:AddLine(answer and cost and (answer .. " \194\183 " .. cost) or answer or cost, 0.8, 0.8, 0.8)
+                    GameTooltip:Show()
+                end
+            end
             self.hover:Show()
         end or nil)
         row:SetScript("OnLeave", entry.itemLink and function(self)

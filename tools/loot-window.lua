@@ -802,8 +802,54 @@ local function lootTable()
     check(w == "DKP/EP 4.00", "another ratio by its accounts: " .. w)
   end
 
+  -- "Award to..." (issue #738): straight to somebody, from the button, the More menu and a right-click on an item.
+  do
+    local keep = { GetNumGroupMembers, UnitExists, LM.AwardByHand, GuildOS.Compat.UnitWholeName }
+    local people = { "Ana", "Bo" }
+    function GetNumGroupMembers() return #people end
+    function UnitExists(u) return people[tonumber(tostring(u):match("raid(%d+)"))] ~= nil end
+    GuildOS.Compat.UnitWholeName = function(u) return people[tonumber(tostring(u):match("raid(%d+)"))], nil, "MAGE" end
+    local asked
+    LM.AwardByHand = function(_, item, who, key) asked = { item.link, who, key } return nil, "no" end
+    check(f.handBtn:IsShown() and f.handBtn:IsEnabled() and inMenu("Award to..."), "before a roll: Award to... in the row and in More")
+    click(f, "Award to...")
+    local h = f.hand
+    check(h:IsShown() and h.item.link == LINK1 and shows(h, "Crown of the Abyssal Wind"), "it opens on the item picked")
+    check(not h.go:IsEnabled() and shows(h, "Pick a raid member"), "with nobody picked, the button waits and the panel says so")
+    h.to:SetValue("Bo"); h.to.onSelect(h.to, "Bo")
+    check(h.go:IsEnabled() and h.go.label.text:find("Give to Bo", 1, true), "the button says who: " .. tostring(h.go.label.text))
+    check(shows(h, "You hand it over by trade."), "and that it goes by trade")
+    h.go.scripts.OnClick(h.go)
+    check(asked and asked[1] == LINK1 and asked[2] == "Bo" and asked[3] == "MS", "the click gives it to Bo for the first answer")
+    check(h:IsShown() and h.err.text == "no", "a refusal stays on the panel with its reason")
+    -- Given: the main button of the table stands under the cursor, and the second half of a double click is let go.
+    LM.AwardByHand = function() return true end
+    f.settledAt = 0
+    h.go.scripts.OnClick(h.go)
+    f.openBtn.scripts.OnClick(f.openBtn)
+    check(not h:IsShown() and not (LM.activeLoot and LM.activeLoot.sid), "a double click on Give starts no roll")
+    CLOCK, f.goNext = CLOCK + 1, nil
+    click(f, "Award to...")
+    LM.AwardByHand = function(_, item, who, key) asked = { item.link, who, key } return nil, "no" end
+    click(h, "Disenchant")
+    check(h.key == "DE" and shows(h, "Pick who disenchants it."), "to disenchant, somebody is picked too")
+    click(h, "Cancel")
+    check(not h:IsShown(), "Cancel closes it")
+    f.itemRows[2].scripts.OnClick(f.itemRows[2], "RightButton")
+    check(h:IsShown() and h.item.link == LINK2 and f.selected.link == LINK2, "a right-click on another item opens it there")
+    f.itemRows[1].scripts.OnClick(f.itemRows[1], "LeftButton")
+    check(not h:IsShown() and f.selected.link == LINK1, "and picking another item closes it")
+    f:SetSize(f.minBounds[1], 480)
+    LM:RefreshRollFrame()
+    check(f.handBtn:IsShown() or inMenu("Award to..."), "at the least width, it is in reach still")
+    f:SetSize(1000, 480)
+    LM:RefreshRollFrame()
+    GetNumGroupMembers, UnitExists, LM.AwardByHand, GuildOS.Compat.UnitWholeName = keep[1], keep[2], keep[3], keep[4]
+  end
+
   -- A roll: the candidates in the rule's order, and why.
   click(f, "Start roll")
+  check(not inMenu("Award to...") and not f.handBtn:IsShown(), "while a roll is open, nothing goes by hand")
   check(LM.activeLoot and LM.activeLoot.link == LINK1 and f.itemRows[1].stateKey == "rolling", "Start roll announces the item")
   check(f.endBtn:IsShown() and f.endBtn:IsEnabled() and not f.openBtn:IsShown() and not f.awardBtn:IsShown(),
     "and End roll now takes its place")
@@ -1077,6 +1123,62 @@ local function lootTable()
 end
 
 -- ── 4. The raider's popup ──────────────────────────────────────────────
+-- The raid's list for points (issue #738): who, what it comes to, and one click.
+local function raidPoints()
+  loadModules()
+  dofile(ADDON .. "/UI/Kit.lua")
+  dofile(ADDON .. "/UI/RaidPoints.lua")
+  local P = GuildOS.Points
+  GuildOS.db.settings.lootSystem = "epgp"
+  local function K(n) return GuildOS:GetPlayerKey(n) end
+  local real = P.RaidPlayers
+  P.RaidPlayers = function() return { { key = K("Ana"), name = "Ana", class = "MAGE", start = true },
+    { key = K("Bo"), name = "Bo", class = "MAGE" }, { key = K("Cy"), name = "Cy", class = "MAGE", start = true, left = true } }, true end
+  officer = false
+  check(GuildOS:ShowRaidPoints("") == nil, "a member opens no list")
+  officer = true
+  local w = GuildOS:ShowRaidPoints("")
+  check(w and w:IsShown() and shows(w, "Add EP") and shows(w, "Take back GP"), "EPGP: the four things to do")
+  check(not w.go:IsEnabled() and shows(w, "Choose who, in the list."), "nobody chosen: the footer says so")
+  click(w, "Everyone in the raid")
+  check(shows(w, "2 of 3 chosen"), "everyone in the raid leaves out who left")
+  click(w, "Here at the start")
+  check(w.chosen[K("Ana")] and w.chosen[K("Cy")] and not w.chosen[K("Bo")], "here at the start: who left too, not who came later")
+  check(shows(w, "Type how many points each."), "then the points")
+  w.amount:SetText("25")
+  check(shows(w, "Type the reason: the history keeps it.") and not w.go:IsEnabled(), "then the reason")
+  w.note:SetText("on time")
+  check(w.go:IsEnabled() and w.go.label.text == "Add EP: 2 \195\151 25", "the button says it all: " .. w.go.label.text)
+  check(w.rows[1].after.text == "25" and w.rows[2].after.text == "" and P:EP(K("Ana")) == 0, "what Ana would hold, not given yet")
+  w.go.scripts.OnClick(w.go)
+  check(P:EP(K("Ana")) == 25 and P:EP(K("Cy")) == 25 and P:EP(K("Bo")) == 0, "one click gives both")
+  check(w.amount.text == "" and not w.go:IsEnabled() and shows(w, "Done: +25 EP for 2 player(s)."), "and a second click gives nothing twice")
+  -- Somebody joins while an officer marks names: the rows move, and a click on its way is let go.
+  local list = P.RaidPlayers()
+  P.RaidPlayers = function() local l = { { key = K("Aaron"), name = "Aaron", class = "MAGE" } } for _, p in ipairs(list) do l[#l + 1] = p end return l, true end
+  w.scripts.OnEvent(w)
+  w.rows[1].scripts.OnClick(w.rows[1])
+  check(not w.chosen[K("Aaron")], "the rows just moved: the click marks nobody")
+  CLOCK = CLOCK + 1
+  w.rows[1].scripts.OnClick(w.rows[1])
+  check(w.chosen[K("Aaron")], "a moment later it does")
+  P.RaidPlayers = function() return list, true end
+  w.scripts.OnEvent(w)
+  CLOCK = CLOCK + 1
+  click(w, "Take back EP")
+  w.amount:SetText("40")
+  check(w.rows[1].after.text == "at the lowest  0", "taking back 40 of 25 stops at 0 and says so: " .. w.rows[1].after.text)
+  w:Hide()
+  GuildOS.db.settings.lootSystem = "dkp"
+  w = GuildOS:ShowRaidPoints("")
+  check(shows(w, "Award points") and shows(w, "Charge points") and not shows(w, "Add GP"), "DKP: award and charge")
+  P.RaidPlayers = function() return {}, false end
+  w:Draw()
+  check(shows(w, "You are not in a raid") and #buttons(w, "Here at the start") == 0, "out of a raid it says so")
+  w:Hide()
+  P.RaidPlayers = real
+end
+
 local function popup()
   loadModules()
   local LM, P = GuildOS.LootMaster, GuildOS.Points
@@ -1523,6 +1625,7 @@ for _, style in ipairs({ "guildos", "forever" }) do
   lootList()
   cores()
   signup()
+  raidPoints()
 end
 
 -- A room that opens one of these sub-tabs hides the window's own bar (#447): the panels start where it was.
