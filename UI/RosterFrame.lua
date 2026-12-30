@@ -344,6 +344,20 @@ local COLUMNS = {
     { key = "class",       label = L["CLASS"],       name = L["Class"],       min = 74,  weight = 1, align = "LEFT" },
     { key = "avgIlvl",     label = L["iLVL"],        name = L["Item level"],  min = 46,  weight = 0, align = "CENTER",
       value = function(d) return d.avgIlvl > 0 and d.avgIlvl or nil end },
+    -- WoW: Forever (issue #756): how much gear and how well its stats fit the spec, as guildos.me works it out.
+    -- What nobody has asked for yet is worked out a few at a time after the list is up (ctx.cold).
+    { key = "score",       label = "SCORE",             name = L["GuildOS Score"], min = 58, weight = 0, align = "CENTER", num = true,
+      offered = function() return GuildOS.GearScore ~= nil end,
+      value = function(d, ctx)
+          local row = GuildOS.db.members[d.key]
+          local said, ready = GuildOS.GearScore:Kept(row, d.class, d.level)
+          if not ready then
+              ctx.cold = ctx.cold or {}
+              ctx.cold[#ctx.cold + 1] = { row, d.class, d.level }
+          end
+          return said and said.score or nil
+      end,
+      text = function(v) return v, C.text end },
     { key = "race",        label = L["RACE"],        name = L["Race"],        min = 70,  weight = 1, align = "LEFT",
       value = function(d) return textOr(d.race) end },
     { key = "lastSeen",    label = L["LAST SEEN"],   name = L["Last seen"],   min = 78,  weight = 1, align = "RIGHT",
@@ -1867,6 +1881,7 @@ function GuildOS:CreateRosterPanel(parent, host)
                 end
             end
         end
+        if ctx.cold then GuildOS.GearScore:Warm(ctx.cold, function() host:RefreshRoster() end) end
         -- Who left the roster since: their entries go.
         for key in pairs(entryPool) do
             if entrySeen[key] ~= entryStamp then entryPool[key], entrySeen[key] = nil, nil end
@@ -2838,6 +2853,9 @@ function ShowRowTooltip(row, tip, locked)
     if data.avgIlvl and data.avgIlvl > 0 then
         tip:AddLine(" ")
         tip:AddLine(string.format(L["Average Item Level: %s"], data.avgIlvl), C.text.r, C.text.g, C.text.b)
+        -- The GuildOS Score (issue #756), the two lines of the tooltip in the world.
+        local said = GuildOS.GearScore and GuildOS.GearScore:OfKey(data.key, data.class, data.level)
+        if said then GuildOS.ScoreTip.Lines(tip, said) end
     end
 
     -- Professions detail

@@ -885,6 +885,12 @@ PAGES.interface = function(F)
             function() return GuildOS:GetSetting("gbankBar") ~= false end,
             function(checked) GuildOS:SetSetting("gbankBar", checked) end)
     end
+    -- The GuildOS Score (issue #756), WoW: Forever only.
+    if GuildOS.GearScore then
+        F:Check(L["GuildOS Score on player tooltips"], L["How well a level 60's gear fits their spec. Somebody without GuildOS is inspected while your mouse stays on them, never in combat."],
+            function() return GuildOS:GetSetting("scoreTooltip") ~= false end,
+            function(checked) GuildOS:SetSetting("scoreTooltip", checked) end)
+    end
 end
 
 PAGES.chat = function(F, isOfficer)

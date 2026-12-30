@@ -834,6 +834,11 @@ function PopulateDetail(frame, data)
         end
 
         ----------------------------------------------------------------
+        -- Section: the GuildOS Score (issue #756), WoW: Forever only
+        ----------------------------------------------------------------
+        if GuildOS.GearScore then yOff = CreateScoreSection(child, playerKey, data, yOff, contentWidth) end
+
+        ----------------------------------------------------------------
         -- Section: Equipment
         ----------------------------------------------------------------
         -- The average item level as the title's soft meta at its right (#449).
@@ -1842,6 +1847,136 @@ function CreateProfessionRow(parent, prof, yOff, width)
     progressBar:Show()
 
     return yOff - ROW_H
+end
+
+----------------------------------------------------------------------
+-- The GuildOS Score (issue #756, specs/gear-score): the number, how much of it is the right stats, then each
+-- stat that matters to the spec beside the perfect amount for the same gear, the most valuable first; the
+-- same block as the member's page on guildos.me. Why there is none, when there is none.
+----------------------------------------------------------------------
+local SCORE_ROW, SCORE_LINES, SCORE_LEAST = 18, 8, 0.02   -- a stat under 2% of the spec's value says nothing more
+local SCORE_NAME, SCORE_NUM = 0.38, 78                    -- the names' share of the width; the numbers' pixels
+
+-- `x`: where the text starts, PADX unless said.
+local function scoreText(parent, text, yOff, width, color, x)
+    x = x or PADX
+    local fs = _pFS(parent)
+    GuildOS:ApplyFont(fs, UI.SP.META)
+    fs:SetPoint("TOPLEFT", x, yOff)
+    fs:SetWidth(width - x - PADX)
+    fs:SetJustifyH("LEFT")
+    fs:SetWordWrap(true)
+    ink(fs, color or C.paperSoft)
+    fs:SetText(text)
+    fs:Show()
+    return yOff - math.ceil(fs:GetStringHeight() or 12) - 4
+end
+
+-- The slots' names, each once: two rings are one word.
+local function seatNames(seats)
+    local out, had = {}, {}
+    for _, seat in ipairs(seats) do
+        local name = GuildOS.SlotNames[GuildOS.GearScore.SEAT_SLOT[seat]] or seat
+        if not had[name] then had[name] = true; out[#out + 1] = name end
+    end
+    return table.concat(out, ", ")
+end
+
+function CreateScoreSection(parent, key, data, yOff, width)
+    local said = GuildOS.GearScore:OfKey(key, data.class, data.level)
+    yOff = CreateSectionHeader(parent, L["GuildOS Score"], yOff, width)
+    if not said then
+        return scoreText(parent, L["No score: the gear or the talents were not read yet, too few pieces can be measured, or the character is not at the level cap."], yOff, width) - 4
+    end
+    -- The number, and what it says beside it.
+    local score = _pFS(parent)
+    GuildOS:ApplyFont(score, UI.SP.KPI)
+    score:SetPoint("TOPLEFT", PADX, yOff)
+    ink(score, C.paperInk)
+    score:SetText(tostring(said.score))
+    score:Show()
+    local x, top = PADX + math.ceil(score:GetStringWidth() or 0) + 12, yOff
+    yOff = scoreText(parent, string.format(L["%d%% of the right stats for %s"], said.fit, said.spec), yOff, width, C.paperInk, x)
+    yOff = scoreText(parent, L["1000 is a full item level 70 set with the perfect stats for the spec."], yOff + 2, width, nil, x)
+    yOff = math.min(yOff, top - UI.SP.KPI - 6)
+
+    local inner = width - 2 * PADX
+    local nameW = math.floor(inner * SCORE_NAME)
+    local barW = inner - nameW - SCORE_NUM - 8
+    local head = _pFS(parent)
+    GuildOS:ApplyFont(head, UI.SP.META)
+    head:SetPoint("TOPRIGHT", parent, "TOPLEFT", width - PADX, yOff)
+    head:SetJustifyH("RIGHT")
+    ink(head, C.paperSoft)
+    head:SetText(L["has / perfect"])
+    head:Show()
+    yOff = yOff - SCORE_ROW + 2
+
+    local over = false
+    for i, l in ipairs(said.lines) do
+        if i > SCORE_LINES or l.weight < SCORE_LEAST then break end
+        local name = _pFS(parent)
+        GuildOS:ApplyFont(name, UI.SP.META)
+        name:SetPoint("TOPLEFT", PADX, yOff)
+        name:SetWidth(nameW - 6)
+        name:SetJustifyH("LEFT")
+        name:SetWordWrap(false)
+        ink(name, C.paperInk)
+        name:SetText(GuildOS.ScoreTip.STATS[l.stat] or l.stat)
+        name:Show()
+
+        -- The whole bar is the perfect amount, or what they have when that is more: then a mark at the perfect.
+        local bar = _pF(parent, "scoreBar", function()
+            local b = CreateFrame("Frame", nil, parent)
+            for _, part in ipairs({ "track", "fill", "over", "mark" }) do
+                b[part] = b:CreateTexture(nil, part == "track" and "BACKGROUND" or part == "mark" and "OVERLAY" or "ARTWORK")
+                b[part]:SetTexture("Interface\\Buttons\\WHITE8x8")
+            end
+            b.track:SetAllPoints()
+            return b
+        end)
+        bar:SetPoint("TOPLEFT", PADX + nameW, yOff - 5)
+        bar:SetSize(barW, 6)
+        local whole = math.max(1, l.have, l.perfect)
+        local past = l.have > l.perfect
+        local fillW = math.floor(barW * math.min(l.have, l.perfect) / whole + 0.5)
+        bar.track:SetVertexColor(C.paperLine.r, C.paperLine.g, C.paperLine.b, 1)
+        bar.fill:SetShown(fillW > 0)
+        bar.fill:SetPoint("TOPLEFT")
+        bar.fill:SetSize(math.max(1, fillW), 6)
+        bar.fill:SetVertexColor(C.paperSoft.r, C.paperSoft.g, C.paperSoft.b, 1)
+        bar.over:SetShown(past)
+        bar.mark:SetShown(past)
+        if past then
+            over = true
+            bar.over:ClearAllPoints()
+            bar.over:SetPoint("TOPLEFT", fillW + 2, 0)   -- a gap after the mark: told apart without the colour
+            bar.over:SetSize(math.max(1, barW - fillW - 2), 6)
+            bar.over:SetVertexColor(C.paperTitle.r, C.paperTitle.g, C.paperTitle.b, 1)
+            bar.mark:ClearAllPoints()
+            bar.mark:SetPoint("TOPLEFT", fillW - 1, 2)
+            bar.mark:SetSize(2, 10)
+            bar.mark:SetVertexColor(C.paperInk.r, C.paperInk.g, C.paperInk.b, 1)
+        end
+
+        local num = _pFS(parent)
+        GuildOS:ApplyFont(num, UI.SP.META)
+        num:SetPoint("TOPRIGHT", parent, "TOPLEFT", width - PADX, yOff)
+        num:SetJustifyH("RIGHT")
+        ink(num, C.paperInk)
+        num:SetText(l.have .. " / " .. l.perfect)
+        num:Show()
+        yOff = yOff - SCORE_ROW
+    end
+    yOff = yOff - 2
+    if over then
+        yOff = scoreText(parent, L["A bar past its mark has more of that stat than the perfect set; those points would do more in another one."], yOff, width)
+    end
+    if #said.empty > 0 then yOff = scoreText(parent, string.format(L["Empty, worth zero: %s."], seatNames(said.empty)), yOff, width) end
+    if #said.unmeasured > 0 then
+        yOff = scoreText(parent, string.format(L["Counted by item level alone, because what they give cannot be measured: %s."], seatNames(said.unmeasured)), yOff, width)
+    end
+    return yOff - 4
 end
 
 ----------------------------------------------------------------------

@@ -168,6 +168,24 @@ function SpecChecker:CollectOwnTraitSpec()
     return KeepOwnSpec(self:BuildSpecRecord(points, names))
 end
 
+local function isForever()
+    return not (GuildOS.Client.isRetail or GuildOS.Client.isAnniversary)
+end
+
+-- The points per tree of a unit just inspected on WoW: Forever, or nil when the client does not say
+-- (issue #756). Read on INSPECT_READY; stores nothing.
+function SpecChecker:InspectedTreePoints()
+    local configID = isForever() and GuildOS.Compat.InspectTraitConfigID()
+    if not configID then return nil end
+    local ok, nodes = pcall(GuildOS.Compat.TraitTreeNodes, configID)
+    local points = ok and nodes and SpecChecker.ColumnPoints(nodes)
+    if not points or points[1] + points[2] + points[3] == 0 then return nil end
+    return points
+end
+
+-- Whether the group scan is waiting on an inspect: nothing else should ask for one meanwhile.
+function SpecChecker:Inspecting() return inspectPending ~= nil or #inspectQueue > 0 end
+
 -- A spec on retail (ADR-0026): one per character, named by the client with its role. No tree
 -- points: there are no classic trees to draw. Nil and why while there is none to read yet.
 function SpecChecker:RetailSpec(unit)
@@ -179,10 +197,6 @@ end
 -- The talents of a WoW: Forever character, as { {definitionID, rank}, ... } (issue #399), so the
 -- companion and the site can show the whole character. Only Forever: its tree is the trait tree,
 -- read by talent id. Nil and why everywhere else ("no-api") and while there is nothing to read.
-local function isForever()
-    return not (GuildOS.Client.isRetail or GuildOS.Client.isAnniversary)
-end
-
 function SpecChecker:CollectOwnTalents()
     if not isForever() then return nil, "no-api" end
     return GuildOS.Compat.TraitTalents()

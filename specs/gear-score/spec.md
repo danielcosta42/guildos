@@ -1,0 +1,50 @@
+# GuildOS Score no addon (issue #756)
+
+## Por quê
+
+O GuildOS tem uma nota própria de equipamento (guildos-web #1741, spec 180-a-nota-de-gear), grátis em todos os planos.
+Decisão do Daniel (29/12/2026): a nota aparece também no addon, "nas tooltips e tudo mais", e tudo que for possível anda
+junto com esse número; a janela de roll avisa se o item ajuda a nota.
+
+## A regra
+
+- A conta é a do site (`apps/web/lib/gear-score/rules.ts`): aproveitamento dos atributos x quantidade de equipamento,
+  1000 = conjunto completo de item level 70 com os atributos perfeitos. **O mesmo equipamento dá a mesma nota nos dois.**
+  Mudança na conta começa no site; aqui se regenera.
+- Só WoW: Forever, só no nível máximo. Sem talentos lidos ou com menos de 8 peças mensuráveis não há nota: aparece "—"
+  (ou nada, no tooltip), nunca zero.
+- Os pesos de tanque valem para quem declarou tanque como primeira função, como no site.
+- A nota do site pode vir da Armory, mais nova que os dados do addon: os números só batem para o mesmo equipamento.
+- Na tela o nome é sempre "GuildOS Score": a regra de loot já usa a palavra "score".
+
+## Os dados
+
+- `Data/GearScoreForever.lua`, gerado por `python3 tools/gear_score.py ../guildos-web`; textos compactos, abertos sob demanda.
+- `Modules/GearScore.lua`: a conta. A nota fica guardada pela tabela de equipamento da pessoa, então nunca envelhece.
+  Listas são calculadas aos poucos (`Warm`, 2 ms por quadro) para não travar.
+- `tools/gear-score.lua` confere 449 personagens com as notas que o site deu (`tools/gear-score-fixture.txt`).
+- Fora do Lite.
+
+## Fatias
+
+1. **O jogador** (este PR): tooltip de qualquer nível 60, coluna na lista de membros, cartão da linha, ficha do membro,
+   opção em Configurações › Interface.
+2. **O item**: ganho no tooltip do item, na janela de roll, nos candidatos da mesa de loot, no conselho, na wishlist e nas
+   reservas do jogo.
+3. **O grupo**: prontidão da raide, core, PUG, trial, exportação e `/gos score`.
+
+## Fatia 1
+
+- **Tooltip**: "GuildOS Score N" e "X% of the right stats for <spec>". Membro da guilda com GuildOS: pelos dados que o
+  próprio cliente mandou. Qualquer outro: por inspeção, só com o mouse parado 0,3 s, fora de combate, sem a janela de
+  inspeção aberta nem a varredura do grupo rodando, no máximo uma a cada 1,5 s. A resposta fica 10 min na memória; nada é
+  salvo nem enviado. Desliga em Configurações › Interface.
+- **Lista de membros**: coluna SCORE, ordenável, depois do iLVL. Quem já escolheu colunas não muda; ela está em Columns.
+- **Ficha**: o número, o aproveitamento e, por atributo, quanto a pessoa tem e quanto seria o perfeito, com o que não pôde
+  ser medido escrito embaixo.
+
+## Limites conhecidos
+
+- Nada disto foi testado no jogo: a leitura de talentos de quem é inspecionado depende do que o cliente do Forever entrega;
+  se ele não entregar, a linha não aparece.
+- A nota não foi comparada com logs de DPS.
