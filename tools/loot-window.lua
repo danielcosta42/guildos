@@ -682,6 +682,13 @@ local function lootTab(UI)
   check(shows(a2, "Ana") and shows(a2, "Bo"), "and reads the standings of the core")
   mine.SelectSub("lists")
   check(shows(mine.panels.lists, "Your wishlist is yours to keep"), "the lists say where their own wishlist is")
+  -- And open it (#742): red before, the only button was on the officers' list.
+  local wishOpened = 0
+  GuildOS.ShowWishlistFrame = function() wishOpened = wishOpened + 1 end
+  local own = buttons(mine.panels.lists, "My Wishlist")
+  check(#own == 1, "a member has one My Wishlist button: " .. #own)
+  own[1].scripts.OnClick(own[1])
+  check(wishOpened == 1 and #buttons(mine.panels.lists, "Manage Prios") == 0, "it opens their own list, and no priority is theirs to edit")
   mine.SelectSub("history")
   check(mine.ActiveSub() == "history", "and the history opens")
   officer = true
