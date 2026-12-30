@@ -6162,3 +6162,10 @@ L["Right-click: Award to..."] = "右鍵：分配給..."
 L["Pick how they get it."] = "選擇獲得方式。"
 L["Nothing was given: the chat line says why."] = "未分配：原因見聊天訊息。"
 L["%d points charged"] = "已扣 %d 點"
+
+-- Roll again (#737)
+L["Roll again"] = "重新擲骰"
+L["The answers so far are dropped and the raid is asked again."] = "先前的回應會被清除，並重新詢問團隊。"
+L["Roll %s again? The answers so far (%d) are dropped."] = "重新擲骰 %s？已有的回應（%d）會被清除。"
+L["Keep the answers"] = "保留回應"
+L["Nobody asked for it."] = "沒有人請求。"

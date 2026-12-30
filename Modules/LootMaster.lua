@@ -5321,6 +5321,19 @@ function LootMaster:BuildLootTable()
     local handBtn = UI:CreateButton(right, L["Award to..."], 90, TABLE_BTN_H)
     handBtn:SetScript("OnClick", function() if f.selected then f.act.hand(f.selected) end end)
     f.handBtn = handBtn
+    -- The roll ended and somebody may take the item: the same item rolled again, from nothing (issue #737).
+    local againBtn = UI:CreateButton(right, L["Roll again"], 90, TABLE_BTN_H)
+    againBtn:SetWidth(math.max(90, math.ceil(againBtn.label:GetStringWidth() or 0) + 24))
+    againBtn:SetScript("OnClick", function()
+        if GetTime() >= (f.settledAt or 0) then f.act.again() end
+    end)
+    againBtn:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(L["The answers so far are dropped and the raid is asked again."], 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    againBtn:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    f.againBtn = againBtn
     f.awardBtn, f.endBtn, f.openBtn, f.deBtn, f.cancelBtn = awardBtn, endBtn, openBtn, deBtn, cancelBtn
     f.moreBtn, f.undoNow = moreBtn, undoNow
     moreBtn:SetScript("OnClick", function(self)
@@ -5330,6 +5343,9 @@ function LootMaster:BuildLootTable()
             local ours = loot and item and loot.link == item.link and not loot.delivered
             if item and isML and not ours and awardBtn:IsShown() then
                 add({ text = L["Roll anyway"], func = function() f.act.open() end })
+            end
+            if ours and isML and loot.ended and not LootMaster:OpenRoll() then
+                add({ text = L["Roll again"], func = function() f.act.again() end })
             end
             if item and isML and not LootMaster:OpenRoll() then
                 add({ text = L["Award to..."], func = function() f.act.hand(item) end })
@@ -5475,6 +5491,30 @@ function LootMaster:BuildLootTable()
         f:Say("")
         LootMaster:AnnounceItem(item.link, item.slot)
         LootMaster:ShowRollFrame()
+    end
+    -- The item of a roll that ended, rolled again (issue #737). The answers it has go for good, so they are asked
+    -- about first; with none there is nothing to lose.
+    GuildOS.Dialogs = GuildOS.Dialogs or {}
+    GuildOS.Dialogs["GUILDOS_ROLL_AGAIN"] = {
+        text = L["Roll %s again? The answers so far (%d) are dropped."],
+        button1 = L["Roll again"],
+        button2 = L["Keep the answers"],
+        danger = true,
+        OnAccept = function(_, sid)
+            -- Given, cancelled or rolled again meanwhile: the question was of a roll that is no more.
+            local loot = LootMaster.activeLoot
+            if not (loot and loot.sid == sid and loot.ended and not loot.delivered) or LootMaster:OpenRoll() then return end
+            f:StopUndo()
+            f:Say("")
+            LootMaster:AnnounceItem(loot.link, loot.slot)
+            LootMaster:ShowRollFrame()
+        end,
+    }
+    f.act.again = function()
+        local loot, asked = LootMaster.activeLoot, 0
+        for _, r in pairs(LootMaster.rolls or {}) do if r.rollType ~= "PASS" then asked = asked + 1 end end
+        if not loot or asked == 0 then f.act.open() return end
+        GuildOS:ShowDialog("GUILDOS_ROLL_AGAIN", tostring(loot.link):match("%[(.-)%]") or loot.link, asked, loot.sid)
     end
     openBtn:SetScript("OnClick", function() if not settling() then f.act.open() end end)
     f.act.de = function()
@@ -5925,11 +5965,14 @@ function LootMaster:RefreshRollFrame()
     -- Give to the one the lists name alone, else Start roll.
     local step
     if rolling then step = 2
+    -- Ended with nobody to give it to: the next thing is to roll it again (issue #737).
+    elseif ended and not awardTo and not self:OpenRoll() then step = 1
     elseif ended or (mode == "lists" and awardTo) then step = 3
     else step = 1 end
     f.endBtn:SetShown(step == 2)
     f.awardBtn:SetShown(step == 3)
     f.openBtn:SetShown(step == 1)
+    f.openBtn.label:SetText(ended and L["Roll again"] or L["Start roll"])
     -- What the button does, for whom and with what: changed by anything but a pick in the lists, its clicks wait.
     if step ~= f.nowStep or item ~= f.nowItem or awardTo ~= f.nowFor then
         if not f.clicked then f.settledAt = GetTime() + SETTLE end
@@ -5942,14 +5985,24 @@ function LootMaster:RefreshRollFrame()
     f.moreBtn:SetPoint("LEFT", primary, "RIGHT", 8, 0)
     -- "Award to..." where primary, More and it fit side by side; while a roll is open, More says what to do first.
     f.handBtn:ClearAllPoints()
-    f.handBtn:SetPoint("LEFT", f.moreBtn, "RIGHT", 8, 0)
+    local rowW = W - TABLE_LIST_W - TABLE_PAD * 2 - 14 - (primary:GetWidth() or TABLE_BTN_W) - 8 - (f.moreBtn:GetWidth() or 90)
+    local last, sideW = f.moreBtn, 0   -- the row's last button, and what stands after More
+    -- "Roll again" (issue #737) before it: after a roll it is the likelier of the two.
+    local againFits = step == 3 and ended and isML and not self:OpenRoll() and f.againBtn:GetWidth() + 8 <= rowW
+    f.againBtn:SetShown(againFits and true or false)
+    if againFits then
+        f.againBtn:ClearAllPoints()
+        f.againBtn:SetPoint("LEFT", last, "RIGHT", 8, 0)
+        last, sideW = f.againBtn, f.againBtn:GetWidth() + 8
+    end
+    f.handBtn:SetPoint("LEFT", last, "RIGHT", 8, 0)
     local handW = f.handBtn:GetWidth() + 8
-    local handFits = step ~= 2 and (primary:GetWidth() or TABLE_BTN_W) + 8 + (f.moreBtn:GetWidth() or 90) + handW
-        <= W - TABLE_LIST_W - TABLE_PAD * 2 - 14
+    local handFits = step ~= 2 and sideW + handW <= rowW
+    if handFits then last, sideW = f.handBtn, sideW + handW end   -- the status line goes after it
     if item and isML and not self:OpenRoll() then f.handBtn:Enable() else f.handBtn:Disable() end
     f.handBtn:SetShown(handFits)
     -- The roll time to pick from, and the time asked for by the rule when it is none of them.
-    local canTime = item ~= nil and isML and not rolling and not ended
+    local canTime = item ~= nil and isML and step == 1
     f.times:SetShown(canTime)
     f.moreTime:SetShown(rolling and true or false)
     local secs, own, set = {}, self:DefaultRollTime(LR:Active()), self:TimeFor(LR:Active())
@@ -5965,7 +6018,7 @@ function LootMaster:RefreshRollFrame()
     end
     if item and awardTo and isML and (mode == "lists" or ended) then f.awardBtn:Enable() else f.awardBtn:Disable() end
     if rolling then f.endBtn:Enable() else f.endBtn:Disable() end
-    if item and not ours and isML then f.openBtn:Enable() else f.openBtn:Disable() end
+    if item and step == 1 and isML then f.openBtn:Enable() else f.openBtn:Disable() end
     if item and isML then f.deBtn:Enable() else f.deBtn:Disable() end
     if ours then f.cancelBtn:Enable() else f.cancelBtn:Disable() end
     if self:LastAward() then f.undoBtn:Enable() else f.undoBtn:Disable() end
@@ -5973,14 +6026,14 @@ function LootMaster:RefreshRollFrame()
     if item and not isML and (f.status:GetText() or "") == "" then f:Say(L["Only the master looter gives loot."]) end
     -- What just happened: beside the buttons where there is room for a sentence, else in the decision's place.
     local rightW = W - TABLE_LIST_W - TABLE_PAD * 2 - 14
-    local space = rightW - (primary:GetWidth() or TABLE_BTN_W) - (f.moreBtn:GetWidth() or 90) - 24 - (handFits and handW or 0)
+    local space = rightW - (primary:GetWidth() or TABLE_BTN_W) - (f.moreBtn:GetWidth() or 90) - 24 - sideW
     local beside = space >= 220
     local told = (f.status:GetText() or "") ~= ""
     local undoW = f.undoNow:IsShown() and f.undoNow:GetWidth() + 8 or 0
     f.status:ClearAllPoints()
     f.undoNow:ClearAllPoints()
     if beside then
-        f.status:SetPoint("LEFT", handFits and f.handBtn or f.moreBtn, "RIGHT", 12, 0)
+        f.status:SetPoint("LEFT", last, "RIGHT", 12, 0)
         f.status:SetWidth(space - undoW)
         f.undoNow:SetPoint("BOTTOMRIGHT", 0, 3)
     else
@@ -6123,7 +6176,7 @@ function LootMaster:DecisionText(sorted, rule, ended)
         if c.rollType ~= "PASS" then asked[#asked + 1] = c end
     end
     local first, second = asked[1], asked[2]
-    if not first then return L["Nobody has asked for it yet."] end
+    if not first then return ended and L["Nobody asked for it."] or L["Nobody has asked for it yet."] end
     local lead = string.format(ended and L["%s wins"] or L["%s leads"], first.name)
     if not second then
         local only = string.format(L["%s: the only one who asked."], lead)

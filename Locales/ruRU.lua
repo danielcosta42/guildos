@@ -6162,3 +6162,10 @@ L["Right-click: Award to..."] = "ПКМ: Отдать..."
 L["Pick how they get it."] = "Выберите, как получит."
 L["Nothing was given: the chat line says why."] = "Ничего не выдано: причина указана в чате."
 L["%d points charged"] = "списано очков: %d"
+
+-- Roll again (#737)
+L["Roll again"] = "Бросить снова"
+L["The answers so far are dropped and the raid is asked again."] = "Прежние ответы сбрасываются, рейд опрашивается заново."
+L["Roll %s again? The answers so far (%d) are dropped."] = "Бросить на %s снова? Полученные ответы (%d) сбрасываются."
+L["Keep the answers"] = "Оставить ответы"
+L["Nobody asked for it."] = "Никто не просил."

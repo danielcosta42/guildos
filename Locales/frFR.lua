@@ -6282,3 +6282,10 @@ L["Right-click: Award to..."] = "Clic droit : Attribuer à..."
 L["Pick how they get it."] = "Choisissez à quel titre."
 L["Nothing was given: the chat line says why."] = "Rien n'a été donné : la ligne du chat dit pourquoi."
 L["%d points charged"] = "%d points débités"
+
+-- Roll again (#737)
+L["Roll again"] = "Relancer les dés"
+L["The answers so far are dropped and the raid is asked again."] = "Les réponses reçues sont effacées et le raid est interrogé à nouveau."
+L["Roll %s again? The answers so far (%d) are dropped."] = "Relancer les dés pour %s ? Les réponses reçues (%d) sont effacées."
+L["Keep the answers"] = "Garder les réponses"
+L["Nobody asked for it."] = "Personne ne l'a demandé."

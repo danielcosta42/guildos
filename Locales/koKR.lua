@@ -6162,3 +6162,10 @@ L["Right-click: Award to..."] = "우클릭: 지급 대상..."
 L["Pick how they get it."] = "지급 방식을 선택하세요."
 L["Nothing was given: the chat line says why."] = "지급되지 않았습니다. 대화창에서 이유를 확인하세요."
 L["%d points charged"] = "%d점 차감"
+
+-- Roll again (#737)
+L["Roll again"] = "다시 굴리기"
+L["The answers so far are dropped and the raid is asked again."] = "지금까지의 응답은 사라지고 공격대에 다시 묻습니다."
+L["Roll %s again? The answers so far (%d) are dropped."] = "%s: 다시 굴릴까요? 지금까지의 응답(%d)은 사라집니다."
+L["Keep the answers"] = "응답 유지"
+L["Nobody asked for it."] = "아무도 요청하지 않았습니다."

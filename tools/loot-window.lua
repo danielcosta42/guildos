@@ -874,6 +874,46 @@ local function lootTable()
   LM.lootWindowOpen = false
   LM:RefreshRollFrame()
   check(f.steps[3].text == "3 Give" and f.steps[2].text == "\226\156\147 2 Rolling", "step 3 now")
+  -- Rolled again (issue #737): the same item from nothing, in one click, with a winner on the table or with nobody.
+  do
+    local kept, sid = LM.rolls, LM.activeLoot.sid
+    check(f.againBtn:IsShown() and inMenu("Roll again"), "ended and not given: Roll again, in the row and in More")
+    f.settledAt = GetTime() + 10
+    f.againBtn.scripts.OnClick(f.againBtn)
+    check(LM.activeLoot.sid == sid, "a click right after the button came is let go")
+    f.settledAt = 0
+    f.againBtn.scripts.OnClick(f.againBtn)
+    local dlg
+    for _, d in ipairs(allFrames) do if d.which == "GUILDOS_ROLL_AGAIN" and d:IsShown() then dlg = d end end
+    check(dlg and dlg.text.text:find("Roll Crown of the Abyssal Wind again? The answers so far (3) are dropped.", 1, true)
+      and LM.activeLoot.sid == sid, "answers in: it asks first, and says how many go: " .. tostring(dlg and dlg.text.text))
+    dlg.button2.scripts.OnClick(dlg.button2)
+    check(LM.activeLoot.sid == sid and LM.rolls == kept, "Keep the answers keeps them")
+    f.againBtn.scripts.OnClick(f.againBtn)
+    LM.activeLoot.sid = "other"
+    dlg.button1.scripts.OnClick(dlg.button1)
+    check(LM.activeLoot.sid == "other" and LM.rolls == kept, "an answer to a question of another roll does nothing")
+    LM.activeLoot.sid = sid
+    f.againBtn.scripts.OnClick(f.againBtn)
+    dlg.button1.scripts.OnClick(dlg.button1)
+    local loot = LM.activeLoot
+    check(loot.link == LINK1 and loot.sid ~= sid and not loot.ended and next(LM.rolls) == nil, "a new roll of the item, no old answer in it")
+    check(f.endBtn:IsShown() and not f.againBtn:IsShown() and not inMenu("Roll again"), "rolling: End roll now, and no Roll again")
+    LM:EndRolling(true)
+    LM:RefreshRollFrame()
+    check(f.openBtn:IsShown() and f.openBtn:IsEnabled() and f.openBtn.label.text == "Roll again" and not f.awardBtn:IsShown(),
+      "nobody answered: Roll again is the one button, not a Give for nobody")
+    check(f.times:IsShown() and not f.againBtn:IsShown(), "with the roll time to pick")
+    check(shows(f, "Nobody asked for it.") and not shows(f, "Nobody has asked for it yet."), "and it says nobody asked, not that nobody has yet")
+    f.settledAt = 0
+    f.openBtn.scripts.OnClick(f.openBtn)
+    check(LM.activeLoot.link == LINK1 and not LM.activeLoot.ended, "and it rolls again, with nothing to ask about")
+    LM.rolls = kept
+    LM:EndRolling(true)
+    LM:RefreshRollFrame()
+    check(f.awardBtn:IsShown() and f.awardBtn.label.text:find("Chehul", 1, true), "answers in: Give is back")
+    f.settledAt = 0
+  end
   -- Closed by mistake with the item still to give (Discord 1575506871723364392): a line says how to get it back,
   -- /gos lm and the line's link reopen it as it was; nothing left to give, it stays closed.
   do
