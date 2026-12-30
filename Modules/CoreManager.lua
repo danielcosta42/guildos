@@ -289,6 +289,7 @@ function CoreManager:Initialize()
     if not GuildOS.db.raidLeaderRanks then GuildOS.db.raidLeaderRanks = {} end
     self:InitSync()
     self:MigrateLink()
+    self:ReclaimOwnCores()
     GuildOS:SafeCall(self.ImportInbox, self)   -- the Discord's cores (#135)
     GuildOS:SafeCall(self.MigrateGuests, self)   -- a pug on a Discord core is a guest (#340)
 end
@@ -425,7 +426,7 @@ function CoreManager:Create(name)
     if self:IsLinked() then
         return false, L["This guild's cores are created on Discord, with /core criar: the game gets them from guildos.me."]
     end
-    newCore(name)
+    newCore(name).made = true   -- this officer's own: never another officer's copy (#741)
     self:PublishGameCores()
     return true
 end
@@ -699,7 +700,9 @@ function CoreManager:GetCore(name)
     -- a control character, or past what an officer's message carries.
     if not GuildOS.db.cores[name] and not self:IsLinked() and type(name) == "string" and #name <= ON_DEMAND_MAX
         and not name:find("%c") then
-        newCore(name)
+        -- Made because points, a sign-up or a raid's tag named it: this client does not know its people, so its
+        -- roster is never told as the core's (#741).
+        newCore(name).onDemand = true
     end
     return GuildOS.db.cores[name]
 end
@@ -1223,7 +1226,7 @@ function CoreManager:SetMemberRole(playerKey, role, coreName)
     if not (mem and MEMBER_ROLES[role]) then return false end
     if mem.role == role then return true end
     mem.role = role
-    self:BroadcastRoster(coreName)
+    self:BroadcastRoster(coreName, { playerKey })
     return true
 end
 
@@ -1233,7 +1236,7 @@ function CoreManager:SetMemberBench(playerKey, bench, coreName)
     local mem = core and core.members and core.members[playerKey]
     if not mem or (self:IsFromDiscord(coreName) and mem.src == "discord") then return false end
     mem.status = bench and "bench" or nil
-    self:BroadcastRoster(coreName)
+    self:BroadcastRoster(coreName, { playerKey })
     return true
 end
 
@@ -1410,7 +1413,7 @@ function CoreManager:PromoteGuest(playerKey, coreName)
     if not ok then return false, why end
     core.guests[playerKey] = nil
     publishGuests(self, name, nil, { playerKey })
-    self:BroadcastRoster(name)
+    self:BroadcastRoster(name, { playerKey })
     return "member"
 end
 
@@ -1479,7 +1482,7 @@ function CoreManager:AddToRoster(playerKey, info, coreName)
     end
     local ok, why = self:AddMember(playerKey, info, coreName)
     if not ok then return false, why end
-    self:BroadcastRoster(coreName)
+    self:BroadcastRoster(coreName, { playerKey })
     return "member"
 end
 
@@ -2233,6 +2236,7 @@ local function release(name, moved)
     if type(core) ~= "table" then return end
     core.discordTag, core.discordWaiting, core.linkAt, core.importedAt = nil, nil, nil, nil
     core.discordParent, core.pointsPool = nil, nil   -- the elenco is the Discord's too (#352)
+    core.onDemand = nil   -- its people were the Discord's, whole (#741)
     setRoleTargets(core, nil)   -- and its role targets (web #911)
     -- Whoever MigrateGuests made a guest is a member of the officers' core again, as before the link; a
     -- guest an officer added as one stays a guest. An officer on an earlier build of this version sent
@@ -2739,11 +2743,24 @@ function CoreManager:LootRuleFromSite(coreName)
     return startsAt > 0 and GetServerTime() <= startsAt + 8 * 3600
 end
 
-function CoreManager:BroadcastRoster(coreName)
+-- `keys` are the members the officer just changed (#741): who is on the roster now goes in `put`, who is not in
+-- `gone`, and a receiver applies only those. `members`, the whole roster, is for a receiver that has nobody on
+-- the core, and for a client from before, which puts it in place of its own: so a core made on demand here,
+-- whose people this client does not know, never sends it (`part`).
+function CoreManager:BroadcastRoster(coreName, keys)
     if not GuildOS.SyncService then return end
+    local members, put, gone = self:GetMembers(coreName), {}, {}
+    for _, key in ipairs(keys or {}) do
+        if members[key] then put[key] = members[key] else gone[#gone + 1] = key end
+    end
+    local core = self:FindCore(coreName)
+    local part = core ~= nil and core.onDemand == true and not core.discordTag
     GuildOS.SyncService:Publish("core.roster", "update", {
         coreName = coreName,
-        members  = self:GetMembers(coreName),
+        members  = not part and members or nil,
+        put      = put,
+        gone     = gone,
+        part     = part or nil,
     })
     if not self:IsFromDiscord(coreName) then self:PublishGameCores() end
 end
@@ -2754,6 +2771,7 @@ end
 -- (`gameList`) at the login backfill and after each create, rename, delete or roster edit, a moment later so a
 -- burst of edits sends one. A copy this client holds of another officer's (`mirrorOf`) is never sent again.
 -- A client from before ignores the action: it carries no `coreName`.
+-- Nor one made on demand, nor an empty one nobody here created: a list with no people in it is not the core's (#741).
 CoreManager.GAME_LIST_DELAY = 2
 local GAME_FIELDS = { "name", "class", "role", "note", "status" }
 local function gameMembers(members)
@@ -2773,8 +2791,9 @@ function CoreManager:GameCoresList()
     local list = {}
     for _, name in ipairs(self:GetSortedNames()) do
         local core = GuildOS.db.cores[name]
-        if type(core) == "table" and not core.discordTag and not core.mirrorOf then
-            list[#list + 1] = { name = name, size = core.raidSize, members = gameMembers(core.members) }
+        if type(core) == "table" and not core.discordTag and not core.mirrorOf and not core.onDemand
+            and (core.made or next(core.members or {}) ~= nil) then
+            list[#list + 1] = { name = name, size = core.raidSize, members = gameMembers(core.members), made = core.made }
         end
     end
     return list
@@ -2799,8 +2818,36 @@ end
 
 -- A member takes an officer's list (guildos #642) as a read-only copy, marked with whom it came from: a core
 -- that officer no longer sends (deleted or renamed there) goes, when this client made it from a list. Never a
--- Discord core, never one of this client's own (it is only marked), never another officer's copy. An officer
--- ignores the list: officers keep their own cores (#293). Returns whether anything changed.
+-- Discord core, never another officer's copy. An officer ignores the list: officers keep their own cores (#293),
+-- on their characters below officer too (#741). Returns whether anything changed.
+local function samePerson(a, b)
+    local links = GuildOS.db.altLinks or {}
+    return (links[a] or a) == (links[b] or b)
+end
+-- Whether this client's core is this account's own: created here, or on an account whose officer sent its cores.
+local function isOwnCore(core)
+    return core.made == true or (GuildOS.db.gameCoresSent == true and not core.mirrorOf)
+end
+-- Whether the entry `c` of `from`'s list may take the place of this client's copy (#741): the officer's it came
+-- from (or their alt); else only a copy with nobody on it, one whose officer is an officer no more, or one that
+-- did not come from the core's creator when this list does. Nobody never replaces somebody.
+local function mayReplace(core, c, from)
+    if next(core.members or {}) == nil or core.mirrorOf and samePerson(core.mirrorOf, from) then return true end
+    if next(c.members) == nil then return false end
+    -- A copy from before the marks says not whose it is, and may be this officer's own on a character the addon counts
+    -- below officer: a list with less than half its people is an incomplete one, unless the creator's.
+    if not core.mirrorOf then return c.made == true or countOf(c.members) * 2 >= countOf(core.members) end
+    if c.made == true and not core.mirrorCreator then return true end
+    return not (core.mirrorFrom and GuildOS:IsOfficerByName(core.mirrorFrom))
+end
+-- 2.17.0 and 2.18.0 marked an officer's own core as a copy when that officer was on a character below officer
+-- (#741): it stopped going to the members. A copy made from a list has `mirrorMade`.
+function CoreManager:ReclaimOwnCores()
+    if not GuildOS.db.gameCoresSent then return end
+    for _, core in pairs(GuildOS.db.cores) do
+        if type(core) == "table" and core.mirrorOf and not core.mirrorMade then core.mirrorOf = nil end
+    end
+end
 function CoreManager:OnGameList(d, sender)
     if GuildOS:IsOfficer() or type(d) ~= "table" or type(d.cores) ~= "table" then return false end
     -- Not before the rank is known: an officer's client at login is no member yet.
@@ -2818,9 +2865,10 @@ function CoreManager:OnGameList(d, sender)
                 core = newCore(name)
                 core.mirrorMade = true
             end
-            if not core.discordTag then
+            if not core.discordTag and not isOwnCore(core) and mayReplace(core, c, from) then
                 seen[name] = true
-                core.mirrorOf = from
+                core.mirrorOf, core.mirrorFrom, core.mirrorCreator = from, sender, c.made == true or nil
+                core.onDemand = nil
                 core.members = GuildOS:LocalizeMemberTable(gameMembers(c.members))
                 core.raidSize = isSizeOfThisGame(c.size) and c.size or nil
                 changed = true
@@ -2837,6 +2885,30 @@ function CoreManager:OnGameList(d, sender)
     -- Deleted as an officer deletes, so no active core or raid tag here still names it.
     for _, name in ipairs(gone) do self:Delete(name) end
     return changed
+end
+
+-- Another officer's roster edit (#741). Their copy of the core may lack people this one has, so it only takes off
+-- whom the edit names in `gone`. The whole roster is taken when nobody is on the core here; on a core made on
+-- demand here, and from a client from before `put`, it only adds.
+function CoreManager:TakeRoster(core, d)
+    local function table_(t) return GuildOS:LocalizeMemberTable(type(t) == "table" and t or {}) end   -- this client's keys (#97)
+    local whole, held = table_(d.members), type(core.members) == "table" and core.members or {}
+    if next(held) == nil then
+        held = whole
+    elseif core.onDemand or type(d.put) ~= "table" then
+        for key, rec in pairs(whole) do
+            if type(rec) == "table" and (held[key] == nil or type(d.put) ~= "table") then held[key] = rec end
+        end
+    end
+    for key, rec in pairs(table_(d.put)) do
+        if type(rec) == "table" then held[key] = rec end
+    end
+    for _, key in ipairs(type(d.gone) == "table" and d.gone or {}) do
+        local k = localKey(key)
+        if k then held[k] = nil end
+    end
+    core.members = held
+    if next(whole) ~= nil and type(d.put) == "table" then core.onDemand = nil end
 end
 
 function CoreManager:InitSync()
@@ -2866,7 +2938,7 @@ function CoreManager:InitSync()
     end)
 
     -- Officers broadcast roster updates to each other.
-    -- An edit sends the whole roster. The Discord's import sends each core's whole list (`discordList`,
+    -- An edit sends what changed (TakeRoster). The Discord's import sends each core's whole list (`discordList`,
     -- #138) and its releases (`discord`, as 0.73.0 sent its change alone, #135), which a client from
     -- before them ignores, as they carry no `members`. Never one older than what this client has.
     GuildOS.SyncService:On("core.roster", function(env, sender)
@@ -2901,7 +2973,7 @@ function CoreManager:InitSync()
             end
             return
         end
-        if not discord and not d.members then return end
+        if not discord and type(d.members) ~= "table" and type(d.put) ~= "table" then return end
         if not GuildOS:IsOfficerByName(sender) then return end
         if discord then
             -- A list lands on the core holding its tag here, as the import's does; only a link moves a tag.
@@ -2951,7 +3023,7 @@ function CoreManager:InitSync()
             -- In a linked guild a roster for a core this client does not have makes none (#339).
             local core = self:GetCore(d.coreName)
             if core then
-                core.members = GuildOS:LocalizeMemberTable(d.members)   -- this client's keys (#97)
+                self:TakeRoster(core, d)
                 -- One person is never both: a client from before sends the whole roster, a migrated guest
                 -- among its members; the member wins, and the guest record goes.
                 for key in pairs(type(core.guests) == "table" and core.members or {}) do core.guests[key] = nil end

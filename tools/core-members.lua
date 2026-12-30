@@ -191,7 +191,7 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   local handler = handlers["core.roster"]
   local list = { cores = {
     { name = "10 man", size = 10, members = { [K("Ana")] = { name = "Ana", class = "PRIEST", role = "healer", status = "bench", junk = {} } } },
-    { name = "Own", members = {} },
+    { name = "Own", members = { [K("Bia")] = { name = "Bia" } } },
     { name = "|cffff0000bad\n", members = {} },
     { name = "NoMembers" },
   } }
@@ -246,6 +246,120 @@ for _, game in ipairs({ "anniversary", "forever" }) do
   handlers["core.roster"]({ act = "gameList", data = { cores = { { name = "Núcleo Alfa", members = {} } } } }, "Lead-Firemaw")
   check(GuildOS.db.cores["Núcleo Alfa"].members == before and GuildOS.db.cores["Núcleo Alfa"].mirrorOf == nil,
     G("a member's Discord core is never overwritten"))
+end
+
+
+-- ── An incomplete copy never empties a core (#741) ──────────────────────
+for _, game in ipairs({ "anniversary", "forever" }) do
+  local function G(what) return game .. ": " .. what end
+  local K = function(name) return GuildOS:LocalMemberKey(name .. "-Firemaw") end
+  local CM
+  local function boot(rank, db)
+    CM = load(game)
+    timers = {}
+    GuildOS.Compat.After = function(_, fn) timers[#timers + 1] = fn end
+    RANK = rank
+    for k, v in pairs(db or {}) do GuildOS.db[k] = v end
+    CM:Initialize()
+    return CM
+  end
+  local function people(n)
+    local m = {}
+    for i = 1, n do m[K("P" .. string.rep("a", i))] = { name = "P" .. i, class = "MAGE", role = "rdps" } end
+    return m
+  end
+  local function trial() return GuildOS.db.cores.Trial end
+  local function on() return count(trial().members) end
+  local function hear(act, data, who) handlers["core.roster"]({ act = act, data = data }, who or "Second-Firemaw") end
+  local function gameList(members, who, made)
+    hear("gameList", { cores = { { name = "Trial", members = members, made = made } } }, who)
+  end
+  local function creator()
+    boot(1)
+    CM:Create("Trial")
+    trial().members = people(50)
+    flush()
+  end
+
+  -- A core this client made only because something named it is not told as the core's roster.
+  boot(1)
+  CM:GetPointsDB("Trial")
+  check(trial().onDemand and #CM:GameCoresList() == 0, G("a core made on demand goes in no list"))
+  sent = {}
+  CM:AddToRoster(K("New"), { name = "New", class = "MAGE" }, "Trial")
+  local edit = published("update")[1].data
+  check(edit.members == nil and edit.part and edit.put[K("New")], G("an edit on it sends the change, not a roster"))
+  flush()
+  check(#CM:GameCoresList() == 0, G("and it still goes in no list"))
+  local whole = people(50)
+  hear("update", { coreName = "Trial", members = whole, put = { [K("Pa")] = whole[K("Pa")] }, gone = {} })
+  check(on() == 51 and not trial().onDemand, G("the creator's next edit brings the rest"))
+
+  -- The creator hears that edit, and one from a client from before.
+  creator()
+  hear("update", edit)
+  check(on() == 51, G("another officer's add keeps the 50"))
+  hear("update", { coreName = "Trial", members = { [K("Old")] = { name = "Old" } } })
+  check(on() == 52, G("a roster from an older client only adds"))
+  hear("update", { coreName = "Trial", members = people(3), put = {}, gone = { K("New") } })
+  check(on() == 51 and not trial().members[K("New")], G("a removal takes off that one"))
+  -- Its own edits say what changed.
+  sent = {}
+  CM:SetMemberRole(K("Pa"), "healer", "Trial")
+  CM:RemoveMember(K("Paa"), "Trial")
+  CM:BroadcastRoster("Trial", { K("Paa") })
+  local ups = published("update")
+  check(ups[1].data.put[K("Pa")].role == "healer" and #ups[1].data.gone == 0, G("a role goes as a change"))
+  check(ups[2].data.gone[1] == K("Paa") and next(ups[2].data.put) == nil and count(ups[2].data.members) == 50,
+    G("a removal names who left, with the roster for an older client"))
+
+  -- The creator on a character below officer.
+  creator()
+  RANK = 5
+  gameList({})
+  gameList(people(2))
+  RANK = 1
+  check(on() == 50 and #CM:GameCoresList() == 1, G("an officer's own core is not a copy on their alt"))
+  -- One made by an older version (no `made`), and one 2.17.0 marked as a copy.
+  boot(5, { gameCoresSent = true, cores = { Trial = { name = "Trial", members = people(50), mirrorOf = "X" } } })
+  check(not trial().mirrorOf, G("a core marked as a copy by 2.17.0 is the officer's again"))
+  gameList({})
+  check(on() == 50, G("nor is one made before"))
+
+  -- A member's copy.
+  boot(5)
+  gameList(people(50), "Lead-Firemaw")
+  gameList({})
+  gameList(people(3))
+  check(on() == 50 and trial().mirrorOf == GuildOS:SenderKey("Lead-Firemaw"), G("a second officer's list leaves it"))
+  gameList(people(40), "Lead-Firemaw")
+  check(on() == 40, G("its officer's list updates it"))
+  gameList(people(30), "Creator-Firemaw", true)
+  check(on() == 30, G("the creator's takes over"))
+  gameList(people(45), "Lead-Firemaw")
+  check(on() == 30, G("and is not taken back"))
+  GuildOS.db.altLinks = { [GuildOS:SenderKey("Alt-Firemaw")] = GuildOS:SenderKey("Creator-Firemaw") }
+  gameList(people(31), "Alt-Firemaw", true)
+  check(on() == 31, G("the creator's alt updates it"))
+  GuildOS.IsOfficerByName = function(_, who) return who == "Second-Firemaw" end
+  gameList({})
+  check(on() == 31, G("nobody never replaces somebody"))
+  gameList(people(5))
+  check(on() == 5, G("the officer left: another's list takes over"))
+  boot(5, { cores = { Trial = { name = "Trial", members = people(50) } } })
+  gameList({})
+  check(on() == 50 and not trial().mirrorOf, G("nor on a core that came from no list"))
+  gameList(people(3))
+  check(on() == 50 and not trial().mirrorOf, G("nor does a list with less than half its people"))
+  gameList(people(48))
+  check(on() == 48 and trial().mirrorOf, G("a list with most of them does"))
+  boot(5, { cores = { Trial = { name = "Trial", members = people(50) } } })
+  gameList(people(3), "Creator-Firemaw", true)
+  check(on() == 3, G("and the creator's whatever its size"))
+  boot(5)
+  gameList({}, "Lead-Firemaw")
+  gameList(people(5))
+  check(on() == 5, G("an empty copy is replaced"))
 end
 
 print(string.format("core-members: %d checks passed", checks))
