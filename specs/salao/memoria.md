@@ -229,9 +229,25 @@ dados mudam. Regras:
 
 - Até 2 ms por quadro (`WARM_MS`, `WARM_UNITS`); a leitura adiantada da aliança também (`ALLY_PACE_MS`).
 - Nada em luta, nem nos 5 s depois dela (`WARM_REST`): esse tempo é do saque e do próximo pull.
-- Um passo que não pode parar no meio é pequeno: o dicionário de cada pedaço tem 8 KB na preparação (`WARM_DICT_MAX`),
-  e a codificação anda de 6 em 6 KB (`PRINT_CHUNK`).
+- Um passo que não pode parar no meio é pequeno: a codificação anda de 6 em 6 KB (`PRINT_CHUNK`). O dicionário de 8 KB
+  por pedaço saiu no #752.
 
 Medido no Lua 5.1, export inteiro a frio: 1.734 para 1.118 ms no total, 76 para 5 quadros acima de 5 ms, 12 para 1
 acima de 10 ms, 142 para 112 MB de lixo. Leva o dobro de quadros (uns 25 s a 55 quadros por segundo) e o texto fica
 cerca de 2% maior. Teste: `tools/companion-logout.lua`.
+
+## Lixo do trabalho de fundo (#752)
+
+Na 2.19.0-beta.3, logo depois do login numa cidade, o perfil do mesmo oficial teve quadros de 262, 133 e 121 ms dentro da
+preparação do export. A conta em si leva até 8 ms por quadro no teste: o resto é o coletor de lixo do jogo, que roda
+dentro do addon que aloca e, com uns 750 MB de todos os addons para percorrer, segura o quadro. No teste com 450 MB de
+lastro o mesmo passo foi de 8 para 97 ms. Regras:
+
+- A preparação do export inteiro joga fora até 40 MB (eram 122), e a que não achou mudança até 16 MB. Os pedaços são
+  comprimidos por `LibDeflate:CompressDeflateFlat` (dois vetores de números reaproveitados em vez de uma tabela por três
+  bytes, sem dicionário) e codificados por `EncodeForPrintFlat`; o JSON usa um buffer só. Os vetores são soltos no fim.
+- O export feito fora da preparação continua no nível 9. Os dois decodificam para o mesmo JSON em qualquer inflater.
+- As listas dos cores do Discord (no login do oficial e em cada resposta a quem loga) saem uma por vez pela fila
+  `SyncService:PublishPaced`: 20 cores num quadro só jogavam fora uns 5 MB.
+
+Testes: `tools/companion-logout.lua` (lixo e tamanho), `tools/core-members.lua` (fila). Falta medir no jogo.
