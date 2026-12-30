@@ -2214,6 +2214,14 @@ L["Planned raid"] = "Planned raid"
 L["Needs a look"] = "Needs a look"
 L["First time?"] = "First time?"
 
+-- The roster upload: asked once, and when to /reload (#758)
+L["The roster is ready. Type /reload and the companion sends it to guildos.me."] = "The roster is ready. Type /reload and the companion sends it to guildos.me."
+L["Preparing the roster for guildos.me. Stay in the game, out of combat: a line here says when to type /reload."] = "Preparing the roster for guildos.me. Stay in the game, out of combat: a line here says when to type /reload."
+L["The roster is still being prepared. Stay out of combat for a minute or two."] = "The roster is still being prepared. Stay out of combat for a minute or two."
+L["The GuildOS companion is on this computer, but the roster upload is off in the game, so guildos.me never gets your guild.\n\nTurn it on? It sends the guild's members, gear, attendance and loot to guildos.me."] = "The GuildOS companion is on this computer, but the roster upload is off in the game, so guildos.me never gets your guild.\n\nTurn it on? It sends the guild's members, gear, attendance and loot to guildos.me."
+L["The roster upload stays off. Turn it on any time with /gos web on."] = "The roster upload stays off. Turn it on any time with /gos web on."
+L["No thanks"] = "No thanks"
+
 -- In game, round 2: Workshop, Raid Tools, Groups, Officers' Room (#449)
 L["%s sees it and can accept it. You hear when they do."] = "%s sees it and can accept it. You hear when they do."
 L["+%d in the guild bank"] = "+%d in the guild bank"

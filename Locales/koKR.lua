@@ -3535,6 +3535,14 @@ L["%d not confirmed: check them in the guild roster."] = "%d명 확인 안 됨: 
 L["no longer meets the rules"] = "더 이상 규칙에 맞지 않음"
 L["not confirmed, check it"] = "확인 안 됨, 확인 필요"
 
+-- The roster upload: asked once, and when to /reload (#758)
+L["The roster is ready. Type /reload and the companion sends it to guildos.me."] = "명단이 준비되었습니다. /reload 를 입력하면 컴패니언이 guildos.me로 보냅니다."
+L["Preparing the roster for guildos.me. Stay in the game, out of combat: a line here says when to type /reload."] = "guildos.me로 보낼 명단을 준비하고 있습니다. 전투 없이 게임에 머무르세요. /reload 를 입력할 때가 되면 여기에 알려 드립니다."
+L["The roster is still being prepared. Stay out of combat for a minute or two."] = "명단을 아직 준비하고 있습니다. 1~2분 동안 전투를 피하세요."
+L["The GuildOS companion is on this computer, but the roster upload is off in the game, so guildos.me never gets your guild.\n\nTurn it on? It sends the guild's members, gear, attendance and loot to guildos.me."] = "이 컴퓨터에 GuildOS 컴패니언이 있지만 게임에서 명단 전송이 꺼져 있어 guildos.me가 길드 정보를 받지 못합니다.\n\n켤까요? 길드원, 장비, 출석, 전리품을 guildos.me로 보냅니다."
+L["The roster upload stays off. Turn it on any time with /gos web on."] = "명단 전송은 꺼진 상태로 유지됩니다. 언제든지 /gos web on 으로 켤 수 있습니다."
+L["No thanks"] = "아니요"
+
 -- Without GuildOS: the officers' list and the reminder (issue #422)
 L["Without GuildOS"] = "GuildOS 없음"
 L["WITHOUT GUILDOS"] = "GUILDOS 없음"
@@ -6210,3 +6218,10 @@ L["Right-click: Award to..."] = "우클릭: 지급 대상..."
 L["Pick how they get it."] = "지급 방식을 선택하세요."
 L["Nothing was given: the chat line says why."] = "지급되지 않았습니다. 대화창에서 이유를 확인하세요."
 L["%d points charged"] = "%d점 차감"
+
+-- Roll again (#737)
+L["Roll again"] = "다시 굴리기"
+L["The answers so far are dropped and the raid is asked again."] = "지금까지의 응답은 사라지고 공격대에 다시 묻습니다."
+L["Roll %s again? The answers so far (%d) are dropped."] = "%s: 다시 굴릴까요? 지금까지의 응답(%d)은 사라집니다."
+L["Keep the answers"] = "응답 유지"
+L["Nobody asked for it."] = "아무도 요청하지 않았습니다."

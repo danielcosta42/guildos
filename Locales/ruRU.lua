@@ -3535,6 +3535,14 @@ L["%d not confirmed: check them in the guild roster."] = "Не подтверж�
 L["no longer meets the rules"] = "больше не подходит под правила"
 L["not confirmed, check it"] = "не подтверждено, проверьте"
 
+-- The roster upload: asked once, and when to /reload (#758)
+L["The roster is ready. Type /reload and the companion sends it to guildos.me."] = "Состав готов. Введите /reload, и компаньон отправит его на guildos.me."
+L["Preparing the roster for guildos.me. Stay in the game, out of combat: a line here says when to type /reload."] = "Состав для guildos.me готовится. Оставайтесь в игре вне боя: здесь появится строка, когда нужно ввести /reload."
+L["The roster is still being prepared. Stay out of combat for a minute or two."] = "Состав ещё готовится. Побудьте вне боя минуту-две."
+L["The GuildOS companion is on this computer, but the roster upload is off in the game, so guildos.me never gets your guild.\n\nTurn it on? It sends the guild's members, gear, attendance and loot to guildos.me."] = "Компаньон GuildOS есть на этом компьютере, но отправка состава в игре выключена, поэтому guildos.me не получает вашу гильдию.\n\nВключить? На guildos.me отправятся участники, экипировка, посещаемость и добыча гильдии."
+L["The roster upload stays off. Turn it on any time with /gos web on."] = "Отправка состава остаётся выключенной. Включить её можно в любой момент командой /gos web on."
+L["No thanks"] = "Нет, спасибо"
+
 -- Without GuildOS: the officers' list and the reminder (issue #422)
 L["Without GuildOS"] = "Без GuildOS"
 L["WITHOUT GUILDOS"] = "БЕЗ GUILDOS"
@@ -6210,3 +6218,10 @@ L["Right-click: Award to..."] = "ПКМ: Отдать..."
 L["Pick how they get it."] = "Выберите, как получит."
 L["Nothing was given: the chat line says why."] = "Ничего не выдано: причина указана в чате."
 L["%d points charged"] = "списано очков: %d"
+
+-- Roll again (#737)
+L["Roll again"] = "Бросить снова"
+L["The answers so far are dropped and the raid is asked again."] = "Прежние ответы сбрасываются, рейд опрашивается заново."
+L["Roll %s again? The answers so far (%d) are dropped."] = "Бросить на %s снова? Полученные ответы (%d) сбрасываются."
+L["Keep the answers"] = "Оставить ответы"
+L["Nobody asked for it."] = "Никто не просил."

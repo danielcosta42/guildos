@@ -3654,6 +3654,14 @@ L["%d not confirmed: check them in the guild roster."] = "%d nicht bestätigt: p
 L["no longer meets the rules"] = "erfüllt die Regeln nicht mehr"
 L["not confirmed, check it"] = "nicht bestätigt, bitte prüfen"
 
+-- The roster upload: asked once, and when to /reload (#758)
+L["The roster is ready. Type /reload and the companion sends it to guildos.me."] = "Der Kader ist bereit. Tippe /reload, dann sendet der Companion ihn an guildos.me."
+L["Preparing the roster for guildos.me. Stay in the game, out of combat: a line here says when to type /reload."] = "Der Kader für guildos.me wird vorbereitet. Bleib im Spiel und außerhalb des Kampfes: Eine Zeile hier sagt dir, wann du /reload tippen sollst."
+L["The roster is still being prepared. Stay out of combat for a minute or two."] = "Der Kader wird noch vorbereitet. Bleib ein bis zwei Minuten außerhalb des Kampfes."
+L["The GuildOS companion is on this computer, but the roster upload is off in the game, so guildos.me never gets your guild.\n\nTurn it on? It sends the guild's members, gear, attendance and loot to guildos.me."] = "Der GuildOS-Companion ist auf diesem Computer, aber das Senden des Kaders ist im Spiel ausgeschaltet, deshalb bekommt guildos.me deine Gilde nie.\n\nEinschalten? Gesendet werden Mitglieder, Ausrüstung, Teilnahme und Beute der Gilde an guildos.me."
+L["The roster upload stays off. Turn it on any time with /gos web on."] = "Das Senden des Kaders bleibt aus. Du kannst es jederzeit mit /gos web on einschalten."
+L["No thanks"] = "Nein danke"
+
 -- Without GuildOS: the officers' list and the reminder (issue #422)
 L["Without GuildOS"] = "Ohne GuildOS"
 L["WITHOUT GUILDOS"] = "OHNE GUILDOS"
@@ -6329,3 +6337,10 @@ L["Right-click: Award to..."] = "Rechtsklick: Vergeben an..."
 L["Pick how they get it."] = "Wähle, wofür."
 L["Nothing was given: the chat line says why."] = "Nichts wurde vergeben: die Chatzeile nennt den Grund."
 L["%d points charged"] = "%d Punkte berechnet"
+
+-- Roll again (#737)
+L["Roll again"] = "Erneut würfeln"
+L["The answers so far are dropped and the raid is asked again."] = "Die bisherigen Antworten verfallen und der Schlachtzug wird erneut gefragt."
+L["Roll %s again? The answers so far (%d) are dropped."] = "%s erneut auswürfeln? Die bisherigen Antworten (%d) verfallen."
+L["Keep the answers"] = "Antworten behalten"
+L["Nobody asked for it."] = "Niemand wollte es."

@@ -3651,6 +3651,13 @@ L["Never while the auction house, mail, trade, a vendor or the guild bank is ope
 L["Raids planned on the website more than %d days ahead have not reached the game yet; they arrive as the date gets closer."] = "Raides marcadas no site para daqui a mais de %d dias ainda não chegaram ao jogo; elas chegam conforme a data se aproxima."
 L["The website sends the game its next %d raids; later ones arrive as those pass."] = "O site manda ao jogo as próximas %d raides; as seguintes chegam conforme essas passam."
 
+-- The roster upload: asked once, and when to /reload (#758)
+L["The roster is ready. Type /reload and the companion sends it to guildos.me."] = "O roster está pronto. Digite /reload e o companion o envia para o guildos.me."
+L["Preparing the roster for guildos.me. Stay in the game, out of combat: a line here says when to type /reload."] = "Preparando o roster para o guildos.me. Fique no jogo, fora de combate: uma linha aqui avisa quando digitar /reload."
+L["The roster is still being prepared. Stay out of combat for a minute or two."] = "O roster ainda está sendo preparado. Fique fora de combate por um ou dois minutos."
+L["The GuildOS companion is on this computer, but the roster upload is off in the game, so guildos.me never gets your guild.\n\nTurn it on? It sends the guild's members, gear, attendance and loot to guildos.me."] = "O companion do GuildOS está neste computador, mas o envio do roster está desligado no jogo, então o guildos.me nunca recebe a sua guilda.\n\nLigar? Ele envia os membros, o equipamento, a presença e o loot da guilda para o guildos.me."
+L["The roster upload stays off. Turn it on any time with /gos web on."] = "O envio do roster continua desligado. Ligue quando quiser com /gos web on."
+
 -- Modules/Bulletin.lua: how long a notice lasts (#418)
 L["Until I close it"] = "Até eu fechar"
 L["For 1 day"] = "Por 1 dia"
@@ -6394,3 +6401,10 @@ L["Right-click: Award to..."] = "Botão direito: Entregar a..."
 L["Pick how they get it."] = "Escolha como recebe."
 L["Nothing was given: the chat line says why."] = "Nada foi entregue: a linha do chat diz por quê."
 L["%d points charged"] = "%d pontos cobrados"
+
+-- Roll again (#737)
+L["Roll again"] = "Rolar de novo"
+L["The answers so far are dropped and the raid is asked again."] = "As respostas até aqui são descartadas e a raide é perguntada de novo."
+L["Roll %s again? The answers so far (%d) are dropped."] = "Rolar %s de novo? As respostas até aqui (%d) são descartadas."
+L["Keep the answers"] = "Manter as respostas"
+L["Nobody asked for it."] = "Ninguém pediu."

@@ -3535,6 +3535,14 @@ L["%d not confirmed: check them in the guild roster."] = "%d 个未确认：请�
 L["no longer meets the rules"] = "已不符合规则"
 L["not confirmed, check it"] = "未确认，请核对"
 
+-- The roster upload: asked once, and when to /reload (#758)
+L["The roster is ready. Type /reload and the companion sends it to guildos.me."] = "名单已准备好。输入 /reload，配套程序就会把它发送到 guildos.me。"
+L["Preparing the roster for guildos.me. Stay in the game, out of combat: a line here says when to type /reload."] = "正在为 guildos.me 准备名单。请留在游戏中，不要进入战斗：准备好后，这里会提示你输入 /reload。"
+L["The roster is still being prepared. Stay out of combat for a minute or two."] = "名单仍在准备中。请在一两分钟内不要进入战斗。"
+L["The GuildOS companion is on this computer, but the roster upload is off in the game, so guildos.me never gets your guild.\n\nTurn it on? It sends the guild's members, gear, attendance and loot to guildos.me."] = "这台电脑上有 GuildOS 配套程序，但游戏中的名单发送是关闭的，所以 guildos.me 收不到你的公会。\n\n要开启吗？它会把公会的成员、装备、出勤和战利品发送到 guildos.me。"
+L["The roster upload stays off. Turn it on any time with /gos web on."] = "名单发送保持关闭。随时可以用 /gos web on 开启。"
+L["No thanks"] = "不用了"
+
 -- Without GuildOS: the officers' list and the reminder (issue #422)
 L["Without GuildOS"] = "没有 GuildOS"
 L["WITHOUT GUILDOS"] = "没有 GUILDOS"
@@ -6210,3 +6218,10 @@ L["Right-click: Award to..."] = "右键：分配给..."
 L["Pick how they get it."] = "选择获得方式。"
 L["Nothing was given: the chat line says why."] = "未分配：原因见聊天信息。"
 L["%d points charged"] = "已扣 %d 点"
+
+-- Roll again (#737)
+L["Roll again"] = "重新掷骰"
+L["The answers so far are dropped and the raid is asked again."] = "之前的回应会被清除，并重新询问团队。"
+L["Roll %s again? The answers so far (%d) are dropped."] = "重新掷骰 %s？已有的回应（%d）会被清除。"
+L["Keep the answers"] = "保留回应"
+L["Nobody asked for it."] = "没有人请求。"
