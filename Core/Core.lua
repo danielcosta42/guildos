@@ -1065,6 +1065,8 @@ local MODULE_START = {
     { "RecipeTracker", feature = "recipes", ui = "recipes", drop = true },
     -- Craft orders (issue #389): ask the guild's crafters to make an item, deliver by trade or mail.
     { "CraftOrders", feature = "recipes", ui = "recipes", drop = true },
+    -- The orders' shopping list, at the auction house and at vendors (issue #766). After the orders it reads.
+    { "CraftShopping", feature = "recipes", ui = "recipes", drop = true },
     -- Wanted (issue #678): a member asks guildmates for any item; what arrives lowers it by itself.
     { "Wanted", feature = "wanted", ui = "wanted", drop = true },
     -- The PvP board (issue #694): world honorable kills, bounties and nemeses, by season.

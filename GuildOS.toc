@@ -43,6 +43,7 @@ Locales\itIT.lua
 
 Core\Core.lua
 Core\Compat.lua
+Core\CompatAuction.lua
 Core\Data.lua
 Core\Style.lua
 Core\Utils.lua
@@ -97,6 +98,8 @@ Modules\LootMaster.lua
 Modules\LootCouncil.lua
 Modules\RecipeTracker.lua
 Modules\CraftOrders.lua
+Modules\CraftShopping.lua
+Modules\CraftAuction.lua
 Modules\Wanted.lua
 Modules\PvPBoard.lua
 Data\WinterVeilQuests.lua
@@ -211,6 +214,7 @@ UI\RecipesPanel.lua
 UI\ProfessionsPanel.lua
 UI\CraftFinder.lua
 UI\CraftOrdersPanel.lua
+UI\CraftShoppingPanel.lua
 UI\VeilFx.lua
 UI\VeilChimney.lua
 UI\VeilShelf.lua

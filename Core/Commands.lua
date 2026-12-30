@@ -222,6 +222,7 @@ local function printHelp()
     if GuildOS.GuildMap then helpLine("/gos map", L["Open the live guild map"]) end
     helpLine("/gos craft <item>",  L["Who can craft an item"])
     helpLine("/gos order <item>",  L["Ask the guild's crafters to make an item"])
+    helpLine("/gos shop",          L["What your craft orders still need, to buy"])
     if GuildOS.Wanted then helpLine("/gos want <item> [count]", L["Ask your guildmates for an item"]) end
     if GuildOS.Tickets then helpLine("/gos ticket", L["Ask your officers a question, privately"]) end
     if GuildOS.Companion then helpLine("/gos web [on|off]", L["Copy your guild into the web companion"]) end
@@ -601,6 +602,9 @@ local function handleCommand(msg)
         else
             GuildOS.UI:OpenWindow("recipes", "mine")
         end
+    elseif msg == "shop" and GuildOS.CraftShopping then
+        -- /guildos shop — what the craft orders still need, to buy (issue #766).
+        GuildOS.UI:OpenWindow("recipes", "shop")
     elseif (msg == "sr" or msg:match("^sr%s")) and GuildOS.SoftResGame and GuildOS.ShowSoftResPicker then
         -- /guildos sr [open|close|post] — soft reserves in the game (issue #544): no word opens the picker.
         local arg = strlower(strtrim((msg:gsub("^sr%s*", ""))))

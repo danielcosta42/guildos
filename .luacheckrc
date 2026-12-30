@@ -57,6 +57,12 @@ read_globals = {
     "GetGuildBankTransaction", "GetNumGuildBankMoneyTransactions", "GetGuildBankMoneyTransaction",
     "PickupGuildBankItem", "SplitGuildBankItem", "GetCurrentGuildBankTab", "SetCurrentGuildBankTab",
     "MAX_GUILDBANK_TABS", "CursorHasItem", "ClearCursor", "GuildBankFrame", "ChatEdit_InsertLink", "GetCursorInfo",
+    -- The auction house and vendors (#766, Core/CompatAuction.lua)
+    "C_AuctionHouse", "C_MerchantFrame", "AuctionHouseFrame", "AuctionFrame", "IsUsingLegacyAuctionClient",
+    "CanSendAuctionQuery", "QueryAuctionItems", "SortAuctionClearSort", "SortAuctionSetSort", "GetNumAuctionItems",
+    "GetAuctionItemInfo", "GetAuctionItemLink", "PlaceAuctionBid", "ERR_AUCTION_BID_PLACED",
+    "GetMerchantNumItems", "GetMerchantItemInfo", "GetMerchantItemID", "GetMerchantItemLink", "GetMerchantItemMaxStack",
+    "BuyMerchantItem",
     "AutoStoreGuildBankItem", "DepositGuildBankMoney", "GetMoney", "MerchantFrame", "Auctionator", "TSM_API",
     -- WoW API: Frames & UI
     "CreateFrame",

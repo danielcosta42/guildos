@@ -107,6 +107,8 @@ local IN_UI = {
   ["raid start"] = { { "UI/WebPanel.lua", "GuildOS.RaidStart:Click(" }, { "UI/Salao.lua", "UI:CreateRaidStepper(" } },
   exportatt   = { { "UI/SettingsPanel.lua", 'L["Test Attendance Export"]' } },
   export      = { { "UI/SettingsPanel.lua", 'L["Export Data"]' } },
+  -- The crafts' shopping list (#766): the order queue's button.
+  shop        = { { "UI/CraftOrdersPanel.lua", "queue.onShop = function() showShop(true) end" } },
   wish        = { { "UI/RosterFrame.lua", 'L["My Wishlist"]' }, { "UI/LootWindow.lua", 'L["My Wishlist"]' } },
   ["debug mergeraids"] = { { "UI/AuditPanel.lua", "GuildOS:AskMergeRaidSessions(" } },   -- asked first (#596)
   specs       = { { "UI/AuditPanel.lua", "GuildOS.SpecChecker:ScanGroup()" } },

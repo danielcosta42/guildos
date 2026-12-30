@@ -3001,6 +3001,15 @@ function Compat.GetItemCount(item, includeBank)
     return 0
 end
 
+-- How many of an item I hold: in the bags, and in all with the bank (retail's reagent and warband banks too).
+function Compat.ItemHoldings(itemID)
+    local bags = tonumber(Compat.GetItemCount(itemID)) or 0
+    local all
+    if C_Item and C_Item.GetItemCount then all = C_Item.GetItemCount(itemID, true, false, true, true)
+    else all = Compat.GetItemCount(itemID, true) end
+    return bags, math.max(bags, tonumber(all) or 0)
+end
+
 -- A dialog's edit box. GuildOS's own dialog (GuildOS:ShowDialog, #315) keeps it at `editBox`, as
 -- Anniversary's StaticPopup did; WoW: Forever's popup (the
 -- retail one) at `EditBox`, behind `GetEditBox()`, with `editBox` nil (issue #49).
