@@ -556,6 +556,7 @@ end
 local RT, CM = load("forever")
 dofile(ADDON .. "/Modules/LootRule.lua")
 dofile(ADDON .. "/Modules/LootMaster.lua")
+dofile(ADDON .. "/Modules/LootHandover.lua")
 local LM = GuildOS.LootMaster
 CM:Create("Alpha"); CM:Create("Bravo")
 local function cfg(core, v)

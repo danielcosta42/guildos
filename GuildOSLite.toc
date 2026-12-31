@@ -81,6 +81,7 @@ Modules\RaidTracker.lua
 Modules\LootTracker.lua
 Modules\LootRule.lua
 Modules\LootMaster.lua
+Modules\LootHandover.lua
 Modules\LootCouncil.lua
 Data\WinterVeilQuests.lua
 Modules\WinterVeil.lua
