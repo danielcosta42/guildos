@@ -100,7 +100,7 @@ hardcore = true; reset(); dead = true
 check(F:CheckSelf(true) and F:IsFallen("Mira") and F:Of("Mira").level == 42, "my death marks me")
 check(#published == 1 and published[1].dom == "fallen" and published[1].list[1].how == "self" and published[1].list[1].guid == nil, "and is told, without the GUID")
 check(not F:CheckSelf(true) and #published == 1, "once")
-check(F:Chip("Mira") == "Fallen on 05/02", "the chip")
+check(F:Chip("Mira") == "Fell on 05/02", "the chip")
 NOW, dead = NOW + 100, false
 check(F:CheckSelf() and not F:IsFallen("Mira") and published[2].list[1].undone == true, "seen alive, my own client undoes it")
 dead = nil; check(not F:CheckSelf(), "a client that does not say says nothing")

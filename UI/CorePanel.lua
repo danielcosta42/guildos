@@ -634,7 +634,8 @@ function GuildOS:CreateCoresPanel(panel)
             local nc = at("name")
             local av = track(UI:CreateAvatar(body, AVATAR, false))
             av:SetPoint("TOPLEFT", nc.x, y - (SP.ROW_AV - AVATAR) / 2)
-            av:SetMember(m.name or mk, m.class, m.status == "bench")
+            local fallen = GuildOS.Fallen and GuildOS.Fallen:IsFallen(mk) or false
+            av:SetMember(m.name or mk, m.class, m.status == "bench" or fallen)
             local cr, cg, cb = paperClass(m.class or "WARRIOR")
             local nameFS = MakeLabel(body, m.name or mk, SP.BODY, cr, cg, cb)
             nameFS:SetTextColor(cr, cg, cb)
@@ -643,8 +644,14 @@ function GuildOS:CreateCoresPanel(panel)
             nameFS:SetWidth(math.max(1, nc.w - AVATAR - 8))
             nameFS:SetJustifyH("LEFT")
             if nameFS.SetWordWrap then nameFS:SetWordWrap(false) end
-            local fallen = GuildOS.Fallen and GuildOS.Fallen:IsFallen(mk) or false
             if m.status == "bench" or fallen then nameFS:SetAlpha(0.7) end
+            -- Dead on a Hardcore realm (issue #786): the word stands beside the name where the place has no room.
+            if fallen and not (at("place") and at("place").shown) then
+                local badge = track(UI:CreateBadge(body, L["Fallen"], C.danger))
+                local room = math.max(1, nc.w - AVATAR - 8 - badge:GetWidth() - 6)
+                nameFS:SetWidth(math.min(room, math.ceil(nameFS:GetStringWidth()) + 1))
+                badge:SetPoint("LEFT", nameFS, "RIGHT", 6, 0)
+            end
             -- The role: a dropdown for whoever may change it (a Discord core's people too, #135).
             local rc = at("role")
             if isRL and rc.shown then

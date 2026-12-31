@@ -133,10 +133,10 @@ function Fallen:Of(key)
 end
 function Fallen:IsFallen(key) return self:Of(key) ~= nil end
 
---- "Fallen on <date>" for a character, or nil. The local day the client shows elsewhere.
+--- "Fell on <date>" for a character, or nil. The local day the client shows elsewhere.
 function Fallen:Chip(key)
     local f = self:Of(key)
-    return f and string.format(L["Fallen on %s"], GuildOS:DateText(f.at)) or nil
+    return f and string.format(L["Fell on %s"], GuildOS:DateText(f.at)) or nil
 end
 
 local function changed()

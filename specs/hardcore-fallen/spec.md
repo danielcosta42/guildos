@@ -25,10 +25,11 @@ guildos-web). Aqui, o que o addon faz. Fora de um reino Hardcore (`Compat.IsHard
   oficial marcar ou desfazer de novo.
 - **Pela guilda:** domínio `fallen`, só no canal GUILD. Um membro fala só pelos próprios personagens.
 - **O que muda para quem caiu:**
-  - o roster diz "Fallen on <data>" na coluna Ausente e na dica;
+  - o roster diz "Fell on <data>" na coluna Ausente e na dica; com a janela estreita, que esconde a Ausente, a palavra
+    "Fallen" vai na coluna Visto por último;
   - fica fora dos convites de raide (Raid Tools, "Invite all" do core e o botão de iniciar a raide do site), que dizem
     quem ficou de fora;
-  - no core aparece como "Fallen" e a vaga dele volta a contar como aberta;
+  - no core aparece como "Fallen" (na coluna Lugar ou, sem espaço para ela, ao lado do nome) e a vaga dele volta a contar como aberta;
   - sai das sugestões de promoção.
   - O histórico (presença, loot, pontos) não muda, e ninguém é removido da guilda.
 - **O que sobe:** `GOSCOMP1.fallen`, sem o `guid`; o pacote do próprio personagem leva só os dele.

@@ -2456,8 +2456,12 @@ function UpdateRosterRow(row, data)
         row.zoneText:SetText("|cff666666-|r")
     end
 
-    -- Last seen
-    if data.isOnline then
+    -- Last seen; the word of a death on a Hardcore realm (issue #786) where the Away column has no room.
+    local fell = GuildOS.Fallen and GuildOS.Fallen:Of(data.key) and not row.textCells.away:IsShown()
+    row.lastSeenText:SetTextColor(textColor((fell and C.red or C.silver).r, (fell and C.red or C.silver).g, (fell and C.red or C.silver).b))
+    if fell then
+        row.lastSeenText:SetText(L["Fallen"])
+    elseif data.isOnline then
         row.lastSeenText:SetText(L["|cff4CFF4CNow|r"])
     elseif data.lastUpdate > 0 then
         row.lastSeenText:SetText(GuildOS:TimeAgo(data.lastUpdate))
@@ -2618,7 +2622,7 @@ GuildOS.Dialogs["GUILDOS_FALLEN_MARK"] = {
 }
 GuildOS.Dialogs["GUILDOS_FALLEN_UNDO"] = {
     text = L["%s did not die? They are back in the raid invites and the core, and on guildos.me in the raids they had signed up for."],
-    button1 = L["Undo the death"], button2 = CANCEL or L["Cancel"],
+    button1 = L["Not dead: undo"], button2 = CANCEL or L["Cancel"],
     OnAccept = function(_, data) GuildOS.Fallen:Undo(data) end,
     timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
 }
@@ -2731,7 +2735,7 @@ local function buildMemberMenu(add, data)
         local F = GuildOS.Fallen
         if F and F:Active() and data.key then
             local down = F:IsFallen(data.key)
-            add({ text = "|cffFFAA00" .. (down and L["Undo the death"] or L["Mark as fallen"]) .. "...|r", func = function()
+            add({ text = "|cffFFAA00" .. (down and L["Not dead: undo"] or L["Mark as fallen"]) .. "...|r", func = function()
                 GuildOS:ShowDialog(down and "GUILDOS_FALLEN_UNDO" or "GUILDOS_FALLEN_MARK", data.name, nil, data.key)
             end })
         end
