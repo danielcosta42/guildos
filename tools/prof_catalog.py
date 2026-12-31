@@ -2,6 +2,7 @@
 
     python tools/prof_catalog.py                                    # self-test on tools/prof-catalog-fixture/
     python tools/prof_catalog.py <build> [--cache <dir>]            # writes Data/ProfCatalogForever.lua
+    python tools/prof_catalog.py <build> --next <build>             # and what a coming patch changes (issue #787)
     python tools/prof_catalog.py --retail <build> [--cache <dir>]   # writes Data/ProfCatalogRetail.lua
 
 Recipes sit on the parent profession skill line. Each recipe keeps IDs and numbers only; the
@@ -32,6 +33,12 @@ TABLES = ["SkillLine", "SkillLineAbility", "SpellEffect", "SpellReagents", "Spel
 # Forever's twelve professions. Poisons (40) and Comprehension (3012) are class skills,
 # 2933/2934 is Blizzard's test profession. Primary = SkillLine category 11.
 PROFESSIONS = [129, 164, 165, 171, 182, 185, 186, 197, 202, 333, 356, 393]
+# Freelance Crafting (1.60.2, issue #787): what a Self-Found character pays an NPC to make (spell 1331326), not a
+# craft for a guildmate. In the catalog as a named profession marked `service`, with none of its recipes, so a
+# member's professions show it and no list of the guild's crafts does.
+SERVICES = [3032]
+# A line the live build does not have yet, and the build it is read from until it does.
+AHEAD = {3032: "1.60.2.71567"}
 # Retail's: no First Aid; Jewelcrafting (755) and Inscription (773) besides.
 RETAIL_PROFESSIONS = [164, 165, 171, 182, 185, 186, 197, 202, 333, 356, 393, 755, 773]
 CREATE_ITEM, ENCHANT_ITEM, ENCHANT_ITEM_TEMP = 24, 53, 54
@@ -87,6 +94,9 @@ def build_catalog(t, retail=False):
     professions = {line: {"child": children.get(line, 0), "primary": num(skill[line].get("CategoryID")) == 11,
                           "en": skill[line].get("DisplayName_lang", "")}
                    for line in lines if line in skill}
+    services = {} if retail else {line: {"child": 0, "primary": True, "service": True,
+                                         "en": skill[line].get("DisplayName_lang", "")}
+                                  for line in SERVICES if line in skill}
     crafted = {num(r["ID"]): num(r.get("CraftedItemID")) for r in t.get("CraftingData", [])}
     tiered = collections.defaultdict(list)
     for r in t.get("CraftingDataItemQuality", []):
@@ -168,7 +178,7 @@ def build_catalog(t, retail=False):
     stations = {f: focus_names.get(f, "") for f in sorted({v[8] for v in recipes.values() if v[8]})}
     seasonal = sorted(num(r["ID"]) for r in t.get("TradeSkillCategory", [])
                       if (r.get("Name_lang") or "").strip().upper() in SEASONAL_NAMES)
-    return {"professions": professions, "recipes": recipes, "specs": specs, "stations": stations,
+    return {"professions": {**professions, **services}, "recipes": recipes, "specs": specs, "stations": stations,
             "seasonal": seasonal,
             # A spell can have several rows on one line (per race or class): listed once.
             "byLine": {line: sorted(set(ids)) for line, ids in by_line.items()}}
@@ -176,6 +186,10 @@ def build_catalog(t, retail=False):
 
 def lua_str(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def recipe(v):
+    return f"{{{','.join(map(str, v[:-1]))},{{{','.join(map(str, v[-1]))}}}}}"
 
 
 def render(cat, build, retail=False):
@@ -194,7 +208,7 @@ def render(cat, build, retail=False):
            "    professions = {"]
     for line, p in sorted(cat["professions"].items()):
         out.append(f"        [{line}] = {{ child = {p['child']}, primary = {'true' if p['primary'] else 'false'}, "
-                   f"en = {lua_str(p['en'])} }},")
+                   f"en = {lua_str(p['en'])}{', service = true' if p.get('service') else ''} }},")
     out += ["    },", "    specs = {"] + [f"        [{s}] = {l}," for s, l in sorted(cat["specs"].items())]
     out += ["    },", "    stations = {"] + [f"        [{f}] = {lua_str(n)}," for f, n in sorted(cat["stations"].items())]
     if cat.get("seasonal"):
@@ -204,9 +218,31 @@ def render(cat, build, retail=False):
     out += [f"        [{line}] = {{{','.join(map(str, ids))}}}," for line, ids in sorted(cat["byLine"].items())]
     out += ["    },", "    recipes = {"]
     for spell, v in sorted(cat["recipes"].items()):
-        out.append(f"        [{spell}] = {{{','.join(map(str, v[:-1]))},{{{','.join(map(str, v[-1]))}}}}},")
+        out.append(f"        [{spell}] = {recipe(v)},")
     out += ["    },", "}", ""]
     return "\n".join(out)
+
+
+def interface_of(build):
+    """1.60.2.71567 is interface 16002."""
+    major, minor, patch = (int(x) for x in build.split(".")[:3])
+    return major * 10000 + minor * 100 + patch
+
+
+def render_next(cat, coming, build):
+    """The recipes a coming build changes, applied only by a client that already runs it: the addon goes stable on
+    Mondays and a patch does not, so both sides of patch day read their own numbers. A recipe added or removed is
+    more than this carries: regenerate on that build once it is live."""
+    if set(cat["recipes"]) != set(coming["recipes"]) or cat["byLine"] != coming["byLine"]:
+        raise SystemExit(f"{build} adds or removes recipes: --next only carries changed ones")
+    changed = sorted(s for s, v in cat["recipes"].items() if coming["recipes"][s] != v)
+    if not changed:
+        return ""
+    out = ["", f"-- What {build} changes, for a client that already runs it.",
+           f"if (GuildOS.Client.interface or 0) >= {interface_of(build)} then",
+           "    local recipes = GuildOS.ProfCatalog.recipes"]
+    out += [f"    recipes[{s}] = {recipe(coming['recipes'][s])}" for s in changed]
+    return "\n".join(out + ["end", ""])
 
 
 def selftest():
@@ -235,6 +271,15 @@ def selftest():
     assert 1240345 not in cat["recipes"], "the test profession's recipes are left out"
     retired = [num(r["Spell"]) for r in t["SkillLineAbility"] if num(r.get("AcquireMethod")) == 3]
     assert retired and all(s not in cat["recipes"] for s in retired), "retired rows are left out"
+    assert not any(line in cat["professions"] for line in SERVICES), "no service while the tables have none"
+    t["SkillLine"].append(dict(t["SkillLine"][0], ID="3032", DisplayName_lang="Freelance Crafting"))
+    t["SkillLineAbility"].append(dict(next(r for r in t["SkillLineAbility"] if r["Spell"] == "2657"),
+                                      SkillLine="3032", Spell="3304"))
+    served = build_catalog(t)
+    assert served["professions"][3032]["service"] and 3032 not in served["byLine"], "a service is named, with no recipe"
+    assert served["recipes"] == cat["recipes"], "and it changes no profession's recipes"
+    assert 'en = "Freelance Crafting", service = true }' in render(served, "fixture")
+    t["SkillLine"].pop(), t["SkillLineAbility"].pop()
     assert cat["stations"] and all(name for name in cat["stations"].values()), cat["stations"]
     assert cat["seasonal"] == [2597, 2598], "Season of Discovery's categories are marked: %r" % cat["seasonal"]
     lua = render(cat, "fixture")
@@ -242,6 +287,11 @@ def selftest():
     assert "[2657] = {186," in lua and 'en = "Mining"' in lua and "[9788] = 164," in lua
     assert "seasonal = {" in lua and "[2597] = true," in lua, "the catalog carries them"
     assert "if GuildOS.Client.isAnniversary or GuildOS.Client.isRetail then return end" in lua, "Forever's catalog is Forever's"
+    coming = dict(cat, recipes={**cat["recipes"], 2657: smelt[:-1] + [[2770, 2]]})
+    after = render_next(cat, coming, "1.60.2.1")
+    assert "interface or 0) >= 16002 then" in after and after.count("recipes[") == 1, after
+    assert "recipes[2657] = {186," in after and "{2770,2}}" in after, after
+    assert render_next(cat, cat, "1.60.2.1") == ""
     # A row whose only effect is retail's feast (296) makes nothing on Forever (issue #177).
     feast = dict(t["SpellEffect"][0], Effect=str(CRAFT_FEAST), EffectItemType="2840", SpellID="999296")
     row = dict(next(r for r in t["SkillLineAbility"] if r["Spell"] == "2657"), Spell="999296", AcquireMethod="1")
@@ -286,13 +336,25 @@ def main(argv):
         return selftest()
     retail = "--retail" in argv
     argv = [a for a in argv if a != "--retail"]
+    coming = argv[argv.index("--next") + 1] if "--next" in argv else None
     build = argv[0]
     cache = argv[argv.index("--cache") + 1] if "--cache" in argv else None
     tables = RETAIL_TABLES if retail else FOREVER_TABLES
-    cat = build_catalog({name: read_csv(fetch(name, build, cache)) for name in tables}, retail=retail)
+
+    def read(b):
+        data = {name: read_csv(fetch(name, b, cache)) for name in tables}
+        if not retail:
+            have = {num(r["ID"]) for r in data["SkillLine"]}
+            for line, ahead in AHEAD.items():
+                if line not in have:
+                    data["SkillLine"] += [r for r in read_csv(fetch("SkillLine", ahead, cache)) if num(r["ID"]) == line]
+        return build_catalog(data, retail=retail)
+
+    cat = read(build)
+    after = render_next(cat, read(coming), coming) if coming else ""
     out = OUT_RETAIL if retail else OUT
     with open(out, "w", encoding="utf-8", newline="\n") as f:
-        f.write(render(cat, build, retail=retail))
+        f.write(render(cat, build, retail=retail) + after)
     print(f"{out}: {len(cat['recipes'])} recipes on {len(cat['byLine'])} lines, "
           f"{len(cat['specs'])} specializations, {len(cat['stations'])} stations")
 

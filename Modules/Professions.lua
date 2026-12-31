@@ -28,6 +28,14 @@ local NATIVE_EVERY = 60   -- the Communities roster is read at most this often
 
 local function catalog() return GuildOS.ProfCatalog end
 
+-- Freelance Crafting (issue #787) is a service a Self-Found character pays an NPC for, not a craft for a guildmate.
+-- It stays on the member's own professions (LegacyList, the roster's row) with no recipe, and ProfSync never sends
+-- it: an addon from before it refuses a whole summary that names a line its catalog lacks.
+local function isService(line)
+    local meta = catalog() and catalog().professions[line]
+    return meta ~= nil and meta.service == true
+end
+
 function Professions.OwnKey()
     return GuildOS:GetPlayerKey(Compat.PlayerName())
 end
@@ -190,7 +198,7 @@ function Professions:ReadWindow()
     local key = self.OwnKey()
     local rec = key and GuildOS.db.professions[key]
     local p = line and rec and rec.src == "addon" and rec.profs[line]
-    if not (cat and p) then return end
+    if not (cat and p) or isService(line) then return end
     local extra = {}
     for _, id in ipairs(learned) do
         if not cat.recipes[id] then extra[#extra + 1] = id end
@@ -210,7 +218,7 @@ function Professions:AddLearned(recipeID)
     local cat = catalog()
     if type(recipeID) == "number" and cat and not cat.recipes[recipeID] then
         local line = Compat.RecipeLine(recipeID)
-        if line then
+        if line and not isService(line) then
             -- Held until the scan, which rebuilds the line and its hash together.
             self.pendingExtra = self.pendingExtra or {}
             self.pendingExtra[line] = self.pendingExtra[line] or {}
@@ -318,7 +326,7 @@ function Professions:OwnSummary()
     local rec = GuildOS.db.professions[self.OwnKey()]
     local out = {}
     for line, e in pairs((rec and rec.src == "addon" and rec.profs) or {}) do
-        out[line] = { r = e.rank, m = e.max, s = e.spec, h = e.h, n = e.n }
+        if not isService(line) then out[line] = { r = e.rank, m = e.max, s = e.spec, h = e.h, n = e.n } end
     end
     return out
 end

@@ -398,6 +398,7 @@ L["Founding window: %d days left · %d founding members"] = "창단 기간: %d�
 L["Frames GuildOS made this session: %d (the game never frees a frame)."] = "이번 세션에서 GuildOS가 만든 프레임: %d (게임은 프레임을 해제하지 않습니다)."
 L["Free roll"] = "자유 주사위"
 L["Free: %s pays nothing."] = "무료: %s은(는) 지불하지 않습니다."
+L["Freelance Crafting"] = "계약직 제작"
 L["Fri"] = "금"
 L["Friday"] = "금요일"
 L["From %s: %s"] = "%s에게서: %s"
