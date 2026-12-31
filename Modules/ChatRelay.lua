@@ -179,6 +179,19 @@ function Relay:ClassTold(id, who, mark)
     return told
 end
 
+-- Somebody came to channel `id`, who heard no class said there: each is said again with its speaker's next line (#770).
+function Relay:Joined(id)
+    self.told[id] = nil
+end
+
+-- The class the guild's roster gives a guildmate, for a speaker whose GUID the game does not know yet (#770).
+local function rosterClass(who)
+    local GM = GuildOS.GuildManager
+    local i = GM and GM.GetRosterIndex and GM:GetRosterIndex(who)
+    if not i then return nil end
+    return (select(11, GuildOS.RosterInfo(i)))
+end
+
 -- The lines of `who` on channel `id` still within SEEN_WINDOW, and none older.
 local function linesOf(id, who, t)
     local s = Relay.seen[id]
@@ -288,8 +301,10 @@ function Relay:_Fire(item)
         return false
     end
     local sent = false
-    local said = Relay.EncodeClass(item.author, item.class)
-    if said and #parts > 0 and not self:ClassTold(item.id, item.who, true) then
+    local told = #parts == 0 or self:ClassTold(item.id, item.who)
+    local said = not told and Relay.EncodeClass(item.author, item.class or rosterClass(item.who))
+    if said then
+        self:ClassTold(item.id, item.who, true)
         Compat.SendAddonMessage(Relay.PREFIX, said, "CHANNEL", index, "BULK")
     end
     for _, part in ipairs(parts) do
