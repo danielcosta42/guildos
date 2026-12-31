@@ -1,4 +1,4 @@
-## Interface: 20506, 16001, 120105
+## Interface: 20506, 16001, 16002, 120107
 ## Title: |cffC0C8D8GuildOS|r |cff6FA8DCLite|r
 ## Notes: GuildOS for officers and raiders who keep their addons small: the guild's data and guildos.me, without the in-game extras
 ## Author: Chehul (danielcosta42)

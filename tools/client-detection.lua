@@ -139,6 +139,12 @@ check(table.concat(GuildOS.Client.enchantSlots, ",") == "1,3,5,7,8,11,12,16,17",
 client(setmetatable({ project = 1, mainline = 1 }, { __index = FOREVER }))
 check(GuildOS.Client.isRetail == false and GuildOS.Client.game == "FOREVER" and GuildOS.Client.maxLevel == 60,
   "a 1.60 client answering the mainline id is Forever")
+for _, project in ipairs({ 1, 2, 5 }) do   -- 1.60.2's interface (issue #784), whatever project id it answers
+  client({ version = "1.60.2", build = "71567", interface = 16002, project = project, tbcProject = 5, mainline = 1 })
+  check(GuildOS.Client.game == "FOREVER" and GuildOS.Client.maxLevel == 60, "interface 16002 is Forever, project " .. project)
+end
+client({ version = "12.1.7", build = "71586", interface = 120107, project = 1, tbcProject = 5, mainline = 1 })
+check(GuildOS.Client.isRetail == true and GuildOS.Client.game == "RETAIL", "retail 12.1.7 is retail")
 client(setmetatable({ project = 2, mainline = 1 }, { __index = RETAIL }))
 check(GuildOS.Client.isRetail == false, "a retail interface on another project id is not retail")
 client({ version = "12.1.5", build = "1", interface = 120105, project = 1, tbcProject = 5 })

@@ -18,3 +18,14 @@ Parte do checklist do lançamento (danielcosta42/guildos-web#93). O addon trocav
 
 `tools/forever-raid-keys.lua`, `tools/site-night.lua`, `tools/raid-tools.lua`, `tools/locales.lua`,
 `tools/lite-locales.lua`; todos os `tools/*.lua` passam.
+
+## A 1.60.2 (issue #784)
+
+O jogo desliga, para quem não aceita addon desatualizado, o addon cujo TOC não traz o número da versão dele. A 1.60.2
+(16002) está no servidor de testes, sem data, e o retail já está na 12.1.7 (120107).
+
+- `GuildOS.toc` e `GuildOSLite.toc`: `20506, 16001, 16002, 120107`. O 16001 sai quando a 1.60.2 estiver ao vivo.
+- `beta.yml` e `publish.yml` recusam um TOC sem o 16001 ou sem o 16002.
+- O cliente 16002 é lido como Forever (`Core/Compat.lua` já fazia isso; `tools/client-detection.lua` agora confere).
+- Comparado o código da interface 1.60.1.71619 com o 1.60.2.71567: nada que o addon usa saiu. Não testado no jogo.
+- Fica para o dia do patch: rodar `tools/prof_catalog.py` no build ao vivo (cinco receitas de acampamento mais baratas).

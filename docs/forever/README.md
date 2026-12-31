@@ -69,7 +69,7 @@ the same files out of the local CASC storage (`E:\World of Warcraft\Data`), with
   - every addon already published for Forever declares 16001 (WowForeverTwitchEmotes,
     WordHunter-Learning-Forever, BetterBags, WoW-Translator).
 
-  `GuildOS.toc` carries `20506, 16001`. The beta did load GuildOS, but that proves only that one of the two
+  `GuildOS.toc` carried `20506, 16001` then (now also 16002, #784). The beta did load GuildOS, but that proves only that one of the two
   numbers the beta zip stamped matched. **If 16001 were wrong the upload would still go through** — see below —
   and the cost would be in game: out of date on Forever until someone ticks Load out of date AddOns.
   `/guildos probe` on the beta reads `select(4, GetBuildInfo())` and settles it outright.

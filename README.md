@@ -6,7 +6,7 @@
 
 GuildOS replaces the default guild frame with a modern, feature-rich management hub that automatically collects and shares gear, professions, attunements, TMB wishlists, raid attendance, loot history and stats across your guild — no inspection required.
 
-> **Clients:** WoW TBC Anniversary (Interface 20506), WoW: Forever (16001) and Retail, Midnight (120105) — one build
+> **Clients:** WoW TBC Anniversary (Interface 20506), WoW: Forever (16001, 16002) and Retail, Midnight (120107) — one build
 > serves all three. Retail has no Master Loot: the loot history records what each guildmate received from a boss, a
 > guildmate offers an item they can still trade to the raid's loot council (`/gos offer`) and the trade to the winner is
 > recorded as the award; DKP/EPGP and wishlists (Midnight's raid items from the Encounter Journal) work as on Forever.

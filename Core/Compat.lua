@@ -15,7 +15,7 @@ local Compat = GuildOS.Compat
 -- WoW: Forever has no WOW_PROJECT_ID of its own yet: TBC Anniversary and retail
 -- are each recognised by a project id and an interface together, and every other
 -- client, an unknown one included, is WoW: Forever. Forever runs the mainline UI
--- and may answer the mainline id, but its interface is 16001.
+-- and may answer the mainline id, but its interface is 16001 or 16002 (1.60.1, 1.60.2).
 ----------------------------------------------------------------------
 local version, build, buildDate, interface = GetBuildInfo()
 interface = tonumber(interface) or 0
