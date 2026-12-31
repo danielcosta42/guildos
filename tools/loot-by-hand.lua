@@ -110,6 +110,7 @@ dofile(ADDON .. "/Modules/CoreManager.lua")
 dofile(ADDON .. "/Modules/Points.lua")
 dofile(ADDON .. "/Modules/LootRule.lua")
 dofile(ADDON .. "/Modules/LootMaster.lua")
+dofile(ADDON .. "/Modules/LootHandover.lua")
 dofile(ADDON .. "/Modules/LootTracker.lua")
 GuildOS.db = { settings = { lootSystem = "rolls" }, members = {}, altLinks = {}, cores = {}, lootHistory = {},
   lootMaster = { awardHistory = {}, dkpMinBid = 10, dkpBidTime = 45 }, points = {},

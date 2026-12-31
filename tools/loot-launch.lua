@@ -75,6 +75,7 @@ dofile(ADDON .. "/Modules/CoreManager.lua")
 dofile(ADDON .. "/Modules/Points.lua")
 dofile(ADDON .. "/Modules/LootRule.lua")
 dofile(ADDON .. "/Modules/LootMaster.lua")
+dofile(ADDON .. "/Modules/LootHandover.lua")
 dofile(ADDON .. "/Modules/LootTracker.lua")
 GuildOS.db = { settings = { lootSystem = "dkp" }, members = {}, altLinks = {}, cores = {}, lootHistory = {},
   lootMaster = { awardHistory = {} }, points = { config = { bossAward = 10, itemCost = 20 } },

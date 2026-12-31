@@ -2285,6 +2285,15 @@ function Compat.InitiateTrade(name)
     return pcall(InitiateTrade, unit) and true or false
 end
 
+-- Whether a group member is near enough to trade with (the game's distance 2, some 11 yards): true or false, nil
+-- when the client does not say. Not asked in combat, where the game refuses the question to addons.
+function Compat.InTradeRange(unit)
+    if not CheckInteractDistance or (InCombatLockdown and InCombatLockdown()) then return nil end
+    local ok, near = pcall(CheckInteractDistance, unit, 2)
+    if not ok or Compat.IsSecret(near) then return nil end
+    return near and true or false
+end
+
 -- Who the open trade window is with: name and realm (nil realm: this one), or nothing when the client
 -- does not say or keeps it secret.
 function Compat.TradePartner()

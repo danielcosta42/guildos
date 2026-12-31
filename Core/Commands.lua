@@ -835,6 +835,8 @@ local function handleCommand(msg)
     elseif msg == "lm" or msg == "lootmaster" then
         -- The loot table closed with an item still to give comes back (Discord 1575506871723364392); else the status.
         local reopened = GuildOS.LootMaster and GuildOS.LootMaster.Reopen and GuildOS.LootMaster:Reopen()
+        -- The table has nothing left, but items rolled later may still wait for their trade (issue #768).
+        reopened = reopened or (GuildOS.LootMaster and GuildOS.LootMaster.ShowHandover and GuildOS.LootMaster:ShowHandover())
         local status = not reopened and GuildOS:LootMasterStatus()
         if status then GuildOS:Print(status) end
     elseif msg:match("^lm announce") then

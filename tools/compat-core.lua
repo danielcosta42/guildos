@@ -97,7 +97,7 @@ dofile(ADDON .. "/Core/Core.lua")
 dofile(ADDON .. "/Core/Compat.lua")
 dofile(ADDON .. "/Core/Utils.lua")
 -- Resistances: the resistance scan runs where its module is (issue #184).
-for _, m in ipairs({ "DataCollector", "SpecChecker", "CommSystem", "LootMaster", "ConsumableChecker", "CompanionExport",
+for _, m in ipairs({ "DataCollector", "SpecChecker", "CommSystem", "LootMaster", "LootHandover", "ConsumableChecker", "CompanionExport",
                      "Resistances" }) do
   dofile(ADDON .. "/Modules/" .. m .. ".lua")
 end
@@ -735,19 +735,22 @@ GuildOS.db.members = members
 
 -- ── 6. The loot master's bags and trades ────────────────────────────────
 local LM = GuildOS.LootMaster
-local placed = {}
+local placed, held = {}, nil
 C_Container = {
   GetContainerNumSlots = function(bag) return bag == 2 and 3 or 1 end,
   GetContainerItemInfo = function(bag, slot) return { itemID = (bag == 2 and slot == 3) and 30107 or 1 } end,
   GetContainerItemLink = function(bag, slot) if bag == 2 and slot == 3 then return HOOD end end,
-  UseContainerItem = function(bag, slot) placed[#placed + 1] = bag .. ":" .. slot end,
+  PickupContainerItem = function(bag, slot) held = bag .. ":" .. slot end,
 }
+function GetTradePlayerItemLink() end
+function ClickTradeButton(i) placed[i], held = held, nil end
+function CursorHasItem() return held ~= nil end
 local bag, slot = LM:FindItemInBags(30107)
 check(bag == 2 and slot == 3 and LM:FindItemInBags(99) == nil,
       "the loot master finds an item in the last slot of a bag through Compat, and nothing it does not carry")
 LM.pendingTrades = { { player = "Bob", itemId = 30107, link = HOOD } }
 LM:OnTradeShow()
-check(placed[1] == "2:3" and LM.pendingTrades[1].addedToTrade, "opening a trade with the winner places the item through Compat")
+check(placed[1] == "2:3", "opening a trade with the winner places the item through Compat")
 local announced
 LM.AnnounceItem = function(_, link) announced = link end
 LM.testMode, LM.activeLoot = true, nil

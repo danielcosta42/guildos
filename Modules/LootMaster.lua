@@ -64,7 +64,7 @@ LootMaster.lootWindowOpen    = false  -- tracks whether loot window is open
 LootMaster.listeningForRolls = false  -- true while capturing /roll results from CHAT_MSG_SYSTEM
 LootMaster.restrictedRollers = nil    -- set of lowercased names allowed to roll in a tied session; nil = everyone
 LootMaster.awardHistory      = {}     -- recent awards for undo
-LootMaster.pendingTrades     = {}     -- items awaiting trade: [itemId] = { player, link, itemId, timestamp }
+LootMaster.pendingTrades     = {}     -- items to hand over by trade: { player, link, itemId, timestamp, core } (Modules/LootHandover.lua)
 LootMaster.testMode          = false  -- when true, bypasses raid/ML checks for local testing
 LootMaster.rollFormat        = nil    -- the localized RANDOM_ROLL_RESULT, set in Initialize()
 LootMaster.disenchanter      = ""     -- runtime cache; persisted to GuildOS.db.lootMaster.disenchanter
@@ -360,8 +360,8 @@ function LootMaster:Initialize()
     if lmdb.lootThreshold    == nil then lmdb.lootThreshold    = 3    end
 
     self:LoadCfg()
-    self.pendingTrades      = {}
     self:RegisterChatLink()
+    self:StartHandover()   -- the items to hand over by trade (Modules/LootHandover.lua)
 
     -- /roll lines are read through the localized RANDOM_ROLL_RESULT ("%s rolls %d (%d-%d)." in
     -- English), by GuildOS:MatchFormat: a language that numbers its arguments ("%1$s ... %2$d")
@@ -374,8 +374,6 @@ function LootMaster:Initialize()
     GuildOS.Compat.RegisterEvent(frame, "LOOT_SLOT_CLEARED")   -- an item given really left the corpse (audit L2)
     GuildOS.Compat.RegisterEvent(frame, "CHAT_MSG_ADDON")
     GuildOS.Compat.RegisterEvent(frame, "CHAT_MSG_SYSTEM")  -- capture /roll results
-    GuildOS.Compat.RegisterEvent(frame, "TRADE_SHOW")
-    GuildOS.Compat.RegisterEvent(frame, "TRADE_ACCEPT_UPDATE")
     -- GROUP_LEFT: disenchanter is now persisted to DB, no need to clear
     -- START_LOOT_ROLL intentionally NOT registered: it only fires under native
     -- Group Loot (need/greed/pass), where there is no GuildOS master looter
@@ -398,10 +396,6 @@ function LootMaster:Initialize()
             LootMaster:OnAddonMessage(...)
         elseif event == "CHAT_MSG_SYSTEM" then
             LootMaster:OnSystemMessage(...)
-        elseif event == "TRADE_SHOW" then
-            LootMaster:OnTradeShow()
-        elseif event == "TRADE_ACCEPT_UPDATE" then
-            LootMaster:OnTradeAcceptUpdate(...)
         end
     end)
 
@@ -475,6 +469,7 @@ function LootMaster:SetEnabled(enabled)
         if self.rollFrame    then self.rollFrame:Hide()    end
         if self.rollPopup    then self.rollPopup:Hide()    end
         if self.councilFrame then self.councilFrame:Hide() end
+        if self.handoverFrame then self.handoverFrame:Hide() end
     end
 end
 
@@ -1621,6 +1616,7 @@ function LootMaster:ShowCouncilResultFrame(winner, itemLink, lootSlot, allCandid
     awardBtn:SetScript("OnClick", function()
         LootMaster:AwardLoot(winner.name)
         f:Hide()
+        LootMaster:TradeAfterGive(winner.name)
     end)
 
     -- Send to disenchanter
@@ -3474,7 +3470,9 @@ function LootMaster:UndoLastAward()
     for i = #(self.pendingTrades or {}), 1, -1 do
         local t = self.pendingTrades[i]
         if t.player == award.player and t.itemId == award.itemId then
+            self:WarnStillInTrade(t.player, t.link)
             table.remove(self.pendingTrades, i)
+            self:HandoverChanged()
             break
         end
     end
@@ -3601,105 +3599,16 @@ function LootMaster:MoveAward(award, to)
     renameHolder(award, to, toKey, fromKey)
     -- A trade not made yet goes to B instead.
     for _, t in ipairs(self.pendingTrades or {}) do
-        if t.player == from and t.itemId == award.itemId then t.player = to break end
+        if t.player == from and t.itemId == award.itemId then
+            self:WarnStillInTrade(from, t.link)
+            t.player = to
+            self:HandoverChanged()
+            break
+        end
     end
     self:SafeSendAddon(LootMaster.PREFIX, string.format("MOVE|%s|%d|%d|%s", from, award.itemId or 0, award.timestamp or 0, to), "RAID")
     self:SafeSendChat(string.format(L["[Loot] %s moved from %s to %s"], award.link, from, to), "RAID")
     return award
-end
-
-----------------------------------------------------------------------
--- Trade-based loot delivery (Gargul-style)
-----------------------------------------------------------------------
-
--- Queue an item to be traded to a player
-function LootMaster:QueueForTrade(playerName, itemLink, itemId)
-    table.insert(self.pendingTrades, {
-        player = playerName,
-        link = itemLink,
-        itemId = itemId,
-        timestamp = GetServerTime(),
-    })
-    GuildOS:Print(string.format(L["|cffFFFF00Trade queued:|r %s for %s. Open trade with them."], itemLink, playerName))
-end
-
--- Find an item in bags by itemId
-function LootMaster:FindItemInBags(itemId)
-    for bag = 0, 4 do
-        for slot = 1, GuildOS.Compat.GetContainerNumSlots(bag) do
-            local info = GuildOS.Compat.GetContainerItemInfo(bag, slot)
-            if info and info.itemID == itemId then
-                return bag, slot
-            end
-        end
-    end
-    return nil, nil
-end
-
--- When trade window opens, try to auto-add pending items
-function LootMaster:OnTradeShow()
-    local tradeName = UnitName("NPC") or GetUnitName("NPC", false)
-    if GuildOS.Compat.IsSecret(tradeName) then return end  -- who the trade is with cannot be read
-    if not tradeName then
-        -- Try TradeFrame target
-        tradeName = TradeFrameRecipientNameText and TradeFrameRecipientNameText:GetText()
-        if GuildOS.Compat.IsSecret(tradeName) then return end
-    end
-    if not tradeName or tradeName == "" then return end
-
-    local itemsAdded = 0
-    local tradeSlot = 1
-
-    for i = #self.pendingTrades, 1, -1 do
-        local pending = self.pendingTrades[i]
-        if pending.player == tradeName then
-            local bag, slot = self:FindItemInBags(pending.itemId)
-            if bag and slot and tradeSlot <= 6 then
-                -- Place item in trade window
-                GuildOS.Compat.UseContainerItem(bag, slot)
-                GuildOS:Print(string.format(L["|cff00ff00Auto-added:|r %s to trade."], pending.link))
-                pending.addedToTrade = true
-                itemsAdded = itemsAdded + 1
-                tradeSlot = tradeSlot + 1
-            end
-        end
-    end
-
-    if itemsAdded > 0 then
-        GuildOS:Print(string.format(L["%d item(s) added to trade with %s."], itemsAdded, tradeName))
-    end
-end
-
--- When trade completes, mark pending items as received
-function LootMaster:OnTradeAcceptUpdate(playerAccepted, targetAccepted)
-    if playerAccepted == 1 and targetAccepted == 1 then
-        local tradeName = TradeFrameRecipientNameText and TradeFrameRecipientNameText:GetText()
-        if not tradeName then return end
-
-        for i = #self.pendingTrades, 1, -1 do
-            local pending = self.pendingTrades[i]
-            if pending.player == tradeName and pending.addedToTrade then
-                -- Mark as received in award history
-                local _ah = GuildOS.CoreManager and GuildOS.CoreManager:GetAwardHistory()
-                            or (GuildOS.db.lootMaster and GuildOS.db.lootMaster.awardHistory) or {}
-                for _, award in ipairs(_ah) do
-                    if award.itemId == pending.itemId
-                        and award.player == pending.player
-                        and not award.received then
-                        award.received = true
-                        break
-                    end
-                end
-                GuildOS:Print(string.format(L["|cff00ff00Trade complete:|r %s delivered to %s."], pending.link, pending.player))
-                table.remove(self.pendingTrades, i)
-            end
-        end
-    end
-end
-
--- Get pending trades (for UI display)
-function LootMaster:GetPendingTrades()
-    return self.pendingTrades
 end
 
 ----------------------------------------------------------------------
@@ -4980,6 +4889,7 @@ function LootMaster:BuildHandPanel(f, right)
         f.goNext, f.picked = { link = item.link, had = had }, nil
         f:Say(LootMaster.pendingGive and string.format(L["Giving to %s..."], who) or "")
         LootMaster:RefreshRollFrame()
+        LootMaster:TradeAfterGive(who)
     end)
     f.act.hand = function(item)
         if f.move then f.move:Hide() end
@@ -5374,6 +5284,10 @@ function LootMaster:BuildLootTable()
     moreBtn:SetScript("OnClick", function(self)
         UI:ShowContextMenu(self, function(add)
             local item, isML = f.selected, LootMaster:IsMasterLooter()
+            if #LootMaster.pendingTrades > 0 then
+                add({ text = string.format(L["Items to hand over (%d)"], #LootMaster.pendingTrades),
+                    func = function() LootMaster:ShowHandover() end })
+            end
             local loot = LootMaster.activeLoot
             local ours = loot and item and loot.link == item.link and not loot.delivered
             if item and isML and not ours and awardBtn:IsShown() then
@@ -5512,6 +5426,7 @@ function LootMaster:BuildLootTable()
         if LootMaster.pendingGive then f:Say(string.format(L["Giving to %s..."], who)) end   -- refused: the chat line says why
         f.picked = nil
         LootMaster:RefreshRollFrame()
+        LootMaster:TradeAfterGive(who)
     end)
     f.act.open = function()
         local item = f.selected

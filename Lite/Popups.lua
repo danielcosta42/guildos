@@ -77,7 +77,7 @@ if LM then
         end
         f.list:SetText(table.concat(lines, "\n"))
         f.award:SetText(L["Award to "] .. winner.name)
-        f.award:SetScript("OnClick", function() LM:AwardLoot(winner.name); f:Hide() end)
+        f.award:SetScript("OnClick", function() LM:AwardLoot(winner.name); f:Hide(); LM:TradeAfterGive(winner.name) end)
         f.de:SetScript("OnClick", function()
             local loot = LM.activeLoot
             if loot then

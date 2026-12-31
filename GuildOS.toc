@@ -95,6 +95,7 @@ Modules\RaidTracker.lua
 Modules\LootTracker.lua
 Modules\LootRule.lua
 Modules\LootMaster.lua
+Modules\LootHandover.lua
 Modules\LootCouncil.lua
 Modules\RecipeTracker.lua
 Modules\CraftOrders.lua

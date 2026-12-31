@@ -60,6 +60,7 @@ dofile(ADDON .. "/Modules/RaidTracker.lua")
 GuildOS.RaidTracker.PROGRESSION_MIN_PEOPLE = 1
 dofile(ADDON .. "/Modules/LootRule.lua")
 dofile(ADDON .. "/Modules/LootMaster.lua")
+dofile(ADDON .. "/Modules/LootHandover.lua")
 GuildOS.db = { settings = {}, members = {}, altLinks = {}, cores = {}, lootHistory = {},
   lootMaster = { minAttendancePct = 75, attTiebreaker = true },
   raidTracker = { sessions = {}, attendance = {}, deletedSessions = {}, currentGroupTag = "" } }

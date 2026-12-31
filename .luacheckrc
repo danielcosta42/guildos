@@ -306,7 +306,7 @@ read_globals = {
     "GetCurrentKeyBoardFocus",
     "IsLoggedIn",
     "ReloadUI",
-    "InCombatLockdown",
+    "InCombatLockdown", "CheckInteractDistance",
     "UnitAffectingCombat",
     "PlaySound",
     "hooksecurefunc",

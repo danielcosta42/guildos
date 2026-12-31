@@ -99,6 +99,7 @@ dofile(ADDON .. "/Modules/RaidTracker.lua")
 dofile(ADDON .. "/Modules/Points.lua")
 dofile(ADDON .. "/Modules/LootRule.lua")
 dofile(ADDON .. "/Modules/LootMaster.lua")
+dofile(ADDON .. "/Modules/LootHandover.lua")
 local function freshDb(system)
   return { settings = { lootSystem = system or "rolls" }, members = {}, altLinks = {}, cores = {}, lootHistory = {},
     lootMaster = { awardHistory = {} }, points = {},

@@ -121,7 +121,7 @@ end
 dofile(ADDON .. "/Core/Core.lua")
 dofile(ADDON .. "/Core/Compat.lua")
 dofile(ADDON .. "/Core/Utils.lua")
-for _, m in ipairs({ "DataCollector", "SpecChecker", "LootRule", "LootMaster", "Mentions", "NoteCommand", "RosterLog",
+for _, m in ipairs({ "DataCollector", "SpecChecker", "LootRule", "LootMaster", "LootHandover", "Mentions", "NoteCommand", "RosterLog",
                      "RecruitScanner", "BanList", "RecruitmentSystem", "RaidTracker", "SoftResSystem", "GuildChat" }) do
   dofile(ADDON .. "/Modules/" .. m .. ".lua")
 end
@@ -514,16 +514,24 @@ check(fires(function() SoftRes:GetReservesForDisplay(1) end), "SoftRes: reserves
 -- __eq across types, so this fake cannot make that comparison raise the way the client does; what
 -- it proves is that a secret name returns before anything reaches the print that would show it.
 LootMaster.pendingTrades = { { player = "Bob", itemId = 1, link = "[Hood]" } }
-LootMaster.FindItemInBags = function() return 0, 1 end
+local bagsWere, numSlots, slotInfo, pickup = GuildOS.Compat.BagIDs, GuildOS.Compat.GetContainerNumSlots, GuildOS.Compat.GetContainerItemInfo, GuildOS.Compat.PickupContainerItem
+local inTrade = 0
+GuildOS.Compat.BagIDs = function() return { 0 } end
+GuildOS.Compat.GetContainerNumSlots = function() return 1 end
+GuildOS.Compat.GetContainerItemInfo = function() return { itemID = 1, hyperlink = "item:1" } end
+GuildOS.Compat.PickupContainerItem = function() end
+GuildOS.Compat.ClickTradeButton = function() inTrade = inTrade + 1 end
+function GetTradePlayerItemLink() end
+LootMaster.pendingTrades[1].link = "item:1"
 local oldName = UnitName
 UnitName = function(unit) if unit == "NPC" then return secret() end return oldName(unit) end
 printed = {}
 check(fires(function() LootMaster:OnTradeShow() end), "LootMaster: a trade with a secret name returns quietly")
-check(not LootMaster.pendingTrades[1].addedToTrade and #printed == 0, "LootMaster: and adds nothing to the trade")
+check(inTrade == 0 and #printed == 0, "LootMaster: and adds nothing to the trade")
 UnitName = function(unit) if unit == "NPC" then return "Bob" end return oldName(unit) end
-GuildOS.Compat.UseContainerItem = function() end
 check(fires(function() LootMaster:OnTradeShow() end), "LootMaster: a trade with a readable name still runs")
-check(LootMaster.pendingTrades[1].addedToTrade == true, "LootMaster: and adds the pending item as before")
+check(inTrade == 1, "LootMaster: and adds the pending item as before")
+GuildOS.Compat.BagIDs, GuildOS.Compat.GetContainerNumSlots, GuildOS.Compat.GetContainerItemInfo, GuildOS.Compat.PickupContainerItem = bagsWere, numSlots, slotInfo, pickup
 UnitName = oldName
 
 -- ── 6. Own stats: a restricted stat is left out ─────────────────────────
