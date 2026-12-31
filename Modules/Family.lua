@@ -1401,6 +1401,7 @@ function Family:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseNa
     local R = GuildOS.ChatRelay
     if kind == "G" and R and not relayed and not R:Arrived("fam", Link.Speaker(author), text, "author") then
         self:_Drop("duplicate")
+        Link.AskClass(Link.Speaker(author), guid)   -- the relay had no GUID: this copy names the class (#770)
         return
     end
     local guild = kind == "G" and self:LineGuild(code, said)
@@ -1423,9 +1424,17 @@ function Family:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseNa
     if Family.Seen("fam", who, text, clock()) then
         self.stats.twice = (self.stats.twice or 0) + 1   -- drawn from the alliance's channel a moment ago
         self:_Drop("duplicate")
+        Link.AskClass(who, guid)
         return
     end
-    local class = Link.ClassOf(who, guild, guid)
+    Link.WithClass(who, guild, guid, function(class)
+        self:_DrawLine(guild, who, author, text, class, lang, target, flags, lineID, guid)
+    end)
+end
+
+-- A line of the family's /g drawn, `class` the speaker's when known (Link.WithClass).
+function Family:_DrawLine(guild, who, author, text, class, lang, target, flags, lineID, guid)
+    local Link = link()
     -- Where the player reads /g (#540). None of the chat windows shows /g: the line is undrawn, said once.
     local drawn = Link.DrawGuildLine(guild, author, text, class, lang, target, flags, lineID, guid, "family")
     if (tonumber(drawn) or 0) > 0 then
@@ -1440,6 +1449,14 @@ function Family:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseNa
     if GuildOS.GuildChat and GuildOS.GuildChat.AddAllied then
         GuildOS.GuildChat:AddAllied(guild, { n = who, m = text, c = class })
     end
+end
+
+-- Somebody came to the channel: their class asked before they say a word, and everybody's said again for them (#770).
+function Family:_OnJoin(author, guid)
+    local Link = link()
+    if type(author) ~= "string" or author == "" or Link.IsMe(author) then return end
+    Link.AskClass(Link.Speaker(author), guid)
+    if GuildOS.ChatRelay then GuildOS.ChatRelay:Joined("fam") end
 end
 
 -- Somebody left the channel: not online for the family any more.
@@ -2241,7 +2258,7 @@ function Family:Initialize()
         GuildOS.Compat.AddChatFilter(event, hide)
     end
     local f = CreateFrame("Frame")
-    for _, event in ipairs({ "CHAT_MSG_CHANNEL", "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_LEAVE", "CHAT_MSG_ADDON",
+    for _, event in ipairs({ "CHAT_MSG_CHANNEL", "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_JOIN", "CHAT_MSG_CHANNEL_LEAVE", "CHAT_MSG_ADDON",
                               "CHAT_MSG_SYSTEM", "CHANNEL_UI_UPDATE", "PLAYER_ENTERING_WORLD", "PLAYER_GUILD_UPDATE",
                               "GUILD_ROSTER_UPDATE" }) do
         GuildOS.Compat.RegisterEvent(f, event)
@@ -2262,6 +2279,10 @@ function Family:Initialize()
             if (index and localID == index) or Family:_Filter(base) then
                 GuildOS:SafeCall(function() Family:_OnAddon(text, sender) end)
             end
+        elseif event == "CHAT_MSG_CHANNEL_JOIN" then
+            local _, author, _, _, _, _, _, _, base, _, _, guid = ...
+            if GuildOS.Compat.IsSecret(author, base) or not Family:_Filter(base) then return end
+            GuildOS:SafeCall(function() Family:_OnJoin(author, guid) end)
         elseif event == "CHAT_MSG_CHANNEL_LEAVE" then
             local _, author, _, _, _, _, _, _, base = ...
             if GuildOS.Compat.IsSecret(author, base) or not Family:_Filter(base) then return end

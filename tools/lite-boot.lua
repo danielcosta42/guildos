@@ -156,6 +156,7 @@ local function familyRoundTrip(h, joinedAtLogin)
   local line = Link.Split("G", Link.Code("Branch Guild"), "hello from the branch", "Branch Guild")[1]
   h.FIRE("CHAT_MSG_CHANNEL", line, "Bob-Forever", "Common", "5. " .. name, "", "", 0, index, name, 0, 777,
     "Player-1-00009999")
+  for _ = 1, Link.CLASS_HOLD + 1 do h.simSecond(h.SC.idle) end   -- a first line waits for its speaker's class (#770)
   Compat.ReplayChatEvent, Compat.ChatFrameShows = replay0, shows0
   local back = false
   for _, e in ipairs(shown) do

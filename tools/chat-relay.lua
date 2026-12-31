@@ -146,6 +146,17 @@ clock = clock + R.CLASS_EVERY + 1
 R:OnGuildLine("later", "Nina-Realm", "G-Mage")
 run(clock + 10)
 check(#sent == 5, "and is after CLASS_EVERY")
+-- #770: somebody who joins heard no class; and the carrier's roster names one its game does not know by GUID.
+R:Joined("ally")
+R:OnGuildLine("for the newcomer", "Nina-Realm", "G-Mage")
+run(clock + 10)
+check(#sent == 7 and sent[6].msg == "2\tNina-Realm\tMAGE", "the class is said again after somebody joins")
+GuildOS.GuildManager = { GetRosterIndex = function(_, who) return who == "Otto" and 3 or nil end }
+GuildOS.RosterInfo = function(i) if i == 3 then return "Otto-Realm", "R", 4, 60, "Hunter", "", "", "", true, 0, "HUNTER" end end
+R:OnGuildLine("by the roster", "Otto-Realm", "G-Unknown")
+run(clock + 10)
+check(#sent == 9 and sent[8].msg == "2\tOtto-Realm\tHUNTER", "no GUID known: the class of the roster")
+GuildOS.GuildManager, GuildOS.RosterInfo = nil, nil
 local drawn = #delivered
 R:OnAddon("2\tOto-Realm\tMAGE", "Gabi-Realm", 7, "GOSANUCLEO")
 check(#delivered == drawn and #learnt == 1 and learnt[1].who == "Oto" and learnt[1].class == "MAGE" and learnt[1].said,

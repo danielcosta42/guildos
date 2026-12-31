@@ -196,7 +196,7 @@ local function load(game, guild, rank)
   GuildOS.State = GuildOS.State or {}
   GuildOS.State.coalesce = GuildOS.State.coalesce or { at = {}, waiting = {} }
   GuildOS.isGuilded = true
-  GuildOS.ClassColors = { MAGE = { r = 0.25, g = 0.78, b = 0.92 } }
+  GuildOS.ClassColors = { MAGE = { r = 0.25, g = 0.78, b = 0.92 }, HUNTER = { r = 0.67, g = 0.83, b = 0.45 } }
   GuildOS.db = { members = {}, settings = { officerMaxRank = 1 },
                  recruitment = { welcomeEnabled = false, welcomeMessage = "", channels = {},
                                  autoInvite = { enabled = true, keyword = "ginv", cooldownSec = 300 } } }
@@ -459,6 +459,45 @@ do
   GuildOS.Compat.After = keepAfter
   GetPlayerInfoByGUID = keep
   check(said("depois", "Tito-Realm"):find(mage .. "Tito", 1, true), "a GUID asked again colours the next line")
+  -- #770: the first line of somebody the game does not know yet waits for the class, their next ones behind it.
+  local timers = {}
+  know = false
+  GetPlayerInfoByGUID = function(g) if know and g ~= "Player-1-X" then return "Hunter", "HUNTER" end end
+  GuildOS.Compat.After = function(s, fn) timers[#timers + 1] = { s = s, fn = fn } end
+  local function fire() local t = timers; timers = {}; for _, x in ipairs(t) do x.fn() end end
+  local hunter = "|cff" .. GuildOS:GetClassColorHex("HUNTER")
+  local at = #env.added
+  said("primeira", "Caco-Realm", "Player-1-C")
+  said("segunda", "Caco-Realm", "Player-1-C")
+  check(#env.added == at, "a first line waits for the class the game was asked")
+  know = true
+  env.replayFails = true
+  fire()
+  env.replayFails = false
+  check(#env.added == at + 2 and env.added[at + 1].m:find("primeira", 1, true) and env.added[at + 2].m:find("segunda", 1, true),
+    "then both are drawn, in order")
+  check(env.added[at + 1].m:find(hunter .. "Caco", 1, true), "in the class colour")
+  know = false
+  at = #env.added
+  local unknown = Link.noClass.unknown
+  said("nunca", "Xis-Realm", "Player-1-X")
+  env.replayFails = true
+  fire()
+  env.replayFails = false
+  check(#env.added == at + 1 and Link.noClass.unknown == unknown + 1, "a class that never comes: drawn plain, counted once")
+  said("de novo", "Xis-Realm", "Player-1-X")
+  check(#env.added == at + 2, "and never waited for again")
+  timers = {}
+  -- A copy that is not drawn still names the class: the relay came first, with no GUID.
+  know = true
+  F.Seen("ally", "Duda", "repetida", env.clock)
+  at = #env.added
+  said("repetida", "Duda-Realm", "Player-1-D")
+  check(#env.added == at and GuildOS.db.alliedClasses.duda == "HUNTER", "a second copy, not drawn, teaches the class")
+  F:_OnJoin("Bia-Realm", "Player-1-E")
+  check(GuildOS.db.alliedClasses.bia == "HUNTER", "somebody joining the channel is known before their first line")
+  GuildOS.Compat.After = keepAfter
+  GetPlayerInfoByGUID = keep
   local st = table.concat(F:StatusReport(), "\n")
   check(st:find("names without a class colour", 1, true), "/gos family status says how many had none")
   for i = 1, Link.CLASS_MAX + 5 do Link.LearnClass("n" .. i, "MAGE") end
