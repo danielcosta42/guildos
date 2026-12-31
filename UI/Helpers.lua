@@ -2551,6 +2551,16 @@ function GuildOS:ShowDialog(which, textArg1, textArg2, data)
     return f
 end
 
+--- Whether one of the dialogs named is on screen.
+function GuildOS:DialogShown(...)
+    for _, frame in ipairs(dialogFrames) do
+        if frame:IsShown() then
+            for i = 1, select("#", ...) do if frame.which == select(i, ...) then return true end end
+        end
+    end
+    return false
+end
+
 ----------------------------------------------------------------------
 -- An item's game tooltip on hover (#543): one way for every list of loot. `item` is an item link, an
 -- "item:" string or an item id. Shift held while hovering compares it with what is equipped, as the bags do.

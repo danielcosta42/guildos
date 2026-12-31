@@ -669,6 +669,7 @@ Removed: `Compat.NewTimer`.
 | Function | Description |
 |---|---|
 | `BulkActions.Rules(raw)` | Pure: the screen's fields → `{ days, seenDays, rank, ranks = { [index] = true }, who = "main"/"alt", levelMin, levelMax, attMin, attMax, recentDays, recentRaids, noAddon, target }`, nil when unset or out of range; `target` (#732) is the rank a promotion or a demotion goes on to |
+| `BulkActions.Unknown(m, rules)` / `.DetailText(m)` | Pure: a member fails the rules only for what nobody knows about them; the line a member's row says |
 | `BulkActions.HasRule(rules)` | Pure: whether any rule is set (none picks nobody) |
 | `BulkActions.Eligible(m, action, ctx)` | Pure: never oneself, a rank at/above one's own, a promotion to one's own rank, a demotion below the last |
 | `BulkActions.Meets(m, rules)` / `.Match(members, rules, action, ctx)` | Pure: the rules; the picked members, longest offline first |
@@ -764,6 +765,19 @@ Removed: `Compat.NewTimer`.
 AltAutoDetect (#424): `Overruled(p, entries)` (a newer officer tombstone or link elsewhere ends a claim), `UnlinkAnswered(p, entries)` (a member's own waiting unlink ends on a tombstone or a newer officer link), `Overlay(links)` (claims and waiting unlinks), `OnOfficerLinks()` (a claim goes only applied or overruled).
 
 UI: `UI/BulkPanel.lua` — `GuildOS:BuildBulkSub(panel)`, the secure `GuildOSBulkNext` button (docked out of combat only).
+
+**Saved presets** (`Modules/ModPresets.lua`, ADR-0070)
+
+| Function | What it does |
+|---|---|
+| `ModPresets:SavePreset(name, action, raw)` | Keeps the Bulk actions screen's rules under a name (officers); the same name replaces it. Its place, or false and why |
+| `ModPresets:StartSaved(preset, shown)` | The confirmed Bulk actions queue of exactly `shown`; refused without it or over a running queue |
+| `ModPresets:SetWhen(preset, when, hours)` / `:SetAsk(preset, on)` / `.IsDue(preset, now, login)` / `:RunDue(login)` | When a preset looks by itself, and whether it tells or asks. Never starts a queue |
+| `ModPresets:SkipMember(preset, key, days)` / `:ClearSkips(preset)` / `:MovePreset(index)` | Leave a member out of one preset for some days; bring them back; one place up |
+| `ModPresets:Export(preset)` / `:Import(text)` | A saved preset as a `GOSPRE1:` line, ranks by name; a rank this guild lacks is refused |
+| `ModPresets.Resolve(preset)` | Its rules with the ranks as the guild numbers them now, and what is lost when one is gone (`BulkRules` is then nil) |
+| `GuildOS:DialogShown(which, ...)` | UI/Helpers.lua: whether one of these dialogs is on screen |
+| `GuildOS:AskBulk(raw, action, live, preset, byItself)` / `:EditPreset(preset)` | UI/BulkPanel.lua: the question every bulk action asks before its queue; a saved preset's rules opened in the screen |
 Compat (#420): `CanGuildPromote/Demote/Remove`, `MyGuildRankIndex`, `GuildRankCommand(action, name)` (a Forever surname with its space), `SecureGuildMacro(action)` (false only for "invite" on Forever),
 `SecureGuildBatch()`, `MACRO_TEXT_MAX`, `SecureClicks(button)`, `SecureClickActs(down)`, `SetSecureMacro(button, text)`, `SetOverrideClick(owner, key, button)`, `ClearOverrides(owner)`.
 

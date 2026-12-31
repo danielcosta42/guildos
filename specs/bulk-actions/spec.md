@@ -73,8 +73,26 @@ to prepare the list and act on **one member per click** of the officer.
   not /click a button that runs another there).
 - Retail acts on the press or the release by the game's "cast on key down" option; both are handled.
 
+## Saved presets (ADR-0070)
+
+- **Save as preset** keeps the rules on screen and their action under a name (40 bytes). The same name replaces that
+  saved preset, never a ready one. It joins the ready presets in the Presets sub-tab, which says its rules in this
+  screen's words. **Edit** opens it here; **Move up** changes the order; the two Inactivity settings (alts count, whole
+  group) stay the guild's and are never kept in a preset.
+- **Apply** asks this screen's own question, with who, and its yes starts the same confirmed queue: the rules are
+  checked again before each press, and "Move to" goes on to its rank. A ready preset's Apply is as it was.
+- **When**, for every preset: by hand (the default), at login (not after a /reload), or every 1 to 168 hours while the
+  officer is on. Then it either says in the chat how many match, or asks (Apply's question, behind the login's other
+  windows, never in combat). It never starts a queue. Presets due together go in the list's order, and a member is
+  told of by the first that picks them. One question at a time; with a queue running, the chat line instead.
+- **Preview** lists who matches and why, **Skip 30 days** leaves a member out of that preset (Bring back undoes it),
+  and names who could not be judged because GuildOS does not know (last visit, days in rank or guild, attendance).
+- **Share** gives a line of text (`GOSPRE1:`), **Import** takes one: name, action and rules, the ranks by name. A rank
+  the guild does not have refuses the import: it must never read as "any rank". When a preset looks and whom it leaves
+  out are never shared.
+- Kept in this client's saved variables (`db.modPresets`), as the ready ones are. Not synced.
+
 ## Out of scope
 
-- Saving rule sets (the Presets sub-tab keeps its saved presets).
 - Setting an exact rank in one press (the game's commands move one step: "Move to" takes as many presses as it needs).
 - Syncing the queue to other officers.

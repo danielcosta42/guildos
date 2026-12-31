@@ -2852,3 +2852,34 @@ released on every push to `main`, so merging was releasing.
 - (+) Every merge is installable as a beta, from GitHub or the stores' beta channel.
 - (−) Each merge is a public beta upload: a batch of merges makes a batch of beta files.
 - (−) A Monday without the schedule (GitHub skips or delays it) needs a manual dispatch.
+---
+
+## ADR-0070 — Saved presets run as the Bulk panel's confirmed queue, and never start by themselves
+
+### Context
+The presets were four fixed types with a number or two each. A guild with other rules (a rank by attendance over the
+last month, a demotion to a set rank after a month away) has to fill in the Bulk actions screen again every time, and
+to remember to. ADR-0066 keeps a preset's list at one member a press
+with no key, because a queue started by something that did not list its members once promoted 17 of them.
+
+### Decision
+- A saved preset is the Bulk actions screen's rule set under a name (`db.modPresets`, `type = "saved"`). Its Apply
+  shows the Bulk panel's own question (`GuildOS:AskBulk`), which lists who, and the yes goes through
+  `BulkActions:Start(rules, action, true, shown)`. So it is `explicit` by ADR-0066's own rule: several a press where the
+  client takes them, the key for Next, the rules read again before each press. The ready presets keep their list queue.
+- `ModPresets:StartSaved` refuses without the `shown` list, and while another queue runs.
+- A preset may look by itself (login, every N hours). That look only says how many match, or opens the same question.
+  No timer and no login event ever queues, arms or presses anything.
+  That question is a dialog of its own (`GUILDOS_BULK_ASK`, `GUILDOS_MODPRESET_ASK`): it does not take Enter, which the
+  officer may be pressing to chat, and it does not open while another of these questions is on screen or waiting.
+- Ranks are kept by name beside their numbers (`rankNames`): the game numbers every rank again when one is added or taken
+  away. A preset that names a rank the guild no longer has picks nobody, says so, and is edited to pick again; the Bulk
+  actions screen starts and saves nothing meanwhile. A rule dropped in silence reads as more people.
+- An imported preset comes in beside one of the same name, never over it, and runs by hand until this officer says
+  otherwise. A line with any rule this version cannot read is refused whole.
+
+### Consequences
+- (+) A guild keeps its own rules, and running them is one question and the presses.
+- (+) What ADR-0066 protects holds: nothing is queued that a dialog did not list.
+- (−) A question may open at login. It is off by default, per preset, and waits behind the other login windows.
+- (−) Presets are per account: two officers who both ask at login both get the question (Share copies the rules only).

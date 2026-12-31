@@ -765,6 +765,10 @@ do
   dofile(ADDON .. "/UI/BulkPanel.lua")
   local BN = GuildOS.BulkNext
   check(BN and BN.Button() == nil and made == 0, "loaded in combat: no secure button yet")
+  -- A question a preset opens by itself (ADR-0070): Enter stays the game's, and a removal is still the danger one.
+  local byHand, byItself = GuildOS.Dialogs.GUILDOS_BULK_REMOVE, GuildOS.Dialogs.GUILDOS_BULK_ASK
+  check(byItself.noEnter and not byHand.noEnter and byItself.danger({ action = "remove" }) and byItself.OnAccept == byHand.OnAccept,
+    "the one that opens by itself does not take Enter")
   local slot = obj()
   BN.SetSlot(slot)
   BN.Dock()

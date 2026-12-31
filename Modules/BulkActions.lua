@@ -159,6 +159,24 @@ function BulkActions.Meets(m, rules)
     return true
 end
 
+--- Whether member `m` fails `rules` only for what nobody knows about them (the last visit, the days in the rank or in
+--- the guild, the attendance): told apart from who does not meet them. Pure.
+function BulkActions.Unknown(m, rules)
+    if BulkActions.Meets(m, rules) then return false end
+    local rest, dropped = {}, false
+    for k, v in pairs(rules) do rest[k] = v end
+    local function drop(...)
+        for _, k in ipairs({ ... }) do if rest[k] ~= nil then rest[k] = nil; dropped = true end end
+    end
+    if not m.online and not m.daysOffline then drop("days", "seenDays") end
+    if not m.rankDays then drop("rankDaysMin") end
+    if not m.tenureDays then drop("tenureDaysMin") end
+    local att = m.attendance
+    if rules.recentDays then att = (m.recentTotal or 0) >= (rules.recentRaids or 1) and m.recent or nil end
+    if att == nil then drop("attMin", "attMax") end
+    return dropped and BulkActions.Meets(m, rest)
+end
+
 --- Whether a member at `rank` still has a step to go toward `target` (0-based ranks: a promotion lowers the index).
 function BulkActions.Toward(rank, action, target)
     if not rank or not target then return false end
@@ -381,6 +399,22 @@ function BulkActions:Preview(raw, action)
     if not self:Allowed(action) then return {}, "permission" end
     local rules = self.Rules(raw)
     return self.Match(self:Collect(usesAttendance(rules), rules), rules, action, self:Context())
+end
+
+--- The line a member's row says about them: offline days, attendance, time in the rank.
+function BulkActions.DetailText(m)
+    local parts = {}
+    if m.daysOffline then parts[#parts + 1] = m.daysOffline .. L["d offline"] end
+    if m.recent then parts[#parts + 1] = string.format(L["%d%% of the last %d raids"], math.floor(m.recent), m.recentTotal or 0)
+    elseif m.attendance then parts[#parts + 1] = string.format(L["%d%% attendance"], m.attendance) end
+    if m.hasAddon == false then parts[#parts + 1] = L["no GuildOS"] end
+    if m.rankDays then parts[#parts + 1] = string.format(L["%d days in rank"], m.rankDays) end
+    -- The group's most recently seen other character (specs/salao/manutencao-roster.md).
+    local RM = GuildOS.RosterMaint
+    local seen = RM and m.seen and RM.SeenText(m.seen)
+    if seen then parts[#parts + 1] = seen end
+    if m.viaGroup then parts[#parts + 1] = L["with its group"] end
+    return table.concat(parts, "  ")
 end
 
 ----------------------------------------------------------------------
