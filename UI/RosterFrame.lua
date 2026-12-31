@@ -2458,8 +2458,9 @@ function UpdateRosterRow(row, data)
 
     -- Last seen; the word of a death on a Hardcore realm (issue #786) where the Away column has no room.
     local fell = GuildOS.Fallen and GuildOS.Fallen:Of(data.key) and not row.textCells.away:IsShown()
-    row.lastSeenText:SetTextColor(textColor((fell and C.red or C.silver).r, (fell and C.red or C.silver).g, (fell and C.red or C.silver).b))
+    row.lastSeenText:SetTextColor(C.silver.r, C.silver.g, C.silver.b)
     if fell then
+        row.lastSeenText:SetTextColor(textColor(C.red.r, C.red.g, C.red.b))
         row.lastSeenText:SetText(L["Fallen"])
     elseif data.isOnline then
         row.lastSeenText:SetText(L["|cff4CFF4CNow|r"])
