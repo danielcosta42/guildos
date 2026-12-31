@@ -121,6 +121,8 @@ local function cardActions(view, o)
         return nil, nil
     elseif view == "forme" then
         if st == "open" and o.to == me then
+            -- Self-Found: an order sent by somebody who does not know it can only be turned down (issue #788).
+            if GuildOS.SelfFound and GuildOS.SelfFound:Me() then return nil, { L["Decline"], act("decline") } end
             return { L["Accept"], act("accept") }, { L["Decline"], act("decline") }
         end
         if o.cr == me and st == "accepted" and o.mode == "mats" then
@@ -369,6 +371,7 @@ function GuildOS:CreateOrderQueue(parent)
     -- How many in each view still need someone: the counts on the segments.
     function q:Draw()
         local O = Orders()
+        hint:SetShown(not (GuildOS.SelfFound and GuildOS.SelfFound:Me()))   -- they have neither (issue #788)
         for _, b in ipairs(self.tabs) do
             local n = 0
             for _, o in ipairs(O:Rows(b.key)) do if O.IsActive(o) then n = n + 1 end end
@@ -387,7 +390,8 @@ function GuildOS:CreateOrderQueue(parent)
             if self.view == "forme" and openTab then
                 emptyArgs = { EMPTY.forme, openTab.base, function() q:Select("open") end }
             else
-                emptyArgs = { EMPTY[self.view] or "" }
+                local barred = self.view == "open" and GuildOS.SelfFound and GuildOS.SelfFound:MyBar()
+                emptyArgs = { barred or EMPTY[self.view] or "" }
             end
             fitEmpty()
         end
@@ -432,6 +436,7 @@ end
 local function bankCount(id)
     local B = GuildOS.GuildBank
     if not (B and B.CountOf and B.Available and B:Available()) then return nil end
+    if GuildOS.SelfFound and GuildOS.SelfFound:Me() then return nil end   -- the game keeps the bank shut to them
     local ok, n = pcall(B.CountOf, B, id)
     return ok and tonumber(n) or nil
 end
@@ -775,15 +780,22 @@ function GuildOS:CreateRecipeCard(parent)
         local whoTop = matTop + matH + UI.SP.SECTION
 
         -- Who crafts it: the guild's, online first, then the alliance's (marked with their guild).
-        local list = {}
-        for _, c in ipairs(r.crafters or {}) do list[#list + 1] = c end
+        local SF = GuildOS.SelfFound
+        local list, bound = {}, {}
+        for _, c in ipairs(r.crafters or {}) do
+            c.selfFound = SF ~= nil and SF:Is(c.key) or nil
+            local to = c.selfFound and bound or list      -- a Self-Found crafter makes it only for themselves: last
+            to[#to + 1] = c
+        end
+        local canN = #list
+        for _, c in ipairs(bound) do list[#list + 1] = c end
         local allies = 0
         local A = GuildOS.Alliance
         if r.item and A and A.Get and A:Get() and A.FindCrafters then
             local ok, found = pcall(A.FindCrafters, A, r.item)
             for _, c in ipairs(ok and found or {}) do
                 list[#list + 1] = { name = c.name, class = c.class, online = c.online, guild = c.guild, whisper = c.whisper,
-                                    ally = true }
+                                    ally = true, selfFound = c.selfFound }
                 allies = allies + 1
             end
         end
@@ -808,6 +820,8 @@ function GuildOS:CreateRecipeCard(parent)
             local cname = c.name or nameOf(c.key)
             if c.ally then cname = cname .. "  |cff" .. string.format("%02x%02x%02x", C.paperSoft.r * 255, C.paperSoft.g * 255,
                 C.paperSoft.b * 255) .. "[" .. tostring(c.guild or "?") .. "]|r" end
+            if c.selfFound then cname = cname .. "  |cff" .. string.format("%02x%02x%02x", C.paperSoft.r * 255, C.paperSoft.g * 255,
+                C.paperSoft.b * 255) .. "[" .. L["Self-Found"] .. "]|r" end
             w.name:SetText(cname)
             local cr, cg, cb = UI:InkFor("paper", "class", c.class)
             if not c.online then local s = ink("dim"); cr, cg, cb = s.r, s.g, s.b end
@@ -824,7 +838,7 @@ function GuildOS:CreateRecipeCard(parent)
             UI:SetDisabledReason(w.whisper, (not to) and L["Their surname is not known here: a whisper could reach somebody else."] or nil)
             w.whisper:SetScript("OnClick", function() if to then whisperTo(to, r) end end)
             -- A guild crafter takes an order sent to them alone.
-            w.ask:SetShown(c.key ~= nil and not mine and c.key ~= self.toKey)
+            w.ask:SetShown(c.key ~= nil and not mine and c.key ~= self.toKey and not (SF and (c.selfFound or SF:Me())))
             w.ask:SetScript("OnClick", function() self.toKey = c.key; self:Paint() end)
             w:ClearAllPoints()
             w:SetPoint("TOPLEFT", 0, -y)
@@ -858,10 +872,13 @@ function GuildOS:CreateRecipeCard(parent)
         UI:SetSelected(modeOwn, self.mode == "own")
         toText:SetText(self.toKey and string.format(L["To %s only"], nameOf(self.toKey)) or L["To every crafter who knows it"])
         toClear:SetShown(self.toKey ~= nil)
-        local orderable = Orders ~= nil and r.item ~= nil and (guildN > 0 or self.toKey ~= nil)
+        local barred = r.item and (guildN > 0 or self.toKey ~= nil) and SF and O.Barred
+            and (SF:Bar(self.toKey) or (self.toKey == nil and canN == 0 and O:Barred(r.item))) or nil
+        local orderable = Orders ~= nil and r.item ~= nil and (guildN > 0 or self.toKey ~= nil) and not barred
         send:SetEnabled(orderable)
         local why
         if not r.item then why = L["An enchant is not an item: whisper a crafter instead."]
+        elseif barred then why = barred
         elseif not orderable then why = L["Nobody in the guild crafts this"] end
         UI:SetDisabledReason(send, why)
         if not orderable then
@@ -869,7 +886,7 @@ function GuildOS:CreateRecipeCard(parent)
         elseif self.toKey then
             what:SetText(string.format(L["%s sees it and can accept it. You hear when they do."], nameOf(self.toKey)))
         else
-            what:SetText(string.format(L["The %d guild crafters who know it see it; the first to accept takes it."], guildN))
+            what:SetText(string.format(L["The %d guild crafters who know it see it; the first to accept takes it."], canN))
         end
     end
 
@@ -1314,7 +1331,9 @@ local function buildDialog()
         end
         local crafters = id and O:CraftersOf(id) or {}
         f.crafters:SetText(id and string.format(L["%d guild crafters know it"], #crafters) or "")
-        f.send:SetEnabled(id ~= nil and (#crafters > 0 or f.toKey ~= nil))
+        local barred = id and O:Barred(id, f.toKey) or nil
+        f.send:SetEnabled(id ~= nil and (#crafters > 0 or f.toKey ~= nil) and not barred)
+        UI:SetDisabledReason(f.send, barred)
         f:SetHeight(-y + 56)
     end
 

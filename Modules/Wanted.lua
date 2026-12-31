@@ -257,6 +257,7 @@ end
 ----------------------------------------------------------------------
 -- How many of an item I carry in my bags (what I can send now).
 function Wanted:Carried(item)
+    if GuildOS.SelfFound and GuildOS.SelfFound:Me() then return 0 end   -- nothing of theirs can be sent (issue #788)
     return tonumber(Compat.GetItemCount(item)) or 0
 end
 
@@ -399,6 +400,8 @@ end
 function Wanted:Post(item, n, note)
     item = int(item, 1, MAX_ITEM_ID - 1)
     if not item then return nil, L["That names no item."] end
+    local barred = GuildOS.SelfFound and GuildOS.SelfFound:MyBar()
+    if barred then return nil, barred end
     n = math.max(1, math.min(self.MAX_N, math.floor(tonumber(n) or 1)))
     local me = self:MyKey()
     local mine = self:OpenFor(me, item)
@@ -545,6 +548,8 @@ end
 function Wanted:Send(id)
     local w = self:Get(id)
     if not w or not Wanted.IsOpen(w) or w.who == self:MyKey() then return nil, L["That want is no longer open."] end
+    local barred = GuildOS.SelfFound and GuildOS.SelfFound:Bar(w.who)
+    if barred then return nil, barred end
     local n = self:ToSend(w)
     if n <= 0 then return nil, string.format(L["You carry no %s."], itemText(w.item)) end
     local to = Wanted.NameOf(w.who)

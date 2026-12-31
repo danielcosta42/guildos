@@ -590,12 +590,14 @@ function Alliance:FindCrafters(itemId)
                     local name = shortName(m.name)
                     local prof = type(recipes[itemId]) == "string" and recipes[itemId] or m.prof
                     out[#out + 1] = { name = name, guild = g.guild, prof = prof, class = m.class,
-                                      whisper = allyWhisper(m, name), online = onNow[name:lower()] == true }
+                                      whisper = allyWhisper(m, name), online = onNow[name:lower()] == true,
+                                      selfFound = m.selfFound == true or nil }
                 end
             end
         end
     end
     table.sort(out, function(a, b)
+        if a.selfFound ~= b.selfFound then return b.selfFound == true end   -- they craft only for themselves (#788)
         if a.online ~= b.online then return a.online end
         if a.guild ~= b.guild then return a.guild < b.guild end
         return a.name < b.name

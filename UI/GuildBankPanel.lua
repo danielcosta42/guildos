@@ -1593,6 +1593,7 @@ local function buildRequests(p)
         end
     end
     ask:SetScript("OnClick", submit)
+    if GuildOS.SelfFound then GuildOS.SelfFound:Gate(ask) end
     qty:HookScript("OnEnterPressed", submit)
 
     -- A row's buttons, as wide as their widest label in this language.

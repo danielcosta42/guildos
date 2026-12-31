@@ -72,6 +72,7 @@ Modules\MemberRename.lua
 Modules\GuildEventLog.lua
 Modules\BanList.lua
 Modules\AltSync.lua
+Modules\SelfFound.lua
 Modules\Discipline.lua
 Modules\GuildRules.lua
 Modules\WishlistSystem.lua

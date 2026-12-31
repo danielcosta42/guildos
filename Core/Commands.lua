@@ -661,7 +661,8 @@ local function handleCommand(msg)
                 for _, c in ipairs(guild) do
                     if not seen[c.playerName] then
                         seen[c.playerName] = true
-                        names[#names + 1] = c.playerName
+                        names[#names + 1] = c.playerName .. (GuildOS.SelfFound and GuildOS.SelfFound:Is(c.playerKey)
+                            and (" (" .. L["Self-Found"] .. ")") or "")
                     end
                 end
                 GuildOS:Print(string.format(L["Crafters for %s in guild: %s"], itemName, table.concat(names, ", ")))

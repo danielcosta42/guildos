@@ -273,7 +273,9 @@ function GuildOS:CreateRealmSearch(parent)
         placeRow(r, q.count)
         local cr, cg, cb = UI:InkFor("paper", "class", c.class)
         if not c.class then cr, cg, cb = C.paperInk.r, C.paperInk.g, C.paperInk.b end
-        r.name:SetText(c.name)
+        local SF = GuildOS.SelfFound
+        local bound = c.selfFound or (SF ~= nil and SF:Me())      -- they or I may not trade (issue #788)
+        r.name:SetText(c.selfFound and (c.name .. " |cff" .. hex(C.paperSoft) .. "[" .. L["Self-Found"] .. "]|r") or c.name)
         r.name:SetTextColor(cr, cg, cb)
         local okc = UI.STATUS_INK and UI.STATUS_INK.ok or C.ok
         r.dot:SetVertexColor(okc.r, okc.g, okc.b, 1)
@@ -288,7 +290,7 @@ function GuildOS:CreateRealmSearch(parent)
         r.where:SetTextColor(wink.r, wink.g, wink.b)
         local itemId = q.itemId
         local me = GuildOS.CraftOrders and GuildOS.CraftOrders:MyKey()
-        r.order:SetShown(c.key ~= nil and c.key ~= me and GuildOS.ShowCraftFor ~= nil)
+        r.order:SetShown(c.key ~= nil and c.key ~= me and GuildOS.ShowCraftFor ~= nil and not bound)
         r.order:SetScript("OnClick", function() GuildOS:ShowCraftFor(itemId, c.key) end)
         -- Who the whisper goes to: an ally's from the directory, a guildmate's whole name from their key
         -- (WhisperName). On WoW: Forever a first name alone made /w read "Can" of "Can you craft" as the surname
@@ -331,7 +333,8 @@ function GuildOS:CreateRealmSearch(parent)
 
         -- The guild's crafters, known here already.
         local guild = GuildOS.RecipeTracker and GuildOS.RecipeTracker:GetCraftersForItem(itemId)
-        orderAll:SetShown(guild ~= nil and GuildOS.ShowCraftFor ~= nil)
+        orderAll:SetShown(guild ~= nil and GuildOS.ShowCraftFor ~= nil
+            and not (GuildOS.CraftOrders and GuildOS.CraftOrders:Barred(itemId)))
         local who = GuildOS.ProfDirectory and GuildOS.ProfDirectory.Roster and GuildOS.ProfDirectory.Roster() or {}
         local guildList = {}
         for _, c in ipairs(guild or {}) do
@@ -339,9 +342,11 @@ function GuildOS:CreateRealmSearch(parent)
             local online = c.isOnline
             if online == nil and w then online = w.online end
             guildList[#guildList + 1] = { name = (w and w.name) or c.playerName, prof = c.profName, class = c.class or (w and w.class),
-                key = c.playerKey, where = "guild", online = online ~= false, skill = skillOf(c.playerKey, c.profName) }
+                key = c.playerKey, where = "guild", online = online ~= false,
+                selfFound = GuildOS.SelfFound ~= nil and GuildOS.SelfFound:Is(c.playerKey) or nil, skill = skillOf(c.playerKey, c.profName) }
         end
         table.sort(guildList, function(a, b)
+            if a.selfFound ~= b.selfFound then return b.selfFound == true end
             if a.online ~= b.online then return a.online end
             return (a.name or "") < (b.name or "")
         end)
@@ -352,7 +357,7 @@ function GuildOS:CreateRealmSearch(parent)
         if A and A:Get() then
             for _, c in ipairs(A:FindCrafters(itemId)) do
                 addResult({ name = c.name, prof = c.prof, class = c.class, where = "ally", guild = c.guild,
-                            online = c.online, whisper = c.whisper })
+                            online = c.online, whisper = c.whisper, selfFound = c.selfFound })
             end
         end
 

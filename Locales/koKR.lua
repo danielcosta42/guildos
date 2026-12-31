@@ -6358,3 +6358,16 @@ L["This was turned off before, but the saved rule kept counting it. Untick it to
 L["The guild's own rule is in force. Going back drops its answers and exceptions."] = "길드 자체 규칙이 적용 중입니다. 되돌리면 그 규칙의 응답과 예외가 사라집니다."
 L["This core's own rule is in force. Going back drops its answers and exceptions."] = "이 코어의 자체 규칙이 적용 중입니다. 되돌리면 그 규칙의 응답과 예외가 사라집니다."
 L["won %d"] = "%d개 획득"
+
+-- Self-Found characters (issue #788), in the words of the game's own client
+L["Self-Found"] = "자수성가"
+L["You are Self-Found: the game does not let you trade, mail, or use the auction house or the guild bank."] = "자수성가 캐릭터입니다. 게임에서 거래, 우편, 경매장, 길드 은행을 이용할 수 없습니다."
+L["%s is Self-Found and cannot trade."] = "%s님은 자수성가 캐릭터여서 거래할 수 없습니다."
+L["Every guild crafter who knows it is Self-Found: they craft only for themselves."] = "이 제작법을 아는 길드 제작자가 모두 자수성가입니다. 자신이 쓸 것만 제작합니다."
+L["+%d Self-Found, who craft only for themselves"] = "+%d명은 자수성가: 자신이 쓸 것만 제작"
+L["You are Self-Found: gather or craft what is missing. What a vendor sells, one click buys."] = "자수성가 캐릭터입니다. 부족한 것은 직접 채집하거나 제작하세요. 상인이 파는 것은 한 번의 클릭으로 삽니다."
+L["You are Self-Found: give each item from the open corpse. What is in your bags cannot be traded to anyone."] = "자수성가 캐릭터입니다. 아이템은 열린 시체에서 바로 분배하세요. 가방에 넣은 것은 누구와도 거래할 수 없습니다."
+L["%s is Self-Found and cannot trade: only the open corpse can give them an item."] = "%s님은 자수성가 캐릭터여서 거래할 수 없습니다. 열린 시체에서만 아이템을 줄 수 있습니다."
+L["Nothing was recorded."] = "아무것도 기록되지 않았습니다."
+L["[Loot] %s: not in this roll (Self-Found, and this item goes by trade)"] = "[Loot] %s: 이번 주사위에서 제외 (자수성가이며 이 아이템은 거래로 전달됨)"
+L["This item goes by trade, and a Self-Found character cannot trade."] = "이 아이템은 거래로 전달되며, 자수성가 캐릭터는 거래할 수 없습니다."

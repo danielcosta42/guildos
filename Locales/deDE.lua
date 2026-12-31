@@ -6477,3 +6477,16 @@ L["This was turned off before, but the saved rule kept counting it. Untick it to
 L["The guild's own rule is in force. Going back drops its answers and exceptions."] = "Die eigene Regel der Gilde gilt. Zurückgehen löscht ihre Antworten und Ausnahmen."
 L["This core's own rule is in force. Going back drops its answers and exceptions."] = "Die eigene Regel dieses Cores gilt. Zurückgehen löscht ihre Antworten und Ausnahmen."
 L["won %d"] = "%d gewonnen"
+
+-- Self-Found characters (issue #788), in the words of the game's own client
+L["Self-Found"] = "Selbstgefunden"
+L["You are Self-Found: the game does not let you trade, mail, or use the auction house or the guild bank."] = "Du bist selbstgefunden: Handel, Post, Auktionshaus und Gildenbank sind dir im Spiel gesperrt."
+L["%s is Self-Found and cannot trade."] = "%s ist selbstgefunden und kann nicht handeln."
+L["Every guild crafter who knows it is Self-Found: they craft only for themselves."] = "Alle Handwerker der Gilde, die es kennen, sind selbstgefunden: Sie stellen nur für sich selbst her."
+L["+%d Self-Found, who craft only for themselves"] = "+%d selbstgefunden, stellen nur für sich selbst her"
+L["You are Self-Found: gather or craft what is missing. What a vendor sells, one click buys."] = "Du bist selbstgefunden: Sammle oder stelle her, was fehlt. Was ein Händler verkauft, kauft ein Klick."
+L["You are Self-Found: give each item from the open corpse. What is in your bags cannot be traded to anyone."] = "Du bist selbstgefunden: Vergib jeden Gegenstand direkt von der offenen Leiche. Was in deinen Taschen ist, kannst du niemandem geben."
+L["%s is Self-Found and cannot trade: only the open corpse can give them an item."] = "%s ist selbstgefunden und kann nicht handeln: Nur von der offenen Leiche kann ein Gegenstand dorthin gehen."
+L["Nothing was recorded."] = "Nichts wurde eingetragen."
+L["[Loot] %s: not in this roll (Self-Found, and this item goes by trade)"] = "[Loot] %s: nicht in dieser Verlosung (selbstgefunden, und dieser Gegenstand geht über Handel)"
+L["This item goes by trade, and a Self-Found character cannot trade."] = "Dieser Gegenstand geht über Handel, und ein selbstgefundener Charakter kann nicht handeln."

@@ -522,6 +522,7 @@ function PopulateDetail(frame, data)
     if founder then
         extra[#extra + 1] = string.format(L["Founding member · joined %s"], date("!%Y-%m-%d", founder.joinedAt))
     end
+    if GuildOS.SelfFound and GuildOS.SelfFound:Is(memberKey) then extra[#extra + 1] = L["Self-Found"] end
     local altTag = GuildOS.GetAltTag and GuildOS:GetAltTag(memberKey)
     if altTag and altTag ~= "" then extra[#extra + 1] = altTag end
     -- The same person in another guild of the family (site spec 127): this account's characters, or both claimed it.

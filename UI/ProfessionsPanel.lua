@@ -132,9 +132,10 @@ local function crafterList(keys, who)
     for _, key in ipairs(keys) do
         local w = who[key] or {}
         list[#list + 1] = { key = key, name = w.name or key:match("^([^-]+)") or key, class = w.class,
-                            online = w.online == true }
+                            online = w.online == true, selfFound = GuildOS.SelfFound and GuildOS.SelfFound:Is(key) or nil }
     end
     table.sort(list, function(a, b)
+        if a.selfFound ~= b.selfFound then return b.selfFound == true end   -- they craft only for themselves (#788)
         if a.online ~= b.online then return a.online end
         return a.name < b.name
     end)

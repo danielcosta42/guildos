@@ -6358,3 +6358,16 @@ L["This was turned off before, but the saved rule kept counting it. Untick it to
 L["The guild's own rule is in force. Going back drops its answers and exceptions."] = "公會自己的規則已生效。恢復會刪除其回答和例外。"
 L["This core's own rule is in force. Going back drops its answers and exceptions."] = "此核心團自己的規則已生效。恢復會刪除其回答和例外。"
 L["won %d"] = "已得 %d"
+
+-- Self-Found characters (issue #788), in the words of the game's own client
+L["Self-Found"] = "獨行"
+L["You are Self-Found: the game does not let you trade, mail, or use the auction house or the guild bank."] = "你是獨行角色：遊戲不允許你交易、使用郵件、拍賣場或公會銀行。"
+L["%s is Self-Found and cannot trade."] = "%s 是獨行角色，無法交易。"
+L["Every guild crafter who knows it is Self-Found: they craft only for themselves."] = "公會中會做這個的人都是獨行角色：他們只為自己製作。"
+L["+%d Self-Found, who craft only for themselves"] = "+%d 名獨行玩家，只為自己製作"
+L["You are Self-Found: gather or craft what is missing. What a vendor sells, one click buys."] = "你是獨行角色：缺少的材料請自行採集或製作。商人販售的材料一鍵買齊。"
+L["You are Self-Found: give each item from the open corpse. What is in your bags cannot be traded to anyone."] = "你是獨行角色：請直接從打開的屍體分配每件物品。放進你背包的物品無法交易給任何人。"
+L["%s is Self-Found and cannot trade: only the open corpse can give them an item."] = "%s 是獨行角色，無法交易：只能從打開的屍體直接分配物品。"
+L["Nothing was recorded."] = "沒有記錄任何內容。"
+L["[Loot] %s: not in this roll (Self-Found, and this item goes by trade)"] = "[Loot] %s：不參與本次擲骰（獨行角色，且此物品需要交易）"
+L["This item goes by trade, and a Self-Found character cannot trade."] = "此物品需要透過交易給出，而獨行角色無法交易。"

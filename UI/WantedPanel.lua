@@ -67,6 +67,7 @@ function GuildOS:CreateWantedPanel(container, _win)
             or string.format(L["Your want for %s is posted to the guild."], W.ItemText(w.item)))
     end
     post:SetScript("OnClick", submit)
+    if GuildOS.SelfFound then GuildOS.SelfFound:Gate(post) end
     qty:HookScript("OnEnterPressed", submit)
 
     -- The filter: a player's or an item's name.

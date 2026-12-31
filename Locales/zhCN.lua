@@ -6358,3 +6358,16 @@ L["This was turned off before, but the saved rule kept counting it. Untick it to
 L["The guild's own rule is in force. Going back drops its answers and exceptions."] = "公会自己的规则已生效。恢复会删除其回答和例外。"
 L["This core's own rule is in force. Going back drops its answers and exceptions."] = "该核心团自己的规则已生效。恢复会删除其回答和例外。"
 L["won %d"] = "已得 %d"
+
+-- Self-Found characters (issue #788), in the words of the game's own client
+L["Self-Found"] = "自强"
+L["You are Self-Found: the game does not let you trade, mail, or use the auction house or the guild bank."] = "你已开启自强模式：游戏不允许你交易、使用邮件、拍卖行或公会银行。"
+L["%s is Self-Found and cannot trade."] = "%s 为自强模式，无法交易。"
+L["Every guild crafter who knows it is Self-Found: they craft only for themselves."] = "公会中会做这个的人都是自强模式：他们只为自己制作。"
+L["+%d Self-Found, who craft only for themselves"] = "+%d 名自强玩家，只为自己制作"
+L["You are Self-Found: gather or craft what is missing. What a vendor sells, one click buys."] = "你已开启自强模式：缺少的材料请自行采集或制作。商人出售的材料一键买齐。"
+L["You are Self-Found: give each item from the open corpse. What is in your bags cannot be traded to anyone."] = "你已开启自强模式：请直接从打开的尸体分配每件物品。放进你背包的物品无法交易给任何人。"
+L["%s is Self-Found and cannot trade: only the open corpse can give them an item."] = "%s 为自强模式，无法交易：只能从打开的尸体直接分配物品。"
+L["Nothing was recorded."] = "没有记录任何内容。"
+L["[Loot] %s: not in this roll (Self-Found, and this item goes by trade)"] = "[Loot] %s：不参与本次掷骰（自强模式，且此物品需要交易）"
+L["This item goes by trade, and a Self-Found character cannot trade."] = "此物品需要通过交易给出，而自强模式的角色无法交易。"

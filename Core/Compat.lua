@@ -102,6 +102,23 @@ function Compat.UnitWholeName(unit)
     return name, second, classFile
 end
 
+-- Self-Found, WoW: Forever's Hardcore realms (issue #788). Whether this realm has it at all.
+function Compat.SelfFoundAllowed()
+    local ask = C_GameRules and C_GameRules.IsSelfFoundAllowed
+    return ask ~= nil and ask() == true
+end
+
+-- Whether a unit is Self-Found: true or false, nil where the client has no such thing or keeps it secret.
+function Compat.IsSelfFound(unit)
+    local info = C_PlayerInfo
+    if not info or Compat.IsSecret(unit) then return nil end
+    local yes
+    if unit == "player" then yes = info.IsSelfFoundActive and info.IsSelfFoundActive()
+    elseif info.IsUnitSelfFound then yes = info.IsUnitSelfFound(unit) end
+    if Compat.IsSecret(yes) or type(yes) ~= "boolean" then return nil end
+    return yes
+end
+
 -- Whether a boss fight is going on. The global is a deprecation fallback on all three clients, kept by a
 -- CVar and bound for removal; the addon asks the namespace first and takes no for an answer without either.
 function Compat.IsEncounterInProgress()

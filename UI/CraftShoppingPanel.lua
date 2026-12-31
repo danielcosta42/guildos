@@ -147,7 +147,8 @@ function GuildOS:CreateShoppingCard(parent)
         if m.missing > 0 then
             local B = GuildOS.GuildBank
             local ok, n = false, nil
-            if B and B.CountOf and B.Available and B:Available() then ok, n = pcall(B.CountOf, B, m.itemID) end
+            if B and B.CountOf and B.Available and B:Available()
+                and not (GuildOS.SelfFound and GuildOS.SelfFound:Me()) then ok, n = pcall(B.CountOf, B, m.itemID) end
             n = ok and tonumber(n) or 0
             if n > 0 then t[#t + 1] = string.format(L["+%d in the guild bank"], n) end
             if m.vendor then t[#t + 1] = L["sold by vendors"] end
@@ -243,6 +244,8 @@ function GuildOS:CreateShoppingCard(parent)
         if #mats == 0 then foot:SetText("")
         elseif missing + vendors == 0 then foot:SetText(L["You have everything."])
         elseif not S:Enabled() then foot:SetText(L["The panels at the auction house and at vendors are off in Settings."])
+        elseif missing > 0 and GuildOS.SelfFound and GuildOS.SelfFound:Me() then
+            foot:SetText(L["You are Self-Found: gather or craft what is missing. What a vendor sells, one click buys."])
         elseif missing == 0 then foot:SetText(L["Talk to a trade goods vendor: one click buys what he sells of this list."])
         elseif vendors == 0 then foot:SetText(L["Open the auction house: this list shows beside it, with a button that buys the next material."])
         else foot:SetText(L["Open the auction house or talk to a vendor: this list shows beside it, with a button to buy."]) end
