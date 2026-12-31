@@ -6490,6 +6490,7 @@ L["Put in the trade only what belongs to the person in it."] = "Aggiungi solo ci
 L["Open a trade with the winner: their items go in by themselves."] = "Apri uno scambio con il vincitore: i suoi oggetti entrano da soli."
 
 -- Equal items in one roll (issue #772)
-L["%d of them: the first %d win one each."] = "Sono %d: i primi %d ne vincono uno ciascuno."
+L["%d of them: the top %d win one each."] = "Sono %d: i %d meglio piazzati ne vincono uno ciascuno."
 L["%s win one each"] = "%s ne vincono uno ciascuno"
 L["%s lead"] = "%s sono in testa"
+L["What is left goes back to the list."] = "Ciò che resta torna nella lista."

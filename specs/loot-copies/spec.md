@@ -7,7 +7,7 @@ maiores.
 
 - **Quantas**: as cópias iguais ainda não entregues. No corpo aberto, as dos slots; com o corpo fechado, as linhas da
   mesa; por Alt+clique na bolsa, as com prazo de trade ou não vinculadas, menos as que já esperam trade. Até 5.
-- **Anúncio**: `Roll: 2x [item]` no /rw. O popup mostra "2x" e "2 of them: the first 2 win one each."
+- **Anúncio**: `Roll: 2x [item]` no /rw. O popup mostra "2x" e "2 of them: the top 2 win one each."
 - **Quem ganha**: os N primeiros da ordem da regra (não só do número: main spec vem antes de off spec), um cada.
 - **Mesa**: depois do primeiro Give, a segunda cópia e o próximo ganhador já vêm escolhidos, com as mesmas respostas.
   Dá para rolar de novo, dar à mão ou desencantar a que falta. Botão antes de rolar: "Start roll (2x)".

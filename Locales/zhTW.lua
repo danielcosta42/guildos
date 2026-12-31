@@ -6346,6 +6346,7 @@ L["Put in the trade only what belongs to the person in it."] = "只放入屬於�
 L["Open a trade with the winner: their items go in by themselves."] = "與贏家開啟交易：物品會自動放入。"
 
 -- Equal items in one roll (issue #772)
-L["%d of them: the first %d win one each."] = "共 %d 件：前 %d 名各得一件。"
+L["%d of them: the top %d win one each."] = "共 %d 件：排名最高的 %d 人各得一件。"
 L["%s win one each"] = "%s 各得一件"
 L["%s lead"] = "%s 領先"
+L["What is left goes back to the list."] = "剩餘的會回到清單。"

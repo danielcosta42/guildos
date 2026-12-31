@@ -4073,6 +4073,7 @@ L["Put in the trade only what belongs to the person in it."] = "Put in the trade
 L["Open a trade with the winner: their items go in by themselves."] = "Open a trade with the winner: their items go in by themselves."
 
 -- Equal items in one roll (issue #772)
-L["%d of them: the first %d win one each."] = "%d of them: the first %d win one each."
+L["%d of them: the top %d win one each."] = "%d of them: the top %d win one each."
 L["%s win one each"] = "%s win one each"
 L["%s lead"] = "%s lead"
+L["What is left goes back to the list."] = "What is left goes back to the list."

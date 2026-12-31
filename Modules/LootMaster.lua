@@ -4233,7 +4233,7 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
     -- How this item is decided, in one sentence from the rule (issue #633).
     local how = ask and self:HowDecided(rule, ask)
     if how and self.heard and (self.heard.copies or 1) > 1 then
-        how = string.format(L["%d of them: the first %d win one each."], self.heard.copies, self.heard.copies) .. " " .. how
+        how = string.format(L["%d of them: the top %d win one each."], self.heard.copies, self.heard.copies) .. " " .. how
     end
     if how and how ~= "" then
         local howText = text("how", how, 11, C.text)
@@ -4662,7 +4662,8 @@ function LootMaster:RefreshPopupList()
     set.place:SetText(placeLine)
     set.place:ClearAllPoints()
     set.place:SetPoint("TOPLEFT", POPUP_PAD, -y)
-    if placeLine ~= "" then y = y + 16 end
+    -- Several winners with long names take more than one line.
+    if placeLine ~= "" then y = y + math.max(16, math.ceil(set.place.GetStringHeight and set.place:GetStringHeight() or 0) + 4) end
     set.head:SetText(string.format(L["Answers (%d)"], #rows))
     set.head:ClearAllPoints()
     set.head:SetPoint("TOPLEFT", POPUP_PAD, -(y + 4))
@@ -6037,7 +6038,9 @@ function LootMaster:RefreshRollFrame()
         markRow(row, chosen)
         local cc = RAID_CLASS_COLORS and RAID_CLASS_COLORS[r.class] or nil
         local values = {}
-        values.rank = pass and "-" or tostring(i)
+        -- Equal items (issue #772): every winner of the closed roll is ticked, the one Give is for stays the gold row.
+        local wins = mode == "rolls" and ended and copies > 1 and i <= copies and not pass
+        values.rank = pass and "-" or wins and "\226\156\147" or tostring(i)
         values.name = r.name or "?"
         if mode == "rolls" then
             local resp = LR:Response(r.rollType, rule)
@@ -6093,7 +6096,7 @@ function LootMaster:RefreshRollFrame()
             row.classIcon:Hide()
         end
         -- Colour is the class's alone here (issue #722): the order of the list already says who is ahead.
-        local inks = { rank = chosen and C.label or C.labelDim, name = cc and onDark(cc, chosen) or C.text, answer = C.text, why = C.textSoft, roll = C.text,
+        local inks = { rank = wins and C.ok or chosen and C.label or C.labelDim, name = cc and onDark(cc, chosen) or C.text, answer = C.text, why = C.textSoft, roll = C.text,
             score = gainInk or C.labelDim }
         for key, ink in pairs(inks) do
             if faint then ink = C.labelDim end
@@ -6374,6 +6377,7 @@ function LootMaster:DecisionText(sorted, rule, ended, copies)
     local lead = string.format(ended and L["%s wins"] or L["%s leads"], first.name)
     if not second then
         local only = string.format(L["%s: the only one who asked."], lead)
+        if ended and copies > 1 then only = only .. " " .. L["What is left goes back to the list."] end
         return ended and (only .. " " .. L["Click Give to hand it over."]) or only
     end
     local entry = GuildOS.LootRule:DecidingEntry(first, second, rule)
