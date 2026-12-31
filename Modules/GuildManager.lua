@@ -556,7 +556,11 @@ function GuildManager:GetInactiveMembers(days, countAlts, skipSafe)
             l.i, l.name, l.rankName, l.rankIndex, l.level = i, name, rankName, rankIndex, level
             l.class, l.online, l.off, l.note, l.onote = classFile, isOnline, off, note, onote
             l.key, l.short = GuildOS:KeyOfRosterName(name), name:match("^([^-]+)") or name
-            l.days = isOnline and 0 or (off and math.floor(off)) or nil
+            -- The days that count: without the ones away on a declared absence, as Bulk actions counts them. `l.off`,
+            -- the days the list shows, stays what the game says.
+            local A = off and off >= days and GuildOS.Absences
+            l.counted = off and off - (A and A:AwayDays(l.key, GetServerTime() - off * 86400) or 0)
+            l.days = isOnline and 0 or (off and math.floor(l.counted)) or nil
         end
     end
     for k = #lines, count + 1, -1 do lines[k] = nil end
@@ -573,7 +577,7 @@ function GuildManager:GetInactiveMembers(days, countAlts, skipSafe)
     end
     local result = {}
     for _, l in ipairs(lines) do
-        if not l.online and l.off and l.off >= days then
+        if not l.online and l.counted and l.counted >= days then
             local other = seen[l.key]
             local safe = MM and MM:IsSafe(l.key, noteOf(l.note), onotes and noteOf(l.onote) or nil) or false
             -- Away on a declared absence (guildos-web#1400): not inactive, whatever the days say.

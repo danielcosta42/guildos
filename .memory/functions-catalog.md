@@ -1527,3 +1527,12 @@ Atlases are named by ELEMENT (`UI-Frame-Metal-CornerTopLeft`); Forever resolves 
 | `LootMaster:CopiesLeft()` / `:TimesText(text, n)` | Copies of the roll at hand not given yet; "2x [item]" |
 | `LootMaster:StillAsking(rule)` / `:Beaten(name, rule)` | Answers still in the running, in the rule's order; whom a winner beat (the other winners left out) and those winners |
 | `LootMaster:CopyGiven(award, row)` / `:CopyBack(award)` | A copy went out (true while the roll goes on); an undo puts it back |
+
+## Declared absences: an officer's OK (`Modules/Absences.lua`)
+
+| Function | What it does |
+|---|---|
+| `Absences:NeedsOk()` / `:SetNeedsOk(on)` | Whether this guild counts an absence only once an officer approved it (officers set it; synced as act `cfg`) |
+| `Absences:StateOf(a)` / `:Approve(id, yes)` / `:ApprovedBy(a)` | "ok", "waiting" or "refused"; an officer's answer (`db.absenceOk`, act `ok`), for the days it was given for |
+| `Absences:DeclareFor(key, from, to)` | An officer writes one down for a member, approved |
+| `Absences:AwayDays(key, since, t)` | Days between the two moments a character's group was away on an absence that counts, each once |

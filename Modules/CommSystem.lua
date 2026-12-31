@@ -817,6 +817,7 @@ function CommSystem:_PublishOfficerConfig()
     if GuildOS.Discipline then GuildOS.Discipline:PublishConfig() end  -- the record's term and ladder (#402)
     if GuildOS.ModAlerts then GuildOS.ModAlerts:PublishConfig() end  -- the chat alerts' list (#404)
     if GuildOS.GuildRules then GuildOS.GuildRules:PublishConfig() end  -- the guild's rules (#407)
+    if GuildOS.Absences then GuildOS.Absences:PublishConfig() end  -- whether an absence needs an officer's OK
     if GuildOS.GuildBank and GuildOS.GuildBank.PublishTax then GuildOS.GuildBank:PublishTax() end  -- the bank tax (Ley)
     if GuildOS.Recruitment and GuildOS.Recruitment.PublishWelcome then GuildOS.Recruitment:PublishWelcome() end  -- the welcome (#449)
 end
@@ -1051,6 +1052,13 @@ function CommSystem:_Answer(now)
             end)
         end
 
+        -- The absences and the officers' answers to them.
+        if GuildOS:IsOfficer() and GuildOS.Absences then
+            C_Timer.After(7.25, function()
+                GuildOS.Absences:Backfill()
+            end)
+        end
+
         -- Every member's officer sheet, a couple per envelope and spaced out, once per 10 minutes (issue #427).
         if GuildOS:IsOfficer() and GuildOS.OfficerNotes then
             C_Timer.After(7.5, function()
@@ -1211,7 +1219,7 @@ function CommSystem:FullSync()
 
     C_Timer.After(1.5, function()
         if GuildOS.Birthdays then GuildOS.Birthdays:Backfill() end   -- issue #428
-        if GuildOS.Absences then GuildOS.Absences:Backfill() end     -- guildos-web#1400
+        if GuildOS.Absences then GuildOS.Absences:Backfill(true) end     -- guildos-web#1400
     end)
 
     C_Timer.After(2, function()

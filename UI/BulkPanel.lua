@@ -219,6 +219,7 @@ local SKIP_TEXT = { left = L["left the guild"], rank = L["rank changed"], rules 
 local function detailOf(m)
     local parts = {}
     if m.daysOffline then parts[#parts + 1] = m.daysOffline .. L["d offline"] end
+    if m.awayDays then parts[#parts + 1] = string.format(L["and %dd on an absence"], m.awayDays) end
     if m.attendance then parts[#parts + 1] = string.format(L["%d%% attendance"], m.attendance) end
     if m.hasAddon == false then parts[#parts + 1] = L["no GuildOS"] end
     if m.rankDays then parts[#parts + 1] = string.format(L["%d days in rank"], m.rankDays) end

@@ -249,8 +249,12 @@ local function memberAt(i, att)
     local off = (not online and GM) and GM:GetDaysOffline(i) or nil
     local RM = GuildOS.RosterMaint
     local now = GetServerTime()
+    -- The days away on a declared absence are not days offline: who comes back late is counted from their return.
+    local A = GuildOS.Absences
+    local awayDays = off and A and A:AwayDays(key, now - off * 86400, now) or 0
+    if awayDays > 0 then off = math.max(0, off - awayDays) end
     return {
-        fullName = name, name = short(name), key = key,
+        fullName = name, name = short(name), key = key, awayDays = awayDays >= 1 and math.floor(awayDays) or nil,
         rankIndex = rankIndex, rankName = rankName or "?", level = level or 0,
         online = online and true or false, class = classFile or "",
         daysOffline = off and math.floor(off) or nil,

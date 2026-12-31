@@ -570,8 +570,12 @@ PAGES.profile = function(F)
         local status = F:Note("", { gap = 2, shown = function() return mine() ~= nil end })
         F:Sync(function()
             local a = mine()
-            status:SetText(a and string.format(L["Away from %s until %s."], AB.DateText(a.from, AB:MonthFirst()),
-                AB.DateText(a.to, AB:MonthFirst())) or "")
+            local text = a and string.format(L["Away from %s until %s."], AB.DateText(a.from, AB:MonthFirst()),
+                AB.DateText(a.to, AB:MonthFirst())) or ""
+            local state = a and AB:StateOf(a)
+            if state == "waiting" then text = text .. " " .. L["It counts once an officer approves it."]
+            elseif state == "refused" then text = text .. " " .. L["The officers did not approve it."] end
+            status:SetText(text)
         end)
         local errText = ""
         local fromBox, toBox, reasonBox

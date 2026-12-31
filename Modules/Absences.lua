@@ -22,6 +22,11 @@
 -- of its last, or to `endedAt`. Nothing expires it: it is over when its end passes, offline too.
 --
 -- The store: db.absences[id] = { id, key, from, to, by, changedAt, endedAt?, endedBy?, officer?, reason? }.
+--
+-- An officer's OK (off by default): a guild may ask that an absence counts only once an officer approved it. The answer
+-- is a record of its own, db.absenceOk[id] = { ok, from, to, by, at }, sent as the act "ok" of the same domain: the
+-- absence itself never changes, so a client before this, Discord and the site read it as they always did. An answer is
+-- for the days it was given for. The setting travels as the act "cfg" (an older client reads only "set").
 ----------------------------------------------------------------------
 if GuildOS.__yield then return end  -- GuildOS Lite while the full addon is loaded (Lite/Gate.lua)
 local Absences = {}
@@ -37,7 +42,9 @@ Absences.NAME_MAX = 48
 Absences.KEY_MAX = 80
 Absences.EXPORT_MAX = 500        -- what the site reads from one upload
 Absences.BATCH = 40              -- absences per sync envelope
-Absences.KEEP = 30 * 86400       -- an absence over this long is forgotten
+Absences.RECENT = 30 * 86400     -- how long after its end one is still sent to who missed it, and still asked about
+Absences.BACKFILL_GAP = 600      -- seconds between two answers to a login
+Absences.KEEP = 365 * 86400      -- an absence over this long is forgotten: until then its days are taken off the days offline
 local DAY = 86400
 local SKEW = 600                 -- a writer's clock a little ahead is a clock (the site's CLOCK_SKEW_S)
 local CLOCK_MAX = 4294967295
@@ -276,6 +283,11 @@ local function store()
     return GuildOS.db.absences
 end
 
+local function okStore()
+    GuildOS.db.absenceOk = GuildOS.db.absenceOk or {}
+    return GuildOS.db.absenceOk
+end
+
 local revision = 0
 local function changed()
     revision = revision + 1
@@ -296,19 +308,73 @@ local function byKey()
     return out
 end
 
---- Every absence of a character (its own key only, as the site keeps them), any state.
-function Absences:SpansOf(key)
+--- Whether this guild counts an absence only once an officer approved it.
+function Absences:NeedsOk()
+    local s = GuildOS.db and GuildOS.db.settings
+    return (s and s.absenceNeedsOk == true) or false
+end
+
+--- Where an absence stands with the officers: "ok" (it counts), "waiting" or "refused". An OK covers any days inside
+--- the ones it was given for; a refusal only those very days. With no OK asked for, every one counts.
+function Absences:StateOf(a)
+    if not self:NeedsOk() then return "ok" end
+    local r = GuildOS.db.absenceOk and GuildOS.db.absenceOk[a.id]
+    if r and r.ok and a.from >= r.from and a.to <= r.to then return "ok" end
+    if r and not r.ok and a.from == r.from and a.to == r.to then return "refused" end
+    return "waiting"
+end
+
+--- Who approved an absence, while the guild asks for it and the OK still holds, or nil.
+function Absences:ApprovedBy(a)
+    local r = self:NeedsOk() and GuildOS.db.absenceOk and GuildOS.db.absenceOk[a.id]
+    return r and self:StateOf(a) == "ok" and r.by or nil
+end
+
+-- Every absence of a character, counted or not.
+local function allOf(key)
     return (GuildOS.db and GuildOS.db.absences and byKey()[key]) or {}
 end
 
---- The absence running now for a character or any character of its alt group, or nil.
+--- Every absence of a character that counts (its own key only, as the site keeps them), running or over.
+function Absences:SpansOf(key)
+    local all = allOf(key)
+    if #all == 0 or not self:NeedsOk() then return all end
+    local out = {}
+    for _, a in ipairs(all) do if self:StateOf(a) == "ok" then out[#out + 1] = a end end
+    return out
+end
+
+--- How many of the days between `since` and `t` a character's group was away on an absence that counts, each day once.
+function Absences:AwayDays(key, since, t)
+    if not (GuildOS.db and GuildOS.db.absences) or type(key) ~= "string" or not since then return 0 end
+    t = t or now()
+    local spans = {}
+    for _, k in ipairs(group(key)) do
+        for _, a in ipairs(self:SpansOf(k)) do
+            local from, untilT = Absences.Window(a)
+            if from then
+                from, untilT = math.max(from, since), math.min(untilT, t)
+                if untilT > from then spans[#spans + 1] = { from, untilT } end
+            end
+        end
+    end
+    table.sort(spans, function(x, y) return x[1] < y[1] end)
+    local total, reached = 0, since
+    for _, s in ipairs(spans) do
+        local from = math.max(s[1], reached)
+        if s[2] > from then total = total + s[2] - from; reached = s[2] end
+    end
+    return total / DAY
+end
+
+--- The absence running now, and counting, for a character or any character of its alt group, or nil.
 function Absences:ActiveFor(key, t)
     if not (GuildOS.db and GuildOS.db.absences) or type(key) ~= "string" then return nil end
     t = t or now()
     local idx = byKey()
     for _, k in ipairs(group(key)) do
         for _, a in ipairs(idx[k] or {}) do
-            if Absences.Active(a, t) then return a end
+            if Absences.Active(a, t) and self:StateOf(a) == "ok" then return a end
         end
     end
     return nil
@@ -333,12 +399,14 @@ end
 --- My own, running or next.
 function Absences:Mine() return self:CurrentFor(myKey()) end
 
---- Every absence running or to come, for the officers' list, the soonest end first.
+--- Every absence running or to come, for the officers' list, the soonest end first; with the officer's OK on, also one
+--- over in the last RECENT that nobody answered, since its days and its raids count once approved.
 function Absences:Current(t)
     t = t or now()
     local out = {}
     for _, a in pairs(GuildOS.db and GuildOS.db.absences or {}) do
-        if Absences.CurrentOrNext(a, t) then out[#out + 1] = a end
+        local _, untilT = Absences.Window(a)
+        if Absences.CurrentOrNext(a, t) or (untilT and untilT > t - self.RECENT and self:StateOf(a) == "waiting") then out[#out + 1] = a end
     end
     table.sort(out, function(a, b) if a.to ~= b.to then return a.to < b.to end return a.key < b.key end)
     return out
@@ -384,6 +452,14 @@ local function stampAfter(held)
     return math.max(now(), (held and held.changedAt or 0) + 1)
 end
 
+-- Whether `key` has another absence on those days, whatever its state with the officers.
+function Absences:_Overlaps(key, from, to, held)
+    for _, a in ipairs(allOf(key)) do
+        if a ~= held and not a.endedAt and a.from <= to and from <= a.to then return true end
+    end
+    return false
+end
+
 --- Declares my absence, or changes the one running or to come (`id`). The absence, or nil and why: "guild", "span",
 --- "past", "ahead", "reason" or "overlap".
 function Absences:Declare(from, to, reason, id)
@@ -399,9 +475,7 @@ function Absences:Declare(from, to, reason, id)
     local held = id and s[id] or nil
     if held and (held.key ~= me or held.endedAt) then held = nil end
     -- Two absences of one person never overlap (the site refuses it too).
-    for _, a in ipairs(self:SpansOf(me)) do
-        if a ~= held and not a.endedAt and a.from <= to and from <= a.to then return nil, "overlap" end
-    end
+    if self:_Overlaps(me, from, to, held) then return nil, "overlap" end
     local a = { id = held and held.id or Absences.NewId(now()), key = me, from = from, to = to,
                 by = myName(), reason = reason, changedAt = stampAfter(held) }
     s[a.id] = a
@@ -449,14 +523,123 @@ function Absences:EndFor(id)
 end
 
 ----------------------------------------------------------------------
+-- An officer's OK
+----------------------------------------------------------------------
+local publishOk
+
+-- An officer's answer to `a`, for the days it has now.
+local function answer(a, yes)
+    local held = okStore()[a.id]
+    okStore()[a.id] = { ok = yes == true, from = a.from, to = a.to, by = myName(), at = math.max(now(), (held and held.at or 0) + 1) }
+end
+
+--- An officer turns the guild's "an absence needs an officer's OK" on or off. Whether it was taken. What was declared
+--- before it was on is approved with it, by that officer: nobody away, nor the raids they were excused, loses it.
+function Absences:SetNeedsOk(on)
+    local s = GuildOS.db and GuildOS.db.settings
+    if not s or not GuildOS:IsOfficer() then return false end
+    local was = self:NeedsOk()
+    s.absenceNeedsOk = on and true or nil
+    s.absenceNeedsOkAt = math.max(now(), (s.absenceNeedsOkAt or 0) + 1)
+    local ids = {}
+    if on and not was then
+        for id, a in pairs(store()) do
+            if self:StateOf(a) == "waiting" then answer(a, true); ids[#ids + 1] = id end
+        end
+    end
+    changed()
+    self:PublishConfig()
+    publishOk(self, ids)
+    return true
+end
+
+--- To the guild: when it changes, and with the officers' settings (CommSystem:PublishOfficerConfig). Nothing where nobody ever set it.
+function Absences:PublishConfig()
+    local s = GuildOS.db and GuildOS.db.settings
+    if not (s and s.absenceNeedsOkAt and GuildOS.SyncService and GuildOS:IsOfficer()) then return end
+    GuildOS.SyncService:Publish(self.DOMAIN, "cfg", { need = s.absenceNeedsOk == true }, { rev = s.absenceNeedsOkAt })
+end
+
+function publishOk(self, ids)
+    if not GuildOS.SyncService or #ids == 0 then return end
+    for i = 1, #ids, self.BATCH do
+        local batch = {}
+        for j = i, math.min(i + self.BATCH - 1, #ids) do
+            local r = okStore()[ids[j]]
+            batch[#batch + 1] = { id = ids[j], ok = r.ok, from = r.from, to = r.to, by = r.by, at = r.at }
+        end
+        GuildOS.SyncService:Publish(self.DOMAIN, "ok", { list = batch }, { priority = "BULK" })
+    end
+end
+
+--- An officer's answer to absence `id`, for the days it has now. Whether it was taken.
+function Absences:Approve(id, yes)
+    if not GuildOS:IsOfficer() then return false end
+    local a = store()[id]
+    if not a then return false end
+    answer(a, yes)
+    changed()
+    publishOk(self, { id })
+    return true
+end
+
+--- An officer writes down the absence of somebody who told them (on Discord, in a whisper), approved as it is written.
+--- The absence, or nil and why: "officer", "guild", "span", "past", "ahead" or "overlap".
+function Absences:DeclareFor(key, from, to)
+    if not GuildOS:IsOfficer() then return nil, "officer" end
+    if not (GuildOS.IsOnGuildDB and GuildOS:IsOnGuildDB()) then return nil, "guild" end
+    local why = Absences.Refusal(from, to, today())
+    if why then return nil, why end
+    if self:_Overlaps(key, from, to) then return nil, "overlap" end
+    local a = { id = Absences.NewId(now()), key = key, from = from, to = to, by = myName(), changedAt = now() }
+    store()[a.id] = a
+    changed()
+    self:_Publish({ a })
+    self:Approve(a.id, true)
+    return a
+end
+
+-- An answer off the network, or nil.
+local function cleanOk(raw, t)
+    if type(raw) ~= "table" or not idOk(raw.id) or type(raw.ok) ~= "boolean" then return nil end
+    if not Absences.SpanOk(raw.from, raw.to) or not isInt(raw.at, 1, t + SKEW) then return nil end
+    return { ok = raw.ok, from = raw.from, to = raw.to, at = raw.at,
+             by = Absences.IsLine(raw.by, Absences.NAME_MAX) and raw.by or nil }
+end
+
+-- The guild's setting ("cfg") and the officers' answers ("ok"), from an officer only; the newest stamp wins, a tie keeps
+-- what is held.
+function Absences:_OnOfficer(env)
+    local t = now()
+    if env.act == "cfg" then
+        local s, at = GuildOS.db.settings, GuildOS.Finite(env.rev)
+        if not at or at < 1 or type(env.data.need) ~= "boolean" then return end
+        at = math.min(at, t + SKEW)
+        if at <= (s.absenceNeedsOkAt or 0) then return end
+        s.absenceNeedsOk, s.absenceNeedsOkAt = env.data.need or nil, at
+        return changed()
+    end
+    local list, any = env.data.list, false
+    if type(list) ~= "table" then return end
+    for i = 1, math.min(#list, MAX_ITEMS) do
+        local r = cleanOk(list[i], t)
+        local held = r and okStore()[list[i].id]
+        if r and (not held or r.at > held.at) then okStore()[list[i].id] = r; any = true end
+    end
+    if any then changed() end
+end
+
+----------------------------------------------------------------------
 -- The guild's copies
 ----------------------------------------------------------------------
 function Absences:OnSync(env, sender)
     local d = type(env) == "table" and type(env.data) == "table" and env.data or nil
-    if not d or env.act ~= "set" or type(sender) ~= "string" or sender == "" then return end
+    if not d or type(sender) ~= "string" or sender == "" then return end
     if GuildOS.IsOnGuildDB and not GuildOS:IsOnGuildDB() then return end
     local from = GuildOS.SenderKey and GuildOS:SenderKey(sender) or sender
     local officer = GuildOS.IsOfficerByName and GuildOS:IsOfficerByName(sender) or false
+    if (env.act == "cfg" or env.act == "ok") and officer then return self:_OnOfficer(env) end
+    if env.act ~= "set" then return end
     local list, t, s, any = d.list, now(), store(), false
     if type(list) ~= "table" then return end
     for i = 1, math.min(#list, MAX_ITEMS) do
@@ -483,15 +666,23 @@ function Absences:PublishSelf()
     self:_Publish(list)
 end
 
---- Every absence held, for an officer's answer to a sync request: running, to come, or ended this past week.
-function Absences:Backfill()
+--- Every absence held and the officers' answers, for an officer's answer to a sync request (every login's, at most once
+--- a BACKFILL_GAP; `force`, /gos sync, always): running, to come, or ended in the last RECENT. Another officer who was
+--- offline when one was approved, or written down for somebody away, would otherwise still see a member to remove.
+function Absences:Backfill(force)
     if not GuildOS:IsOfficer() then return end
     local t, list = now(), {}
+    if not force and self._backfillAt and t - self._backfillAt < self.BACKFILL_GAP then return end
+    self._backfillAt = t
     for _, a in pairs(GuildOS.db and GuildOS.db.absences or {}) do
         local _, untilT = Absences.Window(a)
-        if untilT and untilT > t - 7 * DAY then list[#list + 1] = a end
+        if untilT and untilT > t - self.RECENT then list[#list + 1] = a end
     end
     self:_Publish(list)
+    self:PublishConfig()
+    local ids = {}
+    for _, a in ipairs(list) do if okStore()[a.id] then ids[#ids + 1] = a.id end end
+    publishOk(self, ids)
 end
 
 --- The site's copies (GOSGILD1.absences), folded into the store by the same rule. An officer's end there is an
@@ -516,8 +707,13 @@ function Absences:Prune(t)
     local n = 0
     for id, a in pairs(s) do
         local _, untilT = Absences.Window(a)
-        if not untilT or untilT < t - self.KEEP then s[id] = nil; n = n + 1 end
+        if not untilT or untilT < t - self.KEEP then
+            s[id], okStore()[id] = nil, nil
+            n = n + 1
+        end
     end
+    -- An answer to an absence this client never had.
+    for id, r in pairs(okStore()) do if not s[id] and (r.at or 0) < t - self.KEEP then okStore()[id] = nil end end
     if n > 0 then changed() end
     return n
 end
