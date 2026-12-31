@@ -686,8 +686,8 @@ function GuildOS:BuildLootRuleEditor(content, yOff, coreName, redraw, col)
         backBtn:SetPoint("TOPLEFT", 0, -yOff)
         backBtn:SetScript("OnClick", function() changed(LR:Set(nil, coreName)) end)
         local backHint = UI:CreateText(content, ofCore
-            and L["This core's own rule is in force: its loot system's other settings no longer change who wins."]
-            or L["The guild's own rule is in force: the loot system's other settings no longer change who wins."], 11,
+            and L["This core's own rule is in force. Going back drops its answers and exceptions."]
+            or L["The guild's own rule is in force. Going back drops its answers and exceptions."], 11,
             C.textSoft.r, C.textSoft.g, C.textSoft.b)
         backHint:SetPoint("LEFT", backBtn, "RIGHT", 10, 0)
         backHint:SetWidth(math.max(120, laidW(content) - 240))
@@ -773,16 +773,18 @@ local function drawModels(content, y, scope, redraw)
 end
 
 -- The loot master's settings' labels, in the order they are drawn. `fromSite`: the site's rule, which plays
--- (issue #660): only what it never decides is drawn. The roll's time only when that rule names none.
-local function settingsLabels(inForce, fromSite)
+-- (issue #660): only what it never decides is drawn. The roll's time only when that rule names none. `saved`: the
+-- rule an officer saved, when one plays (issue #778): its time and bids are rows of the editor below.
+local function settingsLabels(inForce, fromSite, saved)
     local labels = {}
-    if not fromSite or fromSite.time == nil then
+    local rule = fromSite or saved
+    if not saved and (not fromSite or fromSite.time == nil) then
         labels[#labels + 1] = { key = "rollDuration", text = L["Roll duration (sec):"] }
     end
     if not fromSite then
         labels[#labels + 1] = { key = "minAttendancePct", text = L["Min attendance % for MS:"] }
     end
-    if not fromSite and (inForce == "dkpbid" or inForce == "dkpsealed") then
+    if not rule and (inForce == "dkpbid" or inForce == "dkpsealed") then
         labels[#labels + 1] = { key = "dkpMinBid", text = L["Min bid (DKP):"] }
         labels[#labels + 1] = { key = "dkpBidTime", text = L["Bid duration (sec):"] }
     end
@@ -797,11 +799,17 @@ end
 -- attendance, the tiebreakers, the wishlist council and the bids are the rule's, so they are not drawn, nor
 -- the roll's time when it names one; what this client does with the loot (announce, who draws, the
 -- threshold, the disenchanter, the bank) is.
-local function drawLootSettings(content, y, scope, inForce, col, fromSite)
-    local LM = GuildOS.LootMaster
+-- `own`: the saved rule that plays (issue #778). The attendance and the tiebreakers show what that rule does and
+-- change it, so `redraw` draws the tab again after each; a loot system that never reads a tiebreaker has no switch
+-- for it.
+local function drawLootSettings(content, y, scope, inForce, col, fromSite, own, redraw)
+    local LM, LR = GuildOS.LootMaster, GuildOS.LootRule
     local cfg = LM:LootSettings(scope)
     local function saved(key, value)
         local kept, why = LM:SetLootSetting(key, value, scope)
+        if why == "rule" then
+            GuildOS:Print(L["|cffFF4444That change does not make a rule the loot master can use.|r"])
+        end
         if kept == nil and why == "range" and key == "rollDuration" then
             GuildOS:Print(L["Duration must be between 5 and 120 seconds."])
         end
@@ -809,17 +817,18 @@ local function drawLootSettings(content, y, scope, inForce, col, fromSite)
     end
 
     local texts = {}
-    for _, f in ipairs(settingsLabels(inForce, fromSite)) do texts[f.key] = f.text end
+    for _, f in ipairs(settingsLabels(inForce, fromSite, own)) do texts[f.key] = f.text end
     local function line(key) formLabel(content, texts[key], y) end
-    local function numberField(key, width, maxLetters, default)
+    local function numberField(key, width, maxLetters, default, ofRule)
         line(key)
         local box = input(content, width, true, maxLetters)
         box:SetPoint("TOPLEFT", col, -y)
-        box:SetText(tostring(cfg[key] or default))
+        box:SetText(tostring(ofRule or cfg[key] or default))
         box.lootKey = key
         UI:AttachSaveButton(box, function(b)
             local kept = saved(key, b:GetText())
-            b:SetText(tostring(kept or LM:LootSettings(scope)[key] or default))
+            b:SetText(tostring(kept or ofRule or LM:LootSettings(scope)[key] or default))
+            if ofRule then redraw() end
         end, { state = true })
         y = y + FIELD_H
         return box
@@ -839,28 +848,47 @@ local function drawLootSettings(content, y, scope, inForce, col, fromSite)
         cb:SetPoint("TOPLEFT", 0, -(y + 4))
         cb.checkbox:SetChecked(on)
         cb.checkbox.lootKey = key
-        cb.checkbox.onChanged = function(_, checked) saved(key, checked and true or false) end
+        cb.checkbox.onChanged = function(_, checked)
+            saved(key, checked and true or false)
+            if LR.TIEBREAK_SETTINGS[key] then redraw() end
+        end
         y = y + 24
     end
+    -- A tiebreaker: what the rule in force does, and, where a rule saved before counts what this client's setting
+    -- had turned off, a line that says so (issue #778: nothing is taken out of a saved rule by itself).
+    local function tiebreaker(key, text)
+        if not LR:SettingCounts(key, scope) then return end
+        local on = cfg[key] ~= false
+        if own then on = LR:OrdersBy(LR.TIEBREAK_SETTINGS[key], own) end
+        check(key, text, on)
+        if own and on and cfg[key] == false then
+            y = paragraph(content, L["This was turned off before, but the saved rule kept counting it. Untick it to take it out of the rule."], y + 4, 22, 11, C.danger)
+        end
+    end
 
-    if not fromSite or fromSite.time == nil then
+    if own then
+        y = paragraph(content, L["A saved rule is in force. What you change here changes that rule."], y, 0, 11, C.label)
+    end
+    if own then
+        y = y + 2   -- the time to answer is a row of the rule's editor below: one field, not two
+    elseif not fromSite or fromSite.time == nil then
         numberField("rollDuration", 50, 3, 30)
     else
         -- The site's rule names the roll's time: said here, read-only, so the officer knows where it went.
         y = paragraph(content, string.format(L["Roll duration: %d s (set on guildos.me)"], fromSite.time), y, 0, SP.META, C.label)
     end
-    if not fromSite then numberField("minAttendancePct", 50, 3, 0) end
+    if not fromSite then numberField("minAttendancePct", 50, 3, 0, own and LR:MinAttendance(own)) end
     check("autoAnnounce", L["Auto-announce loot when ML opens loot window"], cfg.autoAnnounce ~= false)
     if not fromSite then
         -- The one control of `wishlistOnlyMode` (issue #346): the loot table and the Config tab had their own.
         check("wishlistOnlyMode", L["Wishlist Auto-Council (check wishlist before rolling)"], cfg.wishlistOnlyMode and true or false)
-        check("attTiebreaker", L["Attendance tiebreaker"], cfg.attTiebreaker ~= false)
-        check("recvPenalty", L["Penalize Players Who Received Items This Lockout"], cfg.recvPenalty ~= false)
+        tiebreaker("attTiebreaker", L["Attendance tiebreaker"])
+        tiebreaker("recvPenalty", L["Penalize Players Who Received Items This Lockout"])
     end
     -- ADR-0058: the raider's own /roll by default; the old way for a client where /roll from a click fails.
     check("mlDrawsRolls", L["The loot master's addon draws the rolls (old way: a click does not /roll)"], cfg.mlDrawsRolls == true)
     y = y + 4
-    if not fromSite and (inForce == "dkpbid" or inForce == "dkpsealed") then
+    if not fromSite and not own and (inForce == "dkpbid" or inForce == "dkpsealed") then
         numberField("dkpMinBid", 60, 6, 0)
         numberField("dkpBidTime", 50, 3, 30)
     end
@@ -1084,12 +1112,13 @@ function GuildOS:RefreshLootRuleTab(content, scope)
     if isOfficer and not siteRule and inForce ~= "external" and LM then
         local setCard, set = card(L["2 · Settings of the model"], 0, below, leftW)
         local labels = {}
-        for _, f in ipairs(settingsLabels(inForce)) do labels[#labels + 1] = f.text end
+        local own = LR and LR:IsSaved(scope) and rule or nil
+        for _, f in ipairs(settingsLabels(inForce, nil, own)) do labels[#labels + 1] = f.text end
         if LR then
             for _, text in ipairs(ruleLabels(LR:For(scope ~= "" and scope or nil))) do labels[#labels + 1] = text end
         end
         local col = labelColumn(set, labels)
-        y = drawLootSettings(set, 0, scope, inForce, col)
+        y = drawLootSettings(set, 0, scope, inForce, col, nil, own, redraw)
         -- The exception being written outlives a drawing: it is the tab's, the card is drawn anew.
         set.__lootException = content.__lootException
         if LR then y = GuildOS:BuildLootRuleEditor(set, y, scope ~= "" and scope or nil, redraw, col) end

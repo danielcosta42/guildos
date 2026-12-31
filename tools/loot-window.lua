@@ -439,8 +439,31 @@ local function lootTab(UI)
   check(GuildOS.db.lootMaster.rollDuration == 45 and LM.ROLL_DURATION == 45, "a typed duration is saved")
   typeAndSave(dur, "500")
   check(GuildOS.db.lootMaster.rollDuration == 45 and dur.text == "45", "one out of bounds is refused, and the box says what holds")
+  -- The tiebreakers (issue #778): what the rule in force does, a loot system's or a saved one.
+  local function switch(key) return tagged(rule, "lootKey", key)[1] end
+  check(switch("attTiebreaker").checked and switch("recvPenalty").checked, "the free roll counts both, and says so")
+  switch("attTiebreaker").onChanged(nil, false)
+  check(not LR:OrdersBy("attendance", LR:For("")) and not switch("attTiebreaker").checked, "off: attendance leaves the order")
+  switch("attTiebreaker").onChanged(nil, true)
+  check(LR:AddResponse("SELL", "sell") and LR:IsSaved(""), "an answer added: the rule is a saved one")
+  GuildOS.db.lootMaster.attTiebreaker = false   -- turned off on a version from before, when it changed nothing
+  rule.Draw("")
+  check(switch("attTiebreaker").checked and shows(rule, "This was turned off before") and shows(rule, "A saved rule is in force."),
+    "a saved rule that counts attendance says so, whatever the setting says")
+  switch("attTiebreaker").onChanged(nil, true)
+  check(not shows(rule, "This was turned off before"), "kept on by choice: the note goes")
+  switch("attTiebreaker").onChanged(nil, false)
+  check(not LR:OrdersBy("attendance", LR:For("")) and not switch("attTiebreaker").checked and #LR:For("").responses == 3,
+    "off: attendance leaves the saved rule, whose answers stay")
+  typeAndSave(switch("minAttendancePct"), "60")
+  check(LR:MinAttendance(LR:For("")) == 60 and switch("minAttendancePct").text == "60", "the least attendance is the saved rule's")
+  check(not switch("rollDuration") and #tagged(rule, "ruleKey", "time") == 1, "a saved rule shows one time to answer, not two")
+  click(rule, "Back to the loot system's rule")
+  check(not LR:IsSaved("") and switch("rollDuration") and not switch("attTiebreaker").checked, "the loot system's rule keeps the choices")
+  typeAndSave(switch("minAttendancePct"), "0")
   click(rule, "MS > OS +1")
   check(GuildOS:GetLootSystem("") == "plus1", "a model is a click")
+  check(not switch("attTiebreaker") and not switch("recvPenalty"), "a system that reads no tiebreaker shows no switch for one")
   rule.Draw("")
   check(shows(rule, "The answer: MS > OS") and shows(rule, "Who holds less +1"), "and what players read follows it")
 
@@ -1343,7 +1366,7 @@ local function popup()
   check(f.ruleText.text == "Rule of the guild: MS > OS +1. Your click rolls /roll in chat, for the whole raid to see.",
     "and the line that names the rule: " .. tostring(f.ruleText.text))
   check(f.clock.text == "0:30", "the clock counts what is left")
-  check(f.howText and f.howText.text:find("^Decided by: The answer: Main spec > Off spec > Transmog"),
+  check(f.howText and f.howText.text == "Decided in this order: Main spec > Off spec > Transmog, less +1, the roll.",
     "one sentence says how the item is decided: " .. tostring(f.howText and f.howText.text))
   click(f, "Off spec")
   check(sent[1] and sent[1].key == "OS" and f:IsShown() and f.answered, "an answer is sent and the popup stays (#633)")
@@ -1374,6 +1397,21 @@ local function popup()
   -- The end: who won and why, and no more changing the answer.
   LM:OnStanding("A1|4|1|1|e|Ana|Ana~MS~88~reserved^Lead~OS~74~", "ML")
   check(f.ended and f.answeredSet.place.text == "Ana wins: Main spec 88, reserved.", "the winner, and why: " .. tostring(f.answeredSet.place.text))
+  LM:OnWhyMessage("A1|attendance 92%, over Lead's 80%", "Other")
+  check(not LM.heard.decided, "why is read from the loot master alone")
+  LM:OnWhyMessage("A1|attendance 92%, over Lead's 80%", "ML")
+  LM:RefreshPopupList()
+  do   -- a rule note of more than one line makes the window taller under the list too (issue #778)
+    local popup = LM.rollPopup
+    local more, before = popup.footMore, popup.h
+    popup.footMore = (more or 0) + 24
+    LM:RefreshPopupList()
+    check(popup.h == before + 24, "the list keeps the room of a longer rule note")
+    popup.footMore = more
+    LM:RefreshPopupList()
+  end
+  check(f.answeredSet.place.text == "Ana wins: Main spec 88. Why: attendance 92%, over Lead's 80%.",
+    "what decided, when it was not the roll (#778): " .. tostring(f.answeredSet.place.text))
   check(#buttons(f, "Change answer") == 0 and f.clock.text == "done" and f:IsShown(), "no more Change answer; it stays a moment")
   LM:ShowRollPopup(LINK1, 30, 28770, ask)
   LM.heard = { sender = "ML", sid = "A2", spec = ask, link = LINK1 }
