@@ -68,7 +68,20 @@ Through it: CommSystem's targeted messages, the gossip (and so JoinRequests), Al
 so AllianceSync), CraftNet's answer and realm query, RecruitBeacon's realm ads, the loot council's
 vote and the loot master's sealed bid, the warning whisper, the recruit scanner's *Whisper next*.
 
-## Outside it
+## One limit with the other Chehul addons (#781)
+GuildOS has carried no ChehulNet since 2.9.8 (#495), so `:Realm` and the lines above on the gossip and the
+realm bus are history. Lodestar, PartyLens and Warmth still load it, and its whispers (12 parts a minute)
+count against the same ~30 as this queue's 15. Where `_G.ChehulMesh` is there (v12 or later):
+
+- **Paid from here.** Each time the bucket is read, the parts the mesh whispered since (`stats.wSent`) are
+  taken from it, the other addons' own whispers included, down to `MESH_DEBT = 8` parts: ours wait about 32 s
+  for them at most.
+- **Ours first.** At login the queue takes `ChehulMesh.whisperGate`, unless another host holds it. The mesh's
+  own whispers wait while one of ours does, or while the bucket is empty.
+- With no mesh, an older one, or off WoW: Forever, nothing changes. GuildOS ships no file of it.
+- `tools/whisper-queue.lua`, both busy for half an hour: a limit each has a worst minute of 29, one limit 18.
+
+## Outside it (until 2.9.8)
 What `Libs/LibChehulMesh.lua` and `Modules/ChehulNet.lua` whisper on their own (the peer exchange,
 about 4 a minute; the relay's forwards, under the library's own `RELAY_BUDGET`; ChehulNet's hello
 and ping answers, about 1 a minute) cannot be routed without changing the shared copies. The

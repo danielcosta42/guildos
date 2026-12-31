@@ -63,7 +63,9 @@ for _, rel in ipairs(tocFiles) do
     for line in (code .. "\n"):gmatch("([^\n]*)\n") do
       n = n + 1
       for _, name in ipairs(NAMES) do
-        precheck(not line:find(name), rel .. ":" .. n .. " still names " .. name:gsub("%%", ""))
+        -- The WhisperQueue shares its limit with the mesh another addon may load (#780); it carries none.
+        local shared = rel == "Core/WhisperQueue.lua" and name == "ChehulMesh"
+        precheck(shared or not line:find(name), rel .. ":" .. n .. " still names " .. name:gsub("%%", ""))
       end
       for prefix in pairs(MESH_PREFIX) do
         precheck(not line:find('"' .. prefix .. '"', 1, true), rel .. ":" .. n .. " still uses the prefix " .. prefix)

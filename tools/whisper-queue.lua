@@ -6,8 +6,8 @@
 -- a payload pays its AceComm parts; "high" goes first and is never dropped, "low" makes room and goes stale;
 -- the error doubles the interval and empties the bucket, and each quiet RECOVER_SECONDS halves it back; a chat
 -- line waits for a click where the game wants one, and a click's own whisper goes at once and is paid for;
--- an hour of low-priority whispers and sync answers never draws the error from the server; and nothing here
--- reaches for a ChehulNet mesh: there is none.
+-- an hour of low-priority whispers and sync answers never draws the error from the server; and with the
+-- ChehulNet mesh of another addon loaded, both together keep to one limit, ours first.
 --
 --   luajit -e 'ADDON="."' tools/whisper-queue.lua
 --
@@ -280,6 +280,96 @@ check(server.errors == 0, "an hour of it never draws the error, saw " .. server.
 check(worstMinute() <= 20, "the worst minute stays well under the server's 30, saw " .. worstMinute())
 check(Q:Stats().sent > 0 and Q:Pending() == 0, "and everything of ours that was not stale went")
 
+-- ── 6b. The mesh another Chehul addon loaded: one limit for both (#780) ──
+-- What the queue reads of LibChehulMesh v12+: `version`, `stats.wSent` (parts whispered) and `whisperGate`. Its own
+-- pace: 12 parts a minute, 3 at once.
+local function newMesh()
+  local m = { version = 14, stats = { wSent = 0 }, tokens = 3, at = clock, held = 0 }
+  function m.whisper(n, paced)
+    n = n or 1
+    m.tokens, m.at = math.min(3, m.tokens + (clock - m.at) * 12 / 60), clock
+    if not paced then
+      if m.tokens < 1 then return false end
+      if m.whisperGate and m.whisperGate("Ana Lima", n, "ChehulPeers") == false then m.held = m.held + 1; return false end
+    end
+    m.tokens, m.stats.wSent = m.tokens - n, m.stats.wSent + n
+    wire(n)
+    return true
+  end
+  return m
+end
+local function login() onError({}, "PLAYER_LOGIN") end
+reset()
+login()
+check(ChehulMesh == nil and Q._state.tokens == Q.BURST, "no mesh: nothing to share, nothing made")
+ChehulMesh = { version = 11, stats = {} }
+login()
+check(ChehulMesh.whisperGate == nil and addon("old mesh") == "sent", "a mesh too old to ask is left alone")
+local other = function() return true end
+ChehulMesh = newMesh()
+ChehulMesh.whisperGate = other
+login()
+check(ChehulMesh.whisperGate == other, "a gate another host holds stays its own")
+
+reset()
+Q._state.meshSent = nil
+ChehulMesh = newMesh()
+ChehulMesh.stats.wSent = 50
+login()
+check(ChehulMesh.whisperGate == Q.MeshGate, "at login the queue takes the mesh's gate")
+check(ChehulMesh.whisper() and Q._state.tokens == Q.BURST, "what went before the first look is not paid")
+check(ChehulMesh.whisper() and ChehulMesh.whisper(), "the bucket is free: the mesh whispers")
+Q:Interval()
+check(Q._state.tokens <= Q.BURST - 2 and Q:Stats().mesh >= 2, "and its whispers are paid from our bucket")
+for i = 1, 10 do addon("ours" .. i, "normal") end
+check(Q:Pending() > 0, "ours wait")
+run(20)
+check(ChehulMesh.whisper() == false and Q:Stats().meshHeld > 0, "while one of ours waits the mesh's waits too")
+run(120)
+check(Q:Pending() == 0 and ChehulMesh.whisper(), "once ours went the mesh whispers again")
+run(600)
+ChehulMesh.stats.wSent = ChehulMesh.stats.wSent + 100
+Q:Interval()
+check(Q._state.tokens == Q.BURST, "ten minutes of the mesh at its pace, read at once, are no debt of ours")
+ChehulMesh.whisper(40, true)
+Q:Interval()
+check(Q._state.tokens == -Q.MESH_DEBT, "another addon's own burst is paid too, down to MESH_DEBT")
+check(addon("after the burst", "high") == "queued", "ours waits for it")
+run((Q.MESH_DEBT + 1) * Q.INTERVAL + 1)
+check(Q:Pending() == 0, "for MESH_DEBT parts and no more")
+Q.enabled = false
+check(Q.MeshGate() == true, "off WoW: Forever the mesh is never held")
+
+-- Both busy for half an hour, the mesh trying every second, on the server that takes 30 a minute. With a limit
+-- each they come to it; with one they stay far from it, and ours all go.
+local function both(share)
+  reset()
+  Q._state.meshSent = nil
+  ChehulMesh = newMesh()
+  if share then login() end
+  if not share then ChehulMesh.version = 11 end
+  server.limit = 30
+  local mine = 0
+  for second = 1, 1800 do
+    if second % 5 == 0 and second < 1500 then mine = mine + 1; addon("sync" .. second, "normal") end
+    if second % 60 == 0 then for i = 1, 3 do mine = mine + 1; addon("extra" .. second .. i, "normal") end end
+    ChehulMesh.whisper()
+    run(1)
+  end
+  return mine
+end
+both(false)
+local alone, errorsAlone = worstMinute(), server.errors
+sent = {}
+local mine = both(true)
+print(string.format("  worst minute: a limit each %d (%d errors), one limit %d (%d errors)", alone, errorsAlone, worstMinute(), server.errors))
+check(alone > 25, "a limit each comes to the server's own, saw " .. alone)
+check(server.errors == 0 and worstMinute() <= Q.BURST + 60 / Q.INTERVAL + 1, "one limit keeps both at the queue's pace, saw " .. worstMinute())
+run(120)
+check(#sent == mine and Q:Pending() == 0, "and every whisper of ours went, " .. #sent .. " of " .. mine)
+check(ChehulMesh.stats.wSent > 0, "the mesh's too, in what is left")
+ChehulMesh = nil
+
 -- ── 7. One message cut in chunks is one unit ────────────────────────────
 -- CommSystem cuts a whisper over 250 bytes into chunks that are each a whisper: the queue takes them all or
 -- none, and none makes way alone, since a message missing one is lost whole.
@@ -381,8 +471,7 @@ run(CS.CHUNK_SECONDS + 1)
 check(CS.pendingMessages["Bruno Melo:BCDE"] == nil, "over GUILD the window stays CHUNK_SECONDS")
 
 -- ── 9. No mesh ──────────────────────────────────────────────────────────
-check(Q.Realm == nil and Q.QuietMesh == nil and Q.MeshGate == nil and Q.HookMesh == nil, "the queue has no mesh hooks")
-check(_G.ChehulMesh == nil, "and no mesh is there to hook")
+check(_G.ChehulMesh == nil and Q:HookMesh() == false, "with no other Chehul addon there is no mesh to share with")
 check(pcall(Q.OnThrottle, Q), "the error backs the queue off and touches nothing else")
 
 print(("whisper-queue: %d checks passed"):format(checks))
