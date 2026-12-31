@@ -6527,3 +6527,8 @@ L["Trade open with %s: %d of their items not in it yet."] = "Troca aberta com %s
 L["Trade open with %s. Nothing on this list is theirs."] = "Troca aberta com %s. Nada desta lista é dessa pessoa."
 L["Put in the trade only what belongs to the person in it."] = "Ponha na troca só o que é da pessoa que está nela."
 L["Open a trade with the winner: their items go in by themselves."] = "Abra uma troca com quem ganhou: os itens entram sozinhos."
+
+-- Equal items in one roll (issue #772)
+L["%d of them: the first %d win one each."] = "São %d: os %d primeiros ganham um cada."
+L["%s win one each"] = "%s ganham um cada"
+L["%s lead"] = "%s estão na frente"

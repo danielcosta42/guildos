@@ -6344,3 +6344,8 @@ L["Trade open with %s: %d of their items not in it yet."] = "Обмен с %s: �
 L["Trade open with %s. Nothing on this list is theirs."] = "Обмен с %s. В этом списке для этого игрока ничего нет."
 L["Put in the trade only what belongs to the person in it."] = "Кладите в обмен только то, что принадлежит этому игроку."
 L["Open a trade with the winner: their items go in by themselves."] = "Откройте обмен с победителем: его предметы добавятся сами."
+
+-- Equal items in one roll (issue #772)
+L["%d of them: the first %d win one each."] = "Их %d: первые %d получают по одному."
+L["%s win one each"] = "%s получают по одному"
+L["%s lead"] = "%s впереди"

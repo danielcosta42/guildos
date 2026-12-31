@@ -194,6 +194,20 @@ function LootMaster:FindItemInBags(itemId, link)
     return nil, nil
 end
 
+-- How many of an item in the bags one roll can give (issue #772): each still in its trade time or not bound, less
+-- those already won and waiting for their trade.
+function LootMaster:CopiesInBags(link)
+    local itemId = tonumber(tostring(link):match("item:(%d+)"))
+    local n = 0
+    for _, s in ipairs(itemId and stock({ [itemId] = true }) or {}) do
+        if (s.kind == "timed" or s.kind == "free") and sameItem(s.link, link) then n = n + 1 end
+    end
+    for _, t in ipairs(self.pendingTrades or {}) do
+        if t.itemId == itemId and sameItem(t.link, link) then n = n - 1 end
+    end
+    return n
+end
+
 -- The trade under way, or nil: a closed one is kept only until the game says whether it went through.
 local function openTrade()
     local trade = LootMaster.trade
