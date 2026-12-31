@@ -16,6 +16,9 @@
 --   * Priority. "high" (an answer someone waits for: a loot whisper, a reminder) goes first and is never
 --     dropped; "normal" (sync) after it, dropped only to make room for a "high"; "low" (what the next round
 --     sends again anyway) last, dropped past LOW_TTL or when the queue is full.
+--   * One limit with the other Chehul addons. GuildOS ships no ChehulNet, but Lodestar, PartyLens or Warmth may load
+--     it (_G.ChehulMesh), and its whispers count against the same ~30 a minute. Where it is there, what it whispered
+--     is paid from this bucket too, and its own whispers wait while one of ours does or the bucket is empty.
 --
 -- Elsewhere (Anniversary, retail) nothing waits: the queue is off and a whisper goes as it always went.
 --
@@ -39,6 +42,7 @@ Q.BURST            = 4     -- parts that may leave back to back after a quiet sp
 Q.RECOVER_SECONDS  = 60    -- seconds without the error before the interval halves back
 Q.QUEUE_MAX        = 60    -- items waiting at most ("high" ones are never refused)
 Q.LOW_TTL          = 90    -- seconds a "low" item may wait before it is stale
+Q.MESH_DEBT        = 8     -- parts the other addons' whispers may put the bucket in debt by: ours wait ~32 s for them at most
 Q.enabled          = nil   -- nil: on where the game is WoW: Forever; true/false forces it (tests)
 
 local RANK = { high = 1, normal = 2, low = 3 }
@@ -50,7 +54,8 @@ local S = {
     interval = Q.INTERVAL,
     stepAt   = 0,      -- when the interval last changed
     armed    = false,  -- a timer is set to pump
-    stats    = { sent = 0, queued = 0, dropped = 0, throttled = 0 },
+    meshSent = nil,    -- the mesh's count of parts whispered when it was last read
+    stats    = { sent = 0, queued = 0, dropped = 0, throttled = 0, mesh = 0, meshHeld = 0 },
 }
 Q._state = S
 
@@ -71,6 +76,25 @@ function Q.Parts(payload)
     return math.ceil(n / 254)
 end
 
+-- The mesh another Chehul addon loaded, when it counts its whispers and asks before each (v12 and later).
+local function Mesh()
+    local mesh = _G.ChehulMesh
+    if type(mesh) ~= "table" or (tonumber(mesh.version) or 0) < 12 or type(mesh.stats) ~= "table" then return nil end
+    return mesh
+end
+
+-- The parts the mesh whispered since the last look, the other addons' own whispers through it included. The first
+-- look only takes the count: what went before it is not ours to pay.
+local function MeshParts()
+    local mesh = Mesh()
+    local sent = mesh and tonumber(mesh.stats.wSent)
+    if not sent then return 0 end
+    local parts = math.max(0, sent - (S.meshSent or sent))
+    S.meshSent = sent
+    S.stats.mesh = S.stats.mesh + parts
+    return parts
+end
+
 local function Fill(t)
     if not S.at then S.at = t end
     -- Each RECOVER_SECONDS without the error halves the interval again, down to INTERVAL.
@@ -78,10 +102,11 @@ local function Fill(t)
         S.interval = math.max(Q.INTERVAL, S.interval / 2)
         S.stepAt = S.stepAt + Q.RECOVER_SECONDS
     end
-    local dt = t - S.at
-    if dt > 0 then
-        S.tokens = math.min(Q.BURST, S.tokens + dt / S.interval)
-    end
+    -- What the mesh whispered meanwhile comes off what the same time earned, so a long quiet spell of ours is no debt.
+    local tokens = S.tokens + math.max(0, t - S.at) / S.interval
+    local parts = MeshParts()
+    if parts > 0 then tokens = math.max(tokens - parts, math.min(tokens, -Q.MESH_DEBT)) end
+    S.tokens = math.min(Q.BURST, tokens)
     S.at = t
 end
 
@@ -145,6 +170,26 @@ local function Arm()
         local ok, err = pcall(Pump, true)
         if not ok then Fail(err) end
     end)
+end
+
+-- ChehulMesh.whisperGate(target, parts, prefix): the mesh asks before each whisper of its own. false holds it back;
+-- one let go is counted by the mesh and paid at the next Fill.
+function Q.MeshGate()
+    if not Active() then return true end
+    Fill(now())
+    if Waiting() or S.tokens < 1 then
+        S.stats.meshHeld = S.stats.meshHeld + 1
+        return false
+    end
+    return true
+end
+
+-- Takes the mesh's gate, unless another host holds it (what the mesh sends is still paid for then).
+function Q:HookMesh()
+    local mesh = Mesh()
+    if not mesh then return false end
+    if mesh.whisperGate == nil then mesh.whisperGate = Q.MeshGate end
+    return mesh.whisperGate == Q.MeshGate
 end
 
 -- Sends what the bucket can pay for, in order. From a timer, a chat line where the game wants a click is
@@ -326,8 +371,12 @@ end
 if CreateFrame then
     local f = CreateFrame("Frame")
     Compat.RegisterEvent(f, "UI_ERROR_MESSAGE")
-    f:SetScript("OnEvent", function(_, _, ...)
-        if Q.IsThrottle(...) then
+    Compat.RegisterEvent(f, "PLAYER_LOGIN")   -- every addon that loads at login has: the mesh is there, or is not
+    f:SetScript("OnEvent", function(_, event, ...)
+        if event == "PLAYER_LOGIN" then
+            local ok, err = pcall(Q.HookMesh, Q)
+            if not ok then Fail(err) end
+        elseif Q.IsThrottle(...) then
             local ok, err = pcall(Q.OnThrottle, Q)
             if not ok then Fail(err) end
         end
