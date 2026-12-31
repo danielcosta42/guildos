@@ -1401,6 +1401,15 @@ local function popup()
   check(not LM.heard.decided, "why is read from the loot master alone")
   LM:OnWhyMessage("A1|attendance 92%, over Lead's 80%", "ML")
   LM:RefreshPopupList()
+  do   -- a rule note of more than one line makes the window taller under the list too (issue #778)
+    local popup = LM.rollPopup
+    local more, before = popup.footMore, popup.h
+    popup.footMore = (more or 0) + 24
+    LM:RefreshPopupList()
+    check(popup.h == before + 24, "the list keeps the room of a longer rule note")
+    popup.footMore = more
+    LM:RefreshPopupList()
+  end
   check(f.answeredSet.place.text == "Ana wins: Main spec 88. Why: attendance 92%, over Lead's 80%.",
     "what decided, when it was not the roll (#778): " .. tostring(f.answeredSet.place.text))
   check(#buttons(f, "Change answer") == 0 and f.clock.text == "done" and f:IsShown(), "no more Change answer; it stays a moment")

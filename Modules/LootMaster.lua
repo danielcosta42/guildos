@@ -71,6 +71,7 @@ LootMaster.disenchanter      = ""     -- runtime cache; persisted to GuildOS.db.
 LootMaster.pendingAsk        = nil    -- a raider's side: the ASK heard, waiting for its ANNOUNCE
 LootMaster.heard             = nil    -- a raider's side: { sender, sid, spec, link } of the roll being answered
 
+local WHY_SEP = " \194\183 "     -- between two reasons of a row
 local WHY_MAX = 200           -- bytes of the reason a roll's end says (WHY, issue #778)
 local ASK_WINDOW = 5          -- seconds an ASK waits for the ANNOUNCE it came with
 local NOTE_MAX = 60           -- bytes of a note an answer carries
@@ -2464,9 +2465,26 @@ end
 ----------------------------------------------------------------------
 local STAND_PART = 250        -- bytes of one whole STAND, its head and rows (the game's limit is 255 a message)
 local STAND_PARTS = 8         -- parts one standing may take; the rows past them are not sent
-local STAND_WHY = 28          -- bytes of the reason a row carries
+-- Bytes of the reasons a row carries: the first that lets the whole raid's rows into STAND_PARTS messages.
+local STAND_WHY = { 96, 28, 16, 0 }
 local STAND_DELAY = 0.5       -- seconds an answer waits for the next before the standing goes out
 
+
+-- A row's reasons in at most `max` bytes: a reason goes whole or not at all (a cut "att. 95%" would read 9). The last
+-- ones go first, and the attendance, which the rule reads last and nothing else shows, after every other.
+function LootMaster:WhyFor(c, rule, max)
+    local parts, attendance = self:WhyParts(c, rule)
+    for i, part in ipairs(parts) do parts[i] = standText(part, 200) end
+    while #parts > 0 do
+        local text = table.concat(parts, WHY_SEP)
+        if #text <= max then return text end
+        local drop = #parts
+        if drop == attendance and drop > 1 then drop = drop - 1 end
+        table.remove(parts, drop)
+        if attendance and drop < attendance then attendance = attendance - 1 end
+    end
+    return ""
+end
 
 function LootMaster:StandingPayloads(state, winner)
     local loot = self.activeLoot
@@ -2493,7 +2511,7 @@ function LootMaster:StandingPayloads(state, winner)
         LR:Sort(asked, rule)
     end
     table.sort(passed, function(a, b) return tostring(a.name) < tostring(b.name) end)
-    local entries = {}
+    local entries, whyMax
     local function add(r)
         local value = ""
         if r.waiting then
@@ -2504,26 +2522,30 @@ function LootMaster:StandingPayloads(state, winner)
             value = tostring(r.roll + LR:BonusOf(r, rule))
         end
         local why = ""
-        if not hidden and not (sealed and not ended) and r.rollType ~= "PASS" then why = standText(self:WhyHere(r, rule), STAND_WHY) end
+        if not hidden and not (sealed and not ended) and r.rollType ~= "PASS" then why = self:WhyFor(r, rule, whyMax) end
         entries[#entries + 1] = table.concat({ standText(r.name, 48), standText(r.rollType, 8), value, why }, "~")
     end
-    for _, r in ipairs(asked) do add(r) end
-    for _, r in ipairs(passed) do add(r) end
     self.standVersion = (self.standVersion or 0) + 1
     winner = standText(winner, 48)
     local room = STAND_PART - #string.format("STAND|%s|%d|%d|%d|%s|%s|", loot.sid, self.standVersion, STAND_PARTS,
         STAND_PARTS, state, winner)
-    local parts, cur = {}, {}
-    local size = 0
-    for _, e in ipairs(entries) do
-        if size > 0 and size + #e + 1 > room then
-            parts[#parts + 1] = table.concat(cur, "^")
-            cur, size = {}, 0
-            if #parts == STAND_PARTS then break end
+    local parts
+    for _, max in ipairs(STAND_WHY) do
+        entries, whyMax, parts = {}, max, {}
+        for _, r in ipairs(asked) do add(r) end
+        for _, r in ipairs(passed) do add(r) end
+        local cur, size = {}, 0
+        for _, e in ipairs(entries) do
+            if size > 0 and size + #e + 1 > room then
+                parts[#parts + 1] = table.concat(cur, "^")
+                cur, size = {}, 0
+            end
+            cur[#cur + 1], size = e, size + #e + 1
         end
-        cur[#cur + 1], size = e, size + #e + 1
+        if #cur > 0 then parts[#parts + 1] = table.concat(cur, "^") end
+        if #parts <= STAND_PARTS then break end
     end
-    if #cur > 0 and #parts < STAND_PARTS then parts[#parts + 1] = table.concat(cur, "^") end
+    for i = #parts, STAND_PARTS + 1, -1 do parts[i] = nil end   -- a raid too big even with no reasons: its last rows
     if #parts == 0 then parts[1] = "" end
     local out = {}
     for i, body in ipairs(parts) do
@@ -4477,6 +4499,7 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
     set:ClearAllPoints()
     set:SetPoint("TOPLEFT")
     set:SetPoint("BOTTOMRIGHT", 0, longer)
+    f.footMore = longer
     f.askHeight = y + 12 + ROW_H + extra + POPUP_FOOT + longer
     f:SetHeight(f.askHeight)
 
@@ -4598,12 +4621,12 @@ function LootMaster:BuildAnsweredSet(f)
         row.name:SetJustifyH("LEFT")
         row.why = UI:CreateText(row, "", 11, C.labelDim.r, C.labelDim.g, C.labelDim.b)
         row.why:SetPoint("LEFT", 174, 0)
-        row.why:SetWidth(132)
         if row.why.SetWordWrap then row.why:SetWordWrap(false) end
         row.why:SetJustifyH("LEFT")
         row.value = UI:CreateText(row, "", 11)
         row.value:SetPoint("RIGHT", -6, 0)
         row.value:SetJustifyH("RIGHT")
+        row.why:SetPoint("RIGHT", row.value, "LEFT", -6, 0)   -- the reasons take what the number leaves
         set.rows[i] = row
     end
     -- A link, not a button (UX review): the answer can change while the roll is open.
@@ -4663,6 +4686,24 @@ function LootMaster:PopupRows()
     end)
     return rows
 end
+
+-- A row's answer and reasons in `width`: what does not fit goes a whole reason at a time, never cut inside one. The
+-- attendance (the only reason with a "%") goes last, as in WhyFor.
+local function fitReasons(fs, answer, why, width)
+    local parts = {}
+    for part in (why .. WHY_SEP):gmatch("(.-)" .. WHY_SEP) do
+        if part ~= "" then parts[#parts + 1] = part end
+    end
+    if answer ~= "" then table.insert(parts, 1, answer) end
+    while true do
+        fs:SetText(table.concat(parts, WHY_SEP))
+        if #parts < 2 or not fs.GetStringWidth or fs:GetStringWidth() <= width then return end
+        local drop = #parts
+        if drop > 2 and parts[drop]:find("%%") then drop = drop - 1 end
+        table.remove(parts, drop)
+    end
+end
+LootMaster._FitReasons = fitReasons
 
 function LootMaster:RefreshPopupList()
     local f = self.rollPopup
@@ -4752,8 +4793,9 @@ function LootMaster:RefreshPopupList()
             row.name:SetTextColor(ink.r, ink.g, ink.b)
             local why = pass and L["passed"] or (f.ended and won[r.name] and L["winner"]) or r.why or ""
             local answer = pass and "" or (labels[r.key] or r.key)
-            row.why:SetText(answer ~= "" and (why ~= "" and (answer .. " \194\183 " .. why) or answer) or why)
             row.value:SetText(r.value == "?" and L["no roll seen"] or (pass and "" or (r.value or "")))
+            fitReasons(row.why, answer, why, POPUP_W - 2 * POPUP_PAD - 174 - 12
+                - math.ceil(row.value.GetStringWidth and row.value:GetStringWidth() or 0))
             local bg = (f.ended and won[r.name] and C.ok) or (you and C.gold) or nil
             if row.SetBackdropColor then
                 if bg then row:SetBackdropColor(bg.r, bg.g, bg.b, 0.18) else row:SetBackdropColor(0, 0, 0, 0) end
@@ -4783,7 +4825,7 @@ function LootMaster:RefreshPopupList()
     set.change:SetPoint("TOPLEFT", POPUP_PAD - 4, -(y + 4))
     set.change:SetShown(not f.ended)
     if not f.ended then y = y + 28 end
-    f:SetHeight(y + 8 + POPUP_FOOT)
+    f:SetHeight(y + 8 + POPUP_FOOT + (f.footMore or 0))
 end
 
 -- The time ran out on an answered popup: it waits for the result a while, then closes.
@@ -6472,9 +6514,14 @@ end
 -- another, then each figure the rule's order compares beside the answer and the roll, which have
 -- columns of their own.
 function LootMaster:WhyHere(c, rule)
+    return table.concat(self:WhyParts(c, rule), WHY_SEP)
+end
+
+-- The same reasons one by one, and the place of the attendance among them (nil with none).
+function LootMaster:WhyParts(c, rule)
     rule = rule or self:Rule()
     local LR = GuildOS.LootRule
-    local parts = {}
+    local parts, attendance = {}, nil
     if c.asked and c.asked ~= c.rollType then
         local _, f = LR:AnswerFor(c, c.asked, rule)
         parts[#parts + 1] = f and self:FilterReason(f, c, rule)
@@ -6489,9 +6536,10 @@ function LootMaster:WhyHere(c, rule)
         elseif k == "wishlist" and c.wishlist then
             parts[#parts + 1] = string.format(L["wishlist #%d"], c.wishlist.order or 0)
         elseif k == "received" and (c.recvCount or 0) > 0 then
-            parts[#parts + 1] = string.format(L["already won %d"], c.recvCount)
+            parts[#parts + 1] = string.format(L["won %d"], c.recvCount)
         elseif k == "attendance" then
             parts[#parts + 1] = string.format(L["att. %d%%"], c.att25 or 0)
+            attendance = #parts
         elseif k == "points" then
             parts[#parts + 1] = string.format(L["%d points"], c.dkp or 0)
         elseif k == "pr" then
@@ -6515,7 +6563,7 @@ function LootMaster:WhyHere(c, rule)
             if score then parts[#parts + 1] = string.format(L["score %s"], string.format("%.1f", score)) end
         end
     end
-    return table.concat(parts, " \194\183 ")
+    return parts, attendance
 end
 
 -- What was given out tonight from this client's award log (the core's, "" the guild's), newest first,

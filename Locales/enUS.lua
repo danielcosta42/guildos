@@ -4089,3 +4089,4 @@ L["A saved rule is in force. What you change here changes that rule."] = "A save
 L["This was turned off before, but the saved rule kept counting it. Untick it to take it out of the rule."] = "This was turned off before, but the saved rule kept counting it. Untick it to take it out of the rule."
 L["The guild's own rule is in force. Going back drops its answers and exceptions."] = "The guild's own rule is in force. Going back drops its answers and exceptions."
 L["This core's own rule is in force. Going back drops its answers and exceptions."] = "This core's own rule is in force. Going back drops its answers and exceptions."
+L["won %d"] = "won %d"

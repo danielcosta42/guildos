@@ -150,6 +150,55 @@ check(LM.activeLoot.sortedResults[1].name == "Hits Harder" and not sentLike("WHY
 check(night() == "Hits Harder" and sentLike("WHY|"), "attendance did: said, as the chat line does")
 LM.PriosHidden = hidden
 
+-- ── The reasons of a row, whole in every language ──────────────────
+do
+  local real = GuildOS.L
+  local byAll = { v = 1, order = { { k = "response" }, { k = "softres" }, { k = "wishlist" }, { k = "received" }, { k = "attendance" }, { k = "roll" } } }
+  local c = { name = "Ana", rollType = "MS", roll = 5, softRes = {}, wishlist = { order = 2 }, recvCount = 1, att25 = 95 }
+  LM.activeLoot = { sid = "A1", rule = byAll }
+  for _, loc in ipairs({ "enUS", "ptBR", "esES", "deDE", "frFR", "itIT", "ruRU", "koKR", "zhCN", "zhTW" }) do
+    local words = {}
+    for k, v in io.open(ADDON .. "/Locales/" .. loc .. ".lua"):read("*a"):gmatch('\nL%["([^\n]-)"%] = "([^\n]-)"') do words[k] = v end
+    local told = {}
+    for k in pairs(words) do told[k] = real[k] end
+    for k, v in pairs(words) do real[k] = v end
+    local parts, at = LM:WhyParts(c, byAll)
+    check(#parts == 4 and at == 4 and parts[4]:find("95%", 1, true), loc .. ": four reasons, the attendance last")
+    LM.rolls = { a = c }
+    check(LM:StandingPayloads("o")[1]:find("~" .. table.concat(parts, " \194\183 "), 1, true), loc .. ": a row carries them all")
+    for max = 0, 80 do
+      local text = LM:WhyFor(c, byAll, max)
+      check(#text <= max and (text == "" or text:sub(-#parts[4]) == parts[4]), loc .. ": in " .. max .. " bytes the attendance is whole and the last to go: " .. text)
+    end
+    -- Forty raiders with long names: every row arrives, with fewer reasons if need be.
+    LM.rolls = {}
+    for i = 1, 40 do LM.rolls[i] = setmetatable({ name = ("Kolo Abracadabra%02d"):format(i) }, { __index = c }) end
+    local out, rows = LM:StandingPayloads("e", "Kolo Abracadabra01"), 0
+    for _, m in ipairs(out) do
+      check(#m <= 250, loc .. ": under the game's limit")
+      for _ in m:gmatch("~MS~") do rows = rows + 1 end
+    end
+    check(#out <= 8 and rows == 40, loc .. ": forty rows in " .. #out .. " messages: " .. rows)
+    for k in pairs(words) do real[k] = told[k] end
+  end
+  LM.activeLoot, LM.rolls = nil, {}
+end
+
+-- ── A row drawn: whole reasons only, in the width there is ──────────
+do
+  local text
+  local fs = { SetText = function(_, t) text = t end, GetStringWidth = function() return #text end }
+  local why = "reserved \194\183 wishlist #2 \194\183 won 1 \194\183 att. 95%"
+  LM._FitReasons(fs, "MS", why, 200)
+  check(text == "MS \194\183 " .. why, "room for all: all of them")
+  LM._FitReasons(fs, "MS", why, 30)
+  check(text == "MS \194\183 reserved \194\183 att. 95%", "less room: whole reasons go, the attendance stays: " .. text)
+  LM._FitReasons(fs, "MS", why, 5)
+  check(text == "MS", "no room: the answer alone")
+  LM._FitReasons(fs, "", "passed", 5)
+  check(text == "passed", "a pass keeps its word")
+end
+
 -- ── The order on the wire ───────────────────────────────────────────
 local long = string.rep("\208\150", 30)
 local rule = { model = "custom", responses = { { key = "MS", label = "Main" } }, accounts = { { key = "plus1", name = "+1" }, { key = "k", name = long } },

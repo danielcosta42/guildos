@@ -109,6 +109,9 @@ loot settings that rule never reads, and nothing on screen named attendance.
   Selwyn's 80%." `WHY|sid|text` before the ending STAND, in the loot master's language as the rows' reasons are.
   Never a hidden priority or reserve, nor anything beside a sealed bid (`LootMaster:WhyWon`).
 - `WhyHere` names attendance ("att. 92%") where the rule orders by it: the table's column and the popup's rows.
+- A row's reasons go whole or not at all, the attendance last to go (`WhyFor`): up to 96 bytes, fewer only when forty
+  rows would not fit eight messages. They take the width the number leaves, and a rule note of two lines or more
+  makes the window taller under the list too (layout review).
 
 Clients from before ignore RULE and WHY. Tests: `tools/loot-rule-saved.lua`, `tools/loot-window.lua`,
 `tools/loot-responses.lua`.
