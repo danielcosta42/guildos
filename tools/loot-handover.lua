@@ -317,9 +317,11 @@ for _, client in ipairs({ "anniversary", "forever" }) do
   LM:QueueForTrade(A, BEAR, 9999)
   local row
   for i = 1, 3 do if rowOf(i).t.link == BEAR then row = rowOf(i) end end
+  check(LM.handoverFrame.hint.text:find("1 of their items not in it yet", 1, true), "one still out: it is said, not \"press Trade\"")
   check(row.go.label.text == "Put in trade", "won meanwhile: its button puts it in")
   click(row.go)
-  check(trade[2] == bags[3] and row.done.shown, "beside the first")
+  check(trade[2] == bags[3], "beside the first")
+  check(LM.handoverFrame.hint.text:find("all their items are in", 1, true), "all in: the window says to press Trade")
   for i = 1, 3 do if rowOf(i).t.player == B then check(not rowOf(i).go.enabled, "the other winner's item cannot go in it") end end
   finish(true)
 
@@ -406,6 +408,25 @@ for _, client in ipairs({ "anniversary", "forever" }) do
   question[1].OnAccept(nil, question[2])
   check(#LM.pendingTrades == 0 and LM:ShowHandover() == false, "then it is off, and there is nothing to show")
   check(#db.lootMaster.handover[GuildOS:GetPlayerKey(GuildOS.Compat.PlayerName())] == 0, "in the saved list too")
+
+  -- The most urgent first: least time, winners whole, what cannot be traded last; an open trade's winner above all.
+  start()
+  bags = { { link = AXE, bound = true, time = "for the next 1 hour 30 min" }, { link = RING, bound = true, time = "for the next 20 min" },
+    { link = BEAR, bound = true, time = "for the next 1 hour 40 min" } }
+  LM:QueueForTrade(A, EAGLE, 9999)
+  LM:QueueForTrade(A, AXE, 17068)
+  LM:QueueForTrade(B, BEAR, 9999)
+  LM:QueueForTrade(B, RING, 18813)
+  local function order() local o = {} for _, x in ipairs(LM:HandoverRows()) do o[#o + 1] = x.t.link end return o end
+  local o = order()
+  check(o[1] == RING and o[2] == BEAR and o[3] == AXE and o[4] == EAGLE, "the winner whose time ends first, then the other, the missing last")
+  openWith(annaN)
+  o = order()
+  check(o[1] == AXE and o[2] == EAGLE and o[3] == RING, "with a trade open, its winner on top")
+  finish(false)
+  openWith({ "Zed" })
+  check(LM.handoverFrame.hint.text:find("Trade open with Zed", 1, true), "a trade with somebody else is named, so the off buttons are explained")
+  finish(false)
 
   -- ── 9. Undone or moved while it sits in the trade ───────────────────
   start()

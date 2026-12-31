@@ -29,7 +29,10 @@ Conferido no código da interface (Gethe/wow-ui-source: forever 1.60.1.71619, cl
   - longe: **Call them** manda um whisper pedindo para vir (20 s até poder chamar de novo);
   - trade aberto com ele: o item já está dentro ("In the trade"), senão **Put in trade**;
   - item fora da bolsa, ou com o prazo de trade acabado: a linha diz e o botão fica desligado.
-  - "x" pergunta e tira da lista o que foi entregue de outro jeito.
+  - **Remove** pergunta e tira da lista o que foi entregue de outro jeito.
+- **Ordem**: o ganhador do trade aberto, depois quem tem o item com menos prazo; sem prazo ou fora da bolsa por último.
+  Os itens de um ganhador ficam juntos.
+- **Linha do topo** com trade aberto: com quem é e quantos itens dele faltam; "press Trade" só com todos dentro.
 - **Trade aberto por qualquer um dos dois**: os itens daquele ganhador entram sozinhos. Mais de 6: avisa para abrir outro.
 - **Give na tabela**: ganhador perto, fora de combate e sem trade aberto: o trade abre na hora.
 - **Item certo**: id, sufixo e nome do link. Entre cópias iguais: a que tem prazo correndo, depois a não vinculada; a que

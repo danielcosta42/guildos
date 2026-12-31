@@ -26,7 +26,7 @@ local CALL_WAIT = 20            -- seconds before the same winner is called agai
 local TAG = "|cffFF9900[LootMaster]|r "
 
 -- When each waiting item's winner was last called (GetTime): this session's only.
-local calledAt = setmetatable({}, { __mode = "k" })
+local calledAt = {}   -- [winner] = when, so two items never mean two whispers in a row
 
 ----------------------------------------------------------------------
 -- The list
@@ -200,8 +200,32 @@ local function openTrade()
     return trade and not trade.closed and trade or nil
 end
 
--- The list as the window draws it, one winner's items together, in the order they were given: { { t, state, spot,
--- secs }, ... }. `state`: "in" (in the open trade), "ready", "over" (in the bags, its trade time gone), "missing".
+-- In the order they ask to be handed over: the open trade's winner, then the winner with the least time left, last
+-- those with nothing left to trade. One winner's items stay together, what cannot be traded at their end.
+local function urgentFirst(rows, partner)
+    local best = {}
+    for _, r in ipairs(rows) do
+        r.dead = r.state == "missing" or r.state == "over"
+        local rank = partner and sameName(r.t.player, partner) and -1 or r.dead and KEEP * 2 or r.secs or KEEP
+        best[r.t.player] = math.min(best[r.t.player] or rank, rank)
+    end
+    local place = {}
+    for i, r in ipairs(rows) do
+        r.at = i
+        place[r.t.player] = place[r.t.player] or i
+    end
+    table.sort(rows, function(a, b)
+        local pa, pb = a.t.player, b.t.player
+        if best[pa] ~= best[pb] then return best[pa] < best[pb] end
+        if place[pa] ~= place[pb] then return place[pa] < place[pb] end
+        if a.dead ~= b.dead then return b.dead end
+        if not a.dead and (a.secs or KEEP) ~= (b.secs or KEEP) then return (a.secs or KEEP) < (b.secs or KEEP) end
+        return a.at < b.at
+    end)
+    return rows
+end
+
+-- The list as the window draws it, the most urgent first: { { t, state, spot, secs }, ... }. `state`: "in" (in the open trade), "ready", "over" (in the bags, its trade time gone), "missing".
 function LootMaster:HandoverRows()
     local wanted, firstOf, out = {}, {}, {}
     for i, t in ipairs(self.pendingTrades) do
@@ -238,7 +262,7 @@ function LootMaster:HandoverRows()
             r.state = r.state or "missing"
         end
     end
-    return out
+    return urgentFirst(out, trade and trade.partner)
 end
 
 ----------------------------------------------------------------------
@@ -261,7 +285,7 @@ function LootMaster:FillTrade(only)
     if Compat.CursorHasItem() then return end   -- the player holds something: never dropped for them
     local slots, put, left = Compat.TradeFreeSlots(), {}, 0
     for _, r in ipairs(self:HandoverRows()) do
-        if r.spot and (only == nil or r.t == only) and sameName(r.t.player, trade.partner) then
+        if r.state == "ready" and (only == nil or r.t == only) and sameName(r.t.player, trade.partner) then
             local slot = slots[#put + 1]
             if slot then
                 Compat.PickupContainerItem(r.spot.bag, r.spot.slot)
@@ -428,8 +452,8 @@ end
 ----------------------------------------------------------------------
 -- The window
 ----------------------------------------------------------------------
-local WIN_W, PAD, ROW_H, ICON = 420, 10, 44, 30
-local BTN_W, BTN_H = 104, 26
+local WIN_W, PAD, ROW_H, ICON = 460, 10, 44, 30
+local BTN_W, BTN_H, OFF_W = 104, 26, 76
 local MAX_ROWS = 7.5            -- before the list scrolls; the half line says there is more
 
 local function newText(parent, size, col)
@@ -546,7 +570,7 @@ local ACTIONS = {
         local m = row.member
         local to = m and m.name .. (m.realm and "-" .. m.realm or "") or row.t.player
         if Compat.SendWhisper(LootMaster:HandoverCall(row.t), GuildOS:WhisperTarget(to)) then
-            calledAt[row.t] = GetTime()
+            calledAt[row.t.player] = GetTime()
         end
         LootMaster:RefreshHandover()
     end,
@@ -561,7 +585,7 @@ local function handoverRow(f, i)
     row:SetPoint("TOPRIGHT", 0, -(i - 1) * ROW_H)
     row.icon = LootMaster:PopupItemButton(row, ICON)
     row.icon:SetPoint("LEFT", 2, 0)
-    row.off = UI:CreateButton(row, "x", 24, BTN_H)
+    row.off = UI:CreateButton(row, L["Remove"], OFF_W, BTN_H)
     UI:SetButtonVariant(row.off, "ghost")
     row.off:SetPoint("RIGHT", 0, 0)
     row.off:SetScript("OnClick", function()
@@ -596,7 +620,8 @@ function LootMaster:RefreshHandover()
     if #self.pendingTrades == 0 then f:Hide() return end
     local C, UI = GuildOS.Colors, GuildOS.UI
     local people, trade = group(), openTrade()
-    local rows, anyIn = self:HandoverRows(), false
+    local rows = self:HandoverRows()
+    local theirs, inIt = 0, 0   -- the open trade's winner: their items on the list, and those already in
     for i, r in ipairs(rows) do
         local row, t = handoverRow(f, i), r.t
         row.t, row.member = t, (memberNamed(t.player, people))
@@ -616,20 +641,24 @@ function LootMaster:RefreshHandover()
         row.who:SetText(inked(cc and self.OnDark(cc) or C.text, t.player)
             .. (note and inked(C.textSoft, " \194\183 ") .. inked(noteInk, note) or ""))
 
+        if trade and trade.partner and sameName(trade.partner, t.player) then
+            theirs, inIt = theirs + 1, inIt + (r.state == "in" and 1 or 0)
+        end
+
         -- Its button: into the open trade, a trade, or a call to come.
         local act, label, can
         if r.state == "in" then
-            anyIn = true
+            act = nil
         elseif trade then
             act, label = "add", L["Put in trade"]
             can = trade.partner == nil or sameName(trade.partner, t.player)
         elseif row.member and Compat.InTradeRange(row.member.unit) == false then
-            local waits = calledAt[t] and GetTime() - calledAt[t] < CALL_WAIT
+            local waits = calledAt[t.player] and GetTime() - calledAt[t.player] < CALL_WAIT
             act, label, can = "call", waits and L["Called"] or L["Call them"], not waits
         else
             act, label, can = "trade", L["Trade"], true
         end
-        can = can and r.state ~= "missing" and (r.state ~= "over" or trade ~= nil)
+        can = can and r.state ~= "missing" and r.state ~= "over"
         row.act = act
         row.go:SetShown(act ~= nil)
         row.done:SetShown(act == nil)
@@ -645,8 +674,16 @@ function LootMaster:RefreshHandover()
         f.rows[i].t = nil
         f.rows[i]:Hide()
     end
-    f.hint:SetText(anyIn and L["Their items are in the trade. Check them and press Trade."]
-        or L["Open a trade with the winner: their items go in by themselves."])
+    -- What to do now; with a trade open, why the other lines wait.
+    local hint = L["Open a trade with the winner: their items go in by themselves."]
+    if trade and not trade.partner then hint = L["Put in the trade only what belongs to the person in it."]
+    elseif trade and theirs == 0 then hint = string.format(L["Trade open with %s. Nothing on this list is theirs."], trade.partner)
+    elseif trade and inIt < theirs then
+        hint = string.format(L["Trade open with %s: %d of their items not in it yet."], trade.partner, theirs - inIt)
+    elseif trade then
+        hint = string.format(L["Trade open with %s: all their items are in. Check them and press Trade."], trade.partner)
+    end
+    f.hint:SetText(hint)
     if f.subText then f.subText:SetText(tostring(#rows)) end
     local top = f.top + math.max(16, math.ceil(f.hint:GetStringHeight() or 16)) + 8
     f.scroll:ClearAllPoints()
