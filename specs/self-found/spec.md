@@ -37,6 +37,8 @@ Cada recusa diz o motivo.
 | Banco e disenchanter do loot | | aviso ao escolher um Self-Found |
 | Ficha do membro | "Self-Found" na linha extra | igual |
 
+Os artesãos aliados vêm do site, que já deixa os Self-Found de fora (guildos-web).
+
 ## Fora
 
 - Marca na linha do roster do addon: só na ficha.

@@ -357,7 +357,7 @@ function GuildOS:CreateRealmSearch(parent)
         if A and A:Get() then
             for _, c in ipairs(A:FindCrafters(itemId)) do
                 addResult({ name = c.name, prof = c.prof, class = c.class, where = "ally", guild = c.guild,
-                            online = c.online, whisper = c.whisper, selfFound = c.selfFound })
+                            online = c.online, whisper = c.whisper })
             end
         end
 

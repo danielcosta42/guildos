@@ -795,7 +795,7 @@ function GuildOS:CreateRecipeCard(parent)
             local ok, found = pcall(A.FindCrafters, A, r.item)
             for _, c in ipairs(ok and found or {}) do
                 list[#list + 1] = { name = c.name, class = c.class, online = c.online, guild = c.guild, whisper = c.whisper,
-                                    ally = true, selfFound = c.selfFound }
+                                    ally = true }
                 allies = allies + 1
             end
         end
