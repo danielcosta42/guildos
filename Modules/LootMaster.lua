@@ -814,6 +814,13 @@ function LootMaster:OnLootOpened()
 
     self.isMLSession = true
     self.lootWindowOpen = true
+    -- A Self-Found master looter cannot trade anything on (issue #788): said once a session, before they bag it.
+    local barred = not self.saidSelfFound and GuildOS.SelfFound and GuildOS.SelfFound:Me()
+        and self:TradeBar("")
+    if barred then
+        self.saidSelfFound = true
+        GuildOS:Print("|cffFF9900[LootMaster]|r " .. barred)
+    end
 
     -- Respect the "Auto-announce loot when ML opens loot window" toggle.
     -- When off, do not auto-open the master-loot screen; the ML uses normal
@@ -1223,6 +1230,7 @@ function LootMaster:AnnounceItem(itemLink, lootSlot, inBags)
 
     local itemId = tonumber(itemLink:match("item:(%d+)"))
     self.activeLoot.itemId = itemId
+    self.activeLoot.inBags = inBags or nil   -- goes by trade, so never to a Self-Found winner (issue #788)
     self.activeLoot.copies = self:CopiesFor(itemLink, lootSlot, inBags)
     self:WarnNotOfficer(rule, system)
 
@@ -2147,6 +2155,11 @@ function LootMaster:RegisterRollNow(name, rollType, roll, extra)
     end
     local hiddenReserve = self:SheetHidden()
 
+    if self.activeLoot.inBags and rollType ~= "PASS" and self:TradeBar(name) then
+        sayOnce("selffound", string.format(L["[Loot] %s: not in this roll (Self-Found, and this item goes by trade)"], name))
+        return
+    end
+
     local asked = rollType   -- what was clicked, before a filter reads it as another answer
     local answer, filter = GuildOS.LootRule:AnswerFor(cand, rollType, rule)
     if extra.hand then answer, filter = rollType, nil end   -- the loot master's own choice (AwardByHand)
@@ -2284,6 +2297,7 @@ function LootMaster:WhyNot(why, n)
     if why == "held" then return L["Your bid stands: an open bid can be raised, never withdrawn or changed."] end
     if why == "raid" then return L["Only a raid member can answer."] end
     if why == "ml" then return L["You are not the Master Looter."] end
+    if why == "trade" then return L["This item goes by trade, and a Self-Found character cannot trade."] end
     if why == "lockdown" then return L["Chat is locked during the encounter: roll after it ends."] end
     return L["Not in this roll."]
 end
@@ -2372,7 +2386,7 @@ function LootMaster:TakeAnswerNow(name, key, bid, note)
     else
         row = self:RegisterRoll(name, key, nil, { note = note })
     end
-    if not row then return nil, "out" end
+    if not row then return nil, self.activeLoot.inBags and self:TradeBar(name) and "trade" or "out" end
     return row
 end
 
@@ -3067,7 +3081,24 @@ function LootMaster:AwardLootNow(playerName, silent, free)
             awarded = true
         end
     end
+    local barred = not awarded and self:TradeBar(playerName)
+    if barred then
+        GuildOS:Print("|cffFF9900[LootMaster]|r " .. barred .. " " .. L["Nothing was recorded."])
+        return
+    end
     return self:RecordAward(playerName, silent, free, awarded)
+end
+
+-- Why an item outside the open corpse cannot go to `name` (issue #788), or nil: a trade needs both sides, and a
+-- Self-Found character has none, loot of the raid included.
+function LootMaster:TradeBar(name)
+    local SF = GuildOS.SelfFound
+    if not SF or name == GuildOS.Compat.PlayerName() then return nil end
+    if SF:Me() then
+        return L["You are Self-Found: give each item from the open corpse. What is in your bags cannot be traded to anyone."]
+    elseif SF:Is(name) then
+        return string.format(L["%s is Self-Found and cannot trade: only the open corpse can give them an item."], name)
+    end
 end
 
 -- What an award writes: the trade when it was not given, the history, the points, the counters.
@@ -6847,9 +6878,16 @@ function LootMaster:GetDisenchanter()
     return self:GetCfg().disenchanter or self.disenchanter or ""
 end
 
+-- The bank's or the disenchanter's character just chosen is Self-Found: items reach them only from the corpse.
+function LootMaster:WarnSelfFound(name)
+    local barred = name ~= "" and GuildOS.SelfFound and GuildOS.SelfFound:Is(name) and self:TradeBar(name)
+    if barred then GuildOS:Print("|cffFF9900[LootMaster]|r " .. barred) end
+end
+
 function LootMaster:SetDisenchanter(name)
     self.disenchanter = name or ""
     self:SaveCfgKey("disenchanter", self.disenchanter)
+    self:WarnSelfFound(self.disenchanter)
 end
 
 -- Rarity threshold (item quality id) the ML window reacts to.
@@ -6879,6 +6917,7 @@ end
 
 function LootMaster:SetBank(name)
     self:SaveCfgKey("bank", strtrim(tostring(name or "")))
+    self:WarnSelfFound(self:GetBank())
 end
 
 -- What the client knows of an item when it is announced, for the rule's exceptions: its id, quality,
@@ -7053,6 +7092,12 @@ function LootMaster:RollFromBag(bag, slot)
     -- Block if a roll session is already in progress
     if self.activeLoot and not self.activeLoot.delivered then
         GuildOS:Print("|cffFF9900[LootMaster]|r " .. L["Roll in progress: "] .. (self.activeLoot.link or "?"))
+        return
+    end
+
+    local barred = GuildOS.SelfFound and GuildOS.SelfFound:Me() and self:TradeBar("")
+    if barred then
+        GuildOS:Print("|cffFF9900[LootMaster]|r " .. barred)
         return
     end
 

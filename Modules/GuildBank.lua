@@ -1311,6 +1311,8 @@ end
 function GuildBank:Request(id, n, note)
     id, n = tonumber(id), tonumber(n)
     if not id or id <= 0 or id >= MAX_ITEM_ID or not n or n <= 0 then return false end
+    local barred = GuildOS.SelfFound and GuildOS.SelfFound:MyBar()
+    if barred then GuildOS:Print(barred) return false end
     local open = 0
     for _, x in pairs(self:Store().requests) do if x.st == "open" and self:IsMe(x.who) then open = open + 1 end end
     if open >= REQ_OPEN_PER then

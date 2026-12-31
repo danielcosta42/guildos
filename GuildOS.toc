@@ -77,6 +77,7 @@ Modules\MemberMarks.lua
 Modules\NoteDates.lua
 Modules\BanList.lua
 Modules\AltSync.lua
+Modules\SelfFound.lua
 Modules\Discipline.lua
 Modules\ModAlerts.lua
 Modules\ModFlood.lua

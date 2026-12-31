@@ -6502,3 +6502,16 @@ L["This was turned off before, but the saved rule kept counting it. Untick it to
 L["The guild's own rule is in force. Going back drops its answers and exceptions."] = "È in vigore la regola propria della gilda. Tornare indietro cancella le sue risposte ed eccezioni."
 L["This core's own rule is in force. Going back drops its answers and exceptions."] = "È in vigore la regola propria di questo core. Tornare indietro cancella le sue risposte ed eccezioni."
 L["won %d"] = "%d vinti"
+
+-- Self-Found characters (issue #788), in the words of the game's own client
+L["Self-Found"] = "Self-found"
+L["You are Self-Found: the game does not let you trade, mail, or use the auction house or the guild bank."] = "Sei self-found: il gioco non ti permette di scambiare, usare la posta, la casa d'aste o la banca di gilda."
+L["%s is Self-Found and cannot trade."] = "%s è self-found e non può scambiare."
+L["Every guild crafter who knows it is Self-Found: they craft only for themselves."] = "Tutti gli artigiani della gilda che lo conoscono sono self-found: creano solo per sé."
+L["+%d Self-Found, who craft only for themselves"] = "+%d self-found, che creano solo per sé"
+L["You are Self-Found: gather or craft what is missing. What a vendor sells, one click buys."] = "Sei self-found: raccogli o crea ciò che manca. Quello che vende un mercante si compra con un clic."
+L["You are Self-Found: give each item from the open corpse. What is in your bags cannot be traded to anyone."] = "Sei self-found: assegna ogni oggetto dal cadavere aperto. Ciò che è nelle tue borse non può essere scambiato con nessuno."
+L["%s is Self-Found and cannot trade: only the open corpse can give them an item."] = "%s è self-found e non può scambiare: solo dal cadavere aperto può ricevere un oggetto."
+L["Nothing was recorded."] = "Non è stato registrato nulla."
+L["[Loot] %s: not in this roll (Self-Found, and this item goes by trade)"] = "[Loot] %s: fuori da questo tiro (self-found, e questo oggetto passa per scambio)"
+L["This item goes by trade, and a Self-Found character cannot trade."] = "Questo oggetto passa per scambio, e un personaggio self-found non può scambiare."

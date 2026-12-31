@@ -1152,7 +1152,12 @@ function RecipeTracker:HookTooltips()
     local function AppendCrafters(tooltip, crafters, label)
         if not crafters then return end
         local presence = RecipeTracker:GetPresence()
-        local shown, rest, restOnline = RecipeTracker.TooltipPick(crafters, presence)
+        -- Whoever is Self-Found crafts only for themselves (issue #788): named only when nobody else knows it.
+        local SF = GuildOS.SelfFound
+        local can, bound = crafters, 0
+        if SF then can, bound = SF:Split(crafters, function(c) return c.playerKey end) end
+        local onlyBound = bound > 0 and #can == 0
+        local shown, rest, restOnline = RecipeTracker.TooltipPick(onlyBound and crafters or can, presence)
 
         tooltip:AddLine(" ")
         tooltip:AddLine(label or L["Crafted by:"], C.accent.r, C.accent.g, C.accent.b)
@@ -1160,8 +1165,12 @@ function RecipeTracker:HookTooltips()
             local cc = c.class and GuildOS.ClassColors[c.class] or C.white
             local p = presence[c.playerName]
             local status = (p and p.online) and L[" |cff00ff00(online)|r"] or L[" |cff666666(offline)|r"]
-            tooltip:AddDoubleLine("  " .. c.playerName .. status, c.profName and L[c.profName] or "", cc.r, cc.g, cc.b, 0.6, 0.6, 0.6)
+            tooltip:AddDoubleLine("  " .. c.playerName .. status, onlyBound and L["Self-Found"] or c.profName and L[c.profName] or "", cc.r, cc.g, cc.b, 0.6, 0.6, 0.6)
         end
+        if bound > 0 and not onlyBound then
+            tooltip:AddLine("  " .. string.format(L["+%d Self-Found, who craft only for themselves"], bound), C.textDim.r, C.textDim.g, C.textDim.b)
+        end
+        if onlyBound or (SF and SF:Me()) then tooltip:Show() return end      -- nothing to order
         -- The rest as one count, and the way to order it (Alt-click opens it in the Crafts tab).
         local more = ""
         if rest > 0 then

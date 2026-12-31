@@ -6478,3 +6478,16 @@ L["This was turned off before, but the saved rule kept counting it. Untick it to
 L["The guild's own rule is in force. Going back drops its answers and exceptions."] = "Está en vigor la regla propia de la hermandad. Volver borra sus respuestas y excepciones."
 L["This core's own rule is in force. Going back drops its answers and exceptions."] = "Está en vigor la regla propia de este core. Volver borra sus respuestas y excepciones."
 L["won %d"] = "ganó %d"
+
+-- Self-Found characters (issue #788), in the words of the game's own client
+L["Self-Found"] = "Opción personal"
+L["You are Self-Found: the game does not let you trade, mail, or use the auction house or the guild bank."] = "Eres de opción personal: el juego no te deja comerciar, usar el correo, la casa de subastas ni el banco de la hermandad."
+L["%s is Self-Found and cannot trade."] = "%s es de opción personal y no puede comerciar."
+L["Every guild crafter who knows it is Self-Found: they craft only for themselves."] = "Todos los artesanos de la hermandad que lo conocen son de opción personal: solo fabrican para sí."
+L["+%d Self-Found, who craft only for themselves"] = "+%d de opción personal, que solo fabrican para sí"
+L["You are Self-Found: gather or craft what is missing. What a vendor sells, one click buys."] = "Eres de opción personal: recolecta o fabrica lo que falta. Lo que vende un vendedor se compra con un clic."
+L["You are Self-Found: give each item from the open corpse. What is in your bags cannot be traded to anyone."] = "Eres de opción personal: entrega cada objeto desde el cadáver abierto. Lo que está en tus bolsas no se puede comerciar con nadie."
+L["%s is Self-Found and cannot trade: only the open corpse can give them an item."] = "%s es de opción personal y no puede comerciar: solo el cadáver abierto puede darle un objeto."
+L["Nothing was recorded."] = "No se registró nada."
+L["[Loot] %s: not in this roll (Self-Found, and this item goes by trade)"] = "[Loot] %s: fuera de esta tirada (opción personal, y este objeto va por comercio)"
+L["This item goes by trade, and a Self-Found character cannot trade."] = "Este objeto va por comercio, y un personaje de opción personal no puede comerciar."

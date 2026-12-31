@@ -6541,3 +6541,16 @@ L["This was turned off before, but the saved rule kept counting it. Untick it to
 L["The guild's own rule is in force. Going back drops its answers and exceptions."] = "A regra própria da guilda está valendo. Voltar apaga as respostas e exceções dela."
 L["This core's own rule is in force. Going back drops its answers and exceptions."] = "A regra própria deste core está valendo. Voltar apaga as respostas e exceções dela."
 L["won %d"] = "ganhou %d"
+
+-- Self-Found characters (issue #788), in the words of the game's own client
+L["Self-Found"] = "Autossuficiente"
+L["You are Self-Found: the game does not let you trade, mail, or use the auction house or the guild bank."] = "Você é autossuficiente: o jogo não deixa você negociar, usar o correio, a casa de leilões ou o banco da guilda."
+L["%s is Self-Found and cannot trade."] = "%s é autossuficiente e não pode negociar."
+L["Every guild crafter who knows it is Self-Found: they craft only for themselves."] = "Todos na guilda que sabem fazer isto são autossuficientes: só fabricam para si."
+L["+%d Self-Found, who craft only for themselves"] = "+%d autossuficiente(s), que só fabricam para si"
+L["You are Self-Found: gather or craft what is missing. What a vendor sells, one click buys."] = "Você é autossuficiente: colete ou fabrique o que falta. O que um vendedor tem, um clique compra."
+L["You are Self-Found: give each item from the open corpse. What is in your bags cannot be traded to anyone."] = "Você é autossuficiente: entregue cada item pelo corpo aberto. O que está nas suas bolsas não pode ser trocado com ninguém."
+L["%s is Self-Found and cannot trade: only the open corpse can give them an item."] = "%s é autossuficiente e não pode negociar: só o corpo aberto pode lhe dar um item."
+L["Nothing was recorded."] = "Nada foi registrado."
+L["[Loot] %s: not in this roll (Self-Found, and this item goes by trade)"] = "[Loot] %s: fora desta rolagem (autossuficiente, e este item vai por troca)"
+L["This item goes by trade, and a Self-Found character cannot trade."] = "Este item vai por troca, e um personagem autossuficiente não pode negociar."

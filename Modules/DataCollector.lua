@@ -196,6 +196,10 @@ function DataCollector:CollectMyData()
     -- of the account in this guild shares, so each one's own row says it — the export reads the row.
     if GuildOS.Journal then data.feedOptOut = GuildOS.Journal:IsOptedOut() end
 
+    -- Self-Found (issue #788): nil, and nothing sent, where the game has no such characters.
+    data.selfFound = nil
+    if GuildOS.SelfFound then data.selfFound = GuildOS.SelfFound:Mine() end
+
     GuildOS.db.members[key] = data
     GuildOS.db.myData = data
 
@@ -792,6 +796,7 @@ function DataCollector:GetBroadcastData()
         absent = myData.absent,
         stats = myData.stats,
         addonVersion = GuildOS.VERSION,
+        selfFound = myData.selfFound,   -- issue #788; false too, so turning it off clears the mark
     }
 
     -- Serialize gear with just essential info, in the old shape every version reads (memoria.md)

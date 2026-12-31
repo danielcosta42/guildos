@@ -409,6 +409,7 @@ end
 
 function Auction:OnEvent(event, a, b)
     if event == "AUCTION_HOUSE_SHOW" then
+        if GuildOS.SelfFound and GuildOS.SelfFound:Me() then return end   -- they may not buy there (issue #788)
         reset(self)
         self.open, self.kind = true, AH.Kind()
         self.listFor, self.late = nil, nil

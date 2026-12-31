@@ -6358,3 +6358,16 @@ L["This was turned off before, but the saved rule kept counting it. Untick it to
 L["The guild's own rule is in force. Going back drops its answers and exceptions."] = "Действует собственное правило гильдии. Возврат удалит его ответы и исключения."
 L["This core's own rule is in force. Going back drops its answers and exceptions."] = "Действует собственное правило этого статика. Возврат удалит его ответы и исключения."
 L["won %d"] = "получено %d"
+
+-- Self-Found characters (issue #788), in the words of the game's own client
+L["Self-Found"] = "Самодостаточность"
+L["You are Self-Found: the game does not let you trade, mail, or use the auction house or the guild bank."] = "Вы играете за самодостаточного героя: игра не дает вам обмениваться, пользоваться почтой, аукционом и банком гильдии."
+L["%s is Self-Found and cannot trade."] = "%s: самодостаточный герой, обмен невозможен."
+L["Every guild crafter who knows it is Self-Found: they craft only for themselves."] = "Все мастера гильдии, знающие этот рецепт, самодостаточны: они создают вещи только для себя."
+L["+%d Self-Found, who craft only for themselves"] = "+%d самодостаточных, создают вещи только для себя"
+L["You are Self-Found: gather or craft what is missing. What a vendor sells, one click buys."] = "Вы играете за самодостаточного героя: соберите или создайте недостающее. То, что есть у торговца, покупается одним щелчком."
+L["You are Self-Found: give each item from the open corpse. What is in your bags cannot be traded to anyone."] = "Вы играете за самодостаточного героя: выдавайте каждый предмет из открытого трупа. То, что лежит в ваших сумках, нельзя передать никому."
+L["%s is Self-Found and cannot trade: only the open corpse can give them an item."] = "%s: самодостаточный герой, обмен невозможен. Предмет можно выдать только из открытого трупа."
+L["Nothing was recorded."] = "Ничего не записано."
+L["[Loot] %s: not in this roll (Self-Found, and this item goes by trade)"] = "[Loot] %s: вне этого розыгрыша (самодостаточный герой, а предмет передается обменом)"
+L["This item goes by trade, and a Self-Found character cannot trade."] = "Этот предмет передается обменом, а самодостаточный герой не может обмениваться."

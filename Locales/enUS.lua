@@ -4090,3 +4090,16 @@ L["This was turned off before, but the saved rule kept counting it. Untick it to
 L["The guild's own rule is in force. Going back drops its answers and exceptions."] = "The guild's own rule is in force. Going back drops its answers and exceptions."
 L["This core's own rule is in force. Going back drops its answers and exceptions."] = "This core's own rule is in force. Going back drops its answers and exceptions."
 L["won %d"] = "won %d"
+
+-- Self-Found characters (issue #788), in the words of the game's own client
+L["Self-Found"] = "Self-Found"
+L["You are Self-Found: the game does not let you trade, mail, or use the auction house or the guild bank."] = "You are Self-Found: the game does not let you trade, mail, or use the auction house or the guild bank."
+L["%s is Self-Found and cannot trade."] = "%s is Self-Found and cannot trade."
+L["Every guild crafter who knows it is Self-Found: they craft only for themselves."] = "Every guild crafter who knows it is Self-Found: they craft only for themselves."
+L["+%d Self-Found, who craft only for themselves"] = "+%d Self-Found, who craft only for themselves"
+L["You are Self-Found: gather or craft what is missing. What a vendor sells, one click buys."] = "You are Self-Found: gather or craft what is missing. What a vendor sells, one click buys."
+L["You are Self-Found: give each item from the open corpse. What is in your bags cannot be traded to anyone."] = "You are Self-Found: give each item from the open corpse. What is in your bags cannot be traded to anyone."
+L["%s is Self-Found and cannot trade: only the open corpse can give them an item."] = "%s is Self-Found and cannot trade: only the open corpse can give them an item."
+L["Nothing was recorded."] = "Nothing was recorded."
+L["[Loot] %s: not in this roll (Self-Found, and this item goes by trade)"] = "[Loot] %s: not in this roll (Self-Found, and this item goes by trade)"
+L["This item goes by trade, and a Self-Found character cannot trade."] = "This item goes by trade, and a Self-Found character cannot trade."

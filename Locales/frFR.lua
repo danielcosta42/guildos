@@ -6477,3 +6477,16 @@ L["This was turned off before, but the saved rule kept counting it. Untick it to
 L["The guild's own rule is in force. Going back drops its answers and exceptions."] = "La règle propre à la guilde est en vigueur. Revenir supprime ses réponses et ses exceptions."
 L["This core's own rule is in force. Going back drops its answers and exceptions."] = "La règle propre à ce core est en vigueur. Revenir supprime ses réponses et ses exceptions."
 L["won %d"] = "%d gagnés"
+
+-- Self-Found characters (issue #788), in the words of the game's own client
+L["Self-Found"] = "Autonome"
+L["You are Self-Found: the game does not let you trade, mail, or use the auction house or the guild bank."] = "Vous êtes en jeu autonome : le jeu ne vous laisse ni échanger, ni utiliser le courrier, l'hôtel des ventes ou la banque de guilde."
+L["%s is Self-Found and cannot trade."] = "%s est en jeu autonome et ne peut pas échanger."
+L["Every guild crafter who knows it is Self-Found: they craft only for themselves."] = "Tous les artisans de la guilde qui le connaissent sont en jeu autonome : ils ne fabriquent que pour eux."
+L["+%d Self-Found, who craft only for themselves"] = "+%d en jeu autonome, qui ne fabriquent que pour eux"
+L["You are Self-Found: gather or craft what is missing. What a vendor sells, one click buys."] = "Vous êtes en jeu autonome : récoltez ou fabriquez ce qui manque. Ce qu'un marchand vend s'achète en un clic."
+L["You are Self-Found: give each item from the open corpse. What is in your bags cannot be traded to anyone."] = "Vous êtes en jeu autonome : donnez chaque objet depuis le cadavre ouvert. Ce qui est dans vos sacs ne peut être échangé avec personne."
+L["%s is Self-Found and cannot trade: only the open corpse can give them an item."] = "%s est en jeu autonome et ne peut pas échanger : seul le cadavre ouvert peut lui donner un objet."
+L["Nothing was recorded."] = "Rien n'a été enregistré."
+L["[Loot] %s: not in this roll (Self-Found, and this item goes by trade)"] = "[Loot] %s : hors de ce jet (jeu autonome, et cet objet passe par un échange)"
+L["This item goes by trade, and a Self-Found character cannot trade."] = "Cet objet passe par un échange, et un personnage en jeu autonome ne peut pas échanger."

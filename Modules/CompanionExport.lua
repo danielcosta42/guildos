@@ -704,6 +704,9 @@ local function memberLine(key, short, classFile, level, rankName, rankIndex)
     -- A row that never published, and every Anniversary record, keeps its list.
     local professions = professionsFor(data)
     if (tonumber(data.lastUpdate) or 0) > 0 and data.professions == nil then professions = nil end
+    -- Self-Found (issue #788), as their own client says it: absent where the game has none.
+    local selfFound = data.selfFound
+    if type(selfFound) ~= "boolean" then selfFound = nil end
 
     return {
         key = key,
@@ -736,6 +739,7 @@ local function memberLine(key, short, classFile, level, rankName, rankIndex)
         look = type(data.look) == "table" and data.look or nil,
         -- v12. Only ever true: absent is "name me" (issue #205).
         feedOptOut = data.feedOptOut == true or nil,
+        selfFound = selfFound,
         -- v12, WoW: Forever: when they say they joined, their own claim only (issue #208).
         joinedAt = GuildOS.Founding and GuildOS:IsFeatureEnabled("founding") and GuildOS.Founding:JoinedAtOf(key) or nil,
         -- v14 (issue #251): whose alt this is, the main's key; absent for everybody else.

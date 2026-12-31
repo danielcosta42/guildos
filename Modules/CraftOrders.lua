@@ -272,6 +272,8 @@ end
 function CraftOrders:CanCraft(item, key)
     local me = self:MyKey()
     key = key or me
+    -- A Self-Found character crafts for nobody else (issue #788).
+    if key == me and GuildOS.SelfFound and GuildOS.SelfFound:Me() then return false end
     local t = GetTime and GetTime() or 0
     if t - canCacheAt > CAN_TTL then canCache, canCacheAt = {}, t end
     local tag = tostring(item) .. "|" .. tostring(key)
@@ -285,6 +287,18 @@ function CraftOrders:CanCraft(item, key)
     end
     canCache[tag] = yes
     return yes
+end
+
+-- Why an order for `item`, to `to` or to everyone, can reach nobody (issue #788), or nil: I am Self-Found, the
+-- crafter asked is, or every guild crafter known is.
+function CraftOrders:Barred(item, to)
+    local SF = GuildOS.SelfFound
+    local why = SF and SF:Bar(to)
+    if why or not SF or to then return why end
+    local can, cannot = SF:Split(self:CraftersOf(item), function(c) return c.playerKey end)
+    if cannot > 0 and #can == 0 then
+        return L["Every guild crafter who knows it is Self-Found: they craft only for themselves."]
+    end
 end
 
 function CraftOrders:ForgetCrafters() canCache, canCacheAt = {}, 0 end
@@ -474,6 +488,8 @@ function CraftOrders:Place(item, opts)
     item = int(item, 1, MAX_ITEM_ID - 1)
     if not item then return nil, L["That names no item."] end
     local me = self:MyKey()
+    local barred = self:Barred(item, opts.to ~= me and opts.to or nil)
+    if barred then return nil, barred end
     if openCount(me) >= self.OPEN_PER then
         return nil, string.format(L["You already have %d open craft orders."], openCount(me))
     end
@@ -500,6 +516,8 @@ function CraftOrders:Act(id, what)
     local act = ACTS[what] or what
     local data = { id = id, at = now() }
     local o = self:Get(id)
+    local barred = act == "acc" and o and GuildOS.SelfFound and GuildOS.SelfFound:Bar(o.who)
+    if barred then GuildOS:Print(barred) return false end
     -- The crafter tells the order what their own recipe takes and makes (issue #396).
     if act == "acc" and o then
         local me = self:MyKey()
