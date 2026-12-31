@@ -43,7 +43,7 @@ local L = GuildOS.L
 MemberHistory.MAX_STINTS = 10
 MemberHistory.MAX_RANKS = 15
 MemberHistory.MAX_KEYS = 1500
-MemberHistory.SCHEMA = 1           -- db.schema.history: 1 = MAX_KEYS 1500 applied
+MemberHistory.SCHEMA = 2           -- db.schema.history: 1 = MAX_KEYS 1500 applied, 2 = no renumbered ranks
 MemberHistory.OUTBOX = 25          -- records re-sent at login (like the Roster Log's backfill)
 MemberHistory.SCAN_GAP = 60        -- seconds between two roster diffs (issue #324: a big guild's bursts)
 MemberHistory.FLUSH_RETRY = 10     -- seconds before a batch the paced queue refused (full) tries once more
@@ -84,13 +84,35 @@ function MemberHistory:Initialize()
     end)
 end
 
--- The ceiling of 1500 keys, applied once to a history an older version let grow to 4000 (db.schema.history).
--- Cap's rule: the present members and those with a permanent note stay. How many keys went.
+-- Whether a rank change (seen: `est`) goes from a rank to itself: an older version's diff wrote one for every member
+-- below a rank that was added or taken away, and their time in rank started again.
+local function renumbered(est, from, to)
+    return est and from ~= nil and from == to
+end
+
+-- Those changes out of the history and out of the records waiting for the next login's backfill.
+local function dropRenumbered(db)
+    for _, r in pairs(db.memberHistory) do
+        local list = type(r) == "table" and type(r.ranks) == "table" and r.ranks or {}
+        for i = #list, 1, -1 do
+            if renumbered(list[i].est, list[i].from, list[i].to) then table.remove(list, i) end
+        end
+    end
+    local out = type(db.memberHistoryOut) == "table" and db.memberHistoryOut or {}
+    for i = #out, 1, -1 do
+        if out[i].a == "r" and renumbered(out[i].e, out[i].f, out[i].to) then table.remove(out, i) end
+    end
+end
+
+-- What an older version left, once each (db.schema.history): the ceiling of 1500 keys on a history let grow to 4000
+-- (Cap's rule: the present members and those with a permanent note stay), then the renumbered ranks. How many keys went.
 function MemberHistory.MigrateDB(db)
     if type(db) ~= "table" or type(db.memberHistory) ~= "table" then return 0 end
     db.schema = type(db.schema) == "table" and db.schema or {}
-    if (tonumber(db.schema.history) or 0) >= MemberHistory.SCHEMA then return 0 end
-    local n = MemberHistory.Cap(db.memberHistory, MemberHistory.MAX_KEYS)
+    local at = tonumber(db.schema.history) or 0
+    if at >= MemberHistory.SCHEMA then return 0 end
+    local n = at < 1 and MemberHistory.Cap(db.memberHistory, MemberHistory.MAX_KEYS) or 0
+    if at < 2 then dropRenumbered(db) end
     db.schema.history = MemberHistory.SCHEMA
     return n
 end
@@ -233,7 +255,7 @@ function MemberHistory.ApplyRank(h, key, t, from, to, by, est)
     local list = r.ranks
     local last = list[#list]
     if est then
-        if last and last.to == to then return false end
+        if from == to or (last and last.to == to) then return false end   -- from == to: ranks renumbered, no change
         list[#list + 1] = { at = t, from = from, to = to, est = true }
         trim(list, MemberHistory.MAX_RANKS)
         return true
@@ -432,7 +454,8 @@ function MemberHistory.Diff(base, rows, opts)
             out[#out + 1] = { kind = "join", key = key }
         else
             shared = true
-            if b.r and row.r and b.r ~= row.r then
+            -- By number and by name: a rank added or taken away renumbers everyone below it, who keep their rank.
+            if b.r and row.r and b.r ~= row.r and (b.rn == nil or b.rn ~= row.rn) then
                 out[#out + 1] = { kind = "rank", key = key, from = b.rn, to = row.rn, up = row.r < b.r }
             end
             if MemberHistory.LevelWanted(opts.levels or "milestones", b.lv, row.lv, opts.maxLevel) then
