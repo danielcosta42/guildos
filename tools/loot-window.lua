@@ -1141,6 +1141,37 @@ local function lootTable()
     check(LM:ItemState(a) == "awarded" and LM:ItemState(b) == "queued", "of two copies, the first is given and the second is not")
     LM.NightAwards, LM.lootItems, f.selected = realAwards, keep, sel
   end
+  -- One roll for two copies from the bags (issue #772): a line each, and Give goes from one winner to the next.
+  do
+    local keep, sel, real = LM.lootItems, f.selected, LM.CopiesInBags
+    local realLoot, realRolls, realShown = LM.activeLoot, LM.rolls, LM.lootShownAt
+    LM.activeLoot, LM.rolls, LM.lootItems, LM.lootWindowOpen, LM.lootShownAt = nil, {}, {}, false, GetServerTime() + 1
+    local server = GetServerTime
+    GetServerTime = function() return server() + 2 end
+    LM.CopiesInBags = function() return 2 end
+    LM:AnnounceItem(LINK3, nil, true)
+    check(#LM.lootItems == 2 and f.itemText:GetText():find("^2x "), "two copies from the bags: a line each, and the item says 2x")
+    LM.rolls[K("Kawa")] = { name = "Kawa", class = "MAGE", rollType = "MS", roll = 93 }
+    LM.rolls[K("Brun")] = { name = "Brun", class = "MAGE", rollType = "MS", roll = 60 }
+    LM.rolls[K("Cato")] = { name = "Cato", class = "MAGE", rollType = "MS", roll = 12 }
+    LM:EndRolling()
+    check(f.chosen == "Kawa", "the best answer first")
+    f.settledAt = 0
+    f.awardBtn.scripts.OnClick(f.awardBtn)
+    check(f.itemRows[1].stateKey == "awarded" and f.selected == LM.lootItems[2] and f.chosen == "Brun",
+      "one given: the other copy is picked, for the second winner")
+    f.settledAt = 0
+    f.itemRows[1].scripts.OnClick(f.itemRows[1])
+    check(f.selected == LM.lootItems[2], "a click on the copy given stays on the one to give")
+    f.awardBtn.scripts.OnClick(f.awardBtn)
+    check(f.itemRows[2].stateKey == "awarded" and LM.activeLoot == nil, "and both are given")
+    LM:UndoLastAward(); LM:UndoLastAward()
+    GetServerTime, LM.CopiesInBags, LM.pendingTrades = server, real, {}
+    LM.activeLoot, LM.rolls, LM.lootShownAt, LM.lootItems, f.selected = realLoot, realRolls, realShown, keep, sel
+    f.goNext, f.picked = nil, nil
+    f:StopUndo()
+    LM:RefreshRollFrame()
+  end
 
   -- The answer for someone: a dropdown of the rule's answers.
   check(f.forAnswer.options[1].value == "MS" and f.forAnswer.options[2].value == "OS", "the answer for someone is the rule's answers")

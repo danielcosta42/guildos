@@ -6344,3 +6344,9 @@ L["Trade open with %s: %d of their items not in it yet."] = "%s 님과 거래 �
 L["Trade open with %s. Nothing on this list is theirs."] = "%s 님과 거래 중. 이 목록에 이 플레이어의 아이템이 없습니다."
 L["Put in the trade only what belongs to the person in it."] = "거래 상대의 아이템만 거래에 넣으세요."
 L["Open a trade with the winner: their items go in by themselves."] = "획득자와 거래를 여세요. 아이템은 자동으로 들어갑니다."
+
+-- Equal items in one roll (issue #772)
+L["%d of them: the top %d win one each."] = "%d개: 순위가 높은 %d명이 하나씩 획득합니다."
+L["%s win one each"] = "%s: 하나씩 획득"
+L["%s lead"] = "%s 선두"
+L["What is left goes back to the list."] = "남은 것은 목록으로 돌아갑니다."

@@ -1518,3 +1518,12 @@ Atlases are named by ELEMENT (`UI-Frame-Metal-CornerTopLeft`); Forever resolves 
 | `RaidTracker:TotalsChanged()` | Drops the frame's kept lockout counts (GetTotalSessions / GetTotal25ManSessions / GetMissedStreak's recent nights); called wherever the sessions change |
 | `Perf:BootRows(n)` | The n slowest boot rows as `{ label, ms }` |
 | `Companion:MarkChanged()` | The export's data changed in a way the warm-up's signature misses: the next look (WARM_EVERY) starts a warm-up; the logout only ever writes the last finished one |
+
+## Equal items in one roll — LootMaster.lua, LootHandover.lua (issue #772)
+
+| Function | What it does |
+|---|---|
+| `LootMaster:CopiesFor(link, slot, inBags)` / `:CountCopies(...)` / `:CopiesInBags(link)` | How many equal copies one roll gives (1 under a council's rule); how many wait on the corpse, the table's list or the bags |
+| `LootMaster:CopiesLeft()` / `:TimesText(text, n)` | Copies of the roll at hand not given yet; "2x [item]" |
+| `LootMaster:StillAsking(rule)` / `:Beaten(name, rule)` | Answers still in the running, in the rule's order; whom a winner beat (the other winners left out) and those winners |
+| `LootMaster:CopyGiven(award, row)` / `:CopyBack(award)` | A copy went out (true while the roll goes on); an undo puts it back |
