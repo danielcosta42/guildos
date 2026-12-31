@@ -1,4 +1,4 @@
-## Interface: 20506, 16001, 120105
+## Interface: 20506, 16001, 16002, 120107
 ## Title: |cffFFD700GuildOS|r |cff888888Guild Manager|r
 ## Notes: Guild manager for WoW: Forever and Retail: roster, raid attendance, cores, recruitment and professions
 ## Author: Chehul (danielcosta42)

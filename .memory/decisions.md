@@ -625,6 +625,10 @@ Wago's registry carries `forever: 1.60.1`, and the packager maps `16???` to `for
 so no half-made release reached the Retail flavour. `beta.yml` still refuses a TOC without 16001 and accepts more
 interfaces after it. A retail patch bumps the third number.
 
+**Amendment (#784).** `## Interface: 20506, 16001, 16002, 120107`: Forever's live 1.60.1 and its next 1.60.2, declared
+before the patch so nobody loses the addon that day, and retail 12.1.7. `beta.yml` and `publish.yml` refuse a TOC
+without either of Forever's two. Once 1.60.2 is live, 16001 goes, and so do both checks' mention of it.
+
 ---
 
 ## ADR-0022 — Professions on Forever by ID: passive IsPlayerSpell over a generated catalog, hash-summarized sync

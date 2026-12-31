@@ -118,11 +118,11 @@ check(stamp is not None and "run" in stamp, "the beta job stamps the version")
 toc_before = read("GuildOS.toc")
 lite_toc_before = read("GuildOSLite.toc")   # GuildOS Lite (issue #480): stamped with the same version
 config_before = read("Core", "Config.lua")
-INTERFACES = toc_before.split("\n", 1)[0]  # "## Interface: 20506, 16001, 120105" today
-# Anniversary first so it shows no out-of-date warning there, then Forever's 16001 (#20), then
-# retail's (#168). All three are committed: the stamp step adds none, and what is published is read
+INTERFACES = toc_before.split("\n", 1)[0]  # "## Interface: 20506, 16001, 16002, 120107" today
+# Anniversary first so it shows no out-of-date warning there, then Forever's 16001 (#20) and 16002 (#784), then
+# retail's (#168). All are committed: the stamp step adds none, and what is published is read
 # from this line.
-check(re.fullmatch(r"## Interface: 205\d\d, 16001, 1\d{5}", INTERFACES) is not None,
+check(re.fullmatch(r"## Interface: 205\d\d, 16001, 16002, 1\d{5}", INTERFACES) is not None,
       "the committed TOC declares Anniversary's interface, Forever's and retail's: %s" % INTERFACES)
 bash = shutil.which("bash")
 check(bash is not None, "bash is available to run the steps")
@@ -203,7 +203,7 @@ for tag in ("v0.54.0-beta.1", "v1.2.3-beta.10"):
           and cchanged[0][1].endswith("-- kept in sync with GuildOS.toc by the release workflow"),
           "%s: GuildOS.VERSION takes the tag's version, so /guildos probe records the beta build; its comment stays"
           % tag)
-    check("16001" in done.stdout and version in done.stdout, "%s: the step prints what it stamped" % tag)
+    check("16001, 16002" in done.stdout and version in done.stdout, "%s: the step prints what it stamped" % tag)
 
     ran, calls = run_release(tag, 0)
     check(ran.returncode == 0, "%s: the release step runs cleanly: %s" % (tag, ran.stderr.strip()))
@@ -216,16 +216,18 @@ for tag in ("v0.54.0-beta.1", "v1.2.3-beta.10"):
           "%s: a failing gh release create fails the step, so the job never goes green without a release" % tag)
 
 # A client patch bumps Anniversary's interface in the committed TOC: the beta zip carries it as committed.
-for bumped in ("## Interface: 20599, 16001, 120105", "## Interface: 20506, 16001, 120107", "## Interface: 20506, 16001"):
+for bumped in ("## Interface: 20599, 16001, 16002, 120107", "## Interface: 20506, 16001, 16002, 120200",
+               "## Interface: 20506, 16001, 16002"):
     done, toc_after, _ = run_stamp("v0.54.0-beta.1", toc_before.replace(INTERFACES, bumped, 1))
     check(done.returncode == 0 and toc_after.split("\n", 1)[0] == bumped,
           "the stamp keeps whatever interfaces the committed TOC has, so a patch bump reaches the beta zip: %s" % bumped)
 # Forever's interface dropped from the committed TOC fails the step, rather than shipping a zip the beta
 # client will not load — which is the one thing in this pipeline nothing else would notice.
 for line in ("## Interface: 20506", "## Interface: 20506, 16000", "## Interface: 20506,16001",
-             "## Interface: 20506, 120105", "## Interface: 20506, 16000, 120105"):
+             "## Interface: 20506, 120107", "## Interface: 20506, 16000, 120107",
+             "## Interface: 20506, 16001, 120107", "## Interface: 20506, 16002, 120107"):
     done, _, _ = run_stamp("v0.54.0-beta.1", toc_before.replace(INTERFACES, line, 1))
-    check(done.returncode != 0, "a committed %r fails the stamp step instead of shipping without 16001" % line)
+    check(done.returncode != 0, "a committed %r fails the stamp step instead of shipping without one of Forever's two" % line)
 
 # ── The store flow: Mondays, or a hotfix (issue #600) ───────────────────
 rel_text, rel = workflow("release.yml")
@@ -518,7 +520,7 @@ for kept_out in ("tools", ".github", "*.md"):
     check(kept_out in pkgmeta.get("ignore", []), "the zip leaves out %s" % kept_out)
 
 readme = read("README.md")
-check("16001" in readme, "the README names the interface the one build carries for Forever")
+check("16001, 16002" in readme, "the README names the interfaces the one build carries for Forever")
 headings = re.findall(r"^## (.+)$", readme, re.M)
 check("Testing on the Forever beta" in headings, "README has a Testing on the Forever beta section")
 check(headings.index("Testing on the Forever beta") == headings.index("Installation") + 1,
