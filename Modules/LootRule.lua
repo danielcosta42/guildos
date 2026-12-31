@@ -1197,6 +1197,58 @@ function LootRule:Encode(rule, time)
     end
 end
 
+-- The order of a rule on the wire (issue #778), so that a raider's popup says how the loot master's rule decides
+-- and not how this client's own copy would: `<model>|<step>;<step>...`, a step a criterion's key and, for an account
+-- or a roll with a bonus, `=<l|h><its name>`. At most `max` bytes: names are cut before a step is left out.
+function LootRule:EncodeOrder(rule, max)
+    local names = {}
+    for _, a in ipairs(rule.accounts or {}) do names[a.key] = a.name or a.key end
+    for _, room in ipairs({ 24, 8, 0 }) do
+        local steps = {}
+        for i, entry in ipairs(rule.order or {}) do
+            local acct = entry.k == "account" and entry.acct or entry.k == "roll" and entry.bonus or nil
+            steps[i] = entry.k
+            if acct then
+                local name = tostring(names[acct] or acct):gsub("[|;=%c]", ""):sub(1, room)
+                name = name:gsub("[\192-\255][\128-\191]*$", function(c)
+                    local lead = c:byte()
+                    return #c == ((lead >= 240 and 4) or (lead >= 224 and 3) or 2) and c or ""
+                end)
+                steps[i] = entry.k .. "=" .. (entry.dir == "low" and "l" or "h") .. (name ~= "" and name or acct)
+            end
+        end
+        local text = tostring(rule.model or "custom") .. "|" .. table.concat(steps, ";")
+        if #text <= max then return text end
+    end
+    return nil
+end
+
+-- What another client's `EncodeOrder` said, as a rule to be read aloud and never played: its model, its order and
+-- its accounts' names. nil when any of it is not what this client writes.
+function LootRule:DecodeOrder(text)
+    local model, steps = tostring(text or ""):match("^(%w+)|([^|]+)$")
+    if not model or #model > 16 then return nil end
+    local rule = { model = model, order = {}, accounts = {} }
+    for step in steps:gmatch("[^;]+") do
+        local k, dir, name = step:match("^(%l+)=([lh])(.+)$")
+        k = k or step
+        if not self.CRITERIA[k] or #rule.order >= self.MAX_CRITERIA then return nil end
+        local entry = { k = k }
+        if name then
+            if not isLabel(name, NAME_MAX) then return nil end
+            local key = "a" .. #rule.order
+            rule.accounts[#rule.accounts + 1] = { key = key, name = name }
+            if k == "account" then entry.acct, entry.dir = key, dir == "l" and "low" or "high"
+            elseif k == "roll" then entry.bonus = key
+            else return nil end
+        elseif k == "account" then
+            return nil
+        end
+        rule.order[#rule.order + 1] = entry
+    end
+    return #rule.order > 0 and rule or nil
+end
+
 -- A rule's fingerprint on the wire: eight hex digits of a hash of the whole rule, keys in a fixed order, the
 -- same on every client that holds the same rule (audit L9). A master looter who is no officer sends it with
 -- WON, and the officer applies the counters by the rule with that fingerprint, never by its own rule in force.
@@ -1950,6 +2002,27 @@ local function orderLine(entry, rule)
     return LootRule:Label(k)
 end
 
+-- The whole order in one line, for the raider's popup (issue #778): "MS > OS, fewer items received, attendance,
+-- the roll". Short names, so that no step has to be left out.
+function LootRule:OrderText(rule)
+    local parts = {}
+    for i, entry in ipairs(rule.order or {}) do
+        local k = entry.k
+        if k == "response" then
+            local labels = {}
+            for n, r in ipairs(self:Responses(rule)) do labels[n] = self:ResponseLabel(r) end
+            parts[i] = table.concat(labels, " > ")
+        elseif k == "account" then
+            parts[i] = string.format(entry.dir == "low" and L["less %s"] or L["more %s"], accountName(rule, entry.acct))
+        elseif k == "roll" and entry.bonus then
+            parts[i] = string.format(L["the roll plus %s"], accountName(rule, entry.bonus))
+        else
+            parts[i] = self:Label(k)
+        end
+    end
+    return table.concat(parts, ", ")
+end
+
 local function filterLine(f, rule)
     if f.k == "attendance" then
         if f.act == "block" then return string.format(L["With attendance below %d%%, nobody may ask."], f.min) end
@@ -2206,6 +2279,96 @@ function LootRule:Draft(coreName)
     rule.model = "custom"
     rule.responses = rule.responses or defaultResponses()
     return rule
+end
+
+----------------------------------------------------------------------
+-- The tiebreakers and the least attendance (issue #778). A loot system's rule is built from the loot
+-- settings each time it is read (`FromLegacy`); a saved rule holds its own order and filters, and never
+-- reads those settings again. So the Rule tab asks here what the rule in force does, and a change goes
+-- into a saved rule itself (LootMaster:SetLootSetting).
+----------------------------------------------------------------------
+-- The loot setting that turns each tiebreaker on.
+LootRule.TIEBREAK_SETTINGS = { recvPenalty = "received", attTiebreaker = "attendance" }
+
+-- Whether `coreName` ("" or nil the guild) plays a rule an officer saved, its own or the guild's it
+-- follows, and not a loot system's: `For` without the site's.
+function LootRule:IsSaved(coreName)
+    coreName = coreOrNil(coreName)
+    if coreName then
+        if self:IsCustom(coreName) then return true end
+        local CM = GuildOS.CoreManager
+        local sys = CM and CM.GetLootSystem and CM:GetLootSystem(coreName)
+        if sys and GuildOS:IsLootSystemHere(sys) then return false end
+    end
+    if self:SiteGuild() then return false end
+    return self:IsCustom(nil)
+end
+
+-- Whether the rule compares criterion `k` anywhere in its order.
+function LootRule:OrdersBy(k, rule)
+    for _, entry in ipairs((rule or self:Active()).order or {}) do
+        if entry.k == k then return true end
+    end
+    return false
+end
+
+-- Whether the loot setting `key` decides anything for `coreName`: always in a saved rule, which takes the
+-- criterion in or out; in a loot system's, only when its rule comes out another with the setting turned.
+function LootRule:SettingCounts(key, coreName)
+    local k = self.TIEBREAK_SETTINGS[key]
+    if not k then return false end
+    if self:IsSaved(coreName) then return true end
+    local system = self:For(coreName).model
+    return self:OrdersBy(k, self:FromLegacy(system, { [key] = true }))
+        and not self:OrdersBy(k, self:FromLegacy(system, { [key] = false }))
+end
+
+-- Puts `received` or `attendance` in the saved rule's order, where the loot systems have them (fewer items,
+-- then attendance, then the roll), or takes it out.
+function LootRule:SetTiebreaker(k, on, coreName)
+    if k ~= "received" and k ~= "attendance" then return false, "unknown criterion" end
+    local rule = self:Draft(coreName)
+    if self:OrdersBy(k, rule) == (on and true or false) then return true end
+    local at
+    for i = #rule.order, 1, -1 do
+        local entry = rule.order[i]
+        if not on and entry.k == k then
+            table.remove(rule.order, i)
+        elseif on and (entry.k == "roll" or (k == "received" and entry.k == "attendance")) then
+            at = i
+        end
+    end
+    if on then table.insert(rule.order, at or #rule.order + 1, { k = k }) end
+    return self:Set(rule, coreName)
+end
+
+-- The least attendance the rule asks for before its first answer counts as it: 0 with none.
+function LootRule:MinAttendance(rule)
+    for _, f in ipairs((rule or self:Active()).filters or {}) do
+        if f.k == "attendance" then return f.min end
+    end
+    return 0
+end
+
+-- Changes it in the saved rule; 0 takes the filter out. A new one reads the first answer as the second.
+function LootRule:SetMinAttendance(min, coreName)
+    local rule = self:Draft(coreName)
+    local filters, had = {}, nil
+    for _, f in ipairs(rule.filters or {}) do
+        if f.k ~= "attendance" then
+            filters[#filters + 1] = f
+        elseif min > 0 and not had then
+            had, f.min = true, min
+            filters[#filters + 1] = f
+        end
+    end
+    if min > 0 and not had then
+        local first, second = rule.responses[1], rule.responses[2]
+        if not second then return false, "responses" end
+        table.insert(filters, 1, { k = "attendance", min = min, act = "downgrade", from = first.key, to = second.key })
+    end
+    rule.filters = filters
+    return self:Set(rule, coreName)
 end
 
 -- An answer that asks for a bid or a roll is compared by it: the criterion joins the order when it is

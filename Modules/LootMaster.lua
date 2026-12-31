@@ -71,6 +71,7 @@ LootMaster.disenchanter      = ""     -- runtime cache; persisted to GuildOS.db.
 LootMaster.pendingAsk        = nil    -- a raider's side: the ASK heard, waiting for its ANNOUNCE
 LootMaster.heard             = nil    -- a raider's side: { sender, sid, spec, link } of the roll being answered
 
+local WHY_MAX = 200           -- bytes of the reason a roll's end says (WHY, issue #778)
 local ASK_WINDOW = 5          -- seconds an ASK waits for the ANNOUNCE it came with
 local NOTE_MAX = 60           -- bytes of a note an answer carries
 local ROLL_TOP, ROLL_TOP_SECOND = 100, 99   -- /roll 1-100 is the first answer, /roll 1-99 the second
@@ -212,6 +213,15 @@ function LootMaster:SetLootSetting(key, value, scope)
         if not value or value < 2 or value > 5 then return nil, "range" end
     else
         return nil, "key"
+    end
+    -- A saved rule reads none of these settings (issue #778): the change is made in the rule, and kept in the
+    -- settings too, for when the loot system's rule comes back.
+    local LR = GuildOS.LootRule
+    if (LR.TIEBREAK_SETTINGS[key] or key == "minAttendancePct") and LR:IsSaved(scope) then
+        local ok
+        if key == "minAttendancePct" then ok = LR:SetMinAttendance(value, scope)
+        else ok = LR:SetTiebreaker(LR.TIEBREAK_SETTINGS[key], value, scope) end
+        if not ok then return nil, "rule" end
     end
     if GuildOS.CoreManager then
         GuildOS.CoreManager:SetLootConfigKey(key, value, scope or "")
@@ -1494,6 +1504,38 @@ function LootMaster:CopyBack(award)
     end
 end
 
+-- Text a row carries: none of the message's own separators, no colour codes, cut on a whole character.
+local function standText(s, max)
+    max = max or 48
+    s = tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("[|~%^]", "")
+    if #s > max then s = s:sub(1, max):gsub("[\128-\191]*$", ""):gsub("[\192-\255]$", "") end
+    return s
+end
+LootMaster._StandText = standText
+
+-- The raider's side: the order of the rule the roll announced next is played by, and whose it is (issue #778). It
+-- is only read aloud in the popup. A client from before does not know it and describes its own rule.
+function LootMaster:OnRuleMessage(rest, sender)
+    if self:IsMasterLooter() or not self:IsFromMasterLooter(sender) then return end
+    local sid, core, text = rest:match("^(%x+)|([^|]*)|(.+)$")
+    if not sid or #sid > 8 or #core > 48 then return end
+    local rule = GuildOS.LootRule:DecodeOrder(text)
+    self.pendingRule = rule and { sid = sid, core = core, rule = rule } or nil
+end
+
+-- The end of a roll the roll itself did not decide: what did, in the loot master's words, as a row's reason is.
+function LootMaster:OnWhyMessage(rest, sender, mine)
+    local heard = self.heard
+    if not heard then return end
+    if heard.mine then
+        if not mine then return end
+    elseif sender ~= heard.sender or not self:IsFromMasterLooter(sender) then
+        return
+    end
+    local sid, text = rest:match("^(%x+)|(.+)$")
+    if sid and sid == heard.sid then heard.decided = standText(text, WHY_MAX) end
+end
+
 -- The raider's side: how many copies the roll announced next is for (COPIES), and who won them (WINNERS). A
 -- client from before reads neither: its popup asks as ever and names the first winner.
 function LootMaster:OnCopiesMessage(rest, sender)
@@ -1545,7 +1587,8 @@ function LootMaster:ShowMyPopup(itemLink, duration, itemId)
     local LR = GuildOS.LootRule
     local spec = LR:Decode(LR:Encode(self:Rule(), duration))
     if not spec then return end
-    self.heard = { sender = "", sid = loot.sid, spec = spec, link = itemLink, mlDraws = loot.mlDraws, mine = true, copies = loot.copies }
+    self.heard = { sender = "", sid = loot.sid, spec = spec, link = itemLink, mlDraws = loot.mlDraws, mine = true, copies = loot.copies,
+        told = { core = loot.core or "", rule = self:Rule() } }
     self:ShowRollPopup(itemLink, duration, itemId, spec)
 end
 
@@ -1560,6 +1603,10 @@ function LootMaster:SendAsk(duration)
         self:SafeSendAddon(LootMaster.PREFIX, string.format("COPIES|%s|%d", loot.sid, loot.copies), "RAID")
     end
     self:SafeSendAddon(LootMaster.PREFIX, "ASK|" .. loot.sid .. "|" .. GuildOS.LootRule:Encode(self:Rule(), duration), "RAID")
+    -- How it is decided and whose rule it is (issue #778): a raider's own copy of the rule may be another one.
+    local head = string.format("RULE|%s|%s|", loot.sid, standText(loot.core, 40))
+    local order = GuildOS.LootRule:EncodeOrder(self:Rule(), 250 - #head)
+    if order then self:SafeSendAddon(LootMaster.PREFIX, head .. order, "RAID") end
 end
 
 ----------------------------------------------------------------------
@@ -1844,6 +1891,12 @@ function LootMaster:OnAddonMessage(prefix, msg, channel, sender)
     elseif cmd == "WINNERS" then
         self:OnWinnersMessage(rest, sender)
 
+    elseif cmd == "RULE" then
+        self:OnRuleMessage(rest, sender)
+
+    elseif cmd == "WHY" then
+        self:OnWhyMessage(rest, sender)
+
     elseif cmd == "ANS" then
         self:OnAnswerMessage(rest, sender)
 
@@ -1871,8 +1924,8 @@ function LootMaster:OnAddonMessage(prefix, msg, channel, sender)
         if not self:IsMasterLooter() and self:IsFromMasterLooter(sender) then
             -- The buttons that came with it, from the same loot master a moment ago. With none (a
             -- loot master on a version from before) the popup is the MS / OS one, by /roll.
-            local ask, copies = self.pendingAsk, self.pendingCopies
-            self.pendingAsk, self.pendingCopies = nil, nil
+            local ask, copies, told = self.pendingAsk, self.pendingCopies, self.pendingRule
+            self.pendingAsk, self.pendingCopies, self.pendingRule = nil, nil, nil
             if ask and (ask.sender ~= sender or GetTime() - ask.at > ASK_WINDOW) then ask = nil end
             self.heard = nil
 
@@ -1894,7 +1947,8 @@ function LootMaster:OnAddonMessage(prefix, msg, channel, sender)
 
             if ask then
                 self.heard = { sender = sender, sid = ask.sid, spec = ask.spec, link = link,
-                    mlDraws = self.pendingDraw == ask.sid, copies = copies and copies.sid == ask.sid and copies.n or nil }
+                    mlDraws = self.pendingDraw == ask.sid, copies = copies and copies.sid == ask.sid and copies.n or nil,
+                    told = told and told.sid == ask.sid and told or nil }
             end
             self.pendingDraw = nil
             self:ShowRollPopup(link, duration, itemId, ask and ask.spec)
@@ -2365,6 +2419,7 @@ function LootMaster:SendEcho(payload)
         local cmd, rest = payload:match("^(%w+)|(.+)$")
         if cmd == "STAND" then self:OnStanding(rest, nil, true)
         elseif cmd == "WINNERS" then self:OnWinnersMessage(rest, nil, true)
+        elseif cmd == "WHY" then self:OnWhyMessage(rest, nil, true)
         elseif cmd then self:OnAnswerEcho(cmd, rest, nil, true) end
     end
 end
@@ -2412,14 +2467,6 @@ local STAND_PARTS = 8         -- parts one standing may take; the rows past them
 local STAND_WHY = 28          -- bytes of the reason a row carries
 local STAND_DELAY = 0.5       -- seconds an answer waits for the next before the standing goes out
 
--- Text a row carries: none of the message's own separators, no colour codes, cut on a whole character.
-local function standText(s, max)
-    max = max or 48
-    s = tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("[|~%^]", "")
-    if #s > max then s = s:sub(1, max):gsub("[\128-\191]*$", ""):gsub("[\192-\255]$", "") end
-    return s
-end
-LootMaster._StandText = standText
 
 function LootMaster:StandingPayloads(state, winner)
     local loot = self.activeLoot
@@ -2854,6 +2901,9 @@ function LootMaster:EndRolling(_byClick)
             self:SendToDestination(unclaimed, loot.link, loot.slot, loot.itemId, "norolls")
         end
     end
+
+    local why = not council and self:WhyWon(sorted, rule)
+    if why and self.activeLoot.sid then self:SendEcho("WHY|" .. self.activeLoot.sid .. "|" .. standText(why, WHY_MAX)) end
 
     -- The raiders' popups show how it ended (issue #633): who won, or that a council votes.
     self:SendStanding(council and "c" or "e", (not council and sorted[1]) and sorted[1].name or "")
@@ -4231,7 +4281,7 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
     nameHit.link = itemLink
     y = y + math.max(ICON, blockH + 2) + 8
     -- How this item is decided, in one sentence from the rule (issue #633).
-    local how = ask and self:HowDecided(rule, ask)
+    local how = ask and self:HowDecided(rule, ask, self.heard and self.heard.told)
     if how and self.heard and (self.heard.copies or 1) > 1 then
         how = string.format(L["%d of them: the top %d win one each."], self.heard.copies, self.heard.copies) .. " " .. how
     end
@@ -4241,7 +4291,7 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
         howText:SetWidth(POPUP_W - POPUP_PAD * 2)
         howText:SetJustifyH("LEFT")
         f.howText = howText
-        y = y + 6 + 14 * math.max(1, math.ceil(#how / 58))
+        y = y + 6 + math.max(14, math.ceil(howText.GetStringHeight and howText:GetStringHeight() or 14 * math.ceil(#how / 58)))
     else
         f.howText = nil
     end
@@ -4409,9 +4459,11 @@ function LootMaster:ShowRollPopup(itemLink, duration, itemId, ask)
     local CM = GuildOS.CoreManager
     local core = CM and CM:GetActiveName() or ""
     local mlDraws = self.heard and self.heard.mlDraws
+    local told = self.heard and self.heard.told
+    if told then core = told.core end
     local note = ask and string.format(mlDraws and L["Rule of %s: %s. The roll is drawn by the master looter's addon and shows here."]
         or L["Rule of %s: %s. Your click rolls /roll in chat, for the whole raid to see."],
-        core ~= "" and core or L["the guild"], GuildOS.LootRule:ModelName(rule))
+        core ~= "" and core or L["the guild"], GuildOS.LootRule:ModelName(told and told.rule or rule))
         or L["Rolls by /roll: 1-100 for the first answer, 1-99 for the second."]
     local noteText = text("rule", note, 9, C.labelDim)
     noteText:SetPoint("BOTTOMLEFT", POPUP_PAD, 10)
@@ -4500,19 +4552,15 @@ local LIST_ROW_H = 18
 local RESULT_HOLD = 8       -- seconds the result stays before the popup closes
 local RESULT_WAIT = 15      -- seconds an answered popup waits for the result after its time ran out
 
--- How the rule decides, in one sentence: the first entries of its order (LootRule:Describe), the answers
--- by the labels of the loot master's buttons (`ask`), which this client's copy of the rule may lack.
-function LootMaster:HowDecided(rule, ask)
-    rule = rule or self:Rule()
+-- How the rule decides, in one sentence with every step of its order (LootRule:OrderText): the loot master's rule as
+-- it told it (`told`, issue #778), else this client's own. The answers by the labels of the loot master's buttons
+-- (`ask`), which this client's copy of the rule may lack.
+function LootMaster:HowDecided(rule, ask, told)
+    rule = told and told.rule or rule or self:Rule()
     if ask and ask.responses then rule = setmetatable({ responses = ask.responses }, { __index = rule }) end
-    local d = GuildOS.LootRule:Describe(rule)
-    local order = {}
-    for i, line in ipairs(d.order or {}) do
-        if i > 3 then order[#order] = order[#order] .. L[", ..."]; break end
-        order[#order + 1] = line
-    end
-    if #order == 0 then return "" end
-    return string.format(L["Decided by: %s."], table.concat(order, "; "))
+    local order = GuildOS.LootRule:OrderText(rule)
+    if order == "" then return "" end
+    return string.format(L["Decided in this order: %s."], order)
 end
 
 local function newTimer(seconds, fn)
@@ -4550,7 +4598,8 @@ function LootMaster:BuildAnsweredSet(f)
         row.name:SetJustifyH("LEFT")
         row.why = UI:CreateText(row, "", 11, C.labelDim.r, C.labelDim.g, C.labelDim.b)
         row.why:SetPoint("LEFT", 174, 0)
-        row.why:SetWidth(120)
+        row.why:SetWidth(132)
+        if row.why.SetWordWrap then row.why:SetWordWrap(false) end
         row.why:SetJustifyH("LEFT")
         row.value = UI:CreateText(row, "", 11)
         row.value:SetPoint("RIGHT", -6, 0)
@@ -4650,10 +4699,12 @@ function LootMaster:RefreshPopupList()
         end
         local what = w and (labels[w.key] or w.key) or ""
         if w and w.value ~= "" then what = what .. " " .. w.value end
-        if w and w.why ~= "" then what = what .. ", " .. w.why end
+        if w and w.why ~= "" and not heard.decided then what = what .. ", " .. w.why end
         placeLine = iWon and string.format(L["You win: %s."], what)
             or heard.winners and #heard.winners > 1 and string.format(L["%s win one each"], table.concat(heard.winners, ", ")) .. "."
             or string.format(L["%s wins: %s."], heard.winner, what)
+        -- A lower roll that won says why (issue #778).
+        if heard.decided then placeLine = placeLine .. " " .. string.format(L["Why: %s."], heard.decided) end
     elseif f.ended and heard.state == "c" then
         placeLine = L["The council votes on it."]
     elseif mine and rows[mine].key ~= "PASS" then
@@ -4662,7 +4713,7 @@ function LootMaster:RefreshPopupList()
     set.place:SetText(placeLine)
     set.place:ClearAllPoints()
     set.place:SetPoint("TOPLEFT", POPUP_PAD, -y)
-    -- Several winners with long names take more than one line.
+    -- Several winners with long names, or a reason, take more than one line.
     if placeLine ~= "" then y = y + math.max(16, math.ceil(set.place.GetStringHeight and set.place:GetStringHeight() or 0) + 4) end
     set.head:SetText(string.format(L["Answers (%d)"], #rows))
     set.head:ClearAllPoints()
@@ -6348,6 +6399,27 @@ local function decidingClause(entry, a, b, rule)
     return string.format(L["%s %s, over %s's %s"], LR:Label(k), tostring(va or 0), b.name, tostring(vb or 0))
 end
 
+-- What put the winner ahead when neither the answer, the roll nor the bid did, which the list already shows (issue
+-- #778): the reason alone, or nil. With equal items, the last who got one against the first who got none. What the
+-- raid's chat may not hear is not in it: a hidden priority or reserve, and anything beside a sealed bid.
+function LootMaster:WhyWon(sorted, rule)
+    local LR = GuildOS.LootRule
+    local asked = {}
+    for _, c in ipairs(sorted or {}) do
+        if c.rollType ~= "PASS" then asked[#asked + 1] = c end
+    end
+    local copies = self:CopiesLeft()
+    local a, b = asked[copies], asked[copies + 1]
+    if not (a and b) or (a.waiting and true or false) ~= (b.waiting and true or false) then return nil end
+    if LR:HasBids(rule) and LR:BidRules(rule) then return nil end
+    local entry = LR:DecidingEntry(a, b, rule)
+    local k = entry and entry.k
+    if k == "response" or k == "roll" or k == "bid" then return nil end
+    if (k == "prio" and self:PriosHidden()) or ((k == "softres" or k == "hardres") and self:SheetHidden()) then return nil end
+    local clause = decidingClause(entry, a, b, rule)
+    return copies > 1 and (a.name .. ": " .. clause) or clause
+end
+
 -- Who comes first among `sorted` (the candidates in the rule's order) and why, in one sentence: what
 -- the first two share that a raider reads as a reason (both reserved the item), then what parted
 -- them. `ended`: the answers are closed, and the first one wins; before that they lead.
@@ -6418,6 +6490,8 @@ function LootMaster:WhyHere(c, rule)
             parts[#parts + 1] = string.format(L["wishlist #%d"], c.wishlist.order or 0)
         elseif k == "received" and (c.recvCount or 0) > 0 then
             parts[#parts + 1] = string.format(L["already won %d"], c.recvCount)
+        elseif k == "attendance" then
+            parts[#parts + 1] = string.format(L["att. %d%%"], c.att25 or 0)
         elseif k == "points" then
             parts[#parts + 1] = string.format(L["%d points"], c.dkp or 0)
         elseif k == "pr" then

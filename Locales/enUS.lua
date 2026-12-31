@@ -4077,3 +4077,15 @@ L["%d of them: the top %d win one each."] = "%d of them: the top %d win one each
 L["%s win one each"] = "%s win one each"
 L["%s lead"] = "%s lead"
 L["What is left goes back to the list."] = "What is left goes back to the list."
+
+-- The switches of a saved loot rule, and why a roll was won (issue #778)
+L["less %s"] = "less %s"
+L["more %s"] = "more %s"
+L["the roll plus %s"] = "the roll plus %s"
+L["Decided in this order: %s."] = "Decided in this order: %s."
+L["Why: %s."] = "Why: %s."
+L["att. %d%%"] = "att. %d%%"
+L["A saved rule is in force. What you change here changes that rule."] = "A saved rule is in force. What you change here changes that rule."
+L["This was turned off before, but the saved rule kept counting it. Untick it to take it out of the rule."] = "This was turned off before, but the saved rule kept counting it. Untick it to take it out of the rule."
+L["The guild's own rule is in force. Going back drops its answers and exceptions."] = "The guild's own rule is in force. Going back drops its answers and exceptions."
+L["This core's own rule is in force. Going back drops its answers and exceptions."] = "This core's own rule is in force. Going back drops its answers and exceptions."

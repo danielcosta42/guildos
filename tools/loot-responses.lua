@@ -128,7 +128,11 @@ local function K(name) return GuildOS:GetPlayerKey(name) end
 -- Everything this client sends or says, in order.
 local sent, whispered, said, printed = {}, {}, {}, {}
 local isML = true
-LM.SafeSendAddon = function(_, _, payload, channel) sent[#sent + 1] = payload; check(channel == "RAID", "the raid channel") end
+local ruleTold   -- the order of the rule, told beside the buttons (issue #778, tools/loot-rule-saved.lua)
+LM.SafeSendAddon = function(_, _, payload, channel)
+  if payload:find("^RULE|") then ruleTold = payload else sent[#sent + 1] = payload end
+  check(channel == "RAID", "the raid channel")
+end
 LM.SendEcho = function(_, payload) sent[#sent + 1] = payload end
 GuildOS.Compat.SendAddonMessageNow = function(_, text, channel, target)
   whispered[#whispered + 1] = { text = text, channel = channel, target = target }
@@ -277,6 +281,7 @@ check(LR:Decode(nil) == nil and LR:Decode({}) == nil, "nor anything that is not 
 -- ── 3. The loot master announces: the buttons, then the announce of always ──
 local sid = announce()
 check(#sent == 2 and sent[1] == "ASK|" .. sid .. "|30,-,0,1;MS=r;OS=r", "the buttons go first: " .. tostring(sent[1]))
+check(ruleTold and ruleTold:find("^RULE|" .. sid .. "||%w+|response;"), "with how it is decided beside them (#778): " .. tostring(ruleTold))
 check(sent[2] == "ANNOUNCE|" .. LINK .. "|30|28770|0", "then the announce, as it always was: " .. tostring(sent[2]))
 check(said[1] == "Roll: " .. LINK, "and the raid warning, the item alone (#638)")
 -- A client from before reads its messages this way (LootMaster:OnAddonMessage before #334).

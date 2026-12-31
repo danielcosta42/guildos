@@ -85,3 +85,31 @@ Pedido do Daniel (card, 19/12), depois do #672: sob EPGP o popup do raider dizia
 - `LootMaster:EPGPLines(e)` monta o texto. Altura reservada igual à de antes (28): nada abaixo se move.
 - Mock antes/depois, claro e escuro: /mnt/project-files/ux/popup-gp-674/antes-depois.png.
 - Testes: tools/loot-window.lua (bloco #674), tools/locales.lua, tools/lite-locales.lua.
+
+## Why somebody won, and the switches of a saved rule (#778)
+
+A guild on MS > OS with an answer of its own (sell) and the attendance tiebreaker off saw a main spec 31 beat a 55.
+Attendance had decided: adding the answer had saved the rule with its order written out, the switches kept writing
+loot settings that rule never reads, and nothing on screen named attendance.
+
+**Loot > Rule, with a saved rule** (`LootRule:IsSaved`: the guild's, a core's, or the guild's a core follows)
+- *Attendance tiebreaker*, *Penalize Players Who Received Items* and *Min attendance %* show what the rule does and
+  change the rule itself (`LootMaster:SetLootSetting` -> `LootRule:SetTiebreaker` / `SetMinAttendance`). The loot
+  settings get the same value, for when the loot system's rule comes back.
+- A rule saved before is never changed by itself. Where it counts what this client's setting had turned off, a line
+  under the switch says so. (Unticking on its own was not chosen: the settings are each client's, the rule is the
+  guild's, so an update could have changed who wins for a guild whose officers disagree on the switch.)
+- A switch the loot system never reads (`LootRule:SettingCounts`: DKP, EPGP, +1, SK, karma, council) is not drawn, nor
+  are the settings' roll time and bids beside the rule's own.
+
+**The popup**
+- Every step of the order, in short names (`LootRule:OrderText`), and the loot master's order, not the raider's copy:
+  `RULE|sid|core|model|step;step=l<name>...` after ASK, up to 250 bytes. No RULE: this client's own rule, as before.
+- At the end, when neither the answer, the roll nor the bid decided: "Kordel wins: MS 31. Why: attendance 92%, over
+  Selwyn's 80%." `WHY|sid|text` before the ending STAND, in the loot master's language as the rows' reasons are.
+  Never a hidden priority or reserve, nor anything beside a sealed bid (`LootMaster:WhyWon`).
+- `WhyHere` names attendance ("att. 92%") where the rule orders by it: the table's column and the popup's rows.
+
+Clients from before ignore RULE and WHY. Tests: `tools/loot-rule-saved.lua`, `tools/loot-window.lua`,
+`tools/loot-responses.lua`.
+ui-ux-pro-max: the state shown is the state in force; the reason sits beside the result, in words and not in colour alone.
