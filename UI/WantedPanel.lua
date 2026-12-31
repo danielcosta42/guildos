@@ -32,7 +32,10 @@ function GuildOS:CreateWantedPanel(container, _win)
     local st = { view = "all", text = "" }
     local board = K.newBoard(container, "Wanted")
     local card = board:Card(L["Wanted"], { fill = true })
-    K.blurb(card, L["Ask the guild for any item: crafted, farmed or bought. Guildmates send it by mail or trade, and your want goes down by itself as it arrives."])
+    K.blurb(card, L["Ask the guild for any item: crafted, farmed or bought. Guildmates send it by mail or trade, and your want goes down by itself as it arrives."],
+        { shown = function() return st.barred == nil end })
+    -- Self-Found (issue #788): why nothing is asked for here, in its place.
+    local barNote = K.blurb(card, "", { shown = function() return st.barred ~= nil end })
 
     if not W then
         K.blurb(card, L["Wanted is switched off. Turn it on in Settings > Modules."], { gap = SP.SECTION })
@@ -206,6 +209,10 @@ function GuildOS:CreateWantedPanel(container, _win)
     cols.onLayout = function() list:Update() end
 
     draw = function()
+        local barred = GuildOS.SelfFound and GuildOS.SelfFound:MyBar()
+        local layout = barred ~= st.barred
+        st.barred = barred
+        if layout then barNote:SetText(barred or "") end
         local rows = W:Rows(st.view, st.text)
         local open, can = W:Counts()
         openChip:SetValue(tostring(open))
@@ -214,12 +221,12 @@ function GuildOS:CreateWantedPanel(container, _win)
         local empty
         if #rows == 0 then
             if st.text ~= "" then empty = L["No want matches that filter."]
+            elseif barred and st.view ~= "have" then empty = L["Nothing here yet."]
             elseif st.view == "mine" then empty = L["You want nothing yet. Post an item above: the whole guild sees it."]
             elseif st.view == "have" then empty = L["Nobody wants anything you carry right now."]
             else empty = L["Nobody wants anything yet. Post an item above: the whole guild sees it."] end
         end
         list:ShowEmpty(empty)
-        local layout = false
         for _, c in ipairs(top.chips) do if K.fitChip(c) then layout = true end end
         if layout then board:Layout() end
     end

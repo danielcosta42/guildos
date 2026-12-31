@@ -387,11 +387,13 @@ function GuildOS:CreateOrderQueue(parent)
             -- Nothing for me: the open orders are where one is taken.
             local openTab
             for _, b in ipairs(self.tabs) do if b.key == "open" then openTab = b end end
-            if self.view == "forme" and openTab then
+            local barred = GuildOS.SelfFound and GuildOS.SelfFound:MyBar()   -- no order is ever theirs (issue #788)
+            if barred then
+                emptyArgs = { barred }
+            elseif self.view == "forme" and openTab then
                 emptyArgs = { EMPTY.forme, openTab.base, function() q:Select("open") end }
             else
-                local barred = self.view == "open" and GuildOS.SelfFound and GuildOS.SelfFound:MyBar()
-                emptyArgs = { barred or EMPTY[self.view] or "" }
+                emptyArgs = { EMPTY[self.view] or "" }
             end
             fitEmpty()
         end
@@ -611,6 +613,11 @@ function GuildOS:CreateRecipeCard(parent)
         w.skill:SetPoint("RIGHT", w.ask, "LEFT", -8, 0)
         w.skill:SetWidth(40)
         w.name:SetPoint("RIGHT", w.skill, "LEFT", -6, 0)
+        -- Self-Found (issue #788), on a line of its own: beside a long name it was cut off.
+        w.mark = UI:CreateText(w, "", UI.SP.META, C.paperSoft.r, C.paperSoft.g, C.paperSoft.b)
+        w.mark:SetPoint("LEFT", 32, -8)
+        w.mark:SetPoint("RIGHT", w.whisper, "LEFT", -8, -8)
+        w.mark:SetJustifyH("LEFT"); w.mark:SetWordWrap(false)
         d.who[i] = w
         return w
     end
@@ -820,9 +827,10 @@ function GuildOS:CreateRecipeCard(parent)
             local cname = c.name or nameOf(c.key)
             if c.ally then cname = cname .. "  |cff" .. string.format("%02x%02x%02x", C.paperSoft.r * 255, C.paperSoft.g * 255,
                 C.paperSoft.b * 255) .. "[" .. tostring(c.guild or "?") .. "]|r" end
-            if c.selfFound then cname = cname .. "  |cff" .. string.format("%02x%02x%02x", C.paperSoft.r * 255, C.paperSoft.g * 255,
-                C.paperSoft.b * 255) .. "[" .. L["Self-Found"] .. "]|r" end
             w.name:SetText(cname)
+            w.name:SetPoint("LEFT", 32, c.selfFound and 7 or 0)
+            w.name:SetPoint("RIGHT", w.skill, "LEFT", -6, c.selfFound and 7 or 0)
+            w.mark:SetText(c.selfFound and L["Self-Found"] or "")
             local cr, cg, cb = UI:InkFor("paper", "class", c.class)
             if not c.online then local s = ink("dim"); cr, cg, cb = s.r, s.g, s.b end
             w.name:SetTextColor(cr, cg, cb)
@@ -881,6 +889,21 @@ function GuildOS:CreateRecipeCard(parent)
         elseif barred then why = barred
         elseif not orderable then why = L["Nobody in the guild crafts this"] end
         UI:SetDisabledReason(send, why)
+        -- A Self-Found character orders nothing (issue #788): the quantity, for what it takes, and why.
+        local bare = SF ~= nil and SF:Me()
+        if bare ~= (self.bareOrder or false) then
+            self.bareOrder = bare
+            for _, w in ipairs({ tip, tipLabel, modeMats, modeOwn, toText, send }) do w:SetShown(not bare) end
+            what:ClearAllPoints()
+            if bare then
+                what:SetPoint("TOPLEFT", 0, -72)
+                what:SetPoint("TOPRIGHT", 0, -72)
+            else
+                what:SetPoint("TOPLEFT", send, "BOTTOMLEFT", 0, -6)
+                what:SetPoint("TOPRIGHT", send, "BOTTOMRIGHT", 0, -6)
+            end
+        end
+        if bare then toClear:Hide() end
         if not orderable then
             what:SetText(why or "")
         elseif self.toKey then
@@ -1330,11 +1353,11 @@ local function buildDialog()
             y = -244
         end
         local crafters = id and O:CraftersOf(id) or {}
-        f.crafters:SetText(id and string.format(L["%d guild crafters know it"], #crafters) or "")
         local barred = id and O:Barred(id, f.toKey) or nil
+        f.crafters:SetText(barred or id and string.format(L["%d guild crafters know it"], #crafters) or "")
         f.send:SetEnabled(id ~= nil and (#crafters > 0 or f.toKey ~= nil) and not barred)
         UI:SetDisabledReason(f.send, barred)
-        f:SetHeight(-y + 56)
+        f:SetHeight(-y + (barred and 86 or 56))      -- the reason takes up to three lines
     end
 
     local function setItem(text)

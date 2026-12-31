@@ -17,6 +17,7 @@ local CraftFinder = {}
 GuildOS.CraftFinder = CraftFinder
 
 local ROW_H      = 26
+local ROW_MARK_H = 36      -- a row with the Self-Found mark under the name
 local MAX_ROWS   = 60      -- results drawn at most; the rest counted
 local SUGGEST_N  = 8
 local HOW_W      = 300
@@ -215,9 +216,10 @@ function GuildOS:CreateRealmSearch(parent)
         r.dot:SetSize(6, 6)
         r.dot:SetPoint("LEFT", 4, 0)
         r.name = UI:CreateText(r, "", 12)
+        r.mark = UI:CreateText(r, "", UI.SP.META, C.paperSoft.r, C.paperSoft.g, C.paperSoft.b)
         r.prof = UI:CreateText(r, "", 11, C.paperSoft.r, C.paperSoft.g, C.paperSoft.b)
         r.where = UI:CreateText(r, "", 11)
-        for _, fs in ipairs({ r.name, r.prof, r.where }) do fs:SetJustifyH("LEFT"); fs:SetWordWrap(false) end
+        for _, fs in ipairs({ r.name, r.mark, r.prof, r.where }) do fs:SetJustifyH("LEFT"); fs:SetWordWrap(false) end
         r.whisper = UI:SetButtonVariant(UI:CreateButton(r, L["Whisper"], 50, 18), "ghost")
         r.whisper:SetWidth(math.ceil(r.whisper.label:GetStringWidth() or 40) + 4)
         r.whisper:SetPoint("RIGHT", -2, 0)
@@ -231,9 +233,13 @@ function GuildOS:CreateRealmSearch(parent)
 
     local function placeRow(r, i)
         r:ClearAllPoints()
-        r:SetPoint("TOPLEFT", 0, -((i - 1) * ROW_H))
+        local y = 0
+        for n = 1, i - 1 do y = y + (f.rows[n].markH or ROW_H) end
+        r:SetHeight(r.markH or ROW_H)
+        r:SetPoint("TOPLEFT", 0, -y)
         r:SetPoint("RIGHT", list, "RIGHT", 0, 0)
-        r.name:ClearAllPoints(); r.name:SetPoint("LEFT", cols.name, 0); r.name:SetWidth(math.max(30, cols.prof - cols.name - 8))
+        r.name:ClearAllPoints(); r.name:SetPoint("LEFT", cols.name, r.markH and 7 or 0); r.name:SetWidth(math.max(30, cols.prof - cols.name - 8))
+        r.mark:ClearAllPoints(); r.mark:SetPoint("LEFT", cols.name, -8); r.mark:SetWidth(math.max(30, cols.prof - cols.name - 8))
         r.prof:ClearAllPoints(); r.prof:SetPoint("LEFT", cols.prof, 0); r.prof:SetWidth(math.max(30, cols.where - cols.prof - 8))
         r.where:ClearAllPoints(); r.where:SetPoint("LEFT", cols.where, 0); r.where:SetWidth(math.max(30, cols.actions - cols.where - 6))
     end
@@ -270,12 +276,14 @@ function GuildOS:CreateRealmSearch(parent)
         q.count = q.count + 1
         if q.count > MAX_ROWS then q.overflow = q.overflow + 1; return end
         local r = row(q.count)
+        r.markH = c.selfFound and ROW_MARK_H or nil
         placeRow(r, q.count)
         local cr, cg, cb = UI:InkFor("paper", "class", c.class)
         if not c.class then cr, cg, cb = C.paperInk.r, C.paperInk.g, C.paperInk.b end
         local SF = GuildOS.SelfFound
         local bound = c.selfFound or (SF ~= nil and SF:Me())      -- they or I may not trade (issue #788)
-        r.name:SetText(c.selfFound and (c.name .. " |cff" .. hex(C.paperSoft) .. "[" .. L["Self-Found"] .. "]|r") or c.name)
+        r.name:SetText(c.name)
+        r.mark:SetText(c.selfFound and L["Self-Found"] or "")
         r.name:SetTextColor(cr, cg, cb)
         local okc = UI.STATUS_INK and UI.STATUS_INK.ok or C.ok
         r.dot:SetVertexColor(okc.r, okc.g, okc.b, 1)
@@ -309,7 +317,9 @@ function GuildOS:CreateRealmSearch(parent)
             end
         end)
         r:Show()
-        list:SetHeight(math.max(1, math.min(q.count, MAX_ROWS) * ROW_H + 8))
+        local h = 8
+        for n = 1, math.min(q.count, MAX_ROWS) do h = h + (f.rows[n].markH or ROW_H) end
+        list:SetHeight(math.max(1, h))
         paintEmpty()
     end
     f.AddResult = addResult

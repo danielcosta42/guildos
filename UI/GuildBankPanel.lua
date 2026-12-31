@@ -1572,6 +1572,9 @@ local function buildRequests(p)
     local B = Bank()
     local board = newBoard(p, "Requests")
     local card = board:Card(L["Requests"], { fill = true })
+    -- Self-Found (issue #788): why nothing is asked for here.
+    local bar
+    local barNote = blurb(card, "", { shown = function() return bar ~= nil end })
 
     -- Ask the officers for an item: the item (it grows), how many, why, and the button.
     local form = formRow(card)
@@ -1672,9 +1675,15 @@ local function buildRequests(p)
         qty:SetFocus()
     end
     p.Draw = function()
+        local barred = GuildOS.SelfFound and GuildOS.SelfFound:MyBar()
+        local layout = barred ~= bar
+        bar = barred
+        if layout then barNote:SetText(barred or "") end
         local rows = B:RequestRows()
         list:SetData(rows)
-        list:ShowEmpty(#rows == 0 and L["No requests. Ask for an item above, or right-click it in the Inventory."] or nil)
+        list:ShowEmpty(#rows == 0 and (barred and L["Nothing here yet."]
+            or L["No requests. Ask for an item above, or right-click it in the Inventory."]) or nil)
+        if layout then board:Layout() end
     end
 end
 

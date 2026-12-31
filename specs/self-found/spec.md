@@ -28,10 +28,10 @@ Cada recusa diz o motivo.
 
 | Onde | Eu sou Self-Found | O outro é Self-Found |
 |---|---|---|
-| Encomendas de craft | não encomenda nem aceita; as abertas não aparecem nem avisam; uma enviada a mim só pode ser recusada | não recebe encomenda; se todos os crafters forem, o envio fica desligado |
-| Quem fabrica (receita, busca, tooltip, `/gos craft`) | sem botão de encomendar | marcado "Self-Found", por último, sem botão |
+| Encomendas de craft | não encomenda nem aceita; as abertas não aparecem nem avisam; uma enviada a mim só pode ser recusada; as três listas vazias e a ficha da receita dizem o motivo | não recebe encomenda; se todos os crafters forem, o envio fica desligado |
+| Quem fabrica (receita, busca, tooltip, `/gos craft`) | sem botão de encomendar | marcado "Self-Found" em linha própria, que nome longo não corta, por último, sem botão |
 | Lista de compras | a lista e o painel do vendedor ficam; o do leilão não abre; não cita o banco da guilda | |
-| Wanted | não publica, não envia, não é avisado | não se envia a ele |
+| Wanted | a tela diz o motivo no lugar do convite; não publica, não envia, não é avisado | não se envia a ele |
 | Banco da guilda | não faz pedido | |
 | Master Looter | aviso ao abrir o primeiro corpo; não rola item da bolsa; não entrega por trade | entrega pelo corpo normal; por trade é recusada e nada é gravado nem cobrado; fora das rolagens de item da bolsa |
 | Banco e disenchanter do loot | | aviso ao escolher um Self-Found |
