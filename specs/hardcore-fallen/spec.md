@@ -16,13 +16,18 @@ guildos-web). Aqui, o que o addon faz. Fora de um reino Hardcore (`Compat.IsHard
 - **Como se desfaz:**
   - o próprio cliente, vendo o personagem vivo, menos quando a marca é de um oficial;
   - um oficial, pelo menu, com confirmação;
-  - um personagem novo com o mesmo nome: outro GUID, ou nível menor que o da morte (`reborn`, no cliente de um oficial).
+  - um personagem novo com o mesmo nome: outro GUID ou, sem os dois GUIDs, nível menor que o da morte, passada 1
+    hora dela (`reborn`, no cliente de um oficial).
 - **Encontro de cópias:** vale a mudança mais nova, e no empate a desfeita. Uma desfeita só volta a ser morte pela mão
-  de um oficial ou por uma morte depois dela. A marca de um oficial só outro oficial desfaz.
+  de um oficial ou por uma morte depois dela. A marca de um oficial só cede à palavra de um oficial (ou a um personagem
+  novo com o mesmo nome): vale de quem é a palavra (`how`), não quem a repassa, e a cópia de um membro é sempre `self`.
+  Se dois clientes receberem a marca do oficial e um desfazer do jogador em ordens diferentes, ficam diferentes até um
+  oficial marcar ou desfazer de novo.
 - **Pela guilda:** domínio `fallen`, só no canal GUILD. Um membro fala só pelos próprios personagens.
 - **O que muda para quem caiu:**
   - o roster diz "Fallen on <data>" na coluna Ausente e na dica;
-  - fica fora do "Invite all missing", que diz quem ficou de fora;
+  - fica fora dos convites de raide (Raid Tools, "Invite all" do core e o botão de iniciar a raide do site), que dizem
+    quem ficou de fora;
   - no core aparece como "Fallen" e a vaga dele volta a contar como aberta;
   - sai das sugestões de promoção.
   - O histórico (presença, loot, pontos) não muda, e ninguém é removido da guilda.

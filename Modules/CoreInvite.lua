@@ -126,7 +126,7 @@ function CI.InviteName(p, guild)
 end
 
 --- The night against the group: each person with `state` ("me", "here", "offline", "declined", "elsewhere",
---- "notfound", "waiting", "invite"), and the lists by state; n (how many we are), inRaid. `now` is the tests' clock.
+--- "notfound", "waiting", "invite", or "fallen": dead on a Hardcore realm, #786), and the lists by state; n (how many we are), inRaid. `now` is the tests' clock.
 function CI:Survey(coreName, now)
     now = now or GetTime()
     local C = Compat()
@@ -135,7 +135,7 @@ function CI:Survey(coreName, now)
     local me = C.PlayerName()
     me = (type(me) == "string" and not C.IsSecret(me)) and GuildOS:GetPlayerKey(me) or nil
     local s = { people = people, n = GetNumGroupMembers() or 0, inRaid = (IsInRaid and IsInRaid()) and true or false,
-                here = {}, offline = {}, declined = {}, elsewhere = {}, notfound = {}, waiting = {}, invite = {},
+                here = {}, fallen = {}, offline = {}, declined = {}, elsewhere = {}, notfound = {}, waiting = {}, invite = {},
                 guild = guild }
     for _, p in ipairs(people) do
         local g = inGroupOf(index, p.key, p.name)
@@ -148,6 +148,8 @@ function CI:Survey(coreName, now)
         elseif g then
             p.state, p.group, p.index = "here", g.group, g.index
             self._asked[p.key], self._answer[p.key] = nil, nil
+        elseif GuildOS.Fallen and GuildOS.Fallen:IsFallen(p.key) then
+            p.state = "fallen"
         elseif gr and gr.online == false then
             p.state = "offline"
         elseif ans and (ans.what == "declined" or ans.what == "elsewhere" or ans.what == "notfound") then
@@ -346,7 +348,7 @@ end
 
 --- How far the night is: invited or in the group, against everyone the night can have (all but the offline).
 function CI.Progress(s)
-    local total = #s.people - #s.offline
+    local total = #s.people - #s.offline - #s.fallen
     for _, p in ipairs(s.people) do if p.state == "me" then total = total - 1 end end
     return #s.here + #s.waiting, math.max(0, total)
 end

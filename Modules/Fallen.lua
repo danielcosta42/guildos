@@ -15,7 +15,8 @@
 -- One record per character: db.fallen[key] = { key, at, changedAt, by, how, level?, undone?, guid? }, clocks in seconds,
 -- `guid` this client's only. Two copies meet by `Beats` (the site's fallen-wire.ts): the newer change wins, on a tie the
 -- undone one; an undone record is the word that the character lives, and only an officer's mark or a death after it
--- takes it back. An officer's mark is undone only by an officer.
+-- takes it back. An officer's mark gives way only to an officer's word (or a new character under the name): the rule
+-- reads whose word a copy is (`how`), not who passes it on, and a member's copy is always `self`.
 --
 -- Over the guild (domain "fallen", GUILD only) a member writes only their own characters, an officer anybody. What a
 -- member's client hears of somebody else stays on it.
@@ -28,7 +29,9 @@ local L = GuildOS.L
 Fallen.DOMAIN = "fallen"
 Fallen.EXPORT_MAX = 1000         -- the site's FALLEN_MAX
 Fallen.BATCH = 40                -- records per sync envelope
-Fallen.KEEP_UNDONE = 30 * 86400  -- an undone record goes on this long, so whoever held the death learns it
+Fallen.KEEP_UNDONE = 180 * 86400 -- an undone record goes on this long, so whoever still holds the death learns it
+Fallen.TELL = 30 * 86400         -- at login, a change this recent is told to the guild
+Fallen.REBORN_AFTER = 3600       -- a lower level says a new character only this long after the death: a roster can lag
 Fallen.KEEP_GONE = 90 * 86400    -- the fallen no longer on the roster
 local KEY_MAX, NAME_MAX, MAX_ITEMS = 80, 48, 1000
 local SKEW, CLOCK_MAX = 600, 4294967295
@@ -63,17 +66,17 @@ end
 function Fallen.Beats(a, b)
     if not b then return true end
     if a.changedAt < b.changedAt then return false end
+    if b.how == "officer" and not b.undone and a.how ~= "officer" and not (a.how == "reborn" and a.undone) then return false end
     if a.changedAt == b.changedAt then return a.undone == true and not b.undone end
     return not b.undone or a.undone == true or a.how == "officer" or a.at > b.changedAt
 end
 
---- Folds `f` into `s` (records by key). `officer`: an officer's copy. Whether it changed anything.
-function Fallen.Merge(s, f, officer)
+--- Folds `f` into `s` (records by key). Whether it changed anything.
+function Fallen.Merge(s, f)
     local held = s[f.key]
     if not held and f.undone then return false end   -- nothing to undo
     if held then
         if not Fallen.Beats(f, held) then return false end
-        if f.undone and held.how == "officer" and not held.undone and not officer then return false end
         f.level = f.level or held.level
         if not f.undone then f.guid = f.guid or held.guid end
     end
@@ -90,12 +93,12 @@ function Fallen.NameIn(text)
     return nil
 end
 
---- Whether the roster line (`level`, `guid`) is a new character under the record's name: another GUID, or a level
---- below the one the character died at.
-function Fallen.IsReborn(f, level, guid)
+--- Whether the roster line (`level`, `guid`) is a new character under the record's name: another GUID or, where one of
+--- the two is not known, a level below the one the character died at, an hour or more after the death.
+function Fallen.IsReborn(f, level, guid, now)
     if f.undone then return false end
-    if f.guid and guid and f.guid ~= guid then return true end
-    return type(level) == "number" and level >= 1 and f.level ~= nil and level < f.level
+    if f.guid and guid then return f.guid ~= guid end
+    return now - f.at >= Fallen.REBORN_AFTER and type(level) == "number" and level >= 1 and f.level ~= nil and level < f.level
 end
 
 ----------------------------------------------------------------------
@@ -178,7 +181,7 @@ local function write(self, key, how, undone, level, guid)
     local t = math.max(now(), held and held.changedAt + 1 or 0)
     local f = { key = key, at = undone and held.at or t, changedAt = t, by = myName(), how = how, undone = undone or nil,
                 level = isInt(level, 1, 100) and level or nil, guid = not undone and guid or nil }
-    if not Fallen.Merge(s, f, officer) then return false end
+    if not Fallen.Merge(s, f) then return false end
     if officer or sameGroup(key, myKey()) then self:_Publish({ f }) end
     changed()
     return true
@@ -233,7 +236,7 @@ function Fallen:CheckReborn()
         if full and not GuildOS.Compat.IsSecret(full, level) then
             local key = GuildOS:KeyOfRosterName(full)
             local f = self:Of(key)
-            if f and Fallen.IsReborn(f, level, GuildOS.Compat.GuildRosterGUID(i)) and write(self, key, "reborn", true) then n = n + 1 end
+            if f and Fallen.IsReborn(f, level, GuildOS.Compat.GuildRosterGUID(i), now()) and write(self, key, "reborn", true) then n = n + 1 end
         end
     end
     return n
@@ -242,7 +245,7 @@ end
 ----------------------------------------------------------------------
 -- The guild's copies and the site's
 ----------------------------------------------------------------------
--- Folds records in; `speaks(f)` says whether the writer may, and whether as an officer.
+-- Folds records in; `speaks(f)` says whether the writer may.
 local function take(self, list, speaks)
     local s, t, any, mine = store(), now(), false, myKey()
     local aboutMe = false
@@ -250,9 +253,7 @@ local function take(self, list, speaks)
         local f = Fallen.Clean(list[i], t)
         if f then
             f.key = localKey(f.key)
-            local may, officer = false, false
-            if f.key then may, officer = speaks(f) end
-            if may and Fallen.Merge(s, f, officer) then
+            if f.key and speaks(f) and Fallen.Merge(s, f) then
                 any = true
                 if f.key == mine then aboutMe = true end
             end
@@ -271,9 +272,9 @@ function Fallen:OnSync(env, sender)
     local from = GuildOS.SenderKey and GuildOS:SenderKey(sender) or sender
     local officer = GuildOS:IsOfficerByName(sender) and true or false
     take(self, d.list, function(f)
-        if officer then return true, true end
+        if officer then return true end
         f.how = "self"   -- a member speaks as nobody else
-        return sameGroup(f.key, from), false
+        return sameGroup(f.key, from)
     end)
 end
 
@@ -283,7 +284,7 @@ function Fallen:TakeSite(list)
     local Import = GuildOS.CompanionImport
     list = list or (Import and Import.Fallen and Import:Fallen()) or nil
     if type(list) ~= "table" then return false end
-    return take(self, list, function() return true, true end)
+    return take(self, list, function() return true end)
 end
 
 --- What this client may say to the guild: an officer every record still worth telling, a member their own.
@@ -291,7 +292,7 @@ function Fallen:PublishMine()
     if not (self:Active() and onGuild()) then return end
     local officer, me, t, list = GuildOS:IsOfficer(), myKey(), now(), {}
     for key, f in pairs(store()) do
-        if (officer or sameGroup(key, me)) and t - f.changedAt < self.KEEP_UNDONE then list[#list + 1] = f end
+        if (officer or sameGroup(key, me)) and t - f.changedAt < self.TELL then list[#list + 1] = f end
     end
     self:_Publish(list)
 end

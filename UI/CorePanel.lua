@@ -850,6 +850,7 @@ function GuildOS:CreateCoresPanel(panel)
         line(string.format(L["In the group or asked: %d of %d"], done, total))
         if #s.invite > 0 then line(string.format(L["To invite: %d"], #s.invite)) end
         if #s.waiting > 0 then line(string.format(L["Waiting for an answer: %s"], names(s.waiting))) end
+        if #s.fallen > 0 then line(string.format(L["Fallen, not invited: %s."], names(s.fallen)), C.labelDim.r, C.labelDim.g, C.labelDim.b) end
         if #s.offline > 0 then line(string.format(L["Offline: %s"], names(s.offline)), C.labelDim.r, C.labelDim.g, C.labelDim.b) end
         if #s.declined > 0 then line(string.format(L["Declined: %s"], names(s.declined)), C.red.r, C.red.g, C.red.b) end
         if #s.elsewhere > 0 then line(string.format(L["In another group: %s"], names(s.elsewhere)), C.red.r, C.red.g, C.red.b) end

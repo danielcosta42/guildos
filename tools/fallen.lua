@@ -127,6 +127,13 @@ check(F:IsFallen("Tarn") and F:Of("Tarn").how == "self", "only for themselves, a
 F:OnSync({ act = "set", data = { list = { fall({ key = "Tarn", at = NOW, changedAt = NOW + 1, how = "officer", by = "Boss" }) } } }, "Boss")
 F:OnSync({ act = "set", data = { list = { fall({ key = "Tarn", at = NOW, changedAt = NOW + 2, undone = true }) } } }, "Tarn")
 check(F:IsFallen("Tarn"), "a member does not undo an officer's mark")
+F:OnSync({ act = "set", data = { list = { fall({ key = "Tarn", at = NOW, changedAt = NOW + 3 }) } } }, "Tarn")
+F:OnSync({ act = "set", data = { list = { fall({ key = "Tarn", at = NOW, changedAt = NOW + 4, undone = true }) } } }, "Tarn")
+check(F:Of("Tarn").how == "officer", "nor by dying again first")
+F:OnSync({ act = "set", data = { list = { fall({ key = "Tarn", at = NOW, changedAt = NOW + 5, undone = true }) } } }, "Boss")
+check(F:IsFallen("Tarn"), "nor when another officer's client passes the member's undoing on")
+F:OnSync({ act = "set", data = { list = { fall({ key = "Tarn", at = NOW, changedAt = NOW + 6, undone = true, how = "officer" }) } } }, "Boss")
+check(not F:IsFallen("Tarn"), "an officer's own undoing does")
 
 -- ── The game's announcement ─────────────────────────────────────────────
 local LINE = "|Hplayer:%s|h[%s]|h has been slain by Hogger in Elwynn! They were a level 30 Mage."
@@ -139,10 +146,12 @@ reset(true); F:OnAnnounced(LINE:format("Tarn", "Tarn")); check(#published == 1, 
 -- ── A new character under the name ──────────────────────────────────────
 NOW = NOW + 10
 check(F:CheckReborn() == 0, "the same character stays fallen")
+check(not F.IsReborn({ at = 1, guid = "a", level = 30 }, 29, "a", NOW), "one GUID is one character, whatever the level says")
 roster[2].guid = "Player-1-N"; check(F:CheckReborn() == 1 and GuildOS.db.fallen.Tarn.how == "reborn", "another GUID is another character")
 F:TakeSite({ fall({ at = NOW + 1, changedAt = NOW + 1, how = "armory", by = "guildos.me", level = 30 }) })
 check(F:IsFallen("Tarn") and F:CheckReborn() == 0, "the site's death is taken")
-roster[2].level = 3; check(F:CheckReborn() == 1, "and a lower level is another character too")
+roster[2].level = 3; check(F:CheckReborn() == 0, "a level behind just after the death may be an old roster")
+NOW = NOW + 3700; check(F:CheckReborn() == 1, "and a lower level is another character too")
 
 -- ── The events and the clean-up ─────────────────────────────────────────
 reset(); F:Initialize()
@@ -150,7 +159,7 @@ local f = frames[1]
 check(f and f.events.HARDCORE_DEATHS and f.events.PLAYER_DEAD and #frames == 1, "the game's events are listened to, once")
 dead = true; f.fn(f, "PLAYER_DEAD"); check(F:IsFallen("Mira"), "PLAYER_DEAD marks me")
 GuildOS.db.fallen.Old = { key = "Old", at = 1, changedAt = NOW - 91 * 86400, by = "x", how = "self" }
-GuildOS.db.fallen.Back = { key = "Back", at = 1, changedAt = NOW - 31 * 86400, by = "x", how = "self", undone = true }
+GuildOS.db.fallen.Back = { key = "Back", at = 1, changedAt = NOW - 181 * 86400, by = "x", how = "self", undone = true }
 GuildOS.db.fallen.Tarn = { key = "Tarn", at = 1, changedAt = NOW - 400 * 86400, by = "x", how = "self" }
 check(F:Prune() == 2 and F:IsFallen("Tarn"), "the undone and the long gone are dropped, a ghost on the roster stays")
 
@@ -170,6 +179,15 @@ check(#pending == 1 and pending[1].key == "Kess" and skipped.fallen[1].key == "T
 function env.CoreManager:GetMembers() return { Tarn = { class = "MAGE", role = "rdps" }, Kess = { class = "MAGE", role = "rdps" }, Mira = { status = "bench" } } end
 local comp = env.CoreManager:GetComposition("x")
 check(comp.total == 1 and comp.roleCounts.rdps == 1 and comp.bench == 0, "nor counted in the core")
+
+do   -- the core's own "Invite all"
+  local cenv = setmetatable({ CI = { _asked = {}, _answer = {}, People = function() return { { key = "Tarn" }, { key = "Kess" } } end },
+    Compat = function() return GuildOS.Compat end, guildByKey = function() return {} end, groupIndex = function() return {} end,
+    inGroupOf = function() end, INVITE_WAIT = 60, ANSWER_HOLD = 300, GetNumGroupMembers = function() return 0 end }, { __index = _G })
+  setfenv(assert(loadstring(body("Modules/CoreInvite.lua", "function CI:Survey"))), cenv)()
+  local s = cenv.CI:Survey("x", 0)
+  check(#s.invite == 1 and s.invite[1].key == "Kess" and s.fallen[1].key == "Tarn", "the core's Invite all passes the fallen over")
+end
 
 -- ── Compat ──────────────────────────────────────────────────────────────
 do

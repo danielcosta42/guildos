@@ -1922,7 +1922,7 @@ end
 -- The group as it is, against the plan: how many we are, whether it is a raid, how many of the plan are here, who
 -- is left to invite (the planned entries), who was asked moments ago and is waiting (names), and who the guild
 -- roster shows offline (names). Never me, nobody already here, no offline guildmate; somebody outside the guild
--- cannot be known offline, and is invited.
+-- cannot be known offline, and is invited. Whoever died on a Hardcore realm (#786) is named apart, in `offline.fallen`.
 local function survey(roster)
     local Compat = GuildOS.Compat
     local guild, offline = guildNames()
@@ -1951,6 +1951,9 @@ local function survey(roster)
         if here[p] then
             s.here = s.here + 1
             asked[p.key] = nil
+        elseif GuildOS.Fallen and GuildOS.Fallen:IsFallen(p.key) then
+            s.offline.fallen = s.offline.fallen or {}
+            table.insert(s.offline.fallen, p.name)
         elseif offline[p.key] then
             s.offline[#s.offline + 1] = p.name
         elseif at then
@@ -1997,12 +2000,18 @@ function Import:InviteAll(roster)
     return invited, s.here, nil, s.offline
 end
 
---- The line that names who was left out for being offline, or nil with nobody: names off the network, made inert.
+--- The line that names who was left out for being offline, or dead on a Hardcore realm, or nil with nobody: names off
+--- the network, made inert.
 function Import.OfflineLine(offline)
-    if type(offline) ~= "table" or #offline == 0 then return nil end
-    local names = {}
-    for i, name in ipairs(offline) do names[i] = Import.Inert(name) end
-    return string.format(L["Offline, not invited: %s"], table.concat(names, ", "))
+    if type(offline) ~= "table" then return nil end
+    local function said(text, list)
+        if not list or #list == 0 then return nil end
+        local names = {}
+        for i, name in ipairs(list) do names[i] = Import.Inert(name) end
+        return string.format(text, table.concat(names, ", "))
+    end
+    local dead, off = said(L["Fallen, not invited: %s."], offline.fallen), said(L["Offline, not invited: %s"], offline)
+    return dead and off and (dead .. " " .. off) or dead or off
 end
 
 --- Who is in the group and not in the plan (issue #292): a pug who joined, somebody who left the raid
