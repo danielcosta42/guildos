@@ -1308,7 +1308,7 @@ local function buildDialog()
     f.send:SetPoint("BOTTOMRIGHT", -14, 12)
     f.crafters = UI:CreateText(f, "", UI.SP.META, C.textSoft.r, C.textSoft.g, C.textSoft.b)
     f.crafters:SetPoint("BOTTOMLEFT", 14, 18)
-    f.crafters:SetPoint("RIGHT", f.send, "LEFT", -8, 0)
+    f.crafters:SetPoint("BOTTOMRIGHT", f.send, "BOTTOMLEFT", -8, 6)   -- both at the foot: a long reason grows up
     f.crafters:SetJustifyH("LEFT")
 
     function f.Paint()
