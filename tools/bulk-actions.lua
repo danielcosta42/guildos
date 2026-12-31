@@ -608,6 +608,133 @@ check(not BA.Meets({ daysOffline = 45, playerDays = 3 }, byDays) and BA.Meets({ 
   and BA.Meets({ daysOffline = 45 }, byDays) and BA.Meets({ daysOffline = 45, playerDays = 3 }, BA.Rules({ days = 30 })),
   "counting the alts, a character whose alt was seen within the days is kept; without, it is not")
 
+-- ── Seen lately, several ranks, mains or alts, the attendance of the last days ──
+do
+  local rl = BA.Rules({ seenDays = "7", ranks = { 4, 3, 3, -1, "x" }, who = "alt" })
+  check(rl.seenDays == 7 and rl.ranks[3] and rl.ranks[4] and not rl.ranks[-1] and rl.who == "alt" and BA.HasRule(rl),
+    "seen within, several ranks and mains or alts are rules")
+  local none = BA.Rules({ seenDays = "0", ranks = {}, who = "any", recentDays = "28", recentRaids = "4", target = 2 })
+  check(none.seenDays == nil and none.ranks == nil and none.who == nil and not BA.HasRule(none),
+    "nothing chosen is no rule; how the attendance is counted, or where to move to, picks nobody alone")
+  local seen = BA.Rules({ seenDays = 7 })
+  check(BA.Meets({ daysOffline = 7 }, seen) and BA.Meets({ online = true }, seen) and not BA.Meets({ daysOffline = 8 }, seen)
+    and not BA.Meets({}, seen), "seen in the last 7 days: today counts, 8 days does not, unknown does not")
+  local seenAlts = BA.Rules({ seenDays = 7, countAlts = true })
+  check(BA.Meets({ daysOffline = 40, playerDays = 2 }, seenAlts) and not BA.Meets({ daysOffline = 40, playerDays = 2 }, seen),
+    "counting the alts, one seen lately is the player seen lately")
+  local two = BA.Rules({ ranks = { 3, 4 } })
+  check(BA.Meets({ rankIndex = 3 }, two) and BA.Meets({ rankIndex = 4 }, two) and not BA.Meets({ rankIndex = 2 }, two), "any of the ranks")
+  local mains, alts = BA.Rules({ who = "main" }), BA.Rules({ who = "alt" })
+  local m1, a1, solo = { key = "m", group = "m" }, { key = "a", group = "m" }, { key = "s" }
+  check(BA.Meets(m1, mains) and BA.Meets(solo, mains) and not BA.Meets(a1, mains) and BA.Meets(a1, alts)
+    and not BA.Meets(m1, alts) and not BA.Meets(solo, alts), "a main is a group's main or a character with no alts linked")
+  local late = BA.Rules({ attMin = 50, recentDays = 28, recentRaids = 4 })
+  check(BA.Meets({ attendance = 10, recent = 50, recentTotal = 4 }, late) and not BA.Meets({ attendance = 90, recent = 49, recentTotal = 8 }, late)
+    and not BA.Meets({ attendance = 90, recent = 100, recentTotal = 3 }, late) and not BA.Meets({ attendance = 90 }, late),
+    "over the last days: that attendance and not the overall one, and nobody with fewer raids to judge by")
+end
+
+-- ── The attendance of the last days (Modules/RaidTracker.lua, pure) ──
+do
+  dofile(ADDON .. "/Modules/RaidTracker.lua")
+  local RT, D = GuildOS.RaidTracker, 86400
+  local real = RT.IsProgressionNight
+  RT.IsProgressionNight = function(_, s) return s.big ~= false end
+  local function night(ago, core, who, more)
+    local t = { startTime = NOW - ago * D, endTime = NOW - ago * D + 7200, groupTag = core, isGuildRaid = true, players = {} }
+    for _, k in ipairs(who) do t.players[k] = {} end
+    for k, v in pairs(more or {}) do t[k] = v end
+    return t
+  end
+  local nights = RT:NightsOf({
+    night(2, "Red", { "Ana", "Bia" }), night(9, "Red", { "Ana" }), night(16, "Red", { "Bia" }), night(40, "Red", { "Bia" }),
+    night(3, "Blue", { "Caio" }), night(4, "Red", { "Pug" }, { isGuildRaid = false }), night(5, "Red", { "Few" }, { big = false }),
+    night(2, "Red", { "Late" }, { startTime = NOW - 2 * D + 9000, endTime = NOW - 2 * D + 9900 }),   -- the same evening, a second raid
+  }, NOW - 28 * D, NOW)
+  check(#nights == 4, "guild nights of the last 28 days that count, two raids of one evening once: " .. #nights)
+  local pct, total = RT.NightsAttendance({ "Ana" }, nights)
+  check(total == 3 and math.floor(pct) == 66, "two of the three nights of her own core; the other core's night is not one she missed")
+  pct, total = RT.NightsAttendance({ "Late" }, nights)
+  check(total == 3 and math.floor(pct) == 33, "the second raid of an evening is that evening")
+  pct, total = RT.NightsAttendance({ "Ana", "Bia" }, nights)
+  check(total == 3 and pct == 100, "the player's characters together")
+  pct, total = RT.NightsAttendance({ "Gone" }, nights, "Red")
+  check(pct == 0 and total == 3, "a raider of the core who came to none")
+  check(RT.NightsAttendance({ "Gone" }, nights) == nil, "somebody of no core is not judged")
+  pct, total = RT.NightsAttendance({ "Ana" }, nights, nil, function(at) return at < NOW - 10 * D end)
+  check(pct == 100 and total == 2, "a night missed while away is left out")
+  pct, total = RT.NightsAttendance({ "Ana" }, nights, nil, function() return true end)
+  check(pct == 100 and total == 2, "and one attended while away counts")
+  -- Who joined halfway: the nights before that were not theirs to come to.
+  GuildOS.db.raidTracker = { sessions = { night(2, "Red", { "Ana", "New" }), night(9, "Red", { "Ana" }), night(16, "Red", { "Ana" }), night(23, "Red", { "Ana" }) } }
+  local joined = { New = NOW - 5 * D, Ana = NOW - 400 * D }
+  local keepMH = GuildOS.MemberHistory
+  GuildOS.MemberHistory = { JoinedAt = function(_, k) return joined[k] end }
+  local last = RT:RecentNights(28, NOW)
+  pct, total = RT:RecentAttendance({ "New" }, last)
+  check(pct == 100 and total == 1, "joined 5 days ago: judged by the one night since, not by four")
+  pct, total = RT:RecentAttendance({ "New", "Ana" }, last)
+  check(pct == 100 and total == 4, "an alt that joined late: the player was there before")
+  pct, total = RT:RecentAttendance({ "New", "Who" }, last)
+  check(math.floor(pct) == 25 and total == 4, "a character of unknown join was there before GuildOS: every night counts")
+  -- One look at the queue reads a frame's attendance once, however many members it checks.
+  local asked, keepRA = 0, RT.RecentAttendance
+  RT.RecentAttendance = function(...) asked = asked + 1; return keepRA(...) end
+  setRoster({ { "Arthas", 1, 60, true }, { "Ana", 4, 60, true }, { "New", 4, 60, true } })
+  for _, s in ipairs(GuildOS.db.raidTracker.sessions) do
+    local by = {}
+    for k in pairs(s.players) do by[key(k)] = {} end
+    s.players = by
+  end
+  joined = { [key("New")] = joined.New, [key("Ana")] = joined.Ana }
+  local rec = { attMin = 50, recentDays = 28 }
+  local l = BA:Preview(rec, "promote")
+  check(#l == 2 and asked == 3, "each member's once: " .. #l .. " " .. asked)
+  confirmedStart(rec, "promote", l)
+  BA:Current(); BA:Current()
+  check(asked == 3, "looked at again in the same frame, not counted again: " .. asked)
+  CLOCK = CLOCK + 1
+  BA:Current()
+  check(asked == 6, "in a later one it is")
+  BA:Stop()
+  RT.RecentAttendance, GuildOS.MemberHistory = keepRA, keepMH
+  RT.IsProgressionNight = real
+  GuildOS.RaidTracker = nil
+end
+
+-- ── To a chosen rank (#732): one step a press, until each is there ──
+do
+  setRoster({ { "Arthas", 1, 60, true }, { "Bob", 2, 60, false, 45 }, { "Cid", 3, 60, false, 50 }, { "Dan", 4, 60, false, 60 } })
+  local l = BA:Preview({ days = 30, target = 4 }, "demote")
+  check(#l == 2 and l[1].name == "Cid" and l[2].name == "Bob", "only who is still above that rank")
+  l = BA:Preview({ days = 30, target = 3 }, "demote")
+  check(#l == 1 and l[1].name == "Bob", "who is at it already is not moved past it")
+  l = BA:Preview({ days = 30, target = 1 }, "promote")
+  check(#l == 0, "never to one's own rank")
+  l = BA:Preview({ days = 30, target = 2 }, "promote")
+  check(#l == 2 and l[1].name == "Dan" and l[2].name == "Cid", "a promotion up to that rank")
+  check(#BA:Preview({ days = 30, target = 2 }, "remove") == 3, "a removal has no rank to go to")
+  confirmedStart({ days = 30, target = 4, rank = 2 }, "demote")
+  local qq = BA:Queue()
+  check(#qq.items == 1 and BA:Arm(false) == "/gdemote Bob", "Bob, one step")
+  BA:AfterClick(false)
+  roster[2][2] = 3
+  BA:Confirm()
+  check(#qq.items == 2 and qq.items[1].status == "done" and qq.items[2].status == "pending" and qq.items[2].rankIndex == 3,
+    "one step on and not there: queued again, though his rank is no longer the rule's")
+  check(BA:Current() == qq.items[2], "and he is next")
+  roster[2][4] = true   -- he logs in halfway
+  check(BA:Current() == nil and qq.items[2].status == "skipped" and qq.items[2].why == "rules",
+    "seen since: he stays where he is, as before any other press")
+  roster[2][4] = false
+  confirmedStart({ days = 30, target = 4, rank = 3 }, "demote")
+  BA:Arm(false); BA:AfterClick(false)
+  for i = 2, 3 do roster[i][2] = 4 end
+  BA:Confirm()
+  check(BA:Current() == nil and BA:Counts().pending == 0, "at the rank: done, not queued again")
+  BA:Stop()
+end
+
 -- ── The Next button docks whenever the tab refreshes (Discord, thanks Wasabi) ──
 -- Built in combat (or after a load in combat), the panel docked it only at a later combat edge; if none came, Next
 -- was missing. UI/BulkPanel.lua's file level, under its own stubs: the button made lazily out of combat, docked by

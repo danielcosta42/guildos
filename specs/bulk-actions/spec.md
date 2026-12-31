@@ -14,12 +14,24 @@ to prepare the list and act on **one member per click** of the officer.
 1. **Action:** Promote, Demote or Remove.
 2. **Rules** (all optional, every rule set must hold; with none, nobody is picked):
    - Offline at least N days (an online member never matches).
-   - Current rank (any by default).
+   - Seen in the last N days (online now counts; an unknown last visit never matches).
+   - Current rank: any number of ranks (any while none is picked).
+   - Characters: mains (a group's main, or a character with no alts linked) or alts.
    - Level from / to.
    - Raid attendance from / to, in % (25-man attendance from the raid tracker). Shown only where the
      raid tracker runs; a member whose group has no tracked raid has no attendance and matches no
-     attendance rule (never "0%").
+     attendance rule (never "0%"). With **Attendance over the last N days** the same two bounds read only the guild's
+     raid nights of those days: the nights that count (as everywhere else), of the member's own core, the raids of one
+     evening once, each night whole (no points off for lateness). A night missed on a declared absence, or
+     before the member joined, is left out. With the Inactivity screen's "count alts" on (it is by default) a player's
+     linked characters are judged together, as for the days offline: a raider's alt has the raider's attendance, and
+     **Mains only** keeps the alts out of a promotion. The screen says so beside the field.
+     A member with fewer such nights than **With at least (raids)** matches no attendance rule.
    - Without GuildOS only (members whose GuildOS this client never heard).
+   **Move to** (a promotion or a demotion, #732): one rank, or a rank to go on to. Only who still has a step to go
+   there is listed. Each press moves a member one rank, and who has further to go is queued again once the roster shows
+   it. Before those later steps every rule is read again but the ones on the rank and the time in it, which the first
+   step ended: a member who logs in halfway through a demotion stays where they are.
 3. **Who is never picked**, whatever the rules: yourself, members at or above your rank, a promotion
    that would reach your own rank, a demotion below the lowest rank.
 4. **Preview** lists who the rules pick now (name, rank, level, days offline, attendance, no GuildOS),
@@ -64,5 +76,5 @@ to prepare the list and act on **one member per click** of the officer.
 ## Out of scope
 
 - Saving rule sets (the Presets sub-tab keeps its saved presets).
-- Setting an exact rank (one step per click, as the game's commands do).
+- Setting an exact rank in one press (the game's commands move one step: "Move to" takes as many presses as it needs).
 - Syncing the queue to other officers.
