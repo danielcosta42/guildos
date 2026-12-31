@@ -54,6 +54,16 @@ only reached the guild when an officer pressed "send to the guild" while people 
 10. **The speaker's own words first.** A client whose copy came filtered waits `RELAY_SPREAD + 1` seconds more to carry
     it. A speaker without Guild OS whose every online guildmate has the filter on still arrives filtered.
 
+### The speaker's class (#708, #726, #770)
+
+11. **Where it comes from**, in order: the line's GUID, what was learnt before (kept across sessions), the site's
+    directory. A name nobody knows is drawn in the chat's colour and counted (`/gos ally status`).
+12. **A first line waits.** The game answers an unknown GUID a moment later, so the first line of that character is
+    held `CLASS_HOLD` (1 s), once a session, and what they say meanwhile goes behind it, in order.
+13. **Every copy teaches.** A second copy that is not drawn, and a character joining the channel, give their GUID.
+14. **The carrier says it** (`2<tab>speaker<tab>CLASS`), from the GUID or else the guild's roster, once per
+    `CLASS_EVERY` and again after somebody joins the channel.
+
 ## Limits (the game's)
 
 * A line in a chat lockdown (secret values) neither goes nor is read.

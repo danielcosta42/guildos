@@ -1629,6 +1629,9 @@ Link.CLASS_MAX  = 1000   -- names kept (db.alliedClasses); past it the list star
 Link.GUID_RETRY = 2      -- seconds before a GUID the game did not know is asked again, for their next line
 Link.noClass = { noGuid = 0, unknown = 0 }   -- names drawn without a class this session, and why (/gos family status)
 Link._asking = {}
+Link.CLASS_HOLD = 1      -- seconds a character's first line waits for the class the game was just asked (#770)
+Link._held = {}          -- [speaker] = { draw, ... }: their lines waiting, in order
+Link._waited = {}        -- [speaker] = true: waited for once this session, never again
 
 local function classStore()
     local db = GuildOS.db
@@ -1652,7 +1655,9 @@ function Link.LearnClass(who, class, said)
     store[key] = class
 end
 
-function Link.ClassOf(who, guild, guid)
+-- Learns the class a GUID names, for a line of `who` that is not drawn or before they say one; asked again in
+-- GUID_RETRY when the game does not know it yet. The class, or nil, and whether there is a GUID to wait for.
+function Link.AskClass(who, guid)
     local key = tostring(who or ""):lower()
     local class = classOfGuid(guid)
     if class then
@@ -1667,7 +1672,15 @@ function Link.ClassOf(who, guild, guid)
             Link.LearnClass(who, classOfGuid(guid))
         end)
     end
+    return nil, hasGuid
+end
+
+-- What is known of the class now, and whether there is a GUID the game may still answer.
+local function knownClass(who, guild, guid)
+    local class, hasGuid = Link.AskClass(who, guid)
+    if class then return class end
     local store = classStore()
+    local key = tostring(who or ""):lower()
     if store and store[key] then return store[key] end
     local A = GuildOS.Alliance
     local row, of
@@ -1675,9 +1688,40 @@ function Link.ClassOf(who, guild, guid)
     if row and type(row.class) == "string" and type(guild) == "string" and GuildOS.SameGuildName(of, guild) then
         return row.class
     end
+    return nil, hasGuid
+end
+
+function Link.ClassOf(who, guild, guid)
+    local class, hasGuid = knownClass(who, guild, guid)
+    if class then return class end
     local why = hasGuid and "unknown" or "noGuid"
     Link.noClass[why] = Link.noClass[why] + 1
     return nil
+end
+
+-- `draw(class)` for a line of `who`: at once, or after CLASS_HOLD when nobody knows the class and the game was only
+-- now asked for their GUID (#770). Once per character a session; what they say meanwhile waits behind it.
+function Link.WithClass(who, guild, guid, draw)
+    local key = tostring(who or ""):lower()
+    local held = Link._held[key]
+    if held then
+        held[#held + 1] = draw
+        return
+    end
+    local class, hasGuid = knownClass(who, guild, guid)
+    if class or not hasGuid or Link._waited[key] then
+        draw(class or Link.ClassOf(who, guild, guid))
+        return
+    end
+    Link._waited[key] = true
+    held = { draw }
+    Link._held[key] = held
+    GuildOS.Compat.After(Link.CLASS_HOLD, function()
+        Link._held[key] = nil
+        for _, one in ipairs(held) do
+            GuildOS:SafeCall(function() one(Link.ClassOf(who, guild, guid)) end)
+        end
+    end)
 end
 
 -- For /gos ally status and /gos family status: the names drawn in the chat's own colour, and why.
@@ -1706,6 +1750,7 @@ function Link:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName
     local R = GuildOS.ChatRelay
     if kind == "G" and R and not relayed and not R:Arrived("ally", Link.Speaker(author), text, "author") then
         self.stats.twice = (self.stats.twice or 0) + 1
+        Link.AskClass(Link.Speaker(author), guid)   -- the relay had no GUID: this copy names the class (#770)
         return
     end
     -- The leader's switches (site spec 123), read first: a kind this guild does not receive names its guild for the
@@ -1753,22 +1798,25 @@ function Link:_OnChannel(msg, author, lang, _, target, flags, _, _, chanBaseName
     self.stats.shown = self.stats.shown + 1
     -- The speaker's class: the plain line names them in their class colour as /g does (#449: on WoW: Forever the
     -- game's handler never takes the replay, so every allied name came out in plain green).
-    local class = Link.ClassOf(who, guild, guid)
-    Link.DrawGuildLine(guild, author, text, class, lang, target, flags, lineID, guid, which)
-    if GuildOS.GuildChat and GuildOS.GuildChat.AddAllied then
-        GuildOS.GuildChat:AddAllied(guild, { n = who, m = text, c = class })
-    end
+    Link.WithClass(who, guild, guid, function(class)
+        Link.DrawGuildLine(guild, author, text, class, lang, target, flags, lineID, guid, which)
+        if GuildOS.GuildChat and GuildOS.GuildChat.AddAllied then
+            GuildOS.GuildChat:AddAllied(guild, { n = who, m = text, c = class })
+        end
+    end)
 end
 
 -- Somebody joined or left the hidden channel (CHAT_MSG_CHANNEL_JOIN / _LEAVE): only who holds the key is there, so
 -- a member of an allied guild the directory names is on now before they say a word, and one who left is not (#449).
-function Link:_OnPresence(event, author, chanBaseName)
+function Link:_OnPresence(event, author, chanBaseName, guid)
     if not self:_Filter(chanBaseName) or type(author) ~= "string" or author == "" or Link.IsMe(author) then return end
     local A = GuildOS.Alliance
     local who = Link.Speaker(author)
     if event == "CHAT_MSG_CHANNEL_LEAVE" then
         A:Gone(who)
     else
+        Link.AskClass(who, guid)
+        if GuildOS.ChatRelay then GuildOS.ChatRelay:Joined("ally") end
         local _, guild = A:_DirectoryRow(who)
         if type(guild) ~= "string" or A:IsBlocked(guild) then return end
         A:Heard(who, guild)
@@ -2556,9 +2604,9 @@ function Link:Initialize()
             local args = { ... }
             GuildOS:SafeCall(function() Link:_OnChannel(unpack(args, 1, 12)) end)
         elseif event == "CHAT_MSG_CHANNEL_JOIN" or event == "CHAT_MSG_CHANNEL_LEAVE" then
-            local _, author, _, _, _, _, _, _, base = ...
+            local _, author, _, _, _, _, _, _, base, _, _, guid = ...
             if GuildOS.Compat.IsSecret(author, base) or not Link:_Filter(base) then return end
-            GuildOS:SafeCall(function() Link:_OnPresence(event, author, base) end)
+            GuildOS:SafeCall(function() Link:_OnPresence(event, author, base, guid) end)
         elseif event == "CHAT_MSG_CHANNEL_NOTICE" then
             local notice, _, _, channelString, _, _, _, _, base = ...
             if GuildOS.Compat.IsSecret(notice, channelString, base) then return end
