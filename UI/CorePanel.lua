@@ -643,7 +643,8 @@ function GuildOS:CreateCoresPanel(panel)
             nameFS:SetWidth(math.max(1, nc.w - AVATAR - 8))
             nameFS:SetJustifyH("LEFT")
             if nameFS.SetWordWrap then nameFS:SetWordWrap(false) end
-            if m.status == "bench" then nameFS:SetAlpha(0.7) end
+            local fallen = GuildOS.Fallen and GuildOS.Fallen:IsFallen(mk) or false
+            if m.status == "bench" or fallen then nameFS:SetAlpha(0.7) end
             -- The role: a dropdown for whoever may change it (a Discord core's people too, #135).
             local rc = at("role")
             if isRL and rc.shown then
@@ -663,8 +664,9 @@ function GuildOS:CreateCoresPanel(panel)
             -- The place: a badge, the reserve's in the warn ink.
             local pc = at("place")
             if pc and pc.shown then
-                local badge = track(UI:CreateBadge(body, m.status == "bench" and L["Reserve"] or L["Starter"],
-                    m.status == "bench" and C.warn or C.label))
+                -- Dead on a Hardcore realm (issue #786): out of the seats until another character takes the place.
+                local badge = track(UI:CreateBadge(body, fallen and L["Fallen"] or m.status == "bench" and L["Reserve"] or L["Starter"],
+                    fallen and C.danger or m.status == "bench" and C.warn or C.label))
                 badge:SetPoint("LEFT", body, "TOPLEFT", pc.x, y - SP.ROW_AV / 2)
             end
             cell("origin", (fromDiscord and m.src == "discord") and L["Discord"] or L["in game"], SP.BODY)

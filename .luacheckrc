@@ -116,6 +116,7 @@ read_globals = {
     "UnitSex",
     "UnitFactionGroup",
     "UnitGUID",
+    "UnitIsDeadOrGhost", "UnitIsFeignDeath",
     "UnitHealthMax",
     "UnitPowerMax",
     "UnitStat",

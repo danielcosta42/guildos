@@ -1032,6 +1032,8 @@ local MODULE_START = {
     { "Birthdays" },
     -- A member's declared absence (guildos-web#1400): kept out of removals and the attendance denominator while away.
     { "Absences" },
+    -- Who died on a Hardcore realm (issue #786): out of the invites, the cores' seats and the promotions.
+    { "Fallen" },
     -- Ask the officers (issue #700): a member's ticket, waiting for the companion's next export.
     { "Tickets" },
     { "Milestones" },

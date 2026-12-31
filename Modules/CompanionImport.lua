@@ -276,6 +276,23 @@ function Import:Absences()
     return out
 end
 
+-- The GOSGILD1's fallen (issue #786, the site's specs/208), as it came: Fallen:TakeSite checks each record. Nil with no
+-- block or no field: the site said nothing, never "nobody died".
+function Import:Fallen()
+    local block = self:GuildBlock()
+    local raw = block and block.fallen
+    if type(raw) ~= "table" then return nil end
+    local out = {}
+    for i = 1, math.min(#raw, 1000) do
+        local r = raw[i]
+        if type(r) == "table" and type(r.by) == "string" then
+            out[#out + 1] = { key = r.key, at = r.at, changedAt = r.changedAt, by = Import.Inert(r.by), how = r.how,
+                level = r.level, undone = r.undone }
+        end
+    end
+    return out
+end
+
 -- Text off the network, for a line of ours: inert, no control character, trimmed, cut to `max` bytes
 -- without splitting a UTF-8 character. nil when nothing is left.
 local function siteText(v, max)

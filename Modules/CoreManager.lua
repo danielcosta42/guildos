@@ -1705,12 +1705,15 @@ function CoreManager:GetComposition(coreName)
     local classPresent = {}
     local total = 0
 
-    -- Titulars only: a reserve is on the core, not in its composition (issue #212).
+    -- Titulars only: a reserve is on the core, not in its composition (issue #212); nor is whoever died on a Hardcore
+    -- realm, whose seat is open again (issue #786).
     local bench = 0
-    for _, m in pairs(members) do
-        if type(m) == "table" and m.status == "bench" then
+    local F = GuildOS.Fallen
+    for key, m in pairs(members) do
+        local fallen = F and F:IsFallen(key)
+        if type(m) == "table" and m.status == "bench" and not fallen then
             bench = bench + 1
-        else
+        elseif not fallen then
             total = total + 1
             local cls = (m.class or "WARRIOR"):upper()
             classCount[cls] = (classCount[cls] or 0) + 1
