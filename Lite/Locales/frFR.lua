@@ -398,6 +398,7 @@ L["Founding window: %d days left · %d founding members"] = "Période de fondati
 L["Frames GuildOS made this session: %d (the game never frees a frame)."] = "Cadres créés par GuildOS pendant cette session : %d (le jeu ne libère jamais un cadre)."
 L["Free roll"] = "Jet libre"
 L["Free: %s pays nothing."] = "Gratuit : %s ne paie rien."
+L["Freelance Crafting"] = "Artisanat indépendant"
 L["Fri"] = "Ven"
 L["Friday"] = "Vendredi"
 L["From %s: %s"] = "De %s : %s"

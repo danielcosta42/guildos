@@ -590,11 +590,31 @@ check(GuildOS.RecipeTracker:GetCraftersForItem(2840)[1].playerName == "Ana Silva
       and GuildOS.RecipeTracker:GetCraftersForSpell(9950)[1].playerName == "Bob",
       "the recipe tracker reads the directory on Forever")
 
+-- ── 5b. Freelance Crafting is an NPC's service (issue #787) ─────────────
+GuildOS.ProfCatalog.professions[3032] = { child = 0, primary = true, en = "Freelance Crafting", service = true }
+local mine = GuildOS.db.professions[P.OwnKey()]
+mine.profs[3032] = { rank = 1, max = 1, recipes = {}, extra = {}, n = 0, h = P.Hash({}, {}) }
+local named
+for _, p in ipairs(P:LegacyList(P.OwnKey())) do if p.name == "Freelance Crafting" then named = p end end
+check(named and named.rank == 1 and named.isPrimary, "it is on the member's own professions")
+check(P:OwnSummary()[3032] == nil and P:OwnSummary()[186] ~= nil, "ProfSync does not send it, and sends the rest")
+for _, line in ipairs(D.Lines()) do check(line ~= 3032, "it is not one of the guild's crafts") end
+mine.profs[3032] = nil
+GuildOS.ProfCatalog.professions[3032] = nil
+
 -- ── 6. The real catalog ─────────────────────────────────────────────────
 local fixture = GuildOS.ProfCatalog
 dofile(ADDON .. "/Data/ProfCatalogForever.lua")
 local real = GuildOS.ProfCatalog
+-- Patch day (issue #787): 1.60.2's cheaper camp recipes, only on a client that runs it.
+local function braziers() local r = GuildOS.ProfCatalog.recipes[1277780]; return r[real.F.reagents][4] end
+check(braziers() == 12, "1.60.1 reads its own Dark Iron Brazier: 12 Arcanite Bars")
+GuildOS.Client.interface = 16002
+dofile(ADDON .. "/Data/ProfCatalogForever.lua")
+check(braziers() == 8, "1.60.2 reads its own: 8")
+GuildOS.Client.interface = 16001
 GuildOS.ProfCatalog = fixture
+check(real.professions[3032].service and real.byLine[3032] == nil, "Freelance Crafting is named, with no recipe")
 check(real ~= fixture and real.build:match("^1%.60%.") ~= nil, "the generated catalog loads: " .. tostring(real.build))
 check(real.recipes[2657] and real.recipes[2657][real.F.line] == 186 and real.recipes[2657][real.F.out] == 2840,
       "Smelt Copper is a Mining recipe making Copper Bar")

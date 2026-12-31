@@ -49,6 +49,7 @@ local PROF_ICONS = {
     [185] = "Interface\\Icons\\INV_Misc_Food_15",
     [129] = "Interface\\Icons\\Spell_Holy_SealOfSacrifice",
     [356] = "Interface\\Icons\\Trade_Fishing",
+    [3032] = "Interface\\Icons\\INV_Misc_Note_06",   -- the contract's icon: a service, off the rail (issue #787)
     -- Retail's (issue #167).
     [755] = "Interface\\Icons\\INV_Misc_Gem_01",
     [773] = "Interface\\Icons\\INV_Inscription_Tradeskill01",

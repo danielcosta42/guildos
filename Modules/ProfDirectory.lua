@@ -43,11 +43,14 @@ function ProfDirectory.Shown(id)
 end
 local shown = ProfDirectory.Shown
 
--- The catalog's profession lines: primaries, then secondaries, each by localized name.
+-- The catalog's profession lines: primaries, then secondaries, each by localized name. A service (Freelance
+-- Crafting, issue #787) is not among them: no guildmate can order from it.
 function ProfDirectory.Lines()
     local cat = catalog()
     local out = {}
-    for line in pairs(cat.professions) do out[#out + 1] = line end
+    for line, meta in pairs(cat.professions) do
+        if not meta.service then out[#out + 1] = line end
+    end
     table.sort(out, function(a, b)
         local pa, pb = cat.professions[a].primary, cat.professions[b].primary
         if pa ~= pb then return pa end

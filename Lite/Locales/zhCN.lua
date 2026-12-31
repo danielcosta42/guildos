@@ -398,6 +398,7 @@ L["Founding window: %d days left · %d founding members"] = "创立期：剩余%
 L["Frames GuildOS made this session: %d (the game never frees a frame)."] = "GuildOS 本次会话创建的框体：%d（游戏从不释放框体）。"
 L["Free roll"] = "自由掷骰"
 L["Free: %s pays nothing."] = "免费：%s 无需支付。"
+L["Freelance Crafting"] = "自由工匠制造"
 L["Fri"] = "周五"
 L["Friday"] = "星期五"
 L["From %s: %s"] = "来自 %s：%s"

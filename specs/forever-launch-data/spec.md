@@ -28,4 +28,10 @@ O jogo desliga, para quem não aceita addon desatualizado, o addon cujo TOC não
 - `beta.yml` e `publish.yml` recusam um TOC sem o 16001 ou sem o 16002.
 - O cliente 16002 é lido como Forever (`Core/Compat.lua` já fazia isso; `tools/client-detection.lua` agora confere).
 - Comparado o código da interface 1.60.1.71619 com o 1.60.2.71567: nada que o addon usa saiu. Não testado no jogo.
-- Fica para o dia do patch: rodar `tools/prof_catalog.py` no build ao vivo (cinco receitas de acampamento mais baratas).
+- As cinco receitas de acampamento mais baratas já vão no catálogo (issue #787), num bloco que só vale para o cliente
+  16002: `python tools/prof_catalog.py 1.60.1.71619 --next 1.60.2.71567`. Assim cada jogador lê o custo do jogo que tem,
+  sem esperar a versão estável de segunda. Com a 1.60.2 ao vivo, rodar no build dela sem `--next` e conferir os custos.
+- **Freelance Crafting** (linha 3032, issue #787) é um serviço que o personagem Self-Found paga a um NPC (feitiço
+  1331326), não um ofício para a guilda. O catálogo a marca `service`, sem receitas: aparece nas profissões do membro, e
+  fica fora do trilho da Oficina, das contagens, dos pedidos e do ProfSync. O addon de antes recusa o resumo inteiro que
+  traz uma linha desconhecida, então mandá-la esconderia as outras profissões do membro.
