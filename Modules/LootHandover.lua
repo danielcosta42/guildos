@@ -208,9 +208,13 @@ function LootMaster:CopiesInBags(link)
     return n
 end
 
--- The trade under way, or nil: a closed one is kept only until the game says whether it went through.
+-- The trade under way, or nil: a closed one is kept only until the game says whether it went through. One whose
+-- window is gone is over, whatever events came: a trade that never ends would keep every button off until a /reload.
 local function openTrade()
     local trade = LootMaster.trade
+    if trade and not trade.closed and GetTime() - trade.at > PLACE_CHECK and Compat.TradeWindowShown() == false then
+        trade.closed = true
+    end
     return trade and not trade.closed and trade or nil
 end
 
@@ -239,7 +243,9 @@ local function urgentFirst(rows, partner)
     return rows
 end
 
--- The list as the window draws it, the most urgent first: { { t, state, spot, secs }, ... }. `state`: "in" (in the open trade), "ready", "over" (in the bags, its trade time gone), "missing".
+-- The list as the window draws it, the most urgent first: { { t, state, spot, secs }, ... }.
+-- `state`: "in" (in the open trade), "ready", "busy" (the game holds it: on its way into the trade, put there by me
+-- or by another loot addon, or not let go yet after a cancelled one), "over" (its trade time gone), "missing".
 function LootMaster:HandoverRows()
     local wanted, firstOf, out = {}, {}, {}
     for i, t in ipairs(self.pendingTrades) do
@@ -264,16 +270,33 @@ function LootMaster:HandoverRows()
         end
     end
     local bags, taken = stock(wanted), {}
-    for _, r in ipairs(out) do
-        if not r.state then
-            for i, s in ipairs(bags) do
-                if not taken[i] and not s.locked and s.itemId == r.t.itemId and sameItem(s.link, r.t.link) then
-                    taken[i] = true
-                    r.spot, r.secs, r.state = s, s.secs, s.kind == "bound" and "over" or "ready"
-                    break
-                end
+    -- Copies the game holds: those already seen in the trade are accounted for, the others are on their way.
+    for _, link in ipairs(trade and trade.links or {}) do
+        for i, s in ipairs(bags) do
+            if s.locked and not taken[i] and sameItem(s.link, link) then taken[i] = true break end
+        end
+    end
+    local function take(r, locked)
+        for i, s in ipairs(bags) do
+            if not taken[i] and (s.locked or false) == locked and s.itemId == r.t.itemId and sameItem(s.link, r.t.link) then
+                taken[i] = true
+                return s
             end
-            r.state = r.state or "missing"
+        end
+    end
+    -- A copy on its way into the trade is its winner's: a second one is not put in beside it by itself.
+    for _, r in ipairs(out) do
+        if not r.state and trade and trade.partner and sameName(r.t.player, trade.partner) and take(r, true) then
+            r.state = "busy"
+        end
+    end
+    for _, r in ipairs(out) do
+        if r.state ~= "in" then
+            r.spot = take(r, false)
+            if r.spot then r.secs = r.spot.secs end
+            if not r.state then
+                r.state = r.spot and (r.spot.kind == "bound" and "over" or "ready") or take(r, true) and "busy" or "missing"
+            end
         end
     end
     return urgentFirst(out, trade and trade.partner)
@@ -296,10 +319,20 @@ end
 function LootMaster:FillTrade(only)
     local trade = openTrade()
     if not (trade and trade.partner) then return end
-    if Compat.CursorHasItem() then return end   -- the player holds something: never dropped for them
-    local slots, put, left = Compat.TradeFreeSlots(), {}, 0
-    for _, r in ipairs(self:HandoverRows()) do
-        if r.state == "ready" and (only == nil or r.t == only) and sameName(r.t.player, trade.partner) then
+    trade.links = Compat.TradeItemLinks()
+    local slots, put, left, wait = Compat.TradeFreeSlots(), {}, 0, Compat.CursorHasItem()
+    local rows = self:HandoverRows()
+    -- What is on its way takes the first free slots: mine go after, never on top of it.
+    for _, r in ipairs(rows) do
+        if r.state == "busy" and sameName(r.t.player, trade.partner) then
+            wait = true
+            table.remove(slots, 1)
+        end
+    end
+    -- The player holds something: never dropped for them.
+    for _, r in ipairs(Compat.CursorHasItem() and {} or rows) do
+        local can = r.state == "ready" or (r.t == only and r.state == "busy" and r.spot)
+        if can and (only == nil or r.t == only) and sameName(r.t.player, trade.partner) then
             local slot = slots[#put + 1]
             if slot then
                 Compat.PickupContainerItem(r.spot.bag, r.spot.slot)
@@ -313,28 +346,36 @@ function LootMaster:FillTrade(only)
     end
     if #put > 0 then
         GuildOS:Print(string.format(L["%d item(s) added to trade with %s."], #put, trade.partner))
-        -- A moment after, what the game did not take is said, so nobody accepts a trade without it.
+    end
+    if left > 0 then
+        GuildOS:Print(TAG .. string.format(L["%d more for %s: open another trade after this one."], left, trade.partner))
+    end
+    -- A moment after, what the game did not take is said, so nobody accepts a trade without it; and what had to wait
+    -- (an item the game still held from the trade before, a full cursor) gets one more try.
+    if #put > 0 or wait then
         Compat.After(PLACE_CHECK, function()
             if openTrade() ~= trade then return end
             LootMaster:SnapshotTrade()
             for _, r in ipairs(LootMaster:HandoverRows()) do
                 for _, t in ipairs(put) do
-                    if r.t == t and r.spot then
+                    if r.t == t and r.state == "ready" then
                         GuildOS:Print(TAG .. string.format(L["Put %s in the trade window: it goes to %s."], t.link, t.player))
+                        wait = false
                     end
                 end
             end
+            if wait and not only and not trade.again then
+                trade.again = true
+                LootMaster:FillTrade()
+            end
         end)
-    end
-    if left > 0 then
-        GuildOS:Print(TAG .. string.format(L["%d more for %s: open another trade after this one."], left, trade.partner))
     end
     self:SnapshotTrade()
 end
 
 -- TRADE_SHOW, whoever asked for it.
 function LootMaster:OnTradeShow()
-    self.trade = { partner = partnerName(), links = {} }
+    self.trade = { partner = partnerName(), links = {}, at = GetTime() }
     if #self.pendingTrades > 0 then self:FillTrade() end
     self:RefreshHandover()
 end
@@ -344,14 +385,18 @@ function LootMaster:SnapshotTrade()
     local trade = openTrade()
     if not trade then return end
     trade.links = Compat.TradeItemLinks()
+    local counted = {}   -- each copy in the trade is one line's: a second one may be somebody else's
     for _, link in ipairs(trade.partner and not trade.warned and trade.links or {}) do
         local theirs, other
         for _, t in ipairs(self.pendingTrades) do
             if sameItem(link, t.link) then
-                if sameName(t.player, trade.partner) then theirs = true else other = other or t.player end
+                if not sameName(t.player, trade.partner) then other = other or t.player
+                elseif not theirs and not counted[t] then theirs = t end
             end
         end
-        if other and not theirs then
+        if theirs then
+            counted[theirs] = true
+        elseif other then
             trade.warned = true
             GuildOS:Print(TAG .. string.format(L["Careful: %s was won by %s, and this trade is with %s."], link, other, trade.partner))
             break
@@ -444,11 +489,12 @@ function LootMaster:StartHandover()
         Compat.RegisterEvent(f, ev, true)
     end
     f:SetScript("OnEvent", function(_, event, a, b)
+        -- The end of a trade is heard even with the module just switched off: it is never left open behind.
+        if event == "TRADE_CLOSED" then LootMaster:OnTradeClosed() return end
         if not LootMaster:IsModuleEnabled() then return end
         if event == "BAG_UPDATE_DELAYED" then LootMaster:RefreshHandover()
         elseif event == "UI_INFO_MESSAGE" then LootMaster:OnTradeMessage(a, b)
         elseif event == "TRADE_SHOW" then LootMaster:OnTradeShow()
-        elseif event == "TRADE_CLOSED" then LootMaster:OnTradeClosed()
         else LootMaster:SnapshotTrade() end
     end)
     self.handoverEvents = f
@@ -651,6 +697,7 @@ function LootMaster:RefreshHandover()
         local note, noteInk
         if r.state == "missing" then note, noteInk = L["not in your bags"], C.danger
         elseif r.state == "over" then note, noteInk = L["trade time over"], C.danger
+        elseif r.state == "busy" then note, noteInk = L["held by the game for a moment"], C.textSoft
         elseif r.secs then note, noteInk = timeText(r.secs), r.secs <= WARN_AT and C.danger or C.textSoft end
         row.who:SetText(inked(cc and self.OnDark(cc) or C.text, t.player)
             .. (note and inked(C.textSoft, " \194\183 ") .. inked(noteInk, note) or ""))
@@ -672,7 +719,7 @@ function LootMaster:RefreshHandover()
         else
             act, label, can = "trade", L["Trade"], true
         end
-        can = can and r.state ~= "missing" and r.state ~= "over"
+        can = can and (r.state == "ready" or (r.state == "busy" and r.spot ~= nil))
         row.act = act
         row.go:SetShown(act ~= nil)
         row.done:SetShown(act == nil)

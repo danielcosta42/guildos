@@ -6329,6 +6329,7 @@ L["Take it off the list: they already have it."] = "Убрать из списк
 L["Too far to trade. Whispers them:"] = "Слишком далеко для обмена. Шепнёт:"
 L["Opens a trade with them, their items already in. You press Trade."] = "Открывает обмен, предметы уже внутри. Вы нажимаете «Обмен»."
 L["not in your bags"] = "нет в ваших сумках"
+L["held by the game for a moment"] = "пока занят игрой"
 L["trade time over"] = "время обмена истекло"
 L["Put in trade"] = "В обмен"
 L["Called"] = "Позван(а)"
