@@ -1700,6 +1700,34 @@ function Compat.InCombat()
     return (InCombatLockdown and InCombatLockdown()) and true or false
 end
 
+-- Whether this realm plays by the game's Hardcore rules (WoW: Forever 1.60.2, issue #786). False where the client has
+-- no such rule.
+function Compat.IsHardcore()
+    local rules = C_GameRules
+    if type(rules) ~= "table" or type(rules.IsHardcoreActive) ~= "function" then return false end
+    local ok, on = pcall(rules.IsHardcoreActive)
+    return ok and not Compat.IsSecret(on) and on == true
+end
+
+-- Whether my character is dead or a ghost; a hunter feigning death is neither. Nil when the client does not say.
+function Compat.PlayerDead()
+    if not UnitIsDeadOrGhost then return nil end
+    local dead, feign = UnitIsDeadOrGhost("player"), UnitIsFeignDeath and UnitIsFeignDeath("player")
+    if Compat.IsSecret(dead, feign) then return nil end
+    if feign then return false end
+    return dead and true or false
+end
+
+-- My character's level and GUID, or nil when the client keeps them.
+function Compat.PlayerLevel()
+    local v = UnitLevel and UnitLevel("player")
+    return not Compat.IsSecret(v) and type(v) == "number" and v or nil
+end
+function Compat.PlayerGUID()
+    local v = UnitGUID and UnitGUID("player")
+    return not Compat.IsSecret(v) and type(v) == "string" and v or nil
+end
+
 -- Whether this character is AFK or DND now (the welcome's election leaves an away officer last). False where the
 -- client has neither call, or answers something unreadable.
 function Compat.PlayerAway()

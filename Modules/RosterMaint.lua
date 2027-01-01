@@ -383,7 +383,7 @@ function RosterMaint:StuckInRank(now, all)
         local full, rankName, rankIndex, _, _, _, _, _, _, _, classFile = GuildOS.RosterInfo(i)
         if full and rankIndex and rankIndex > officerMaxRank + 1 then
             local key = GuildOS:KeyOfRosterName(full)
-            if not (TT and TT:IsTrial(key)) then
+            if not (TT and TT:IsTrial(key)) and not (GuildOS.Fallen and GuildOS.Fallen:IsFallen(key)) then
                 local days, est = self:RankDays(key, now)
                 if days and days >= min then
                     local list = MM and MM:RankKept(key, rankIndex) and kept or out

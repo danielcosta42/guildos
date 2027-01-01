@@ -647,7 +647,9 @@ function GuildManager:GetSuggestions()
                 local key = GuildOS:GetPlayerKey(short, realm)
                 local isTrial = GuildOS.TrialTracker and GuildOS.TrialTracker:IsTrial(key)
                 local isOfficer = rankIndex and rankIndex <= officerMaxRank
-                if not isTrial and not isOfficer then
+                -- Dead on a Hardcore realm (issue #786): nobody to promote.
+                local fallen = GuildOS.Fallen and GuildOS.Fallen:IsFallen(key)
+                if not isTrial and not isOfficer and not fallen then
                     local att = GuildOS.RaidTracker:GetAttendance25ManPercent(key)
                     if att and att >= promoAttendanceMin() then
                         local markKey = GuildOS:KeyOfRosterName(name)

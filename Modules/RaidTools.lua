@@ -653,19 +653,21 @@ local function offlineKeys()
 end
 
 --- Who the invite would ask, from `people`: signed, not in the group, not me. Banned, offline and those asked
---- less than a minute ago are passed over and returned apart. Returns pending, skipped = { banned, offline,
---- waiting } (lists of people). `now` and `offline` are the tests' handles.
+--- less than a minute ago are passed over and returned apart, as the fallen of a Hardcore realm are (issue #786).
+--- Returns pending, skipped = { banned, fallen, offline, waiting } (lists of people). `now` and `offline` are the tests' handles.
 function RaidTools:InvitePlan(people, now, offline)
     now = now or GetTime()
     offline = offline or offlineKeys()
     local me = GuildOS:GetPlayerKey(GuildOS.Compat.PlayerName() or "")
-    local pending, skipped = {}, { banned = {}, offline = {}, waiting = {} }
+    local pending, skipped = {}, { banned = {}, fallen = {}, offline = {}, waiting = {} }
     for _, p in ipairs(people) do
         if p.status == "signed" and not p.inGroup and p.key ~= me then
             local at = self._asked[p.key]
             if at and now - at >= INVITE_WAIT then self._asked[p.key], at = nil, nil end
             if banned(p.name) then
                 skipped.banned[#skipped.banned + 1] = p
+            elseif GuildOS.Fallen and GuildOS.Fallen:IsFallen(p.key) then
+                skipped.fallen[#skipped.fallen + 1] = p
             elseif offline[p.key] then
                 skipped.offline[#skipped.offline + 1] = p
             elseif at then

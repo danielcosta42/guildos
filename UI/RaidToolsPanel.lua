@@ -245,6 +245,7 @@ local function BuildBuild(panel, content)
         end
         local sk = res.skipped or {}
         if sk.banned and #sk.banned > 0 then text = text .. " " .. string.format(L["Banned, not invited: %s."], names(sk.banned)) end
+        if sk.fallen and #sk.fallen > 0 then text = text .. " " .. string.format(L["Fallen, not invited: %s."], names(sk.fallen)) end
         if sk.offline and #sk.offline > 0 then text = text .. " " .. string.format(L["Offline, not invited: %s"], names(sk.offline)) end
         return { text = text, color = color }
     end

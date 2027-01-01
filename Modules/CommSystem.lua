@@ -1212,6 +1212,7 @@ function CommSystem:FullSync()
     C_Timer.After(1.5, function()
         if GuildOS.Birthdays then GuildOS.Birthdays:Backfill() end   -- issue #428
         if GuildOS.Absences then GuildOS.Absences:Backfill() end     -- guildos-web#1400
+        if GuildOS.Fallen then GuildOS.Fallen:Backfill() end         -- issue #786
     end)
 
     C_Timer.After(2, function()

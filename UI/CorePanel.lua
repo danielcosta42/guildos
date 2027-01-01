@@ -634,7 +634,8 @@ function GuildOS:CreateCoresPanel(panel)
             local nc = at("name")
             local av = track(UI:CreateAvatar(body, AVATAR, false))
             av:SetPoint("TOPLEFT", nc.x, y - (SP.ROW_AV - AVATAR) / 2)
-            av:SetMember(m.name or mk, m.class, m.status == "bench")
+            local fallen = GuildOS.Fallen and GuildOS.Fallen:IsFallen(mk) or false
+            av:SetMember(m.name or mk, m.class, m.status == "bench" or fallen)
             local cr, cg, cb = paperClass(m.class or "WARRIOR")
             local nameFS = MakeLabel(body, m.name or mk, SP.BODY, cr, cg, cb)
             nameFS:SetTextColor(cr, cg, cb)
@@ -643,7 +644,14 @@ function GuildOS:CreateCoresPanel(panel)
             nameFS:SetWidth(math.max(1, nc.w - AVATAR - 8))
             nameFS:SetJustifyH("LEFT")
             if nameFS.SetWordWrap then nameFS:SetWordWrap(false) end
-            if m.status == "bench" then nameFS:SetAlpha(0.7) end
+            if m.status == "bench" or fallen then nameFS:SetAlpha(0.7) end
+            -- Dead on a Hardcore realm (issue #786): the word stands beside the name where the place has no room.
+            if fallen and not (at("place") and at("place").shown) then
+                local badge = track(UI:CreateBadge(body, L["Fallen"], C.danger))
+                local room = math.max(1, nc.w - AVATAR - 8 - badge:GetWidth() - 6)
+                nameFS:SetWidth(math.min(room, math.ceil(nameFS:GetStringWidth()) + 1))
+                badge:SetPoint("LEFT", nameFS, "RIGHT", 6, 0)
+            end
             -- The role: a dropdown for whoever may change it (a Discord core's people too, #135).
             local rc = at("role")
             if isRL and rc.shown then
@@ -663,8 +671,9 @@ function GuildOS:CreateCoresPanel(panel)
             -- The place: a badge, the reserve's in the warn ink.
             local pc = at("place")
             if pc and pc.shown then
-                local badge = track(UI:CreateBadge(body, m.status == "bench" and L["Reserve"] or L["Starter"],
-                    m.status == "bench" and C.warn or C.label))
+                -- Dead on a Hardcore realm (issue #786): out of the seats until another character takes the place.
+                local badge = track(UI:CreateBadge(body, fallen and L["Fallen"] or m.status == "bench" and L["Reserve"] or L["Starter"],
+                    fallen and C.danger or m.status == "bench" and C.warn or C.label))
                 badge:SetPoint("LEFT", body, "TOPLEFT", pc.x, y - SP.ROW_AV / 2)
             end
             cell("origin", (fromDiscord and m.src == "discord") and L["Discord"] or L["in game"], SP.BODY)
@@ -848,6 +857,7 @@ function GuildOS:CreateCoresPanel(panel)
         line(string.format(L["In the group or asked: %d of %d"], done, total))
         if #s.invite > 0 then line(string.format(L["To invite: %d"], #s.invite)) end
         if #s.waiting > 0 then line(string.format(L["Waiting for an answer: %s"], names(s.waiting))) end
+        if #s.fallen > 0 then line(string.format(L["Fallen, not invited: %s."], names(s.fallen)), C.labelDim.r, C.labelDim.g, C.labelDim.b) end
         if #s.offline > 0 then line(string.format(L["Offline: %s"], names(s.offline)), C.labelDim.r, C.labelDim.g, C.labelDim.b) end
         if #s.declined > 0 then line(string.format(L["Declined: %s"], names(s.declined)), C.red.r, C.red.g, C.red.b) end
         if #s.elsewhere > 0 then line(string.format(L["In another group: %s"], names(s.elsewhere)), C.red.r, C.red.g, C.red.b) end

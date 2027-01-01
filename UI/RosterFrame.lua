@@ -457,11 +457,16 @@ local COLUMNS = {
     { key = "away",        label = L["AWAY"],         name = L["Absence"],      min = 96,  weight = 0, align = "LEFT", asc = true, num = true,
       offered = function() return GuildOS.Absences ~= nil end,
       value = function(d)
+          -- Dead on a Hardcore realm (issue #786): the same cell, after everybody who is coming back.
+          local f = GuildOS.Fallen and GuildOS.Fallen:Of(d.key)
+          d.fallenAt = f and f.at or nil
+          if f then return 100000000 + f.at end
           local a = GuildOS.Absences:ActiveFor(d.key)
           d.awayTo = a and a.to or nil
           return a and tonumber((a.to:gsub("%-", ""))) or nil
       end,
       text = function(_, d)
+          if d.fallenAt then return GuildOS.Fallen:Chip(d.key) or L["Fallen"], C.red end
           return string.format(L["Away until %s"], GuildOS.Absences.DateText(d.awayTo, GuildOS.Absences:MonthFirst())), Marks.AMBER
       end },
     -- Guild OS on the member (#449): the version in green, an older one in amber with "· update", or "not
@@ -2451,8 +2456,13 @@ function UpdateRosterRow(row, data)
         row.zoneText:SetText("|cff666666-|r")
     end
 
-    -- Last seen
-    if data.isOnline then
+    -- Last seen; the word of a death on a Hardcore realm (issue #786) where the Away column has no room.
+    local fell = GuildOS.Fallen and GuildOS.Fallen:Of(data.key) and not row.textCells.away:IsShown()
+    row.lastSeenText:SetTextColor(C.silver.r, C.silver.g, C.silver.b)
+    if fell then
+        row.lastSeenText:SetTextColor(textColor(C.red.r, C.red.g, C.red.b))
+        row.lastSeenText:SetText(L["Fallen"])
+    elseif data.isOnline then
         row.lastSeenText:SetText(L["|cff4CFF4CNow|r"])
     elseif data.lastUpdate > 0 then
         row.lastSeenText:SetText(GuildOS:TimeAgo(data.lastUpdate))
@@ -2603,6 +2613,22 @@ function GuildOS:RefreshColumnsPanel()
 end
 
 ----------------------------------------------------------------------
+-- The fallen of a Hardcore realm (issue #786): an officer's two questions, from the member's menu
+----------------------------------------------------------------------
+GuildOS.Dialogs["GUILDOS_FALLEN_MARK"] = {
+    text = L["Mark %s as fallen? They leave the raid invites, the core's open seats and, on guildos.me, the next raids. An officer can undo it."],
+    button1 = L["Mark as fallen"], button2 = CANCEL or L["Cancel"],
+    OnAccept = function(_, data) GuildOS.Fallen:Mark(data) end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+GuildOS.Dialogs["GUILDOS_FALLEN_UNDO"] = {
+    text = L["%s did not die? They are back in the raid invites and the core, and on guildos.me in the raids they had signed up for."],
+    button1 = L["Not dead: undo"], button2 = CANCEL or L["Cancel"],
+    OnAccept = function(_, data) GuildOS.Fallen:Undo(data) end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+
+----------------------------------------------------------------------
 -- Right-click context menu (mimics default guild roster menu)
 ----------------------------------------------------------------------
 -- Made on the first right-click (issue #493): the template's button, text and icon are not made at load for a
@@ -2706,6 +2732,15 @@ local function buildMemberMenu(add, data)
             end
         end
 
+        -- Dead on a Hardcore realm (issue #786): the mark by hand, and undoing one that is wrong. Both ask first.
+        local F = GuildOS.Fallen
+        if F and F:Active() and data.key then
+            local down = F:IsFallen(data.key)
+            add({ text = "|cffFFAA00" .. (down and L["Not dead: undo"] or L["Mark as fallen"]) .. "...|r", func = function()
+                GuildOS:ShowDialog(down and "GUILDOS_FALLEN_UNDO" or "GUILDOS_FALLEN_MARK", data.name, nil, data.key)
+            end })
+        end
+
         -- Add officer note: Guild OS's own, private to officers — said in its name, beside the public one.
         if GuildOS.OfficerNotes then
             info = {}
@@ -2803,6 +2838,9 @@ function ShowRowTooltip(row, tip, locked)
     tip:AddLine(data.name, cr, cg, cb)
     tip:AddLine(string.format(L["Level %d %s %s"], data.level, data.race, data.classDisplay), 0.8, 0.8, 0.8)
     tip:AddLine(data.rank, C.text.r, C.text.g, C.text.b)
+    -- Dead on a Hardcore realm (issue #786).
+    local fell = GuildOS.Fallen and GuildOS.Fallen:Chip(data.key)
+    if fell then tip:AddLine(fell, C.red.r, C.red.g, C.red.b) end
     -- The officers' nickname and the safe list (issue #429).
     if GuildOS.MemberMarks then GuildOS.MemberMarks:TooltipLines(tip, data.key, data.note, data.officerNote) end
 

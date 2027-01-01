@@ -161,6 +161,7 @@ Modules\GameCalendar.lua
 Modules\CalendarSnapshot.lua
 Modules\Birthdays.lua
 Modules\Absences.lua
+Modules\Fallen.lua
 Modules\Tickets.lua
 Modules\Milestones.lua
 Modules\Journal.lua
