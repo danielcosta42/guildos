@@ -6329,6 +6329,7 @@ L["Take it off the list: they already have it."] = "목록에서 제거: 이미 
 L["Too far to trade. Whispers them:"] = "거래하기에 너무 멉니다. 귓속말 보내기:"
 L["Opens a trade with them, their items already in. You press Trade."] = "아이템이 담긴 거래 창을 엽니다. 거래 버튼은 직접 누르세요."
 L["not in your bags"] = "가방에 없음"
+L["held by the game for a moment"] = "게임에서 잠시 잠금"
 L["trade time over"] = "거래 시간 만료"
 L["Put in trade"] = "거래에 넣기"
 L["Called"] = "호출함"

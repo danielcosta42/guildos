@@ -40,6 +40,10 @@ Conferido no código da interface (Gethe/wow-ui-source: forever 1.60.1.71619, cl
 - **Pessoa certa**: nome inteiro; no Forever o primeiro nome só serve quando ninguém mais no grupo o tem. Nome que o jogo
   esconde: nada entra sozinho, o botão da linha coloca.
 - **Concluído** só quando o jogo diz "Trade complete.", com o item dentro. Cancelado: continua na lista.
+- **Trade cancelado** em qualquer ponto (distância, janela fechada, combate, o outro lado): nada fica no cursor, nenhum
+  trade é dado como aberto e o próximo funciona sem `/reload`. Item que o jogo ainda segura: a linha diz, e o trade
+  reaberto tenta de novo uma vez, 2 s depois.
+- **Outro addon de loot no mesmo trade** (#792): a cópia que ele está pondo conta; a nossa não entra por cima nem em dobro.
 - Avisa quando um item da lista entra no trade de outra pessoa, e quando faltam 15 min para o prazo (uma vez).
 - A lista fica salva por personagem por 24 h. No login, uma linha no chat, nunca uma janela.
 - Desfazer ou trocar o ganhador atualiza a lista e avisa se o item ainda está no trade aberto.

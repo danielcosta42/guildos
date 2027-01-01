@@ -6473,6 +6473,7 @@ L["Take it off the list: they already have it."] = "Togli dalla lista: ce l'ha g
 L["Too far to trade. Whispers them:"] = "Troppo lontano per scambiare. Sussurra:"
 L["Opens a trade with them, their items already in. You press Trade."] = "Apre uno scambio con i suoi oggetti già dentro. Tu premi Scambia."
 L["not in your bags"] = "non è nelle tue borse"
+L["held by the game for a moment"] = "bloccato dal gioco per un attimo"
 L["trade time over"] = "tempo di scambio scaduto"
 L["Put in trade"] = "Aggiungi"
 L["Called"] = "Chiamato"

@@ -8,6 +8,8 @@
 --   * an item leaves the list only when the game says the trade went through; a cancelled one stays;
 --   * the window's button: Trade near, a whisper far, Put in trade while one is open; the winner near, Give trades;
 --   * two people one name could be, or a name kept secret: nothing goes in by itself;
+--   * a trade cancelled at any point leaves no held cursor, no trade believed open and nothing that needs a reload, also
+--     when another loot addon fills the same trade; one reopened at once gets the items when the game lets go of them;
 --   * the time running out is said once; a trade to the wrong person is said; undo and move keep the list right.
 --
 --   luajit -e 'ADDON="."' tools/loot-handover.lua
@@ -166,9 +168,15 @@ for _, client in ipairs({ "anniversary", "forever" }) do
   end }
   function CursorHasItem() return cursor ~= nil end
   function ClearCursor() cursor = nil end
-  local refuses
+  -- `slow`: as the real client, an item put in is locked at once and seen in the trade only when the server answers.
+  local refuses, slow
+  local coming = {}
+  local function arrive() for i, it in pairs(coming) do trade[i] = it end coming = {} end
   function ClickTradeButton(i)
     if refuses then return end
+    check(not coming[i], "never on top of what another addon is putting in slot " .. tostring(i))
+    check(cursor and not bags[cursor].locked, "only an item the game lets go of is picked up")
+    if slow then coming[i], bags[cursor].locked, cursor = bags[cursor], true, nil return end
     trade[i], cursor = bags[cursor], nil
     trade[i].locked = true
   end
@@ -439,6 +447,116 @@ for _, client in ipairs({ "anniversary", "forever" }) do
   check(LM.pendingTrades[1].player == B and said("is still in the open trade with " .. A), "moved: it goes to the other, and has to come out")
   LM:UndoLastAward()
   check(#LM.pendingTrades == 0, "undone: nobody waits for it")
+
+  -- ── 10. Cancelled at any point, alone or beside another loot addon ──
+  -- The other addon (Gargul and the like) uses the item from the bags: the first free slot, locked at once.
+  local function otherAddon(slot)
+    local i = 1
+    while trade[i] or coming[i] do i = i + 1 end
+    coming[i], bags[slot].locked = bags[slot], true
+  end
+  -- The trade ends with no "Trade complete."; `held`: the game keeps the items locked a while longer.
+  local function cancel(held)
+    TradeFrame.shown = false
+    fire("TRADE_CLOSED")
+    trade, coming = {}, {}
+    if not held then for _, x in pairs(bags) do x.locked = nil end end
+  end
+  local function clean(when)
+    check(cursor == nil, when .. ": nothing is left on the cursor")
+    LM:RefreshHandover()
+    for i = 1, #LM.pendingTrades do
+      check(rowOf(i).go.enabled and rowOf(i).go.label.text ~= "Put in trade", when .. ": the next trade can be opened, line " .. i)
+    end
+    local was = #printed
+    runTimers()
+    check(cursor == nil and next(coming) == nil and next(trade) == nil, when .. ": nothing late touches the bags")
+    check(#printed == was, when .. ": and nothing late is said")
+  end
+  local function begin(who) TradeFrame.shown = true; openWith(who) end
+  TradeFrame = widget("Frame")
+  local function two()
+    start()
+    slow, coming, near = true, {}, { raid2 = true }
+    bags = { { link = AXE }, { link = RING } }
+    LM:QueueForTrade(A, AXE, 17068)
+    LM:QueueForTrade(A, RING, 18813)
+  end
+  for _, with in ipairs({ "alone", "other first", "other after" }) do
+    for _, point in ipairs({ "at once", "on the way", "all in", "accepted", "in combat", "events lost" }) do
+      local when = with .. ", " .. point
+      two()
+      if with == "other first" then TradeFrame.shown = true; trade = {}; otherAddon(1) end
+      if with == "other first" then partner = annaN; fire("TRADE_SHOW") else begin(annaN) end
+      if with == "other after" then
+        for i = 1, 2 do if not bags[i].locked then otherAddon(i) end end
+      end
+      local n = 0
+      for _ in pairs(coming) do n = n + 1 end
+      check(n == 2, when .. ": each item goes in once")
+      if point ~= "at once" then
+        if point == "on the way" then fire("TRADE_PLAYER_ITEM_CHANGED", 1) else arrive(); fire("TRADE_PLAYER_ITEM_CHANGED", 1) end
+      end
+      if point == "accepted" then fire("TRADE_ACCEPT_UPDATE", 1, 0); fire("TRADE_ACCEPT_UPDATE", 1, 1) end
+      if point == "in combat" then combat = true end
+      if point == "events lost" then
+        TradeFrame.shown, trade, coming = false, {}, {}
+        for _, x in pairs(bags) do x.locked = nil end
+        CLOCK = CLOCK + 5
+      else
+        cancel()
+      end
+      combat = false
+      check(#LM.pendingTrades == 2, when .. ": both still wait")
+      clean(when)
+      asked = nil
+      click(rowOf(1).go)
+      check(asked == "raid2", when .. ": and it opens")
+      begin(annaN); arrive(); finish(true)
+      check(#LM.pendingTrades == 0, when .. ": the next trade hands both over, with no reload")
+    end
+  end
+
+  -- Reopened while the game still holds the items of the cancelled one.
+  two()
+  begin(annaN); cancel(true)
+  LM:RefreshHandover()
+  check(rowOf(1).who.text:find("held by the game for a moment", 1, true) and not rowOf(1).go.enabled, "held: said so, not \"not in your bags\"")
+  timers = {}
+  begin(annaN)
+  check(next(coming) == nil, "nothing to put in yet")
+  for _, x in pairs(bags) do x.locked = nil end
+  runTimers(); arrive()
+  check(trade[1] and trade[2], "let go of: they go in by themselves")
+  finish(true)
+  check(#LM.pendingTrades == 0, "and are handed over")
+
+  -- Two equal items for two winners: the other addon puts one in, ours does not add the second.
+  start()
+  slow, coming = true, {}
+  bags = { { link = AXE }, { link = AXE } }
+  LM:QueueForTrade(A, AXE, 17068)
+  LM:QueueForTrade(B, AXE, 17068)
+  TradeFrame.shown = true; trade = {}; otherAddon(1); partner = annaN; fire("TRADE_SHOW")
+  check(not bags[2].locked, "the other winner's copy stays in the bags")
+  runTimers()
+  check(not bags[2].locked, "also a moment after")
+  arrive(); otherAddon(2); arrive()
+  printed = {}
+  fire("TRADE_PLAYER_ITEM_CHANGED", 2)
+  check(said("Careful: " .. AXE .. " was won by " .. B), "a second copy put in by the other addon is said")
+  cancel()
+  clean("two copies")
+
+  -- The module switched off with a trade open, and on again.
+  two()
+  begin(annaN)
+  GuildOS.db.settings.modules.lootMaster = false
+  cancel()
+  GuildOS.db.settings.modules.lootMaster = nil
+  TradeFrame = nil
+  clean("switched off meanwhile")
+  slow = nil
 end
 
 print(string.format("loot-handover: %d checks passed", checks))

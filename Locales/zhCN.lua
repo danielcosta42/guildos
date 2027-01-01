@@ -6329,6 +6329,7 @@ L["Take it off the list: they already have it."] = "从列表移除：对方已�
 L["Too far to trade. Whispers them:"] = "距离太远，无法交易。将密语："
 L["Opens a trade with them, their items already in. You press Trade."] = "打开交易并自动放入物品。由你点击交易。"
 L["not in your bags"] = "不在你的背包中"
+L["held by the game for a moment"] = "暂时被游戏锁定"
 L["trade time over"] = "交易时限已过"
 L["Put in trade"] = "放入交易"
 L["Called"] = "已呼叫"

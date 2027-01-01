@@ -2302,6 +2302,12 @@ function Compat.TradePartner()
     return name, realm
 end
 
+-- Whether the game's trade window is on screen; nil when this client has none to ask.
+function Compat.TradeWindowShown()
+    if not (TradeFrame and TradeFrame.IsShown) then return nil end
+    return TradeFrame:IsShown() and true or false
+end
+
 -- The links of what I have put in the trade window, slot by slot.
 function Compat.TradeItemLinks()
     local out = {}
