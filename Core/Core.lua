@@ -1373,6 +1373,7 @@ function GuildOS:ReportStartup()
 end
 
 function GuildOS:OnEnterWorld(isInitialLogin, isReloadingUi)
+    if isInitialLogin then self.freshLogin = true end   -- this session began with a login, not a /reload (ModPresets)
     if not self.db or not self.guildKey then return end
 
     -- Only run the full startup sequence on the initial login or UI reload.

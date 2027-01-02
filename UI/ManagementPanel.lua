@@ -99,6 +99,45 @@ GuildOS.Dialogs["GUILDOS_MODPRESET_APPLY"] = {
     preferredIndex = 3,
 }
 
+-- The same question when the preset asks it by itself: Enter goes on to the game (the officer may be chatting), and in a
+-- dialog of its own, never drawn over the one somebody is reading.
+do
+    local own = {}
+    for k, v in pairs(GuildOS.Dialogs["GUILDOS_MODPRESET_APPLY"]) do own[k] = v end
+    own.noEnter = true
+    GuildOS.Dialogs["GUILDOS_MODPRESET_ASK"] = own
+end
+
+-- A preset another officer shared, as text (ModPresets:Export). data.done(ok, text) says how it went.
+local function importPreset(data, text)
+    if not data or text == nil then return end
+    local MP = GuildOS.ModPresets
+    local at, why = MP:Import(text)
+    if at then
+        data.done(true, format(L["Saved as \"%s\"."], MP:Name(MP:GetPresets()[at])))
+    else
+        data.done(false, (why == "rank" and L["This preset names a rank your guild does not have."])
+            or L["This text is not a preset."])
+    end
+end
+GuildOS.Dialogs["GUILDOS_PRESET_IMPORT"] = {
+    text = L["Paste the text of a preset another officer shared."],
+    button1 = L["Import"],
+    button2 = L["Cancel"],
+    hasEditBox = true, maxLetters = 0,
+    OnAccept = function(self, data)
+        local box = GuildOS.Compat.PopupEditBox(self)
+        importPreset(data, box and box:GetText())
+    end,
+    EditBoxOnEnterPressed = function(editBox)
+        local dialog = editBox:GetParent()
+        importPreset(dialog.data, editBox:GetText())
+        dialog:Hide()
+    end,
+    EditBoxOnEscapePressed = function(editBox) editBox:GetParent():Hide() end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+
 ----------------------------------------------------------------------
 -- Small builders shared by the sub-panels
 ----------------------------------------------------------------------
@@ -1577,6 +1616,36 @@ local function presetApplyText(preset, matches)
         .. L["They run right here, on this screen: one click of Next each, the safe list and your rank's limits kept."]
 end
 
+-- Apply's question for `preset` and its matched `rows`: a saved one's is the Bulk actions screen's own (ADR-0070).
+local function askPreset(preset, rows, byItself)
+    local MP = GuildOS.ModPresets
+    if MP.IsSaved(preset) then
+        return GuildOS:AskBulk(MP.BulkRules(preset), preset.action, MP:Members(rows), preset, byItself)
+    end
+    return GuildOS:ShowDialog(byItself and "GUILDOS_MODPRESET_ASK" or "GUILDOS_MODPRESET_APPLY", presetApplyText(preset, rows), nil, { preset = preset, matches = rows })
+end
+-- A preset that looked by itself and asks: behind the login's other windows, never in combat, and never while another of
+-- these questions is on screen (it would open where the officer is about to click): then its line in the chat.
+if GuildOS.ModPresets then
+    local MP = GuildOS.ModPresets
+    local waiting = false
+    local function open()
+        return GuildOS:DialogShown("GUILDOS_BULK_REMOVE", "GUILDOS_BULK_ASK", "GUILDOS_MODPRESET_APPLY", "GUILDOS_MODPRESET_ASK")
+    end
+    MP.askOpen = function() return waiting or open() end
+    MP.askUI = function(preset, rows)
+        waiting = true
+        GuildOS:ShowWhenClear("preset", function()
+            waiting = false
+            if open() or GuildOS.BulkActions:Busy() then return MP:Tell(preset, #rows) end
+            return askPreset(preset, rows, true)
+        end)
+    end
+end
+
+local SCHED_H = 28       -- a preset's line of when it looks, Edit and Share
+local NAMES_UNKNOWN = 10 -- names listed as without enough data before "and N more"
+
 local function BuildPresetsSub(panel)
     panel.expanded = {}
     panel.showChooser = false
@@ -1587,7 +1656,9 @@ local function BuildPresetsSub(panel)
     -- Apply at its right; "+ New" adds one.
     local newBtn = UI:CreateButton(card, L["+ New"], 80, 24)
     newBtn:SetWidth(math.ceil(newBtn.label:GetStringWidth() or 40) + 24)
-    card:Flow({ newBtn })
+    local importBtn = UI:CreateButton(card, L["Import"], 80, 24)
+    importBtn:SetWidth(math.max(80, math.ceil(importBtn.label:GetStringWidth() or 40) + 24))
+    card:Flow({ newBtn, importBtn }, { gap = 6 })
     -- Apply's and Stop's result (#597), over the presets.
     local presetResult = card:Status()
     local listHolder = card:Body(ROW_H * 4, { gap = 10 })
@@ -1680,13 +1751,19 @@ local function BuildPresetsSub(panel)
         local busy = running ~= nil or (BA ~= nil and BA:Busy())
         local runnerShown = false
         for idx, preset in ipairs(presets) do
-            local matches = (MP and MP:GetMatches(preset)) or {}
+            local matches, more = {}, nil
+            if MP then matches, more = MP:GetMatches(preset) end
+            local saved = MP.IsSaved(preset)
+            local skipped, unknown = more and more.skipped or 0, more and more.unknown or {}
+            local lostRank = more and more.lost
             local expanded = panel.expanded[idx]
             local mine = running == preset
 
             -- Height: header line + controls line (+ preview rows when open) (+ the runner while its queue runs).
-            local blockH = ROW_H + 24
-            if expanded then blockH = blockH + math.max(1, #matches) * 18 + 4 end
+            local blockH = ROW_H + 24 + SCHED_H
+            if expanded then
+                blockH = blockH + (math.max(1, #matches) + (skipped > 0 and 1 or 0) + (#unknown > 0 and 1 or 0)) * 18 + 4
+            end
             local RUNNER_H = 58
             if mine then blockH = blockH + RUNNER_H end
             local blk, reused = block("preset", content, "BackdropTemplate")
@@ -1712,10 +1789,22 @@ local function BuildPresetsSub(panel)
             local nameFS = text("name", 13, C.paperTitle)
             nameFS:SetText(MP:Name(preset))
             nameFS:SetPoint("TOPLEFT", 8, -5)
-            local sumFS = text("summary", UI.SP.META, C.silver)
+            local sumFS = text(saved and "rules" or "summary", UI.SP.META, C.silver)
             sumFS:SetText(MP:Summarize(preset))
             -- After the name when the name runs past the column: French ones do (#114).
-            sumFS:SetPoint("TOPLEFT", math.max(168, 8 + math.ceil(nameFS:GetStringWidth() or 0) + 16), -6)
+            local headH = ROW_H   -- the name's line, and under it a saved preset's rules, as many lines as they take
+            if saved then
+                local laid = UI:LaidWidth(content)
+                sumFS:SetWidth(math.max(100, (laid > 0 and laid or 600) - 16))
+                sumFS:SetWordWrap(true)
+                sumFS:SetJustifyH("LEFT")
+                sumFS:SetPoint("TOPLEFT", 8, -ROW_H)
+                headH = ROW_H + math.ceil(sumFS:GetStringHeight() or 14) + 4
+                blockH = blockH + headH - ROW_H
+                blk:SetHeight(blockH)
+            else
+                sumFS:SetPoint("TOPLEFT", math.max(168, 8 + math.ceil(nameFS:GetStringWidth() or 0) + 16), -6)
+            end
 
             local delBtn = button("remove", "\195\151", 22, 18)  -- ×
             delBtn:SetPoint("TOPRIGHT", -8, -4)
@@ -1726,8 +1815,21 @@ local function BuildPresetsSub(panel)
                 end
             end)
 
+            -- One up: the order the presets that look by themselves go in.
+            if idx > 1 then
+                local upBtn = button("up", L["Move up"], 70, 18)
+                upBtn:SetWidth(math.ceil(upBtn.label:GetStringWidth() or 50) + 16)
+                upBtn:SetPoint("TOPRIGHT", delBtn, "TOPLEFT", -6, 0)
+                upBtn:SetScript("OnClick", function()
+                    if MP:MovePreset(idx) then
+                        panel.expanded[idx - 1], panel.expanded[idx] = panel.expanded[idx], panel.expanded[idx - 1]
+                        refresh()
+                    end
+                end)
+            end
+
             -- Controls line: threshold editors, match count, Preview, Apply.
-            local cy = -(ROW_H + 2)
+            local cy = -(headH + 2)
             local x = 8
             -- The editors wrap under each other where they would reach Preview and Apply (a narrow window).
             local fieldsW = UI:LaidWidth(content)
@@ -1776,7 +1878,7 @@ local function BuildPresetsSub(panel)
             if wrapped > 0 then
                 blockH = blockH + wrapped
                 blk:SetHeight(blockH)
-                cy = -(ROW_H + 2)
+                cy = -(headH + 2)
             end
 
             local applyBtn, applyReused = button("apply", L["Apply"], 70, 20)
@@ -1789,10 +1891,10 @@ local function BuildPresetsSub(panel)
             applyBtn:SetScript("OnClick", function()
                 if not GuildOS:IsOfficer() then presetResult:Fail(L["Officers only."]) return end
                 local live = MP:GetMatches(preset)
+                if lostRank then presetResult:Fail(MP:LostText(preset, lostRank)) return end
                 if #live == 0 then presetResult:Fail(L["No members match this preset."]) return end
                 presetResult:Clear()
-                GuildOS:ShowDialog("GUILDOS_MODPRESET_APPLY", presetApplyText(preset, live), nil,
-                    { preset = preset, matches = live })
+                askPreset(preset, live)
             end)
 
             local prevBtn, prevReused = button("preview", L["Preview"], 70, 20)
@@ -1803,12 +1905,60 @@ local function BuildPresetsSub(panel)
                 refresh()
             end)
 
+            -- When it looks by itself, and whether it then tells or asks; a saved one also Edit and Share.
+            local sy = -(headH + 24 + wrapped + 2)
+            local whenDD, whenReused = parts.Take("when", function() return UI:CreateDropdown(blk, 140, 22) end)
+            if not whenReused then
+                whenDD:SetOptions({ { value = "hand", text = L["By hand"] }, { value = "login", text = L["At login"] },
+                    { value = "hours", text = L["Every N hours"] } })
+            end
+            local when = MP.When(preset)
+            whenDD.onSelect = nil
+            whenDD:SetValue(when)
+            whenDD.onSelect = function(_, v) MP:SetWhen(preset, v); refresh() end
+            whenDD:SetPoint("TOPLEFT", 8, sy)
+            local sx = 8 + 140 + 6
+            if when == "hours" then
+                local box = parts.Take("hours", function() return makeNumBox(blk, 0, function() end) end)
+                if not box:HasFocus() then box:SetText(tostring(preset.hours or 24)) end
+                box:SetScript("OnEnterPressed", function(sb)
+                    local v = tonumber(sb:GetText())
+                    sb:ClearFocus()
+                    if MP:SetWhen(preset, "hours", v) then refresh() end
+                end)
+                box:SetPoint("TOPLEFT", sx, sy - 1)
+                sx = sx + 46
+            end
+            if when ~= "hand" then
+                local askDD, askReused = parts.Take("ask", function() return UI:CreateDropdown(blk, 150, 22) end)
+                if not askReused then
+                    askDD:SetOptions({ { value = "tell", text = L["Tell me in the chat"] }, { value = "ask", text = L["Ask to start"] } })
+                end
+                askDD.onSelect = nil
+                askDD:SetValue(preset.ask and "ask" or "tell")
+                askDD.onSelect = function(_, v) MP:SetAsk(preset, v == "ask"); refresh() end
+                askDD:SetPoint("TOPLEFT", sx, sy)
+            end
+            if saved then
+                local shareBtn, shareReused = button("share", L["Share"], 70, 20)
+                if not shareReused then shareBtn:SetWidth(math.ceil(shareBtn.label:GetStringWidth() or 40) + 16) end
+                shareBtn:SetPoint("TOPRIGHT", -8, sy - 1)
+                shareBtn:SetScript("OnClick", function()
+                    local line = MP:Export(preset)
+                    if line then GuildOS:ShowExportPopup(MP:Name(preset), line) end
+                end)
+                local editBtn, editReused = button("edit", L["Edit"], 70, 20)
+                if not editReused then editBtn:SetWidth(math.ceil(editBtn.label:GetStringWidth() or 40) + 16) end
+                editBtn:SetPoint("TOPRIGHT", shareBtn, "TOPLEFT", -6, 0)
+                editBtn:SetScript("OnClick", function() GuildOS:EditPreset(preset) end)
+            end
+
             -- Inline preview list.
             if expanded then
-                local py = ROW_H + 24 + wrapped
+                local py = headH + 24 + wrapped + SCHED_H
                 if #matches == 0 then
                     local none = text("none", UI.SP.META, C.silver)
-                    none:SetText(L["No members match this preset."])
+                    none:SetText(lostRank and MP:LostText(preset, lostRank) or L["No members match this preset."])
                     none:SetPoint("TOPLEFT", 16, -py)
                 else
                     -- No bullet in front (#371); the detail in `label`.
@@ -1816,8 +1966,32 @@ local function BuildPresetsSub(panel)
                         local mFS = text("match", 11, C.text)
                         mFS:SetText(m.name .. "  |cff" .. hex(C.label) .. (m.detail or "") .. "|r")
                         mFS:SetPoint("TOPLEFT", 16, -py)
+                        local key = m.key
+                        local skipBtn, skipReused = button("skip", format(L["Skip %d days"], MP.SKIP_DAYS), 90, 16)
+                        if not skipReused then skipBtn:SetWidth(math.ceil(skipBtn.label:GetStringWidth() or 60) + 16) end
+                        skipBtn:SetPoint("TOPRIGHT", -8, -py)
+                        skipBtn:SetScript("OnClick", function() if MP:SkipMember(preset, key) then refresh() end end)
                         py = py + 18
                     end
+                end
+                if #matches == 0 then py = py + 18 end
+                -- Who the officer left out, and who nobody knows enough about to judge.
+                if skipped > 0 then
+                    local sFS = text("skipped", UI.SP.META, C.silver)
+                    sFS:SetText(format(L["%d left out for now"], skipped))
+                    sFS:SetPoint("TOPLEFT", 16, -py)
+                    local backBtn, backReused = button("bringBack", L["Bring back"], 90, 16)
+                    if not backReused then backBtn:SetWidth(math.ceil(backBtn.label:GetStringWidth() or 60) + 16) end
+                    backBtn:SetPoint("TOPRIGHT", -8, -py)
+                    backBtn:SetScript("OnClick", function() if MP:ClearSkips(preset) then refresh() end end)
+                    py = py + 18
+                end
+                if #unknown > 0 then
+                    local names = table.concat(unknown, ", ", 1, math.min(NAMES_UNKNOWN, #unknown))
+                    if #unknown > NAMES_UNKNOWN then names = names .. " " .. format(L["and %d more"], #unknown - NAMES_UNKNOWN) end
+                    local uFS = text("unknown", UI.SP.META, C.silver)
+                    uFS:SetText(format(L["Not enough data: %s"], names))
+                    uFS:SetPoint("TOPLEFT", 16, -py)
                 end
             end
 
@@ -1891,6 +2065,13 @@ local function BuildPresetsSub(panel)
     newBtn:SetScript("OnClick", function()
         panel.showChooser = not panel.showChooser
         refresh()
+    end)
+
+    importBtn:SetScript("OnClick", function()
+        GuildOS:ShowDialog("GUILDOS_PRESET_IMPORT", nil, nil, { done = function(ok, text)
+            if ok then presetResult:Ok(text) else presetResult:Fail(text) end
+            refresh()
+        end })
     end)
 
     if GuildOS.ModPresets then GuildOS.ModPresets.uiRefresh = refresh end

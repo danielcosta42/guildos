@@ -14,12 +14,24 @@ to prepare the list and act on **one member per click** of the officer.
 1. **Action:** Promote, Demote or Remove.
 2. **Rules** (all optional, every rule set must hold; with none, nobody is picked):
    - Offline at least N days (an online member never matches).
-   - Current rank (any by default).
+   - Seen in the last N days (online now counts; an unknown last visit never matches).
+   - Current rank: any number of ranks (any while none is picked).
+   - Characters: mains (a group's main, or a character with no alts linked) or alts.
    - Level from / to.
    - Raid attendance from / to, in % (25-man attendance from the raid tracker). Shown only where the
      raid tracker runs; a member whose group has no tracked raid has no attendance and matches no
-     attendance rule (never "0%").
+     attendance rule (never "0%"). With **Attendance over the last N days** the same two bounds read only the guild's
+     raid nights of those days: the nights that count (as everywhere else), of the member's own core, the raids of one
+     evening once, each night whole (no points off for lateness). A night missed on a declared absence, or
+     before the member joined, is left out. With the Inactivity screen's "count alts" on (it is by default) a player's
+     linked characters are judged together, as for the days offline: a raider's alt has the raider's attendance, and
+     **Mains only** keeps the alts out of a promotion. The screen says so beside the field.
+     A member with fewer such nights than **With at least (raids)** matches no attendance rule.
    - Without GuildOS only (members whose GuildOS this client never heard).
+   **Move to** (a promotion or a demotion, #732): one rank, or a rank to go on to. Only who still has a step to go
+   there is listed. Each press moves a member one rank, and who has further to go is queued again once the roster shows
+   it. Before those later steps every rule is read again but the ones on the rank and the time in it, which the first
+   step ended: a member who logs in halfway through a demotion stays where they are.
 3. **Who is never picked**, whatever the rules: yourself, members at or above your rank, a promotion
    that would reach your own rank, a demotion below the lowest rank.
 4. **Preview** lists who the rules pick now (name, rank, level, days offline, attendance, no GuildOS),
@@ -61,8 +73,26 @@ to prepare the list and act on **one member per click** of the officer.
   not /click a button that runs another there).
 - Retail acts on the press or the release by the game's "cast on key down" option; both are handled.
 
+## Saved presets (ADR-0070)
+
+- **Save as preset** keeps the rules on screen and their action under a name (40 bytes). The same name replaces that
+  saved preset, never a ready one. It joins the ready presets in the Presets sub-tab, which says its rules in this
+  screen's words. **Edit** opens it here; **Move up** changes the order; the two Inactivity settings (alts count, whole
+  group) stay the guild's and are never kept in a preset.
+- **Apply** asks this screen's own question, with who, and its yes starts the same confirmed queue: the rules are
+  checked again before each press, and "Move to" goes on to its rank. A ready preset's Apply is as it was.
+- **When**, for every preset: by hand (the default), at login (not after a /reload), or every 1 to 168 hours while the
+  officer is on. Then it either says in the chat how many match, or asks (Apply's question, behind the login's other
+  windows, never in combat). It never starts a queue. Presets due together go in the list's order, and a member is
+  told of by the first that picks them. One question at a time; with a queue running, the chat line instead.
+- **Preview** lists who matches and why, **Skip 30 days** leaves a member out of that preset (Bring back undoes it),
+  and names who could not be judged because GuildOS does not know (last visit, days in rank or guild, attendance).
+- **Share** gives a line of text (`GOSPRE1:`), **Import** takes one: name, action and rules, the ranks by name. A rank
+  the guild does not have refuses the import: it must never read as "any rank". When a preset looks and whom it leaves
+  out are never shared.
+- Kept in this client's saved variables (`db.modPresets`), as the ready ones are. Not synced.
+
 ## Out of scope
 
-- Saving rule sets (the Presets sub-tab keeps its saved presets).
-- Setting an exact rank (one step per click, as the game's commands do).
+- Setting an exact rank in one press (the game's commands move one step: "Move to" takes as many presses as it needs).
 - Syncing the queue to other officers.

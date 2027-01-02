@@ -1132,6 +1132,95 @@ function RaidTracker:GetMissedStreak(playerKey, groupTag, cap)
     return missed
 end
 
+-- The attendance of the last days (Bulk actions' "over the last N days"): how many of the nights of late a player was
+-- at, each night whole. The figure above counts lockouts over the whole history and takes points off for lateness.
+local NIGHT_GAP = 6 * 3600   -- a raid of the same core starting this soon after the last one ended is the same night
+
+--- The guild nights that count (IsProgressionNight) among `sessions` that started in [from, to], oldest first, the
+--- raids of one evening of a core together: { { at, core, present = { [key] = true } }, ... }.
+function RaidTracker:NightsOf(sessions, from, to)
+    local list = {}
+    for _, s in pairs(sessions or {}) do
+        local at = type(s) == "table" and tonumber(s.startTime) or nil
+        if at and at >= from and at <= to and s.isGuildRaid ~= false and self:IsProgressionNight(s) then list[#list + 1] = s end
+    end
+    table.sort(list, function(a, b) return a.startTime < b.startTime end)
+    local out, last = {}, {}
+    for _, s in ipairs(list) do
+        local core = s.groupTag or ""
+        local n = last[core]
+        if not n or s.startTime - n.ended > NIGHT_GAP then
+            n = { at = s.startTime, core = core, present = {}, ended = s.startTime }
+            out[#out + 1], last[core] = n, n
+        end
+        n.ended = math.max(n.ended, tonumber(s.endTime) or s.startTime)
+        for key in pairs(type(s.players) == "table" and s.players or {}) do n.present[key] = true end
+    end
+    return out
+end
+
+--- What share (%) of `nights` (NightsOf's) the player of the characters `keys` was at, and of how many: those of the
+--- core they came to most, else of `core` (none came: 0%). A night missed while `away(at)` is left out. nil when no
+--- night is theirs to judge by.
+function RaidTracker.NightsAttendance(keys, nights, core, away)
+    local function there(n)
+        for _, k in ipairs(keys) do if n.present[k] then return true end end
+        return false
+    end
+    local count, best = {}, nil
+    for _, n in ipairs(nights) do
+        if there(n) then
+            count[n.core] = (count[n.core] or 0) + 1
+            if not best or count[n.core] > count[best] then best = n.core end
+        end
+    end
+    best = best or core
+    local came, total = 0, 0
+    for _, n in ipairs(nights) do
+        if n.core == best then
+            if there(n) then came, total = came + 1, total + 1
+            elseif not (away and away(n.at)) then total = total + 1 end
+        end
+    end
+    if total == 0 then return nil end
+    return came / total * 100, total
+end
+
+--- NightsOf the saved sessions over the last `days`.
+function RaidTracker:RecentNights(days, now)
+    now = now or GetServerTime()
+    return self:NightsOf(savedSessions(), now - days * 86400, now)
+end
+
+-- When the player of `keys` joined, the first of them; nil when that is not known of one of them (they were there
+-- before GuildOS, as far as anybody knows).
+local function joinedAt(keys)
+    local MH = GuildOS.MemberHistory
+    local first
+    for _, k in ipairs(keys) do
+        local t = MH and MH:JoinedAt(k)
+        if not t then return nil end
+        if not first or t < first then first = t end
+    end
+    return first
+end
+
+--- NightsAttendance of the player of `keys` over `nights` (RecentNights'): the nights they missed before they joined,
+--- or on a declared absence, are left out.
+function RaidTracker:RecentAttendance(keys, nights)
+    local A = GuildOS.Absences
+    local spans = {}
+    for _, k in ipairs(keys) do
+        for _, a in ipairs(A and A:SpansOf(k) or {}) do spans[#spans + 1] = a end
+    end
+    local joined = joinedAt(keys)
+    return RaidTracker.NightsAttendance(keys, nights, self:GetPlayerGroup(keys[1], "raids25"), (joined or #spans > 0) and function(at)
+        if joined and at < joined then return true end
+        for _, a in ipairs(spans) do if A.Covers(a, at) then return true end end
+        return false
+    end or nil)
+end
+
 -- `groupTag`: only that group's sessions ("" the ones with none); nil, every group's.
 function RaidTracker:GetRecentSessions(limit, only25, guildOnly, groupTag)
     limit = limit or 20
