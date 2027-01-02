@@ -239,6 +239,31 @@ check(kinds["back:Bob"] and kinds["back:Bob"].days == 45, "Bob back after 45 day
 check(kinds["join:Dan"] and kinds["gone:Cid"], "Dan new, Cid gone")
 check(not MH.LevelWanted("milestones", 21, 25, 60) and MH.LevelWanted("milestones", 29, 30, 60)
   and MH.LevelWanted("all", 21, 22, 60) and not MH.LevelWanted("off", 59, 60, 60), "the level filter")
+-- A rank added above Member: everyone below moves one number down and keeps their rank. That is no rank change.
+do
+  local moved = MH.Diff({ Ana = { r = 3, rn = "Member" }, Bob = { r = 4, rn = "Initiate" }, Cid = { r = 3, rn = "Member" } },
+    { { key = "Ana", r = 4, rn = "Member" }, { key = "Bob", r = 5, rn = "Initiate" }, { key = "Cid", r = 3, rn = "Veteran" } }, {})
+  check(#moved == 0, "ranks renumbered or renamed: no rank change")
+  moved = MH.Diff({ Ana = { r = 3, rn = "Member" }, Bob = { r = 4 } }, { { key = "Ana", r = 5, rn = "Initiate" }, { key = "Bob", r = 3, rn = "Member" } }, {})
+  check(#moved == 2 and not moved[1].up and moved[2].up, "a new name with a new number is one; so is a number whose name was not known")
+  -- An officer whose client is older still sends them: not taken.
+  local r = {}
+  check(not MH.ApplyRank(r, "Ana", 500, "Member", "Member", nil, true) and #r.Ana.ranks == 0, "a seen change from a rank to itself is none")
+  -- The ones already saved go once, and the time in rank reads again from what was true before.
+  local old = { memberHistory = {
+      Ana = { stints = { { joinAt = 100 } }, ranks = { { at = 200, from = "Initiate", to = "Member", by = "Bob" }, { at = 900, from = "Member", to = "Member", est = true } } },
+      Bob = { stints = { { joinAt = 100 } }, ranks = { { at = 900, from = "Member", to = "Member", est = true } } },
+      Cid = { stints = { { joinAt = 100 } }, ranks = { { at = 900, from = "Raider", to = "Member", est = true }, { at = 950, from = "Member", to = "Member" } } },
+      Bad = 5,
+    }, memberHistoryOut = { { k = "Ana", a = "r", t = 900, e = true, f = "Member", to = "Member" }, { k = "Dan", a = "j", t = 900, e = true } },
+    schema = { history = 1 } }
+  MH.MigrateDB(old)
+  local m = old.memberHistory
+  check(#m.Ana.ranks == 1 and m.Ana.ranks[1].at == 200 and #m.Bob.ranks == 0, "the saved ones go, the real change stays")
+  check(#m.Cid.ranks == 2, "a real seen change and one the game itself said stay")
+  check(#old.memberHistoryOut == 1 and old.memberHistoryOut[1].k == "Dan", "and are not sent to the officers again")
+  check(old.schema.history == MH.SCHEMA and MH.MigrateDB(old) == 0, "once")
+end
 local _, none = MH.Diff(base, { { key = "Q", r = 1 } }, {})
 check(not none, "a roster that shares nobody is no guild of newcomers")
 
