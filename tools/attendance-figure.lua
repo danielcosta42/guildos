@@ -98,9 +98,14 @@ check(fig("") == "63% 5/8", "the nights with no core are their own figure, Raids
 local all = RT:AttendanceFigures(ME)
 check(#all == 2 and all[1].group == "Core 1" and all[2].group == "", "both are listed, the column's first")
 check(RT:AttendanceLine(all[1], true):find("[Core 1] · 100% (6/6 raids, 10+ man)", 1, true), "the first line names its core")
-check(RT:AttendanceLine(all[2], true):find("[(no group)] · 63% (5/8 raids, 10+ man)", 1, true), "the second says it has none")
+check(RT:AttendanceLine(all[2], true):find("attendance  (no group) · 63% (5/8 raids, 10+ man)", 1, true), "the second says it has none")
 check(not RT:AttendanceLine(all[2]):find("no group", 1, true), "alone, nights with no core say nothing of it")
 check(#RT:AttendanceFigures("Nobody") == 0, "a player with no night has no line")
+
+night(9, "Alfa", true)
+RT:RebuildAttendanceFromSessions()
+all = RT:AttendanceFigures(ME)
+check(all[2].group == "" and all[3].group == "Alfa", "the other cores go by nights, not by name")
 
 -- ── A tie always picks the same core ─────────────────────────────────────
 reset()

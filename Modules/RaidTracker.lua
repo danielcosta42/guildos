@@ -1130,7 +1130,7 @@ function RaidTracker:AttendanceFigure(playerKey, groupTag)
     }
 end
 
--- Every core the player has nights that count with, the one the roster's column shows first (#795).
+-- Every core the player has nights that count with, the one the roster's column shows first, then by nights (#795).
 function RaidTracker:AttendanceFigures(playerKey)
     local main, out = self:GetPlayerGroup(playerKey, "raids25"), {}
     for groupTag, groupAtt in pairs(GuildOS.db.raidTracker and GuildOS.db.raidTracker.attendance or {}) do
@@ -1139,6 +1139,7 @@ function RaidTracker:AttendanceFigures(playerKey)
     end
     table.sort(out, function(a, b)
         if (a.group == main) ~= (b.group == main) then return a.group == main end
+        if a.raids ~= b.raids then return a.raids > b.raids end
         return a.group < b.group
     end)
     return out
@@ -1146,9 +1147,9 @@ end
 
 -- A figure in the member sheet's words. `named`: nights with no core say so, where other cores stand beside them.
 function RaidTracker:AttendanceLine(f, named)
-    local core = f.group ~= "" and f.group or (named and L["(no group)"]) or nil
+    local core = f.group ~= "" and ("  [" .. f.group .. "]") or (named and "  " .. L["(no group)"]) or ""
     return string.format(self:ProgLabel(L["Raid attendance%s · %d%% (%d/%d raids, 25-man)"]),
-        core and ("  [" .. core .. "]") or "", f.pct, f.raids, f.of)
+        core, f.pct, f.raids, f.of)
 end
 
 -- Consecutive most-recent 25-man guild raids the player missed (capped).
