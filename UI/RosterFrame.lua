@@ -2849,6 +2849,15 @@ function ShowRowTooltip(row, tip, locked)
         tip:AddLine(string.format(L["Note: %s"], data.note), 0.6, 0.6, 0.6, true)
     end
 
+    -- What the ATT. column counts, and the player's other cores: Raids > Sessions has a row for each (#795).
+    local RT = GuildOS.RaidTracker
+    local figures = RT and RT.AttendanceFigures and RT:AttendanceFigures(data.key) or {}
+    if #figures > 0 then tip:AddLine(" ") end
+    for i, f in ipairs(figures) do
+        local c = i == 1 and C.text or C.silver
+        tip:AddLine(RT:AttendanceLine(f, #figures > 1), c.r, c.g, c.b)
+    end
+
     -- Gear summary
     if data.avgIlvl and data.avgIlvl > 0 then
         tip:AddLine(" ")

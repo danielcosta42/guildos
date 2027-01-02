@@ -960,6 +960,8 @@ end
 -- Returns the group tag where the player has the most raids recorded.
 -- Used to auto-select the correct denominator when no group is specified.
 -- `field` counts which raids: all of them by default, `raids25` for the ones that count (#134).
+-- A tie goes to the name that sorts first, as on guildos.me: `pairs` picked any of them, and the same player had
+-- one figure on this game and another on the next (#795).
 function RaidTracker:GetPlayerGroup(playerKey, field)
     field = field or "raids"
     local att = GuildOS.db.raidTracker and GuildOS.db.raidTracker.attendance or {}
@@ -968,8 +970,9 @@ function RaidTracker:GetPlayerGroup(playerKey, field)
     for groupTag, groupAtt in pairs(att) do
         if type(groupAtt) == "table" then
             local data = groupAtt[playerKey]
-            if data and (data[field] or 0) > bestRaids then
-                bestRaids = data[field] or 0
+            local n = data and data[field] or 0
+            if n > bestRaids or (n > 0 and n == bestRaids and groupTag < bestGroup) then
+                bestRaids = n
                 bestGroup = groupTag
             end
         end
@@ -1009,21 +1012,45 @@ local function cachedTotals()
 end
 
 RaidTracker.totalsWalks = 0   -- how many times the counts below walked every session (tools/login-spike.lua)
-local function countLockouts(self, groupTag, only25)
-    RaidTracker.totalsWalks = RaidTracker.totalsWalks + 1
-    local seen = {}
+
+-- The guild raids' lockouts of a group (nil: every group's): { start, players = <list of its sessions' player sets> }.
+-- `only25`: those that are progression nights, judged on the whole lockout (its largest size, its busiest snapshot)
+-- as UpdateAttendanceForLockout and guildos.me do. Judged a recording at a time, a 10 and a 20 of one raid in one
+-- week could be a night to this count and not to the players' (#795).
+local function lockoutsOf(self, groupTag, only25)
+    local by, list = {}, {}
     for _, session in pairs(savedSessions()) do
         -- isGuildRaid ~= false: include old sessions without the flag (legacy data)
-        if session.isGuildRaid ~= false and (not only25 or self:IsProgressionNight(session)) then
-            local sg = session.groupTag or ""
-            if not groupTag or sg == groupTag then
-                seen[self:LockoutKey(session)] = true
+        if session.isGuildRaid ~= false and (not groupTag or (session.groupTag or "") == groupTag) then
+            local key, start = self:LockoutKey(session), session.startTime or 0
+            local l = by[key]
+            if not l then
+                l = { start = start, size = 0, peak = 0, players = {},
+                      instanceID = session.instanceID, difficulty = tonumber(session.difficulty) }
+                by[key] = l
+                list[#list + 1] = l
             end
+            l.start = math.min(l.start, start)
+            if only25 then
+                l.size = math.max(l.size, tonumber(session.size) or 0)
+                l.peak = math.max(l.peak, self:PeakOf(session))
+            end
+            if type(session.players) == "table" then l.players[#l.players + 1] = session.players end
         end
     end
-    local count = 0
-    for _ in pairs(seen) do count = count + 1 end
-    return count
+    if not only25 then return list end
+    local out = {}
+    for _, l in ipairs(list) do
+        if self:Is25Man(l.instanceID, l.size, l.difficulty) and l.peak >= self:MinProgressionPeople(l.size) then
+            out[#out + 1] = l
+        end
+    end
+    return out
+end
+
+local function countLockouts(self, groupTag, only25)
+    RaidTracker.totalsWalks = RaidTracker.totalsWalks + 1
+    return #lockoutsOf(self, groupTag, only25)
 end
 
 -- Count unique guild-raid lockouts for a group (or all groups if nil).
@@ -1051,21 +1078,10 @@ function RaidTracker:ExcusedLockouts(playerKey, groupTag, only25)
     local A = GuildOS.Absences
     local spans = A and A:SpansOf(playerKey)
     if not spans or #spans == 0 then return 0 end
-    local byLockout, order = {}, {}
-    for _, session in pairs(savedSessions()) do
-        if session.isGuildRaid ~= false and (not only25 or self:IsProgressionNight(session)) then
-            local sg = session.groupTag or ""
-            if not groupTag or sg == groupTag then
-                local k = self:LockoutKey(session)
-                local l = byLockout[k]
-                if not l then
-                    l = { start = session.startTime or 0, present = false }
-                    byLockout[k] = l
-                    order[#order + 1] = l
-                end
-                if (session.startTime or 0) < l.start then l.start = session.startTime or 0 end
-                if type(session.players) == "table" and session.players[playerKey] then l.present = true end
-            end
+    local order = lockoutsOf(self, groupTag, only25)
+    for _, l in ipairs(order) do
+        for _, players in ipairs(l.players) do
+            if players[playerKey] then l.present = true break end
         end
     end
     return A.Excused(order, spans)
@@ -1100,6 +1116,39 @@ function RaidTracker:GetAttendance25ManPercent(playerKey, groupTag, totals)
         return math.floor(att.totalScore25 / (total * 100) * 100 + 0.5)
     end
     return math.floor((raids25 / total) * 100 + 0.5)
+end
+
+-- One core's attendance as every screen writes it (#795): { group, pct, raids, of }. `of` leaves out the nights an
+-- absence excuses, as the percentage does: "5/8" beside a figure counted over 7 was two answers on one line.
+function RaidTracker:AttendanceFigure(playerKey, groupTag)
+    groupTag = groupTag or self:GetPlayerGroup(playerKey, "raids25")
+    return {
+        group = groupTag,
+        pct   = self:GetAttendance25ManPercent(playerKey, groupTag),
+        raids = self:GetAttendance(playerKey, groupTag).raids25 or 0,
+        of    = self:GetTotal25ManSessions(groupTag) - self:ExcusedLockouts(playerKey, groupTag, true),
+    }
+end
+
+-- Every core the player has nights that count with, the one the roster's column shows first (#795).
+function RaidTracker:AttendanceFigures(playerKey)
+    local main, out = self:GetPlayerGroup(playerKey, "raids25"), {}
+    for groupTag, groupAtt in pairs(GuildOS.db.raidTracker and GuildOS.db.raidTracker.attendance or {}) do
+        local a = type(groupAtt) == "table" and groupAtt[playerKey]
+        if a and (a.raids25 or 0) > 0 then out[#out + 1] = self:AttendanceFigure(playerKey, groupTag) end
+    end
+    table.sort(out, function(a, b)
+        if (a.group == main) ~= (b.group == main) then return a.group == main end
+        return a.group < b.group
+    end)
+    return out
+end
+
+-- A figure in the member sheet's words. `named`: nights with no core say so, where other cores stand beside them.
+function RaidTracker:AttendanceLine(f, named)
+    local core = f.group ~= "" and f.group or (named and L["(no group)"]) or nil
+    return string.format(self:ProgLabel(L["Raid attendance%s · %d%% (%d/%d raids, 25-man)"]),
+        core and ("  [" .. core .. "]") or "", f.pct, f.raids, f.of)
 end
 
 -- Consecutive most-recent 25-man guild raids the player missed (capped).
@@ -1394,6 +1443,8 @@ function RaidTracker:RebuildAttendanceFromSessions()
     for _, key in ipairs(lockoutOrder) do
         self:UpdateAttendanceForLockout(lockouts[key])
     end
+    -- The Members list shows these figures: on screen it kept the old ones until the game's next roster event (#795).
+    if GuildOS.RefreshRosterUI then GuildOS:SafeCall(GuildOS.RefreshRosterUI, GuildOS) end
 end
 
 ----------------------------------------------------------------------
