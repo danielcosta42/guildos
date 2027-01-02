@@ -963,13 +963,8 @@ function PopulateDetail(frame, data)
         if playerGroup == "" and (GuildOS.RaidTracker:GetAttendance(playerKey, "").raids25 or 0) == 0 then
             playerGroup = GuildOS.RaidTracker:GetPlayerGroup(playerKey)
         end
-        local att          = GuildOS.RaidTracker:GetAttendance(playerKey, playerGroup)
-        local pct          = GuildOS.RaidTracker:GetAttendance25ManPercent(playerKey, playerGroup)
-        local total25      = GuildOS.RaidTracker:GetTotal25ManSessions(playerGroup)
-        local raids25      = att.raids25 or 0
-        local groupSuffix  = playerGroup ~= "" and ("  [" .. playerGroup .. "]") or ""
-        local attStr = string.format(GuildOS.RaidTracker:ProgLabel(L["Raid attendance%s · %d%% (%d/%d raids, 25-man)"]),
-            groupSuffix, pct, raids25, total25)
+        local att = GuildOS.RaidTracker:GetAttendance(playerKey, playerGroup)
+        local attStr = GuildOS.RaidTracker:AttendanceLine(GuildOS.RaidTracker:AttendanceFigure(playerKey, playerGroup))
         yOff = CreateSectionHeader(child, attStr, yOff, contentWidth)
 
         if att.lastRaid > 0 then

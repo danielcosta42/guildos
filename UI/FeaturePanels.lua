@@ -1018,8 +1018,8 @@ function GuildOS:RefreshRaidsPanel(sessionContent, attContent, statusText)
         local gtLabel = entry.groupTag ~= "" and entry.groupTag or "-"
         row.groupText:SetText(gtLabel)
 
-        local total25g = GuildOS.RaidTracker:GetTotal25ManSessions(entry.groupTag)
-        local pct      = GuildOS.RaidTracker:GetAttendance25ManPercent(entry.key, entry.groupTag)
+        local figure   = GuildOS.RaidTracker:AttendanceFigure(entry.key, entry.groupTag)
+        local total25g, pct = figure.of, figure.pct   -- the player's own: less the nights an absence excuses (#795)
         local pctClr   = pct >= 75 and PAPER_OK or (pct >= 50 and PAPER_WARN or PAPER_BAD)
         row.pctText:SetText(pct .. "%")
         row.pctText:SetTextColor(pctClr.r, pctClr.g, pctClr.b)
