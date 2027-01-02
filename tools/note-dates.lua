@@ -756,6 +756,12 @@ local function inactiveBy()
   return o
 end
 local im = inactiveBy()
+-- The days away on a declared absence are not days offline (Modules/Absences.lua): 60 days gone, 35 of them away.
+GuildOS.Absences = { AwayDays = function(_, k) return k == K("Ana") and 35 or 0 end, IsAway = function() return false end }
+im = inactiveBy()
+check(im.Ana == nil and im.Cid and im.Cid.daysOffline == 60, "back from an absence: counted from the return, not from the last visit")
+GuildOS.Absences = nil
+im = inactiveBy()
 check(im.Ana.note == "healer alt" and im.Ana.onote == "trial, ask Bob", "the list carries both notes")
 viewOfficer = false
 check(inactiveBy().Ana.onote == "" and inactiveBy().Ana.note == "healer alt", "no officer note without the right to see it")

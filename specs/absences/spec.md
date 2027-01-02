@@ -30,3 +30,19 @@ guildos-web). Aqui, o que o addon faz.
 - **Oficiais:**
   - a coluna "Ausente" no roster ("Ausente até <data>");
   - a Sala dos Oficiais › Membros › Ausências, com "Encerrar agora" atrás de uma confirmação.
+- **Aprovação de um oficial** (desligada por padrão; uma chave da guilda na Sala dos Oficiais › Membros › Ausências):
+  - com ela ligada, uma ausência só conta (exclusões, presença, dias offline, "Ausente até") depois que um oficial a
+    aprova; até lá aparece na lista como "aguardando", e o perfil do membro diz isso;
+  - a resposta é um registro à parte, `db.absenceOk[id] = { ok, from, to, by, at }`, no mesmo domínio com o ato `ok`; a
+    chave vai no ato `cfg`. A ausência em si não muda: um addon anterior, o Discord e o site a leem como antes, e
+    **o site ainda não sabe da aprovação**;
+  - vale para os dias em que foi dada: voltar antes não pede outra, ficar mais pede. Só um oficial responde; a resposta
+    mais nova vence;
+  - ao ligar a chave, as que já estavam declaradas ficam aprovadas por quem a ligou; uma que terminou sem resposta fica
+    30 dias na lista, para ser respondida;
+  - as respostas e a chave vão a quem entra depois, junto com as ausências (`Absences:Backfill`, no login de alguém, no
+    máximo a cada 10 minutos por oficial): um oficial que estava fora não vê como removível quem foi aprovado.
+- **Um oficial registra pela pessoa** ("Adicionar uma para um membro"): mesmos limites, já aprovada, `by` é o oficial.
+- **Dias offline:** os dias de uma ausência que conta saem dos dias offline nas ações em massa, nos presets e na
+  Inatividade (`Absences:AwayDays`, cada dia uma vez), para quem volta atrasado não ser removido no primeiro dia. Por
+  isso uma ausência fica guardada por um ano depois do fim, e não mais por 30 dias.

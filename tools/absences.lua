@@ -232,4 +232,112 @@ for _, x in ipairs(up) do
   if x.key == "Bob" then check(x.reason == nil, "nobody else's reason is ever here") end
 end
 
+-- ── An officer's OK (off by default) ────────────────────────────────────
+do
+  local function fresh() GuildOS.db.absences, GuildOS.db.absenceOk = {}, nil; A._byKey = nil; published = {} end
+  local function bob(id, from, to, at)
+    A:OnSync(env({ { id = id, key = "Bob", from = from or "2026-12-14", to = to or "2026-12-20", by = "Bob", changedAt = at or NOW - 5 } }), "Bob")
+    return GuildOS.db.absences[id]
+  end
+  fresh()
+  local x = bob("g:k1")
+  check(not A:NeedsOk() and A:StateOf(x) == "ok" and A:IsAway("Bob"), "without the setting every absence counts, as before")
+  check(not A:SetNeedsOk(true) and not A:NeedsOk(), "only an officer turns it on")
+  officer = true
+  check(A:SetNeedsOk(true) and A:NeedsOk() and published[1].act == "cfg" and published[1].dom == "absence", "an officer does, and the guild hears it")
+  check(A:StateOf(x) == "ok" and A:IsAway("Bob") and A:ApprovedBy(x) == "Mira" and published[2].act == "ok" and published[2].data.list[1].id == "g:k1",
+    "what was declared before is taken as approved: nobody away loses what they had, and every client hears that")
+  -- One declared from then on waits.
+  GuildOS.db.absences, GuildOS.db.absenceOk = {}, {}
+  x = bob("g:k1")
+  check(A:StateOf(x) == "waiting" and not A:IsAway("Bob") and #A:SpansOf("Bob") == 0 and A:Chip("Bob") == nil, "one nobody approved protects nobody and excuses no raid")
+  check(#A:Current() == 1, "but the officers see it")
+  officer = false
+  check(not A:Approve("g:k1", true) and A:StateOf(x) == "waiting", "a member approves nothing")
+  officer = true
+  published = {}
+  check(A:Approve("g:k1", true) and A:IsAway("Bob") and #A:SpansOf("Bob") == 1, "an officer's OK makes it count")
+  local ok = published[1]
+  check(ok.act == "ok" and ok.data.list[1].id == "g:k1" and GuildOS.db.absences["g:k1"].changedAt == NOW - 5,
+    "the OK travels by itself: the absence, as older clients and the site read it, is untouched")
+  -- What was approved is those days.
+  bob("g:k1", "2026-12-14", "2026-12-18", NOW - 4)
+  check(A:IsAway("Bob"), "coming back sooner needs no new OK")
+  bob("g:k1", "2026-12-14", "2027-01-30", NOW - 3)
+  check(A:StateOf(GuildOS.db.absences["g:k1"]) == "waiting" and not A:IsAway("Bob"), "staying longer does")
+  check(A:Approve("g:k1", false) and A:StateOf(GuildOS.db.absences["g:k1"]) == "refused", "or a no")
+  bob("g:k1", "2026-12-14", "2026-12-22", NOW - 2)
+  check(A:StateOf(GuildOS.db.absences["g:k1"]) == "waiting", "other days are asked again")
+  -- From the guild.
+  officer = false
+  A:OnSync({ act = "ok", data = { list = { { id = "g:k1", ok = true, from = "2026-12-14", to = "2026-12-22", by = "Bob", at = NOW + 3 } } } }, "Bob")
+  check(not A:IsAway("Bob"), "a member's OK is none")
+  A:OnSync({ act = "ok", data = { list = { { id = "g:k1", ok = true, from = "2026-12-14", to = "2026-12-22", by = "Boss", at = NOW + 3 } } } }, "Boss")
+  check(A:IsAway("Bob") and GuildOS.db.absenceOk["g:k1"].by == "Boss", "an officer's is kept, with who gave it")
+  A:OnSync({ act = "ok", data = { list = { { id = "g:k1", ok = false, from = "2026-12-14", to = "2026-12-22", by = "Boss", at = NOW - 60 } } } }, "Boss")
+  check(A:IsAway("Bob"), "an older answer does not undo it")
+  A:OnSync({ act = "ok", data = { list = { { id = "nope", ok = true }, 7, { id = "g:k1", ok = false, from = "x", to = "y", at = NOW + 4 } } } }, "Boss")
+  check(A:IsAway("Bob") and GuildOS.db.absenceOk.nope == nil, "what is no answer is dropped")
+  A:OnSync({ act = "ok", data = { list = { { id = "g:k1", ok = false, from = "2026-12-14", to = "2026-12-22", by = "Boss", at = NOW + 9999 } } } }, "Boss")
+  check(A:IsAway("Bob"), "nor one from a clock far ahead")
+  A:OnSync({ act = "cfg", rev = NOW + 5, data = { need = false } }, "Bob")
+  check(A:NeedsOk(), "a member's setting is none")
+  A:OnSync({ act = "cfg", rev = NOW + 5, data = { need = false } }, "Boss")
+  check(not A:NeedsOk(), "an officer's is, the newest wins")
+  A:OnSync({ act = "cfg", rev = NOW + 4, data = { need = true } }, "Boss")
+  check(not A:NeedsOk(), "and an older one does not come back")
+  -- Over before anybody answered: still asked for a while, since its days count.
+  officer = true
+  A:SetNeedsOk(true)
+  fresh()
+  bob("g:old", "2026-12-01", "2026-12-06"); bob("g:older", "2026-08-01", "2026-08-06")
+  check(#A:Current() == 1 and A:Current()[1].id == "g:old", "one that ended waiting stays on the officers' list, a long past one does not")
+  A:Approve("g:old", true)
+  check(#A:Current() == 0 and #A:SpansOf("Bob") == 1, "and leaves it once answered, its raids excused")
+  -- What an officer who was offline gets at login: the setting, the absences and the answers.
+  published = {}
+  A:Backfill()
+  local acts = {}
+  for _, p in ipairs(published) do acts[p.act] = (acts[p.act] or 0) + 1 end
+  check(acts.set == 1 and acts.ok == 1 and acts.cfg == 1, "an officer's answer to a login carries all three")
+  published = {}
+  A:Backfill()
+  check(#published == 0, "once in a while, however many log in")
+  A:Backfill(true)
+  check(#published == 3, "/gos sync always")
+  local comm = assert(io.open(ADDON .. "/Modules/CommSystem.lua", "rb")):read("*a")
+  local answer = comm:match("function CommSystem:_PublishOfficerConfig.-GuildOS%.AltSync:Backfill%(%).-GuildOS%.OfficerNotes:BackfillSheets") or ""
+  check(answer:find("GuildOS.Absences:PublishConfig()", 1, true) and answer:find("GuildOS.Absences:Backfill()", 1, true),
+    "asked for at every login, not only by /gos sync")
+  officer = false
+  -- An officer writes one down for somebody (told on Discord, in a whisper).
+  check(select(2, A:DeclareFor("Bob", "2027-01-05", "2027-01-10")) == "officer", "a member writes for nobody else")
+  officer = true
+  fresh()
+  local z, why2 = A:DeclareFor("Bob", "2026-12-14", "2026-12-25")
+  check(z and z.key == "Bob" and z.by == "Mira" and A:StateOf(z) == "ok" and A:IsAway("Bob"), "an officer's own entry is approved as it is written: " .. tostring(why2))
+  check(A.Clean(published[1].data.list[1], NOW) ~= nil and published[2].act == "ok", "the guild gets both")
+  check(select(2, A:DeclareFor("Bob", "2026-12-20", "2026-12-28")) == "overlap" and select(2, A:DeclareFor("Bob", "2026-01-01", "2026-01-02")) == "past",
+    "the same limits as a member's own")
+  -- The days away are not days offline: who comes back late is counted from their return.
+  local since = NOW - 30 * DAY
+  fresh()
+  GuildOS.db.absences = { ["g:p"] = { id = "g:p", key = "Bob", from = "2026-11-25", to = "2026-12-04", by = "Bob", changedAt = 1 },
+    ["g:q"] = { id = "g:q", key = "Bob", from = "2026-12-01", to = "2026-12-09", by = "Bob", changedAt = 1 } }
+  check(A:AwayDays("Bob", since, NOW) == 0, "with the OK on, days nobody approved are not taken off")
+  A:Approve("g:p", true); A:Approve("g:q", true)
+  check(A:AwayDays("Bob", since, NOW) == 15, "two that overlap count each day once: " .. A:AwayDays("Bob", since, NOW))
+  check(A:AwayDays("Bob", A.DateSec("2026-12-08"), NOW) == 2 and A:AwayDays("Eve", since, NOW) == 0, "only the days since they were last seen, of their own")
+  function GetGuildRosterInfo() return "Bob", "Member", 5, 60, nil, nil, "", "", false, nil, "MAGE" end
+  function GetNumGuildMembers() return 1 end
+  GuildOS.GuildManager = { GetDaysOffline = function() return 30 end }
+  local line = BA:Collect(false)[1]
+  check(line.daysOffline == 15 and line.awayDays == 15, "Bulk actions and the presets count 15 of the 30 days")
+  A:SetNeedsOk(false)
+  NOW = NOW + 100 * DAY
+  check(A:Prune() == 0, "kept long enough to go on counting")
+  NOW = NOW + 300 * DAY
+  check(A:Prune() == 2 and next(GuildOS.db.absenceOk) == nil, "and in the end forgotten, their OK with them")
+end
+
 print(string.format("absences: %d checks passed", checks))
