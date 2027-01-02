@@ -826,7 +826,7 @@ local function BuildDesk(panel, host)
     local board = UI:CreateBoard(panel, { name = "GuildOSAllianceDeskBoard" })
     -- form: the form open on the empty state ("create" or "code"); decide: this client may ask the site.
     local st = { form = nil, decide = false, mode = "none", family = false, site = nil, invites = {}, sent = {},
-                 pending = {}, refusals = {}, companion = "on", waitJoin = nil, pasted = false, familyMain = false }
+                 pending = {}, refusals = {}, companion = "on", waitJoin = nil, pasted = false, code = nil, familyMain = false }
     local refresh
     local shareSeen = {}   -- the switches drawn: the queued change over the site's
     local function textRow(card, size, ink, opts)
@@ -876,7 +876,7 @@ local function BuildDesk(panel, host)
     local aloneSoft = textRow(aloneCard, UI.SP.META, P.textSoft)
     local codeBtn = Forms:Button(aloneCard, L["I have a code"])
     local createBtn = Forms:Button(aloneCard, L["Create alliance"], "primary")
-    aloneCard:Actions({ codeBtn, createBtn }, { shown = function() return st.decide and not st.waitJoin and not st.pasted end })
+    aloneCard:Actions({ codeBtn, createBtn }, { shown = function() return st.decide and not st.waitJoin and not st.code end })
 
     -- Create: the name, the tag and what the alliance shares from the start (progressive-disclosure).
     local createCard = board:Card(L["Create alliance"], { col = 1, shown = function() return st.form == "create" end })
@@ -1019,9 +1019,10 @@ local function BuildDesk(panel, host)
     famCard:Actions({ famBtn })
     gotBtn:SetScript("OnClick", function() DESK():FamilyMovedSeen(); refresh() end)
 
-    -- The hand-pasted code (chat only): set in Code and bans, said here so the screen is not blank.
-    local pastedCard = board:Card(L["Alliance code"], { col = 2, shown = function() return st.pasted and not hasSite() end })
-    pastedCard:Note(L["This guild's alliance comes from a code pasted by hand: the chat only. It is set under Code and bans."])
+    -- A code alone (chat only), pasted by an officer or read from the guild master's note: said here, so the screen is
+    -- not blank.
+    local pastedCard = board:Card(L["Alliance code"], { col = 2, shown = function() return st.code ~= nil and not hasSite() end })
+    local pastedFS = textRow(pastedCard, UI.SP.META, P.textSoft)
 
     -- Where the chats show, for this player on this character (user-preferences).
     local chatCard = board:Card(L["Where the chats show"], { col = 2,
@@ -1191,7 +1192,7 @@ local function BuildDesk(panel, host)
         if not Desk then return end
         local s = Desk:State()
         local F = GuildOS.Family
-        st.site, st.mode, st.pasted = s.site, s.mode, s.pasted and true or false
+        st.site, st.mode, st.pasted, st.code = s.site, s.mode, s.pasted and true or false, s.code
         st.family = s.family and true or false
         st.familyMain = st.family and F and F:IsMain() or false
         -- A branch of a family is decided for by its main guild (the site refuses it: family-block).
@@ -1237,10 +1238,15 @@ local function BuildDesk(panel, host)
         -- Empty state.
         if st.waitJoin then
             aloneFS:SetText(string.format(L["Waiting for the companion: %s."], Desk.Label(st.waitJoin)))
+        elseif st.code then
+            aloneFS:SetText(string.format(L["This guild is in the alliance %s. This client holds its code only, so the chat works and there is nothing to manage here."], st.code))
         else
             aloneFS:SetText(L["This guild is not in an alliance yet. An alliance joins independent guilds, up to 16, with chat, events, bans and crafters in common. It is free."])
         end
-        if st.pasted then
+        pastedFS:SetText(st.pasted
+            and L["This guild's alliance comes from a code pasted by hand: the chat only. It is set under Code and bans."]
+            or L["The code was read from the guild master's public note. If the alliance was made on guildos.me, the rest shows here once the companion brings it, on this computer or an officer's."])
+        if st.code then
             aloneSoft:SetText("")
         elseif st.decide then
             aloneSoft:SetText(#st.invites > 0 and L["An invite waits for this guild: see it beside."] or "")
@@ -1344,7 +1350,7 @@ local function BuildDesk(panel, host)
         -- The chats.
         local chats = {}
         if st.family then chats[#chats + 1] = "family" end
-        if site or st.pasted then chats[#chats + 1] = "alliance" end
+        if site or st.code then chats[#chats + 1] = "alliance" end
         st.chats = chats
         local Chat = CHAT()
         for _, b in ipairs(routeBtns) do

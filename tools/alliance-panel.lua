@@ -404,6 +404,20 @@ t = texts(manage)
 check(t:find("This guild is not in an alliance yet. An alliance joins independent guilds, up to 16", 1, true)
   and t:find("Ask your guild master, or an officer with the permission, to create or accept an alliance.", 1, true), "Manage, no alliance: what it is and who decides")
 check(not button(manage, "Create alliance"), "a member gets no Create (read-only-distinction)")
+-- A code alone in force (#794): the alliance is named, and where its code came from; never "not in an alliance".
+do
+  local Link, keepSource = GuildOS.AllianceLink, GuildOS.AllianceLink.Source
+  for _, from in ipairs({ "note", "pasted" }) do
+    pact = { tag = "NUCLEO", guilds = {} }
+    Link.Source = function() return from end
+    parent.SelectSub("manage")
+    t = texts(manage)
+    check(t:find("This guild is in the alliance NUCLEO.", 1, true) and not t:find("not in an alliance yet", 1, true), from .. ": Manage names the alliance")
+    check((t:find("read from the guild master's public note", 1, true) ~= nil) == (from == "note")
+      and (t:find("pasted by hand", 1, true) ~= nil) == (from == "pasted"), from .. ": and says where its code came from")
+  end
+  pact, Link.Source = nil, keepSource
+end
 -- The guild master: one primary way in, and the code.
 gm = true
 parent.SelectSub("manage")

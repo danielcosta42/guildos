@@ -42,6 +42,7 @@ GuildOS.Alliance = {
 GuildOS.AllianceLink = {
   Config = function() return cfg end,
   Active = function() return cfg ~= nil end,
+  Source = function() return cfg and (cfg.site and "site" or cfg.from or "pasted") end,
   Share = function() return {} end,
   CoversFamily = function() return false end,
 }
@@ -154,6 +155,10 @@ check(D:State().mode == "member", "led by another: member")
 cfg = { site = false, tag = "PDN" }
 local s = D:State()
 check(s.mode == "none" and s.pasted == true, "a hand-pasted code: no site alliance, pasted")
+check(s.code == "PDN", "and the alliance it names")
+cfg = { site = false, tag = "PDN", from = "note" }
+s = D:State()
+check(s.code == "PDN" and not s.pasted, "the guild master's note: in force, and not pasted (#794)")
 cfg = nil
 check(D:CompanionState() == "on", "a guild block read: the companion is on")
 GuildOS.CompanionImport = { GuildBlock = function() return nil end }

@@ -98,6 +98,8 @@ chat (causas C1 a C8, U1 a U3): https://claude.ai/artifact/TzHCcWhHmAnqtHPqH9MTu
   cartões ao personagem oficial desse dono (`Desk.Decides`). Os demais veem tudo em leitura, com a frase de quem decide.
 - **Estados:** sem aliança (criar, tenho um código), convite pendente (aceitar, recusar), membro, líder, modo família,
   família dentro de uma aliança aberta (bloco).
+- **Só o código (#794):** com uma aliança em vigor e nenhum bloco do site lido aqui, a Gestão diz em qual aliança a guilda
+  está e de onde veio o código (nota pública do mestre da guilda, ou colado por um oficial). Nunca "sem aliança".
 - **Pedidos:** `GOSCOMP1.allianceOps`, até 10 por envio, cada `{ id, at, op, ... }`, guardados em `db.allianceOps` até a
   resposta da mesa (`GOSGILD1.allianceDesk.replies`) ou 7 dias. Recusar um convite nomeado é só escondê-lo neste
   cliente (o site não tem op de recusa).

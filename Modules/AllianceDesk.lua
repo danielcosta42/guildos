@@ -383,11 +383,12 @@ function Desk:Site()
              share = Link:Share(), version = site.version }
 end
 
--- The screen's state: { mode, site, leader, family, familyInAlliance, pasted }.
+-- The screen's state: { mode, site, leader, family, familyInAlliance, pasted, code }.
 --   mode  "none" (no alliance), "invited" (none, and an invite waits), "member", "leader"
 --   family            this guild is in a family (Modules/Family.lua): family mode, configured on the site
 --   familyInAlliance  and the family sits in an open alliance as one block
---   pasted            the alliance in force is a code pasted by hand (chat only, managed in the Officers' Room)
+--   code              no site alliance read here, yet one is in force by its code alone (chat only): its name or tag
+--   pasted            and that code was pasted by an officer; else it came from the guild master's note (#794)
 function Desk:State()
     local Link = GuildOS.AllianceLink
     local F = GuildOS.Family
@@ -399,7 +400,9 @@ function Desk:State()
         out.mode = out.leader and "leader" or "member"
         out.familyInAlliance = out.family and Link:CoversFamily() or false
     else
-        out.pasted = Link ~= nil and Link:Active() or false
+        local cfg = Link and Link:Active() and Link:Config() or nil
+        out.code = cfg and (cfg.name or cfg.tag) or nil
+        out.pasted = cfg ~= nil and Link:Source() == "pasted"
         out.mode = #self:Invites() > 0 and "invited" or "none"
     end
     return out
