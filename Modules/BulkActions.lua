@@ -37,6 +37,7 @@ local ROSTER_ASK_DELAY = 1.5  -- seconds after a click before asking the server 
 local LOGGED_SLACK = 10       -- seconds before a click within which a Roster Log line already counts as it
 local MAX_LEVEL_RULE = 200    -- a level rule above any game's cap is taken as no rule
 local MAX_DAYS_RULE = 3650    -- ten years offline: anything above is taken as no rule
+local MAX_RECENT_RULE = 365   -- the attendance of late reads at most a year back
 
 local function state()
     GuildOS.State.bulk = GuildOS.State.bulk or {}
@@ -73,18 +74,35 @@ local function num(v, lo, hi)
     return math.floor(v)
 end
 
+-- A 0-based rank, or nil for "any" (nil or negative).
+local function rankOf(v)
+    v = GuildOS.Finite(v)
+    return (v and v >= 0) and math.floor(v) or nil
+end
+
 --- The rules from what the screen holds: { days, rank, levelMin, levelMax, attMin, attMax, noAddon, rankDaysMin,
 --- tenureDaysMin, countAlts, wholeGroup }, each nil when not set. days: offline at least that many days (1+); rank: the
 --- current 0-based rank (any when nil or negative); level and attendance (%) bounds, inclusive; noAddon: only members
 --- whose GuildOS this client never heard; rankDaysMin: at least that many days in the current rank, tenureDaysMin in
 --- the guild (the member history's, specs/salao/manutencao-roster.md). countAlts and wholeGroup only change how the
 --- days rule reads (the player's alts) and are no rule of their own.
+--- seenDays: seen in at most that many days (online now counts); ranks: a list of 0-based ranks, any of them; who:
+--- "main" or "alt". recentDays: attMin and attMax read the raid nights of that many days instead of the whole history,
+--- and nobody with fewer than recentRaids (1) of them; target: the 0-based rank a promotion or a demotion goes on to
+--- (#732). Those three change how a rule reads and pick nobody alone.
 function BulkActions.Rules(raw)
     raw = type(raw) == "table" and raw or {}
-    local rank = GuildOS.Finite(raw.rank)
+    local ranks
+    for _, v in ipairs(type(raw.ranks) == "table" and raw.ranks or {}) do
+        local r = rankOf(v)
+        if r then ranks = ranks or {}; ranks[r] = true end
+    end
     return {
         days = num(raw.days, 1, MAX_DAYS_RULE),
-        rank = (rank and rank >= 0) and math.floor(rank) or nil,
+        rank = rankOf(raw.rank), ranks = ranks, target = rankOf(raw.target),
+        seenDays = num(raw.seenDays, 1, MAX_DAYS_RULE),
+        who = (raw.who == "main" or raw.who == "alt") and raw.who or nil,
+        recentDays = num(raw.recentDays, 1, MAX_RECENT_RULE), recentRaids = num(raw.recentRaids, 1, MAX_RECENT_RULE),
         levelMin = num(raw.levelMin, 1, MAX_LEVEL_RULE), levelMax = num(raw.levelMax, 1, MAX_LEVEL_RULE),
         attMin = num(raw.attMin, 0, 100), attMax = num(raw.attMax, 0, 100),
         noAddon = raw.noAddon and true or nil,
@@ -95,7 +113,7 @@ end
 
 --- Whether `rules` set anything: with none, nothing is picked (never the whole guild by accident).
 function BulkActions.HasRule(rules)
-    return rules ~= nil and (rules.days or rules.rank or rules.levelMin or rules.levelMax
+    return rules ~= nil and (rules.days or rules.rank or rules.ranks or rules.seenDays or rules.who or rules.levelMin or rules.levelMax
         or rules.attMin or rules.attMax or rules.noAddon or rules.rankDaysMin or rules.tenureDaysMin) ~= nil
 end
 
@@ -120,15 +138,23 @@ function BulkActions.Meets(m, rules)
     local off = m.daysOffline
     if rules.countAlts and off and m.playerDays then off = m.playerDays end
     if rules.days and not (off and off >= rules.days) then return false end
+    if rules.seenDays and not (m.online or (off and off <= rules.seenDays)) then return false end
+    if rules.ranks and not rules.ranks[m.rankIndex] then return false end
+    -- A main: the main of a group, or a character with no alts linked.
+    if rules.who and ((m.group == nil or m.group == m.key) ~= (rules.who == "main")) then return false end
     if rules.rankDaysMin and not (m.rankDays and m.rankDays >= rules.rankDaysMin) then return false end
     if rules.tenureDaysMin and not (m.tenureDays and m.tenureDays >= rules.tenureDaysMin) then return false end
     if rules.rank and m.rankIndex ~= rules.rank then return false end
     local lvl = m.level or 0
     if rules.levelMin and lvl < rules.levelMin then return false end
     if rules.levelMax and lvl > rules.levelMax then return false end
-    if (rules.attMin or rules.attMax) and m.attendance == nil then return false end
-    if rules.attMin and m.attendance < rules.attMin then return false end
-    if rules.attMax and m.attendance > rules.attMax then return false end
+    if rules.attMin or rules.attMax then
+        local att = m.attendance
+        if rules.recentDays then att = (m.recentTotal or 0) >= (rules.recentRaids or 1) and m.recent or nil end
+        if att == nil then return false end
+        if rules.attMin and att < rules.attMin then return false end
+        if rules.attMax and att > rules.attMax then return false end
+    end
     if rules.noAddon and m.hasAddon then return false end
     return true
 end
@@ -192,14 +218,22 @@ local function wholeGroups(members, out, rules, action, ctx)
     return kept
 end
 
+-- Whether member `m` has a step to go to the rank the rules move to (rules.target); true when they name none.
+local function towardTarget(m, rules, action)
+    if not rules.target or action == "remove" then return true end
+    return BulkActions.Toward(m.rankIndex, action, rules.target)
+end
+
 --- The members of `members` that `action` would touch under `rules`: longest offline first, then by name.
---- Returns the list, and "rule" when no rule is set (then the list is empty).
+--- Returns the list, and "rule" when no rule is set (then the list is empty). With rules.target only who still has a
+--- step to go there, and nobody when a promotion would go up to one's own rank.
 function BulkActions.Match(members, rules, action, ctx)
     local out = {}
     if not BulkActions.HasRule(rules) then return out, "rule" end
+    if rules.target and action == "promote" and not (ctx and ctx.myRank and rules.target > ctx.myRank) then return out, "permission" end
     for _, m in ipairs(members or {}) do
         m.viaGroup = nil
-        if BulkActions.Eligible(m, action, ctx) and BulkActions.Meets(m, rules) then out[#out + 1] = m end
+        if BulkActions.Eligible(m, action, ctx) and BulkActions.Meets(m, rules) and towardTarget(m, rules, action) then out[#out + 1] = m end
     end
     if rules.wholeGroup and rules.days and action == "remove" then out = wholeGroups(members, out, rules, action, ctx) end
     table.sort(out, function(a, b)
@@ -285,14 +319,50 @@ local function usesAttendance(rules)
     return rules ~= nil and (rules.attMin ~= nil or rules.attMax ~= nil)
 end
 
---- The guild roster as Match reads it. Attendance is read only when `withAttendance`.
-function BulkActions:Collect(withAttendance)
+-- The raid nights of the rules' last days on `out` (Collect's lines, their groups known): m.recent (%) and
+-- m.recentTotal (of how many nights), the player's linked characters together with countAlts. Read once a frame: a
+-- redraw and a press look at the queue several times, and each look would walk every session for the whole guild.
+local recentRead = {}
+local function annotateRecent(out, rules)
+    local RT = GuildOS.RaidTracker
+    local clock, countAlts = GetTime(), rules.countAlts == true
+    if recentRead.at ~= clock or recentRead.days ~= rules.recentDays or recentRead.countAlts ~= countAlts then
+        recentRead = { at = clock, days = rules.recentDays, countAlts = countAlts, of = {} }
+    end
+    local of, nights = recentRead.of, nil
+    local byGroup = {}
+    if rules.countAlts then
+        for _, m in ipairs(out) do
+            if m.group then
+                local g = byGroup[m.group] or {}
+                g[#g + 1] = m.key
+                byGroup[m.group] = g
+            end
+        end
+    end
+    for _, m in ipairs(out) do
+        local r = of[m.key]
+        if not r then
+            nights = nights or RT:RecentNights(rules.recentDays, GetServerTime())
+            local pct, total = RT:RecentAttendance(m.group and byGroup[m.group] or { m.key }, nights)
+            r = { pct, total or 0 }
+            of[m.key] = r
+        end
+        m.recent, m.recentTotal = r[1], r[2]
+    end
+end
+
+--- The guild roster as Match reads it. Attendance is read only when `withAttendance`; with `rules` that read it over
+--- the last days (rules.recentDays), those days' too.
+function BulkActions:Collect(withAttendance, rules)
     local out = {}
     local att = withAttendance and self:HasAttendance()
     for i = 1, GetNumGuildMembers() or 0 do
         out[#out + 1] = memberAt(i, att)
     end
-    return annotateGroups(out)
+    annotateGroups(out)
+    if att and rules and rules.recentDays then annotateRecent(out, rules) end
+    return out
 end
 
 --- Whether this character's rank may do `action` in the game.
@@ -310,7 +380,7 @@ function BulkActions:Preview(raw, action)
     if not LOG_ACTION[action] then return {}, "action" end
     if not self:Allowed(action) then return {}, "permission" end
     local rules = self.Rules(raw)
-    return self.Match(self:Collect(usesAttendance(rules)), rules, action, self:Context())
+    return self.Match(self:Collect(usesAttendance(rules), rules), rules, action, self:Context())
 end
 
 ----------------------------------------------------------------------
@@ -342,14 +412,15 @@ function BulkActions:Start(raw, action, confirmed, shown)
     if why then return false, why end
     if #list == 0 then return false, "empty" end
     local explicit = (confirmed == true and type(shown) == "table") or nil
-    self:_Queue({ action = action, rules = rules, explicit = explicit }, list)
+    self:_Queue({ action = action, rules = rules, explicit = explicit,
+        target = action ~= "remove" and rules.target or nil }, list)
     return true
 end
 
 local function itemOf(m)
     return { fullName = m.fullName, name = m.name, key = m.key, rankIndex = m.rankIndex,
              rankName = m.rankName, class = m.class, level = m.level, daysOffline = m.daysOffline,
-             attendance = m.attendance, hasAddon = m.hasAddon, viaGroup = m.viaGroup, seen = m.seen, status = "pending" }
+             attendance = m.attendance, recent = m.recent, recentTotal = m.recentTotal, hasAddon = m.hasAddon, viaGroup = m.viaGroup, seen = m.seen, status = "pending" }
 end
 
 -- The queue `q` ({ action, rules } or { action, target }) of the members of `list`, from its first.
@@ -588,23 +659,38 @@ local function live(item)
     return nil
 end
 
+-- The rules a member already on the way to the queue's rank must still meet: all but those on the rank they started
+-- from and the time in it, which the first step ended. Who logged in since a demotion began still stays where they are.
+local function laterRules(q)
+    if not q.later then
+        q.later = {}
+        for k, v in pairs(q.rules) do q.later[k] = v end
+        q.later.rank, q.later.ranks, q.later.rankDaysMin = nil, nil, nil
+    end
+    return q.later
+end
+
 -- Whether pending `item` of queue `q` may still be acted on, read again from the roster now; if not, it is marked
 -- skipped with why. `cache` holds what one pass reads once ({ ctx, players }).
 function BulkActions:_Check(item, q, cache)
     local idx, rank = live(item)
-    local m = idx and (q.rules or q.target or q.list) and memberAt(idx, q.rules and usesAttendance(q.rules) and self:HasAttendance())
+    local att = q.rules and usesAttendance(q.rules) and self:HasAttendance()
+    local m = idx and (q.rules or q.target or q.list) and memberAt(idx, att)
     cache.ctx = cache.ctx or self:Context()
     -- A queue from rules checks them again; one for a group of alts, that the target is still ahead (#424);
     -- one of a list (#426), only that this rank may still do it.
     local still
-    if m and q.rules and (q.rules.countAlts or q.rules.wholeGroup) then
+    if m and q.rules and (q.rules.countAlts or q.rules.wholeGroup or q.rules.who or (att and q.rules.recentDays)) then
         -- The player's days as the roster reads them now: an alt seen since keeps the character.
         if not cache.players then
             cache.players = {}
-            for _, p in ipairs(self:Collect(false)) do cache.players[p.key] = p end
+            for _, p in ipairs(self:Collect(att and q.rules.recentDays ~= nil, q.rules)) do cache.players[p.key] = p end
         end
         local p = cache.players[m.key]
-        if p then m.playerDays, m.seen, m.group = p.playerDays, p.seen, p.group end
+        if p then
+            m.playerDays, m.seen, m.group = p.playerDays, p.seen, p.group
+            m.recent, m.recentTotal = p.recent, p.recentTotal
+        end
     end
     local groupOut = not (q.rules and q.rules.wholeGroup and q.rules.days) or m == nil
         or (m.playerDays or m.daysOffline or -1) >= q.rules.days
@@ -613,7 +699,7 @@ function BulkActions:_Check(item, q, cache)
         local off = m.daysOffline
         still = off ~= nil and off >= (q.rules.days or 0) and groupOut
     elseif m and q.rules then
-        still = self.Meets(m, q.rules) and groupOut
+        still = self.Meets(m, item.step and laterRules(q) or q.rules) and groupOut and towardTarget(m, q.rules, q.action)
     elseif m and q.target then
         still = self.Toward(m.rankIndex, q.action, q.target)
     else
@@ -947,11 +1033,13 @@ function BulkActions:Confirm()
                 if q.action == "remove" and GuildOS.AltDeparture then
                     GuildOS:SafeCall(GuildOS.AltDeparture.OnRemoved, GuildOS.AltDeparture, item.key)
                 end
-                -- A group's alt one step on and still short of the main's rank: queued again for its next step (#424).
+                -- One step on and still short of the queue's rank (a group's alt, #424; the rules' target, #732): queued
+                -- again for the next step.
                 if q.target and idx and self.Toward(rank, q.action, q.target) then
                     local again = {}
                     for f, v in pairs(item) do again[f] = v end
                     again.status, again.why, again.sentAt, again.sentClock = "pending", nil, nil, nil
+                    again.step = true
                     again.rankIndex = rank
                     again.rankName = GuildOS.GuildManager and GuildOS.GuildManager:GetRankName(rank) or item.rankName
                     q.items[#q.items + 1] = again

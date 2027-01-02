@@ -219,7 +219,8 @@ local SKIP_TEXT = { left = L["left the guild"], rank = L["rank changed"], rules 
 local function detailOf(m)
     local parts = {}
     if m.daysOffline then parts[#parts + 1] = m.daysOffline .. L["d offline"] end
-    if m.attendance then parts[#parts + 1] = string.format(L["%d%% attendance"], m.attendance) end
+    if m.recent then parts[#parts + 1] = string.format(L["%d%% of the last %d raids"], math.floor(m.recent), m.recentTotal or 0)
+    elseif m.attendance then parts[#parts + 1] = string.format(L["%d%% attendance"], m.attendance) end
     if m.hasAddon == false then parts[#parts + 1] = L["no GuildOS"] end
     if m.rankDays then parts[#parts + 1] = string.format(L["%d days in rank"], m.rankDays) end
     -- The group's most recently seen other character (specs/salao/manutencao-roster.md).
@@ -265,6 +266,10 @@ function GuildOS:BuildBulkSub(panel)
     end
     card:Note(L["Action"], { gap = 10 })
     card:Flow(actList, { gap = Forms.LABEL_GAP })
+    -- Where a promotion or a demotion goes on to (#732): one rank, or as many steps as it takes to the one picked.
+    local targetDD = UI:CreateDropdown(card, 200, 24)
+    targetDD.onSelect = function() preview = nil; refresh() end
+    card:Field(L["Move to"], targetDD, { w = 200, shown = function() return action ~= "remove" end })
 
     local function field(parent)
         local box = UI:CreateInput(parent, FIELD_W, 24, { numeric = true, max = 4, justify = "CENTER" })
@@ -288,16 +293,53 @@ function GuildOS:BuildBulkSub(panel)
         holder.min, holder.max, holder.to = a, b, to
         return holder
     end
-    local daysBox = field(card)
-    local rankDD = UI:CreateDropdown(card, 150, 24)
-    rankDD.onSelect = function() preview = nil; refresh() end
+    local daysBox, seenBox = field(card), field(card)
     card:Pair(Forms:MakeField(card, L["Offline at least"] .. " (" .. L["days"] .. ")", daysBox, { w = 100 }),
-              Forms:MakeField(card, L["Rank"], rankDD))
+              Forms:MakeField(card, L["Seen in the last"] .. " (" .. L["days"] .. ")", seenBox, { w = 100 }))
+    -- The guild's ranks as pills, any number of them on (rankPills: the ones the guild has now, set by refresh).
+    local rankPills, ranksOn = {}, {}
+    card:Note(L["Ranks (any while none is picked)"], { gap = 10 })
+    local rankFlow = card:Flow(function() return rankPills end, { gap = Forms.LABEL_GAP })
+    local function drawRanks(ranks)
+        local has = {}
+        for _, r in ipairs(ranks) do has[r.index] = true end
+        for r in pairs(ranksOn) do if not has[r] then ranksOn[r] = nil end end   -- a rank the guild took away
+        for i, r in ipairs(ranks) do
+            local b = rankPills[i]
+            if not b then
+                b = Forms:Pill(rankFlow, "")
+                b:SetScript("OnClick", function(s)
+                    ranksOn[s.rank] = not ranksOn[s.rank] or nil
+                    preview = nil
+                    refresh()
+                end)
+                rankPills[i] = b
+            end
+            b.rank = r.index
+            b.label:SetText(r.name)
+            Forms:FitPill(b)
+            Forms:SetOn(b, ranksOn[r.index])
+            b:Show()
+        end
+        for i = #ranks + 1, #rankPills do rankPills[i]:Hide() end
+    end
+    local whoDD = UI:CreateDropdown(card, 150, 24)
+    whoDD:SetOptions({ { value = "any", text = L["Any"] }, { value = "main", text = L["Main"] }, { value = "alt", text = L["Alt"] } })
+    whoDD:SetValue("any")
+    whoDD.onSelect = function() preview = nil; refresh() end
+    card:Field(L["Characters"], whoDD, { w = 150 })
     local lvl, att = range(card), range(card)
     local lvlMin, lvlMax, attMin, attMax = lvl.min, lvl.max, att.min, att.max
     local attField = Forms:MakeField(card, L["Raid attendance"] .. " (%)", att, { w = 200 })
     card:Pair(Forms:MakeField(card, L["Level"], lvl, { w = 200 }), attField)
     local attParts = { attField }
+    -- That attendance over the raid nights of the last days instead of the whole history.
+    local recentBox, recentRaidsBox = field(card), field(card)
+    card:Pair(Forms:MakeField(card, L["Attendance over the last"] .. " (" .. L["days"] .. ")", recentBox, { w = 100 }),
+              Forms:MakeField(card, L["With at least (raids)"], recentRaidsBox, { w = 100 }),
+              { shown = function() return BA:HasAttendance() end })
+    card:Note(L["Over the last days, a player's linked characters are judged together. To leave alts out, choose Main."],
+        { shown = function() return BA:HasAttendance() and GuildOS.RosterMaint ~= nil and GuildOS.RosterMaint:CountAlts() end })
     -- Time in the rank and in the guild (the member history's; specs/salao/manutencao-roster.md).
     local rankDaysBox, tenureBox = field(card), field(card)
     card:Pair(Forms:MakeField(card, L["In the rank at least"] .. " (" .. L["days"] .. ")", rankDaysBox, { w = 100 }),
@@ -325,8 +367,13 @@ function GuildOS:BuildBulkSub(panel)
     local summary = card:Note("")
 
     local function rules()
+        local ranks = {}
+        for r in pairs(ranksOn) do ranks[#ranks + 1] = r end
+        table.sort(ranks)
         return {
-            days = daysBox:GetText(), rank = rankDD:GetValue(),
+            days = daysBox:GetText(), seenDays = seenBox:GetText(), ranks = ranks, who = whoDD:GetValue(),
+            target = action ~= "remove" and targetDD:GetValue() or nil,
+            recentDays = recentBox:GetText(), recentRaids = recentRaidsBox:GetText(),
             levelMin = lvlMin:GetText(), levelMax = lvlMax:GetText(),
             attMin = attMin:GetText(), attMax = attMax:GetText(),
             noAddon = noAddon.checkbox:GetChecked() and true or false,
@@ -357,6 +404,7 @@ function GuildOS:BuildBulkSub(panel)
         local back, keys = UNDO[q.action], {}
         for _, it in ipairs(q.items or {}) do
             if it.status == "done" and it.key then keys[#keys + 1] = it.key end
+            if it.step then back = nil end   -- somebody moved more than one rank: one step back would not undo it
         end
         if back and #keys > 0 then
             startResult:Ok(text, true, { L["Undo"], function() undo(back, keys) end })
@@ -384,6 +432,11 @@ function GuildOS:BuildBulkSub(panel)
         if #live > NAMES_SHOWN then list = list .. " " .. string.format(L["and %d more"], #live - NAMES_SHOWN) end
         local head = (act == "remove" and L["Remove %d member(s) from the guild:"])
             or (act == "promote" and L["Promote %d member(s):"]) or L["Demote %d member(s):"]
+        local raw = rules()
+        local target = BA.Rules(raw).target
+        if target then
+            head = act == "promote" and L["Promote %d member(s) to %s:"] or L["Demote %d member(s) to %s:"]
+        end
         local tail
         if GuildOS.Compat.SecureGuildBatch() and #live > 1 then
             tail = L["On this client one press of Next acts on several of them at once. Start?"]
@@ -392,8 +445,10 @@ function GuildOS:BuildBulkSub(panel)
         else
             tail = L["Each member still takes one click of Next. Start?"]
         end
-        GuildOS:ShowDialog("GUILDOS_BULK_REMOVE", string.format(head, #live) .. " " .. list .. "\n\n" .. tail, nil,
-            { rules = rules(), shown = live, action = act })
+        if target then tail = L["Each press moves a member one rank; who has further to go is queued again."] .. " " .. tail end
+        head = target and string.format(head, #live, GuildOS.GuildManager:GetRankName(target) or "?") or string.format(head, #live)
+        GuildOS:ShowDialog("GUILDOS_BULK_REMOVE", head .. " " .. list .. "\n\n" .. tail, nil,
+            { rules = raw, shown = live, action = act })
     end)
 
     -- The queue (the mockup's message line): Next (the secure button, docked here), where it is, Retry, Skip
@@ -487,18 +542,26 @@ function GuildOS:BuildBulkSub(panel)
         -- Next was missing. Out of combat only; it makes the button first if the load could not.
         dock()
         for key, b in pairs(actBtns) do Forms:SetOn(b, key == action) end
-        -- The ranks, as the roster knows them now.
-        local opts = { { value = -1, text = L["Any rank"] } }
-        for _, r in ipairs(GuildOS.GuildManager and GuildOS.GuildManager:GetRanks() or {}) do
-            opts[#opts + 1] = { value = r.index, text = r.name }
+        -- The ranks, as the roster knows them now; to move to, those under one's own.
+        local ranks = GuildOS.GuildManager and GuildOS.GuildManager:GetRanks() or {}
+        local mine = BA:Context().myRank
+        local opts, known = { { value = -1, text = L["One rank"] } }, false
+        for _, r in ipairs(ranks) do
+            if mine and r.index > mine then
+                opts[#opts + 1] = { value = r.index, text = r.name }
+                known = known or r.index == targetDD:GetValue()
+            end
         end
-        rankDD:SetOptions(opts)
-        if rankDD:GetValue() == nil then rankDD:SetValue(-1) end
+        targetDD:SetOptions(opts)
+        if not known then targetDD:SetValue(-1) end
+        drawRanks(ranks)
         if wholeCB then wholeCB.checkbox:SetChecked(RM:WholeGroup()) end
         keyDD:SetValue(BA:HotkeySetting())
         local hasAtt = BA:HasAttendance()
         for _, part in ipairs(attParts) do part:SetShown(hasAtt) end
-        if not hasAtt then attMin:SetText(""); attMax:SetText("") end
+        if not hasAtt then
+            for _, box in ipairs({ attMin, attMax, recentBox, recentRaidsBox }) do box:SetText("") end
+        end
 
         local allowed = BA:Allowed(action)
         for _, b in ipairs({ startBtn, previewBtn }) do
